@@ -151,6 +151,10 @@ pub fn spawn_logged(mock: &str) -> Logged {
 /// SIGTERM to `serve` and a wait for it to exit, so its drain ends the children
 /// its sessions delegated (#994).
 pub fn drain(serve: &mut Serve) {
+    // Not a pid the test already reaped: it could have been reused.
+    if serve.child.try_wait().ok().flatten().is_some() {
+        return;
+    }
     let _ = std::process::Command::new("kill")
         .arg(serve.child.id().to_string())
         .status();

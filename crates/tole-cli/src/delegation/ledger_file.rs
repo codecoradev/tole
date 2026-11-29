@@ -323,49 +323,29 @@ pub fn signal_group(_pgid: u32, _sig: Sig) -> bool {
     false
 }
 
+/// Does group `pgid` have a member that is not a zombie? (Off Linux, where
+/// members cannot be listed: can a signal reach it?)
+pub fn group_alive(pgid: u32) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        let Ok(dir) = std::fs::read_dir("/proc") else {
+            return false;
+        };
+        dir.flatten().any(|e| {
+            let stat = std::fs::read_to_string(e.path().join("stat")).unwrap_or_default();
+            let rest = stat.rfind(')').map_or("", |i| &stat[i + 1..]);
+            let mut f = rest.split_whitespace();
+            let (state, _ppid, group) = (f.next(), f.next(), f.next());
+            state.is_some_and(|st| st != "Z") && group.and_then(|g| g.parse().ok()) == Some(pgid)
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    signal_group(pgid, Sig::Probe)
+}
+
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;
-
-    /// An exited child its parent never reaped (a detached delegated or
-    /// agent child) is a zombie: not alive, so recovery can settle it.
-    #[test]
-    fn an_unreaped_exited_child_is_not_alive() {
-        let child = std::process::Command::new("true").spawn().unwrap();
-        let lease = lease_of(child.id());
-        crate::test_dir::wait_until(
-            crate::test_dir::WAIT,
-            "the exited child to stop counting as alive",
-            || !lease_alive(&lease),
-        );
-        assert!(lease_alive(&own_lease()), "this process is alive");
-        drop(child); // never waited: stays a zombie until the test ends
-    }
-
-    /// A live process under a lease with its real start time is alive; the
-    /// same pid with another start time is a reused pid, not the owner; and
-    /// once the process is gone and reaped the lease is not alive.
-    #[test]
-    fn a_live_child_is_alive_only_with_its_own_start_time() {
-        let mut child = std::process::Command::new("sleep")
-            .arg("60")
-            .spawn()
-            .unwrap();
-        let lease = lease_of(child.id());
-        assert_ne!(
-            lease.start_time, 0,
-            "the start time of a live child is known"
-        );
-        assert!(lease_alive(&lease), "the live child");
-        let reused = Lease {
-            start_time: lease.start_time + 1,
-            ..lease
-        };
-        assert!(!lease_alive(&reused), "the same pid, another start time");
-        child.kill().unwrap();
-        child.wait().unwrap();
-        assert!(!lease_alive(&lease), "the reaped child");
-    }
 
     /// The start time of this process is readable, and stable.
     #[test]

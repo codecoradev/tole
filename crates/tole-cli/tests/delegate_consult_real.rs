@@ -167,12 +167,21 @@ fn a_consult_child_really_runs_in_plan_mode_and_a_plain_mission_stays_refused() 
     });
     assert!(tools.iter().any(|t| t == "read_file"), "{tools:?}");
     assert!(tools.iter().any(|t| t == "delegate_report"), "{tools:?}");
+    // Nothing that changes the workspace. `todo_write` stays: it is the child's own
+    // session task list (and still goes through its approver); `delegate_report`
+    // is its one report.
+    assert!(tools.iter().any(|t| t == "todo_write"), "{tools:?}");
     for write in [
         "write_file",
         "edit_file",
         "run_command",
         "delete_file",
         "git",
+        "gh",
+        "job_start",
+        "cron_create",
+        "skill_propose",
+        "agent_start",
     ] {
         assert!(!tools.iter().any(|t| t == write), "{write} in {tools:?}");
     }

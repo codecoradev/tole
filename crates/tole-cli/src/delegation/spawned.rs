@@ -1,12 +1,14 @@
 //! The delegated children this process started (#994), so a server can end
 //! them at shutdown instead of leaving them to run on until their deadline.
 //!
-//! `tole serve` calls [`terminate_all`] on each pass of its drain and `tole acp`
-//! once at exit; a CLI session keeps its old behavior. The child's process group
-//! is what is signalled: one SIGTERM, then one SIGKILL after [`KILL_AFTER`]. A
-//! pid that another process reused, a pid of 0 or 1 and a lease without a start
-//! time are never signalled. A leader that is gone (a zombie) still has its
-//! group ended while the group has members.
+//! `tole serve` calls [`terminate_all`] on each pass of its drain, waits until
+//! [`pending`] is 0 (within the drain's grace) and then [`kill_all`]s what is
+//! left; `tole acp` sends one SIGTERM at exit; a CLI session keeps its old
+//! behavior. The child's process group is what is signalled: SIGTERM once,
+//! SIGKILL after [`KILL_AFTER`]. A pid that another process reused, a pid of 0
+//! or 1 and a lease without a start time are never signalled. A leader that is
+//! gone still has its group ended while the group has a live member. Unix only:
+//! elsewhere nothing is signalled.
 
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -14,7 +16,7 @@ use std::time::{Duration, Instant};
 use tole_core::delegation::Mode;
 use tole_core::ledger::Lease;
 
-use crate::ledger_file::{leader_gone, lease_alive, signal_group, Sig};
+use crate::ledger_file::{group_alive, leader_gone, lease_alive, signal_group, Sig};
 
 pub const KILL_AFTER: Duration = Duration::from_secs(5);
 
@@ -23,9 +25,10 @@ type Child = (Lease, Option<Instant>);
 
 static SPAWNED: Mutex<Vec<Child>> = Mutex::new(Vec::new());
 
-/// Still ours to signal: the same live leader, or a gone leader and a live group.
+/// Still ours to signal: the same live leader, or a gone leader and a group
+/// with a live (not zombie) member.
 fn ours(l: &Lease) -> bool {
-    lease_alive(l) || (leader_gone(l) && signal_group(l.pid, Sig::Probe))
+    lease_alive(l) || (leader_gone(l) && group_alive(l.pid))
 }
 
 /// Records a child this process started (not one that could not be told from
@@ -39,9 +42,8 @@ pub fn record(lease: Lease) -> Lease {
     lease
 }
 
-/// One pass: SIGTERM to each group that has not had one, SIGKILL to each that
-/// outlived it by [`KILL_AFTER`]; gone ones are forgotten. Returns how many were
-/// signalled. Safe to call again and again (a drain does).
+/// One pass: SIGTERM to each group not yet sent one, SIGKILL to each that outlived
+/// it by [`KILL_AFTER`]; gone ones are forgotten. Returns how many were signalled.
 pub fn terminate_all() -> usize {
     let mut v = SPAWNED.lock().unwrap_or_else(|e| e.into_inner());
     let mut sent = 0;
@@ -63,6 +65,20 @@ pub fn terminate_all() -> usize {
         }
     });
     sent
+}
+
+/// How many recorded children are still there to end.
+pub fn pending() -> usize {
+    let v = SPAWNED.lock().unwrap_or_else(|e| e.into_inner());
+    v.iter().filter(|(l, _)| ours(l)).count()
+}
+
+/// SIGKILL to every recorded child still there; forgets them all (a drain's last step).
+pub fn kill_all() {
+    let mut v = SPAWNED.lock().unwrap_or_else(|e| e.into_inner());
+    for (l, _) in v.drain(..).filter(|(l, _)| ours(l)) {
+        signal_group(l.pid, Sig::Kill);
+    }
 }
 
 /// The `mode` of a `delegate` request. A `consult` child runs in plan mode and

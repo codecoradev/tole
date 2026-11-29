@@ -22,6 +22,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 use tole_cli::delegate::{DelegateTool, Delegator, Setup};
 use tole_core::tool::Tool;
 
@@ -75,8 +76,12 @@ impl Drop for Reap {
     }
 }
 
-fn serial() -> (std::sync::MutexGuard<'static, ()>, Reap) {
-    (SERIAL.lock().unwrap_or_else(|e| e.into_inner()), Reap)
+/// Takes the lock, starts from an empty list, and ends the test's children
+/// before the lock is released (the tuple drops `Reap` first).
+fn serial() -> (Reap, std::sync::MutexGuard<'static, ()>) {
+    let guard = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    tole_cli::spawned::kill_all();
+    (Reap, guard)
 }
 
 #[test]
@@ -136,8 +141,7 @@ fn a_server_that_shuts_down_ends_the_children_it_started_once_each() {
     let pid = start(&t, "consult")["pid"].as_u64().unwrap() as u32;
     let lease = tole_cli::ledger_file::lease_of(pid);
     assert!(tole_cli::ledger_file::lease_alive(&lease), "the child runs");
-    // (Another test's children may be counted too: a leader nobody reaped.)
-    assert!(tole_cli::spawned::terminate_all() >= 1, "one SIGTERM");
+    assert_eq!(tole_cli::spawned::terminate_all(), 1, "one SIGTERM");
     common::wait_for(common::WAIT, "the child to end", || {
         (!tole_cli::ledger_file::lease_alive(&lease)).then_some(())
     });
@@ -216,4 +220,54 @@ fn a_lease_that_cannot_be_told_from_another_process_is_never_signalled() {
     assert!(tole_cli::ledger_file::lease_alive(
         &tole_cli::ledger_file::lease_of(bystander.0.id())
     ));
+}
+
+#[test]
+fn a_child_that_ignores_sigterm_is_killed_and_a_zombie_group_is_forgotten() {
+    let (_reap, _serial) = serial();
+    let dir = TestDir::new("tole-deleg-children-term");
+    let (root, data) = (dir.join("work"), dir.join("data"));
+    std::fs::create_dir_all(&root).unwrap();
+    let root = root.canonicalize().unwrap();
+    // SIGTERM is ignored here, and `sleep` inherits that.
+    let t = tool(&root, &data, fake_tole(&dir, "trap '' TERM\nsleep 30"));
+    let pid = start(&t, "consult")["pid"].as_u64().unwrap() as u32;
+    let lease = tole_cli::ledger_file::lease_of(pid);
+    assert_eq!(tole_cli::spawned::terminate_all(), 1);
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    assert!(
+        tole_cli::ledger_file::lease_alive(&lease),
+        "it ignored SIGTERM"
+    );
+    assert_eq!(
+        tole_cli::spawned::pending(),
+        1,
+        "the drain would wait for it"
+    );
+    // The drain's last step, after its grace: SIGKILL.
+    tole_cli::spawned::kill_all();
+    common::wait_for(common::WAIT, "the child to be killed", || {
+        (!tole_cli::ledger_file::lease_alive(&lease)).then_some(())
+    });
+    assert_eq!(tole_cli::spawned::pending(), 0);
+
+    // The timed escalation of one SIGTERM pass followed by passes until KILL_AFTER.
+    let t = tool(&root, &data, fake_tole(&dir, "trap '' TERM\nsleep 30"));
+    let lease =
+        tole_cli::ledger_file::lease_of(start(&t, "consult")["pid"].as_u64().unwrap() as u32);
+    common::wait_for(Duration::from_secs(20), "the escalation to SIGKILL", || {
+        tole_cli::spawned::terminate_all();
+        (!tole_cli::ledger_file::lease_alive(&lease)).then_some(())
+    });
+
+    // A leader that exited leaves a zombie: its group has nothing live, so it is
+    // not pending and is not counted as signalled.
+    let t = tool(&root, &data, fake_tole(&dir, "exit 0"));
+    let leader =
+        tole_cli::ledger_file::lease_of(start(&t, "consult")["pid"].as_u64().unwrap() as u32);
+    common::wait_for(common::WAIT, "the leader to exit", || {
+        tole_cli::ledger_file::leader_gone(&leader).then_some(())
+    });
+    assert_eq!(tole_cli::spawned::pending(), 0);
+    assert_eq!(tole_cli::spawned::terminate_all(), 0);
 }

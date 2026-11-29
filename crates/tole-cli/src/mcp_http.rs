@@ -332,11 +332,12 @@ pub async fn run_mcp_http(
     let ending = loop {
         let running = tole_cli::session_host::detach_running_turns(&sessions);
         tole_cli::spawned::terminate_all();
-        if let Some(ending) = countdown.check(running == 0) {
+        if let Some(ending) = countdown.check(running == 0 && tole_cli::spawned::pending() == 0) {
             break ending;
         }
         tokio::time::sleep(shutdown::POLL).await;
     };
+    tole_cli::spawned::kill_all();
     if ending == shutdown::Ending::Clean {
         eprintln!("tole serve (mcp): drained, exiting");
     }

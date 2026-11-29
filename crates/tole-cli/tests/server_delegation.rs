@@ -42,18 +42,18 @@ fn init(data: &Path) {
         tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
-    let cfg = tole_cli::config::Config {
-        delegation: Some(tole_cli::config::DelegationConfig {
-            min_free_disk_mb: Some(16 * 1024 * 1024),
-            // The other checks pass on any machine, so disk is the reason.
-            min_free_memory_mb: Some(1),
-            max_load_per_cpu: Some(64.0),
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
+    // Only the disk check can queue a spawn: every other threshold is at zero.
     tole_cli::session::owner_delegation::set(tole_cli::delegate::Setup {
-        cfg,
+        thresholds: Some(tole_core::resource_guard::Thresholds {
+            min_free_memory_mb: 0,
+            child_memory_mb: 0,
+            max_load_per_cpu: 1e9,
+            min_free_disk_mb: 16 * 1024 * 1024,
+            min_free_pids_percent: 0,
+            spawn_interval_secs: 0,
+            machine_max_live: 1024,
+            child_nice: 0,
+        }),
         data_dir: Some(data.join("tole")),
         ..Default::default()
     });
