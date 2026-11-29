@@ -47,8 +47,8 @@ curl -H "Authorization: Bearer $(sudo cat secrets/tole_serve_token)" \
      https://$TOLE_DOMAIN/info                         # 200 {"features":[...],"protocolVersion":1,"version":"..."}
 ```
 
-`/health` answers without a credential (it is what the container health check
-and a load balancer use); `/info` needs the token, so a `200` there also proves
+`/health` and `/ready` answer without a credential (`/ready` is what the container
+health check uses, `/health` is the liveness answer for a load balancer); `/info` needs the token, so a `200` there also proves
 the token reached serve. Run `scripts/container/stream_probe.py` (below) once
 before you rely on the stack.
 
