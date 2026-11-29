@@ -15,7 +15,9 @@ use tole_core::ledger::Lease;
 
 use crate::ledger_file::lease_alive;
 
-static SPAWNED: Mutex<Vec<(Lease, fn(u32))>> = Mutex::new(Vec::new());
+type Child = (Lease, fn(u32));
+
+static SPAWNED: Mutex<Vec<Child>> = Mutex::new(Vec::new());
 
 /// Records a child this process started and how to signal it; returns the
 /// lease unchanged.

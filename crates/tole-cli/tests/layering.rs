@@ -53,6 +53,7 @@ const BASELINE: &[(&str, &str, &str)] = &[];
 /// Old top-level paths that are now re-exports of a module inside another one.
 const ALIASES: &[(&str, &str)] = &[
     ("serve_images", "serve_support"),
+    ("spawned", "delegation"),
     ("events", "serve_support"),
     ("protocol", "serve_support"),
     ("auth", "serve_support"),
