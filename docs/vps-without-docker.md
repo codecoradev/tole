@@ -38,11 +38,13 @@ of `tole sessions` and `tole doctor`, and `tole sessions archive` (#1020). With
 there is no `/ready`, and no device token. So, **until the next release is tagged,
 build `develop`**; use a release archive once it has these.
 
-A build needs a C toolchain (`sudo apt-get install -y build-essential git curl`) and a
-Rust toolchain: the repository's `Dockerfile` builds with Rust 1.97.0, so install that
-(for example with `rustup toolchain install 1.97.0`); an older one may fail.
+A build needs a C toolchain and a Rust toolchain; the repository's `Dockerfile` builds
+with Rust 1.97.0, so use that (an older one may fail):
 
 ```bash
+sudo apt-get install -y build-essential git curl
+curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --default-toolchain 1.97.0
+. "$HOME/.cargo/env"
 # Build a commit of develop (or a tag) on the VPS or on a machine with the same glibc.
 git clone https://github.com/codecoradev/tole && cd tole
 git checkout <the commit or tag you chose>        # note it: it is your "version"
@@ -403,7 +405,9 @@ What to know before you expose it:
   why the Caddyfile above has `admin off`), read other processes' `cmdline` in `/proc`
   and the world-readable files of `/etc` (for example `/etc/caddy/Caddyfile`), and call
   the provider's metadata endpoint (`169.254.169.254` on most clouds). The container
-  recipe puts tole in its own network namespace and so has none of this. Options, none
+  recipe gives tole its own network namespace, so the host's loopback listeners and
+  other processes are not reachable from it; the metadata endpoint still is, because
+  the container's network is open (container.md, "The network is open"). Options, none
   of them tested here: `ProtectProc=invisible` with `ProcSubset=pid` (check it against
   bubblewrap), `IPAddressDeny=169.254.169.254` in the unit, or a firewall rule for the
   `tole` user (`ufw`/`nftables`, `meta skuid`). `ProtectHome=yes` already hides `/home`,
@@ -565,7 +569,7 @@ a client from another machine. Also not run: the shell steps of sections 2, 5 an
 written (`useradd`, `install -d`, the heredoc and `printf | sudo tee -a` that write
 `provider.env`, the `sed -i` token rotation, `sudo -u tole env ... tole serve token`,
 the `grep | sed | curl -H @-` pipeline against `provider.env`, `ufw`, `apt-get`, the
-`systemd-run` line), systemd's parsing of an unquoted value with `$` in an
+`systemd-run` line, the interactive `HASH=$(tole serve-hash)` form, the `rustup` install), systemd's parsing of an unquoted value with `$` in an
 `EnvironmentFile`, any model turn (the provider URL had nothing listening, so streaming
 and resume were not exercised here, and no real provider key was used), and the
 distribution and glibc this page targets (Debian and Ubuntu; none was named or tried).
