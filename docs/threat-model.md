@@ -986,11 +986,11 @@ prompt (secret redaction applies, #595).
 ### Delegation tree (#585)
 
 `tole_core::delegation` holds the caps that replace the depth-1 rule for the
-CLI faces (`run`, `chat`, `mission`): there the agent tools are `delegate` /
+CLI faces (`run`, `chat`, `mission`) and, since #994, server sessions: there the agent tools are `delegate` /
 `delegate_poll`, with `agent_start` / `agent_poll` kept as deprecated aliases
-for one release. `tole serve` keeps the classic depth-1 `agent_start` for now,
-and cron jobs register no agent tools, so an unattended run cannot delegate at
-all. All the caps sit in one module so no caller can skip one:
+for one release. Server sessions (`tole serve`, `tole acp`) have the same
+tools since #994 (see "Server sessions delegate (#994)" below), and cron jobs
+register no agent tools, so an unattended run cannot delegate at all. All the caps sit in one module so no caller can skip one:
 - **No budget multiplication.** A child's tokens and steps are carved from its
   parent's remaining budget and its deadline is never later than the parent's;
   a running child's whole carve stays reserved, so any number of children
@@ -1005,7 +1005,7 @@ all. All the caps sit in one module so no caller can skip one:
 - **Authority only narrows.** The child allowlist is the profile's patterns
   that a parent pattern covers, plus every deny of both; uncovered patterns are
   dropped and recorded. A `consult` node cannot spawn an `execute` node or take
-  a write lease.
+  a write lease. Its process runs in plan mode (no tool that changes the workspace), so it cannot write by itself either.
 - **One writer per path.** An `execute` node takes a write lease before
   writing; a lease conflicts with any live lease on the same path, an ancestor
   or a descendant, and the first lease in log order wins a race. A lease path
@@ -1516,6 +1516,35 @@ another tool executes, an oversized or truncated request. `Destructive` stays
 unreachable (a delegated child is not interactive, so those tools are not
 registered). A discussion participant (#704) never asks and never decides: it
 stays read-only.
+
+### Server sessions delegate (#994)
+
+Owner decision of 2026-11-29: a session hosted by `tole serve` or `tole acp`
+has `delegate`, `delegate_poll`, `discuss`, `discuss_status` and `discuss_stop`
+like the CLI faces (`FacePolicy::SERVER_SESSION` is `AgentsPolicy::Delegating`,
+one assembly, no second implementation). No gate is weakened: each tool
+is `Risk::Write`, the start is one approval in the server's queue (`apr-`,
+with the action summary) unless the owner pre-authorized the tool with
+`--allow`, a plan-mode server or session registers none, and `tole mcp` and
+cron still start no child. A child is a `tole mission` process of the server;
+its depth, count, budget carve, write lease, secret scrub (the serve token is
+removed from its environment) and machine resource guard are those of
+"Delegation tree (#585)" and "Delegation resource guard" above, read from the
+user config at start-up (`session::owner_delegation`, set once by the
+entrypoint; a request, a header or the served repository cannot change it).
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| **A client starts a child, answers its approval or stops a discussion without the owner's scope** | Starting is a tool call inside a prompt (`POST`, full scope). The child's own approvals are the durable queue of #714, listed by `GET /approvals` (`dap-*`) and answered by `POST /approvals/{id}/decision`, which a read-only device token cannot call: `scope.rs` lets such a token `GET` the listed paths only and refuses every `POST` before the route runs, so a new route is refused until it is listed. No route was added. `tests/serve_delegated_child_e2e.rs` pins it with a real child | `GET /approvals` shows a read-only token the redacted request text, as it does for serve's own queue. The bearer token is approval authority (#200) |
+| **Unattended spawn: a model fills the machine or the budget** | Every spawn is an approval of the owner (or an `--allow delegate` the owner typed); the carve, `max_depth` (ceiling 3), `max_live_processes` and the machine-wide guard (`machine_max_live`, `min_free_disk_mb`, memory, load, pids) queue a spawn instead of starting it; `tests/server_delegation.rs` proves a server session queues under a guard that says wait and starts no process | A goal is begun per session host, so each live server session, and a session reopened after a resume or an eviction, has its own goal budget (`goal_budget`, `goal_steps`, `goal_minutes`); the machine guard and the per-call approval bound the sum. Accepted by the owner for now (a model cannot reopen its own session): no per-session persistence. What bounds one goal: a child that names no budget is carved half of what is left, so the default step pot (`goal_steps` 400) gives 200, 100, 50, 25, 13, 6, 3, 2, 1 steps to successive children (the carve rounds up) and the tenth is refused, and the token pot (`goal_budget` 1,000,000) halves the same way; a model that asks for smaller carves fits more children, bounded by `max_live_processes`, the machine guard and the owner's approval of every call |
+| **A child's Write nobody sees** | With `[delegation] approvals = "owner"` or `"chain"` it parks in the queue a serve client lists, and expires to a denial; with `off` (the default, #813) it is denied at once as on the CLI | The listing scans at most 64 delegation logs, so a server with more workspaces than that can leave a pending request unlisted until it expires (denied; fail-closed, accepted). A child of an MCP-over-HTTP session has no `/approvals` route: its requests are answered at a terminal and otherwise expire to a denial after `approval_secs` (accepted, as for ACP), and its `delegate` needs `--allow delegate` there |
+| **A child outlives the server** | `tole serve` (REST and `--transport mcp`) signals every child its sessions started on each pass of its shutdown drain and does not finish draining while a child is still there (within its grace, `--shutdown-grace`, 20 s by default): each child's process group gets one SIGTERM, one still there 5 seconds later gets one SIGKILL, and what is left when the grace ends gets a last SIGKILL. `tole acp` sends one SIGTERM when its editor closes the pipe and exits. The record is the child's pid and start time (`delegation::spawned`): a pid that another process reused, a pid of 0 or 1 and a pid recorded without a start time are never signalled, and a leader that is already gone (a zombie) still has its group ended while the group has a live member | A CLI session keeps its children as before: they stop at their deadline or when they finish, and `tole audit` shows them. A server killed with SIGKILL cannot signal anything. Nothing is ended on a non-unix system (no process groups), and no promise is made there. A discussion thread dies with the process and its ledger stays open, resumable |
+| **A child inherits an allow entry that starts more children** (review round 1: an owner's `--allow agent_start` used to cover only the session, because a classic child had no agent tools; `agent_start` is now the alias of `delegate`) | A server session hands its delegation host the allow list plus `!agent_start`, `!delegate` and `!discuss` whenever a positive pattern (a glob such as `*` or `agent_*` included) covers one of them (`owner_delegation::inheritable`): denies win and are inherited down the tree, so a child never starts further children on its own and no depth beyond the root's is reached unapproved. A list that allows none of them is unchanged, so the child still asks the owner. An owner's `--allow delegate`, `--allow discuss` or `*` on a server therefore authorises the session's own starts only: a child's `delegate` and `discuss` are always denied by the inherited deny (they never reach the owner), so with such an entry there is no nested delegation (without one, a child's start asks the owner through the durable queue). `tests/server_delegation.rs` pins it | The CLI faces keep their old behavior (`--allow agent_start` there lets a child start grandchildren up to `max_depth`); a profile of the owner cannot re-enable a spawning tool for a server child, because the parent's denies are final |
+| **`consult` is not read-only** (review round 1: the tool text said "consult never writes", but only a discussion participant was started in plan mode) | A `consult` child is launched with `--plan-mode` on every face (shared code, `delegation::delegate::launch`): no tool that changes the workspace: no `write_file`, `edit_file`, `run_command`, `git`, `gh` or MCP tool, and no further delegation; what remains is its `delegate_report` and `todo_write` (its own session task list, still behind its approver). `main.rs` refuses `tole mission --plan-mode` unless the launch's own markers are set (the discussion participant marker, or the delegation log and node a delegated child carries, `spawned::may_plan`); a plain `tole mission --plan-mode` stays refused. `tests/delegate_consult_real.rs` runs the real binary: a consult child reaches its model with no workspace-changing tool, and the plain mission is refused. `tests/delegate_children.rs` pins the argv and the `role` refusal | A consult child can no longer build, test or run anything on any face, the CLI included (use `execute` for that). `consult` with a `role` is refused at the start (plan mode has no `handoff_submit`). The delegation variables are the launch's own and are not authenticated, like the participant marker: setting them grants nothing, since plan mode only removes tools |
+| **A `dap-*` row leaks a secret that an `apr-*` row would redact** | Both are redacted with `approvals::egress_secrets()` (the process secrets plus the `web_fetch` header secrets, #1314); `tests/serve_delegation_e2e.rs` pins a secret only the union knows | The #1041 action summary is not rendered on a `dap-` row yet (the known drift in `docs/faces.md`); the redacted `display` and the fenced `text` are what the owner sees |
+| **Two drivers on one discussion** (a model-started discussion looks idle to the owner's routes, whose resume would start a second) | A discussion a session's `discuss` tool drives is registered in the process (`discuss::owner::driven_by_session`), so `GET /discussions/{id}` says `running` and `Owner::resume` and a stop's own close refuse a second driver; the registration ends with the driver's thread by a drop guard, so a panic or a thread that cannot start does not leave it running for the life of the process (`tests/discuss_registry.rs`) | A discussion started by another process (a terminal) is still shown as `interrupted` here, as before |
+| **Destructive and MCP tools reached through a child** | Unchanged: a delegated child is not interactive (no Destructive tool is registered), MCP tools stay `Risk::Write` and always-owner in the child queue, the three enforcement layers are untouched | None added |
+| **The owner's answer is forged from inside the server host** | `run_command` and `job_start` refuse the tole binary and mark every process they start (#684, #1307); the `dap-` route refuses when `serve` itself runs under a session | A model with a shell on the server that can read the serve token or socket credential can answer (#200, #1043): keep the token file private (the container recipe does) |
 
 ### Local socket for the desktop (#1043)
 

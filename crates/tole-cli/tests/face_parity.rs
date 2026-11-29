@@ -63,11 +63,15 @@ fn names(reg: &ToolRegistry) -> Vec<String> {
         .collect()
 }
 
-fn registry(policy: &FacePolicy, workspace: &Path, todo: bool) -> ToolRegistry {
-    let setup = tole_cli::delegate::Setup {
+fn setup() -> tole_cli::delegate::Setup {
+    tole_cli::delegate::Setup {
         data_dir: tole_core::paths::tole_data_dir(),
         ..Default::default()
-    };
+    }
+}
+
+fn registry(policy: &FacePolicy, workspace: &Path, todo: bool) -> ToolRegistry {
+    let setup = setup();
     let roster = roster_for(
         policy,
         RosterInputs {
@@ -124,6 +128,9 @@ fn observed(base: &TestDir) -> BTreeMap<String, BTreeMap<&'static str, bool>> {
         tole_cli::session::assemble::ServerSkills::new(vec![], false).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
+    // The setup `tole serve` installs from the owner's config (#994): the
+    // same one the CLI face above was built with.
+    tole_cli::session::owner_delegation::set(setup());
     let session = tole_cli::session_host::open_session(
         "face-parity",
         w.to_str().unwrap(),

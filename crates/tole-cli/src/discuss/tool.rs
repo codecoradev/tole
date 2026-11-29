@@ -275,16 +275,15 @@ impl DiscussHost {
             }
         };
         let done = Arc::new(AtomicBool::new(false));
-        if let Ok(mut l) = self.live.lock() {
-            l.insert(id.clone(), Arc::clone(&done));
-        }
+        super::owner::driven_by_session(&self.live, &id, &done);
         let host = Arc::clone(self);
         let (tid, tnode) = (id.clone(), node.clone());
+        let ended = super::owner::ended(done);
         let spawned = std::thread::Builder::new()
             .name(format!("discussion-{id}"))
             .spawn(move || {
+                let _ended = ended;
                 host.run_to_end(&tid, &tnode, &driver, &log);
-                done.store(true, Ordering::SeqCst);
             });
         if let Err(e) = spawned {
             let _ = log_stop_and_settle(self, &id, &node, &log_of(self, &id)?);

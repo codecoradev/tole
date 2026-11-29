@@ -230,3 +230,34 @@ fn without_delegation_approvals_the_list_is_serves_own_and_unchanged() {
     let (code, v) = s.http("GET", "/approvals", true, None);
     assert_eq!((code, v), (200, json!({"approvals": []})));
 }
+
+/// Review round 1 (#994): a `dap-` row is redacted with the set an `apr-` row
+/// uses (#1314): the process set, which every session's provider merges its
+/// secrets into, plus the header secrets of `web_fetch`. A set built from the
+/// environment alone (what the route used before) does not know a secret that
+/// only a session merged, so the row would show it.
+#[test]
+fn a_delegated_row_is_redacted_with_the_egress_set() {
+    const MERGED: &str = "merged-only-secret-4242";
+    let h = home("egress");
+    let (_store, id) = request(&h, &format!("write src/a.rs {MERGED}"));
+    tole_core::secrets::merge_process_secrets(
+        &tole_core::secrets::SecretSet::default().with("SESSION_ONLY", MERGED),
+    );
+    let data = h.join("tole");
+    let now = tole_cli::delegated_approver::real_now();
+    let rows = |secrets| tole_cli::serve_delegation::list(&data, secrets, now);
+    let env_only = tole_cli::provider_chain::process_secrets(&tole_cli::config_apply::real_env);
+    assert!(
+        serde_json::to_string(&rows(&env_only))
+            .unwrap()
+            .contains(MERGED),
+        "the environment's set does not know it, so the test means something"
+    );
+    let shown = serde_json::to_string(&rows(&tole_cli::serve_delegation::egress())).unwrap();
+    assert!(shown.contains(&id), "{shown}");
+    assert!(
+        !shown.contains(MERGED),
+        "the row leaks a merged secret: {shown}"
+    );
+}

@@ -1456,7 +1456,7 @@ fn an_ordinary_child_is_not_a_participant() {
     let (start, _) = tools(&h, &root);
     let out = start
         .execute(
-            json!({"task": "add the parser", "profile": "coder", "mode": "consult",
+            json!({"task": "add the parser", "profile": "coder", "mode": "execute",
                         "budget": {"tokens": 400}}),
         )
         .unwrap();

@@ -443,5 +443,7 @@ pub fn run_acp(
             }
         }
     }
+    // The editor closed the pipe: its sessions' delegated children go too (#994).
+    tole_cli::spawned::terminate_all();
     Ok(())
 }

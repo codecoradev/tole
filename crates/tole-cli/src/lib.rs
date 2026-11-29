@@ -27,6 +27,8 @@ pub use delegation::ledger_file;
 pub use delegation::machine_guard;
 #[doc(inline)]
 pub use delegation::serve_delegation;
+#[doc(inline)]
+pub use delegation::spawned;
 pub mod approver;
 pub mod serve_support;
 pub mod stdio_prompt;
