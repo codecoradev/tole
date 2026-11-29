@@ -44,8 +44,10 @@ fn the_final_name_must_be_the_verified_file_before_the_source_goes() {
     let bytes = fs::read(file(&from, "a")).unwrap();
     let mut hook = |s| {
         if s == Step::SyncDestination {
-            fs::remove_file(file(&to, "a")).unwrap();
-            fs::write(file(&to, "a"), &bytes).unwrap();
+            // Another file first, then renamed over the name: a freed inode
+            // number could otherwise be reused and look like the same file.
+            fs::write(to.join("other"), &bytes).unwrap();
+            fs::rename(to.join("other"), file(&to, "a")).unwrap();
         }
         Ok(())
     };
@@ -365,4 +367,22 @@ fn a_new_archive_directory_needs_a_parent_others_cannot_rename_in() {
     fs::set_permissions(&parent, fs::Permissions::from_mode(0o777)).unwrap();
     mkdest(&to);
     assert_eq!(go(&from, &to, true).failed(), 0);
+}
+
+#[test]
+fn the_normal_path_also_compares_through_the_handle_before_the_unlink() {
+    // An in-place overwrite of the final file after the verify keeps the source.
+    let t = TestDir::new("arch-normal-last");
+    let (from, to) = (t.join("sessions"), t.join("archive"));
+    old(&from, "a", 60);
+    let bytes = fs::read(file(&from, "a")).unwrap();
+    let mut hook = |s| {
+        if s == Step::SyncCopy {
+            fs::write(file(&to, "a"), vec![b'X'; bytes.len()]).unwrap();
+        }
+        Ok(())
+    };
+    let r = run(&opts(&from, &to, true), &mut hook).unwrap();
+    assert!(out(&r, "a").contains("is not the verified copy"), "{r:?}");
+    assert_eq!(fs::read(file(&from, "a")).unwrap(), bytes);
 }

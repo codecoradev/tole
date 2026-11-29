@@ -1455,8 +1455,10 @@ with it, and what it does not change:
   before the source is removed), with the mode and the mtime of the source; no
   entry is edited, dropped or rewritten, and a torn tail is not repaired. tole
   still has no command that deletes a session file.
-- **A second copy during the move.** The temp copy is `0600` and in the archive
-  directory the owner named; the final file keeps the source's mode. The archive
+- **A second copy during the move.** The temp copy is `0600` until its mode is set to the
+  source's right after the copy (moot: the archive directory is owner-only, and an
+  existing one that is not is refused); it is in the archive directory the owner
+  named, and the final file keeps the source's mode. The archive
   holds exactly the bytes of the live file, secrets that predate #596 included:
   an archive is **not** erasure (a request to erase is the owner's `rm`, after an
   export if wanted, with the images and the index line) and needs the care of a

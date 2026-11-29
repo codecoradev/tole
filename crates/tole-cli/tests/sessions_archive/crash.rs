@@ -51,6 +51,7 @@ fn a_crash_at_any_step_leaves_the_whole_source_or_the_whole_verified_copy() {
         (Step::Publish, (true, false, true)),
         (Step::Linked, (true, true, true)),
         (Step::SyncDestination, (true, true, false)),
+        (Step::SyncCopy, (true, true, false)),
         (Step::RemoveSource, (true, true, false)),
         (Step::SyncSource, (false, true, false)),
     ];
@@ -80,7 +81,7 @@ fn a_crash_at_any_step_leaves_the_whole_source_or_the_whole_verified_copy() {
             Step::SyncSource => assert!(again.rows.is_empty()),
             Step::Copy => assert_eq!(out(&again, "a"), "Moved { warning: None }"),
             // The copy is in place and identical: the rerun finishes the move.
-            Step::Linked | Step::SyncDestination | Step::RemoveSource => {
+            Step::Linked | Step::SyncDestination | Step::SyncCopy | Step::RemoveSource => {
                 assert!(
                     out(&again, "a").contains("finished a previous move"),
                     "{again:?}"

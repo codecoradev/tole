@@ -78,12 +78,17 @@ fn same_dir(_: &Path, _: &Path) -> bool {
 /// Check `to` against the sessions directory: it must be a real directory (or a
 /// name whose parent is one), not a symbolic link, and not inside `sessions`.
 pub fn resolve_dest(to: &Path, sessions: &Path) -> Result<Dest, String> {
-    let sessions = sessions.canonicalize().map_err(|e| {
-        format!(
-            "cannot read the sessions directory {}: {e}",
-            sessions.display()
-        )
-    })?;
+    let sessions = match sessions.canonicalize() {
+        Ok(s) => Some(s),
+        // A store that does not exist has nothing the destination could be inside of.
+        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return Err(format!(
+                "cannot read the sessions directory {}: {e}",
+                sessions.display()
+            ))
+        }
+    };
     let (dir, exists) = match fs::symlink_metadata(to) {
         Ok(m) if m.file_type().is_symlink() => {
             return Err(format!(
@@ -108,11 +113,11 @@ pub fn resolve_dest(to: &Path, sessions: &Path) -> Result<Dest, String> {
         }
         Err(e) => return Err(format!("{}: {e}", to.display())),
     };
-    if inside(&dir, &sessions) {
+    if let Some(s) = sessions.as_deref().filter(|s| inside(&dir, s)) {
         return Err(format!(
             "the destination {} is the sessions directory or inside it; choose a directory outside {}",
             dir.display(),
-            sessions.display()
+            s.display()
         ));
     }
     Ok(Dest { dir, exists })

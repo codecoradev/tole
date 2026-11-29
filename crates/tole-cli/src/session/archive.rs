@@ -92,6 +92,8 @@ pub struct Report {
     pub from: PathBuf,
     pub to: PathBuf,
     pub to_exists: bool,
+    /// The sessions directory does not exist: an empty store.
+    pub missing: bool,
 }
 
 enum Why {
@@ -122,7 +124,25 @@ pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
     } else {
         safe_parent(&dest.dir)?;
     }
-    let from = o.sessions_dir.canonicalize().map_err(|e| e.to_string())?;
+    let from = match o.sessions_dir.canonicalize() {
+        Ok(f) => f,
+        // No store yet is an empty store (the destination was checked above).
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let (to, to_exists, days) = (dest.dir, dest.exists, o.older_than_days);
+            let from = o.sessions_dir.to_path_buf();
+            return Ok(Report {
+                rows: vec![],
+                newer: 0,
+                executed: o.execute,
+                days,
+                from,
+                to,
+                to_exists,
+                missing: true,
+            });
+        }
+        Err(e) => return Err(e.to_string()),
+    };
     let cutoff = o
         .now
         .checked_sub(Duration::from_secs(o.older_than_days.saturating_mul(86400)));
@@ -185,6 +205,7 @@ pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
         from,
         to: dest.dir,
         to_exists: dest.exists,
+        missing: false,
     })
 }
 
@@ -211,14 +232,20 @@ fn judge(path: &Path, id: &str, dest: &Path) -> Result<(), Why> {
     // A leftover temp name that is a hard link of the published file is finishable.
     if taken(tmp_name(id)) && !same_inode(&dest.join(tmp_name(id)), &dst) {
         return Err(Why::Fail(format!(
-            "{} exists in the destination: a partial copy of an interrupted run; check it, delete it by hand, run again",
-            tmp_name(id)
+            "{} exists in the destination: a partial copy of an interrupted run; compare it with the source (cmp '{}' '{}'), delete it by hand if it is not wanted, run again",
+            tmp_name(id),
+            path.display(),
+            dest.join(tmp_name(id)).display()
         )));
     }
     if taken(format!("{id}.jsonl")) {
         return Err(match same_file(path, &dst) {
             Ok(true) => Why::Finish,
-            Ok(false) => Why::Fail(format!("{id}.jsonl already exists in the destination and differs from the source; it is not overwritten")),
+            Ok(false) => Why::Fail(format!(
+                "{id}.jsonl already exists in the destination and differs from the source; it is not overwritten (compare: cmp '{}' '{}'; then remove what you do not want)",
+                path.display(),
+                dst.display()
+            )),
             Err(e) => fail(format!("{id}.jsonl already exists in the destination: {e}")),
         });
     }
@@ -339,7 +366,7 @@ fn locked_move(
         return Err(not_copy());
     }
     // The last look: the bytes behind the fsynced handle are still the source's.
-    if finish && !same_handles(&mut src, &mut df, snap.len).map_err(fail)? {
+    if !same_handles(&mut src, &mut df, snap.len).map_err(fail)? {
         return Err(not_copy());
     }
     step(Step::RemoveSource)?;
@@ -373,6 +400,10 @@ impl Report {
     }
 
     pub fn render(&self) -> String {
+        if self.missing {
+            let from = self.from.display();
+            return format!("no sessions in {from} (the directory does not exist)\n");
+        }
         let mut o = String::new();
         if self.executed {
             o.push_str("tole sessions archive: moving\n");

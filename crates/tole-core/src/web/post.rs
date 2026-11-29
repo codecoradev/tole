@@ -360,5 +360,5 @@ pub fn vetted_post(params: &PostParams<'_>) -> Result<PostResponse, PostError> {
 }
 
 #[cfg(test)]
-#[path = "post_tests.rs"]
+#[path = "../../tests/unit/post_tests.rs"]
 mod tests;

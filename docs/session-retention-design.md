@@ -606,6 +606,10 @@ different file, a copy that did not verify); a session skipped by design (not
 settled, locked by a live writer, does not replay, a link, more than one hard
 link) is reported and is not a failure.
 
+**Empty store.** A sessions directory that does not exist is an empty store: the
+command says "no sessions" and exits 0, as `tole sessions` does; a destination that
+cannot be used is still reported first.
+
 **Which files.** Only `<valid id>.jsonl` regular files of the sessions directory.
 A symbolic link with such a name, and a file with more than one hard link
 (tole never makes one; a hard-linked backup name could be open by a writer through
@@ -659,7 +663,8 @@ before each step with no clean-up, as a crash would
 (`tests/sessions_archive/crash.rs`). A re-run never replaces a file. A leftover
 temp name, which only a crash leaves (a failed move removes its own), is reported
 with the instruction to check it and delete it by hand. A taken final name that
-differs from the source is reported. A final name that is byte for byte the source
+differs from the source is reported, with the `cmp` command to compare it and the
+same for a leftover partial temp: the owner decides what to remove. A final name that is byte for byte the source
 (a crash between the link and the unlink, or a copy the owner made with `cp`)
 finishes the move: the source, still settled and unchanged under the lock, is
 removed and the row says "finished a previous move"; the dry run says "would
@@ -694,7 +699,11 @@ sidecar for every old candidate it locks, also one it then skips as not settled
 **What it does not prove.** The read-back is served by the page cache after the
 fsync, so it proves the bytes written, not the medium. A writer that ignores the
 lock can still append between the last check and the unlink; the checks make that
-a refusal in all but a few microseconds. The destination directory is resolved
+a refusal in all but a few microseconds. That window, after the last compare of the
+fsynced handle and before the unlink, needs a process of the same user that ignores
+both the lock and the owner-only mode of the archive directory (or an owner-level
+actor); it is accepted. Both paths, the normal one and a finish, end with the same
+byte compare through the handle. The destination directory is resolved
 once (canonical, not a link, not inside the sessions directory, also by file
 identity so a bind mount of it is refused) and a same-user process that swaps it
 afterwards is outside the model, as for every owner command.
