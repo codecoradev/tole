@@ -183,7 +183,12 @@ A turn that hits the per-turn step cap does not end the mission: it gets a
 "produce the deliverable now" nudge and the mission goes on; only the third such
 turn in a row ends it as `exhausted_turn_cap`. A turn that ends in a final
 answer resets that count (`cap_trips = 0` in `mission.rs`); the count also
-starts again on `--resume`.
+starts again on `--resume`. The count is a constant (`TURN_CAP_TRIPS` = 3), not a
+setting. A mission budget is checked between turns, not inside one, so a turn
+that starts under `--max-steps` runs to its own end. The overshoot is bounded by
+one turn: at most 32 model steps, plus the polls of a model waiting on a job (a
+turn allows 120 of them, which count as steps in the mission's total). The
+mission then ends as `exhausted_steps` at the next check.
 Every status reached inside the loop (`error` included) writes a summary to the
 session; a failure before the loop (provider config, creating or opening the
 session) returns an error and writes none. A stopped or exhausted mission can
