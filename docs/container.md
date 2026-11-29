@@ -347,13 +347,22 @@ removes an empty file in `/data/sessions` and in the tole data directory under `
 write probe and not a space alarm: watch free space from the host (`df -h`, the
 orchestrator's volume metric). To see what is using it:
 `du -sh /data/sessions /data/codecora/tole/images` and `ls -lS /data/sessions | head`
-inside the container. Retention is decided in part and built in part: a whole
-settled session file will be movable by an owner command once one is built, and no
-tole command deletes one; the archive command is not built. Once the size report
-of #1020 is built (it merges separately), `tole sessions` and `tole doctor` print
-the number of session files, their bytes, the largest and the oldest. See
+inside the container. Retention is decided and built in small steps (#1020):
+`tole sessions` and `tole doctor` print the number of session files, their bytes,
+the largest and the oldest, and `tole sessions archive --to DIR --older-than DAYS`
+moves whole, settled session files that were last written more than DAYS days ago
+to a directory you name (a dry run that lists what it would move; `--execute` does
+the move). Run it by hand from a terminal in the container (`docker exec -it`), with
+`--sessions-dir /data/sessions` when the process was started with it and a `--to`
+on the volume you want the bytes to go to (a directory on the same `tole-data`
+volume frees no space; mount a second volume for it). It copies, verifies the copy
+byte for byte, fsyncs, and only then removes the original, so an interruption
+leaves the whole file in one place or both; it never deletes a session, never runs
+by itself and is refused for an agent session. An archived session is no longer
+found by `tole resume`; read or continue it with `--sessions-dir DIR`. Images
+(`/data/codecora/tole/images`) are not moved: they stay an operator cleanup. See
 [session-retention-design.md](session-retention-design.md), section 10 (sizing the
-volume) and section 12 (the decisions, #1020).
+volume), section 12 (the decisions) and section 13 (the command as built).
 
 ## TLS and the live event stream
 

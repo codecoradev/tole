@@ -102,6 +102,52 @@ impl tole_cli::compaction_host::WindowSource for NoWindow {
     }
 }
 
+/// `tole sessions [--all [--grep T] | --tree | archive ...]`.
+pub(crate) fn dispatch(dir: &Path, cmd: crate::Command) -> Result<()> {
+    let crate::Command::Sessions {
+        action,
+        all,
+        grep,
+        tree,
+    } = cmd
+    else {
+        anyhow::bail!("not a sessions command")
+    };
+    match (action, all, tree) {
+        (Some(a), ..) => archive_command(a, dir),
+        (None, _, true) => sessions_tree_command(dir),
+        (None, false, false) => sessions_command(dir),
+        (None, true, false) => all_sessions_command(grep.as_deref()),
+    }
+}
+
+/// `tole sessions archive` (#1020): an owner command, refused under a session
+/// even as a dry run.
+fn archive_command(action: crate::cli_actions::SessionsAction, sessions_dir: &Path) -> Result<()> {
+    let crate::cli_actions::SessionsAction::Archive {
+        to,
+        older_than,
+        execute,
+    } = action;
+    tole_cli::owner_only::refuse_under_session("tole sessions archive")
+        .map_err(anyhow::Error::msg)?;
+    let o = tole_cli::session::archive::Opts {
+        sessions_dir,
+        to: &to,
+        older_than_days: older_than,
+        execute,
+        now: std::time::SystemTime::now(),
+    };
+    let r = tole_cli::session::archive::run(&o, &mut |_| Ok(())).map_err(anyhow::Error::msg)?;
+    print!("{}", r.render());
+    anyhow::ensure!(
+        r.failed() == 0,
+        "{} session(s) not moved: see FAILED above",
+        r.failed()
+    );
+    Ok(())
+}
+
 /// B3: list every session in the dir, newest first, one line each.
 pub(crate) fn sessions_command(sessions_dir: &Path) -> Result<()> {
     if !sessions_dir.exists() {

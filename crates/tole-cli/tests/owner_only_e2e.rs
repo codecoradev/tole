@@ -121,6 +121,17 @@ fn owner_commands() -> Vec<Vec<&'static str>> {
             "1000",
         ],
         vec!["discuss", "resume", "d-1"],
+        // #1020: moving session files is an owner decision, the dry run included.
+        vec!["sessions", "archive", "--to", "x", "--older-than", "1"],
+        vec![
+            "sessions",
+            "archive",
+            "--to",
+            "x",
+            "--older-than",
+            "1",
+            "--execute",
+        ],
     ];
     #[cfg(feature = "mcp")]
     {
@@ -274,6 +285,56 @@ fn run_command_cannot_reach_the_owner_only_records() {
     assert_ne!(out["status"], 0, "{out}");
     assert!(out["stderr"].as_str().unwrap().contains("#684"), "{out}");
     assert_eq!(data_files(&home), Vec::<String>::new(), "nothing written");
+}
+
+/// #1020: a session cannot move session files through `run_command`: the tole
+/// binary is refused by name, and a renamed copy carries the marker the command
+/// refuses on. The old session is still there and no archive was made.
+#[cfg(unix)]
+#[test]
+fn run_command_cannot_archive_sessions() {
+    use tole_core::storage::JsonlStorage;
+    let home = tmpdir();
+    let work = tmpdir();
+    let (sessions, archive) = (work.join("sessions"), work.join("archive"));
+    std::fs::create_dir_all(&sessions).unwrap();
+    drop(JsonlStorage::create(&sessions, "s-old", None).unwrap());
+    let file = sessions.join("s-old.jsonl");
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(90 * 86400);
+    std::fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(long_ago)
+        .unwrap();
+    let before = std::fs::read(&file).unwrap();
+    let copy = work.join("helper");
+    common::copy_executable(real(), &copy);
+    let t = RunCommandTool::new(work.to_path_buf());
+    let envs = format!("CODECORA_HOME={}", home.display());
+    let args = format!(
+        "-s {} sessions archive --to {} --older-than 30 --execute",
+        sessions.display(),
+        archive.display()
+    );
+
+    for line in [format!("tole {args}"), format!("env {envs} tole {args}")] {
+        let err = t.execute(json!({ "command": line })).unwrap_err();
+        assert!(err.contains("#684"), "{line}: {err}");
+    }
+    let line = format!(
+        "env {envs} TOLE_NO_UPDATE_CHECK=1 {} {args}",
+        copy.display()
+    );
+    let out = t.execute(json!({ "command": line })).unwrap();
+    assert_ne!(out["status"], 0, "{out}");
+    assert!(out["stderr"].as_str().unwrap().contains("#684"), "{out}");
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "the session is where it was"
+    );
+    assert!(!archive.exists(), "no archive was made");
 }
 
 /// #878: `skills fetch` has no --hash bypass: without a terminal (a script,

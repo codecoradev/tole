@@ -254,7 +254,14 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   Host interaction goes through traits (`Storage`, `Provider`, `Tool`,
   `Approver`).
 - Session storage is append-only JSONL. Never mutate or delete entries;
-  corrections are new entries.
+  corrections are new entries. A *settled* session file (state `Idle` or
+  `Final`, writer lock free, replays without error) may be moved, whole and
+  byte for byte, by the owner command `tole sessions archive` (#1020,
+  `docs/session-retention-design.md` section 12): it holds the file's writer
+  lock, copies and verifies, and removes the source only after the verified
+  copy is durable. Entries are never edited, dropped or rewritten, a file is
+  never compressed in place, and tole has no command that deletes a session
+  file; that command is not a `Tool` and a model cannot run it.
 - Every non-ReadOnly tool goes through an `Approver`. No bypass path.
   `Destructive` is structurally unregistrable without an interactive
   approver and never allowlistable — do not weaken the three enforcement

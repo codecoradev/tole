@@ -62,8 +62,8 @@ use registry::{build_approver, build_registry};
 use report::report_outcome;
 use run::{resume_command, run_command};
 use sessions::{
-    all_sessions_command, branch_command, import_claude_command, latest_session_id, new_session_id,
-    session_path, sessions_command, sessions_tree_command, status_command, valid_session_id,
+    branch_command, import_claude_command, latest_session_id, new_session_id, session_path,
+    status_command, valid_session_id,
 };
 #[cfg(feature = "tui")]
 use tui::tui_command;
@@ -452,7 +452,10 @@ enum Command {
         token: Option<String>,
     },
     /// List sessions in the sessions dir, newest first.
+    #[command(args_conflicts_with_subcommands = true)]
     Sessions {
+        #[command(subcommand)]
+        action: Option<cli_actions::SessionsAction>,
         /// List sessions from every project (the global session index,
         /// #439) instead of this directory's sessions dir.
         #[arg(long)]
@@ -1965,11 +1968,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 shutdown_grace,
             })
         }
-        Command::Sessions { tree: true, .. } => sessions_tree_command(&sessions_dir),
-        Command::Sessions { all: false, .. } => sessions_command(&sessions_dir),
-        Command::Sessions {
-            all: true, grep, ..
-        } => all_sessions_command(grep.as_deref()),
+        c @ Command::Sessions { .. } => sessions::dispatch(&sessions_dir, c),
         Command::Branch { id, at } => branch_command(&sessions_dir, &id, at.as_deref()),
         Command::ImportClaude { path } => import_claude_command(&sessions_dir, &path),
         Command::Doctor {

@@ -1438,6 +1438,38 @@ backslash-newline and `$'\x74ole'` are generator axes since the review of
 exact entries: the `eval`, pipe, variable, `xargs`, `find -exec` and `rg --pre`
 routes above.
 
+### Session archive (#1020)
+
+`tole sessions archive --to DIR --older-than DAYS [--execute]` is the one command
+that takes a session file out of the sessions directory. What an agent could do
+with it, and what it does not change:
+
+- **Owner command, not a tool.** It refuses under an agent session (#684, the
+  dry run too), is not registered as a `Tool` and is not on any face but the CLI
+  (`docs/faces.md`). `run_command` refuses the tole binary by name; a renamed copy
+  carries the marker and refuses (`tests/owner_only_e2e.rs`). The residual is the
+  one of #684 and of the command blocklist: a session that can run `mv` or `rm` on
+  the sessions directory could already move or delete a log without this command
+  (the sandbox bind of #866 is the only barrier, and only when it is on).
+- **No deletion, no edit.** A moved file is the same bytes (compared one by one
+  before the source is removed), with the mode and the mtime of the source; no
+  entry is edited, dropped or rewritten, and a torn tail is not repaired. tole
+  still has no command that deletes a session file.
+- **A second copy during the move.** The temp copy is `0600` and in the archive
+  directory the owner named; the final file keeps the source's mode. The archive
+  holds exactly the bytes of the live file, secrets that predate #596 included:
+  an archive is **not** erasure (a request to erase is the owner's `rm`, after an
+  export if wanted, with the images and the index line) and needs the care of a
+  live log. The directory is created `0700` when missing; an existing one keeps
+  the mode the owner gave it.
+- **Where it can write.** Only into the directory named by `--to`: not a symbolic
+  link, not the sessions directory or anything inside it (by name and by file
+  identity), never replacing a file. It writes nothing else: no index line, no
+  config, no sidecar removal.
+- **Locks and states.** It takes the writer lock of each file without waiting and
+  skips a locked session, so it does not race a live `serve`, `chat` or `resume`;
+  it moves only `Idle` or `Final` sessions that replay.
+
 ### Delegation approvals (#714)
 
 A delegated child has no terminal, so a Write its allow list does not cover

@@ -5,19 +5,16 @@
 //! queries run in RAM. Writes append one physical line per commit (an array
 //! line groups one atomic transaction); a torn final line is discarded whole.
 //!
-//! **Redacted at the seam (#596):** every entry payload, and the pinned
-//! system prompt, is redacted with the process [`SecretSet`] before its line
-//! is written, and the committed in-memory entry is that same redacted
-//! form. The provider is fed from these entries, so the log stores exactly
-//! what the provider saw and a replay reproduces it. An entry that hid a
-//! secret carries `"redacted": ["NAME", ...]` on the wire: the names of known
-//! secrets, and `shape:<kind>` for each secret shape the detector masked.
+//! **Redacted at the seam (#596):** every entry payload, and the pinned system prompt, is redacted with
+//! the process [`SecretSet`] before its line is written, and the committed in-memory entry is that same
+//! redacted form. The provider is fed from these entries, so the log stores exactly what the provider
+//! saw and a replay reproduces it. An entry that hid a secret carries `"redacted": ["NAME", ...]` on
+//! the wire: the names of known secrets, and `shape:<kind>` for each secret shape the detector masked.
 //! Older logs, written raw, load unchanged; nothing is rewritten.
 //!
-//! See `docs/architecture.md` §4 for the format rationale and the full line
-//! grammar. Format versions are bumped only on breaking changes; opening a
-//! file written by a **newer** format version is a hard error (refuse to
-//! guess), while older versions replay cleanly (this build understands them).
+//! See `docs/architecture.md` §4 for the format rationale and the full line grammar. Format versions
+//! are bumped only on breaking changes; opening a file written by a **newer** format version is a hard
+//! error (refuse to guess), while older versions replay cleanly (this build understands them).
 //!
 //! # Wire format
 //!
@@ -43,6 +40,8 @@ use crate::safe_dir::{Mode, SafeDir};
 use crate::secrets::SecretSet;
 use crate::state::{MachineState, Pc, StateTransition};
 use crate::STORAGE_VERSION;
+
+pub mod archive_fs;
 
 /// Errors returned by any [`Storage`] implementation.
 #[derive(Debug, thiserror::Error)]

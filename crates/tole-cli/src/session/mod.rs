@@ -4,6 +4,7 @@
 //! reports, and the interactive `tui` host with its `export` (both behind the
 //! `tui` feature), and the read-only `size` report of a sessions directory.
 
+pub mod archive;
 pub mod assemble;
 pub mod compaction;
 #[cfg(feature = "tui")]

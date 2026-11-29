@@ -1,12 +1,12 @@
 # Session store retention — design note
 
-Status: **decided for the first pieces** (issue #1020; the owner delegated the
-choice: "choose the best option and record it"). Section 12 (new) records the
-decisions of section 8 and what is built and what is not: a size report is step
-2 and is built in a separate change under #1020; the archive command of step 3
-is **not built** and stays open in #1020. Sections 1 to 11 are the analysis the decisions rest on and were written
-before them, so their wording of "proposal" and "for the owner" is the state at
-that time; section 12 wins where they differ. The note says what the code does
+Status: **decided and built for the first pieces** (issue #1020; the owner delegated
+the choice: "choose the best option and record it"). Section 12 records the
+decisions of section 8 and what is built: the size report (step 2, #1339) and
+the archive command (step 3, `tole sessions archive`, section 13). Sections 1 to
+11 are the analysis the decisions rest on and were written before them, so
+their wording of "proposal" and "for the owner" is the state at that time;
+sections 12 and 13 win where they differ. The note says what the code does
 today (with file references), what retention can mean under the append-only
 rule, what each reading costs, and what a reader or a resume sees afterwards.
 Anything not checked in the code is marked **(not verified)**; section 9 lists
@@ -577,13 +577,107 @@ on one face: the report exists on the CLI only (`tole serve` lists sessions
 through `GET /sessions/index` and has no size report), by policy (an owner
 report on the host). The archive command gets its row in the same way.
 
-**What is not built.** The archive command (step 3). It waits for the data of
-step 2 to show a problem, as section 11 says. When it is built it follows
-decisions 1 to 8 above and adds the `AGENTS.md` §6 sentence of decision 1; its
-face parity row (a CLI-only owner command, by policy) is part of that change.
-#1020 stays open for it.
+**What is built since.** The archive command (step 3): section 13. Its face
+parity row (a CLI-only owner command, by policy) and the `AGENTS.md` §6 sentence
+of decision 1 are part of that change. #1020 stays open only for what section 13
+lists as not built.
 
 **What still needs the owner.** Nothing for steps 1 and 2. For step 3: whether
 a first piece without an index pointer is acceptable in practice (decision 4
 accepts it) is worth confirming after step 2 has produced real numbers, since
 the answer depends on how often an archived session is wanted back.
+
+## 13. The archive command as built (step 3)
+
+`tole sessions archive --to DIR --older-than DAYS [--execute]` follows decisions
+1 to 8 of section 12. This section says what the code does, where it differs from
+the sketch of section 11, and what it leaves out.
+
+**Shape.** A subcommand of `tole sessions` (`tole sessions`, `--all`, `--tree`
+are unchanged and cannot be combined with it). `--to` is required, there is no
+default; `--older-than` is at least 1 (0 would take a session closed a minute
+ago). A dry run unless `--execute`. It is an owner command: it refuses under an
+agent session (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) even as a dry
+run, `run_command` and `job_start` refuse the tole binary by name, and it is not
+registered as a `Tool` (tested in `tests/owner_only_e2e.rs`). Exit status is 1
+when a session failed to move (an I/O error, a name taken in the archive, a
+copy that did not verify); a session skipped by design (not settled, locked,
+does not replay, a link) is reported and is not a failure.
+
+**Which files.** Only `<valid id>.jsonl` regular files of the sessions directory.
+A symbolic link with such a name is reported and skipped. `.lock` sidecars,
+temp files and anything else are not looked at. A file is a candidate when its
+last write time is strictly older than the cutoff; a future or unreadable time
+never selects it. It moves when it replays without error (`open_read_only`: no
+lock, and no repair of a torn tail), its state is `Idle` or `Final`, and neither
+`<id>.jsonl` nor the temp name exists in the archive. The dry run applies the same
+checks except the lock: probing a lock would write the pid into the sidecar (or
+create it) and could make a live `resume` fail for a moment, so the dry run does
+not, and says so.
+
+**One move, in this order, under the writer lock.**
+
+1. Take the writer lock (`<id>.jsonl.lock`, the one `JsonlStorage::open` takes)
+   without waiting; locked means skipped, with the holder's pid. It does not use
+   `JsonlStorage::open`, which truncates a torn tail: a file to be moved is not
+   repaired.
+2. Open the file once and record what the lock lets us see (length, mtime,
+   device and inode); re-check the age, the replay, the state and the names.
+3. Create `.<id>.jsonl.archive-tmp` in the archive (`create_new`, `0600`), copy
+   exactly that many bytes, set the mode and the mtime of the source on it, fsync.
+4. Read the copy back and compare length and every byte with the source (no hash:
+   a byte compare is stronger and needs no dependency); the source must still be
+   what step 2 recorded.
+5. Give the copy its name with a hard link, which fails when the name is taken
+   (never a replace); where the file system has no hard links, an absent check and
+   a rename. Remove the temp name.
+6. fsync the archive directory. Only now is the copy durable.
+7. Check once more that the source is what step 2 recorded, remove it, fsync the
+   sessions directory.
+
+**Why a crash leaves a whole file.** The source is removed last, after the copy
+was verified and its directory entry fsynced. Before step 5 the final name does
+not exist, only a temp name, and the source is untouched. Between 5 and 7 both
+are whole. After 7 the copy is whole. No step removes the source before the
+copy is durable, and the final name appears only by an atomic link or rename of
+a verified, fsynced file, so there is no moment with neither, and none with a
+partial file under the final name. Tested by a step hook that aborts a move
+before each step with no clean-up, as a crash would
+(`tests/sessions_archive/crash.rs`). A re-run never replaces a file: a taken name
+is reported (compare with `cmp`, then remove the source or the copy by hand), and
+a leftover temp name, which only a crash leaves (a failed move removes its own),
+is reported with the instruction to check it and delete it by hand.
+
+**Differences from section 11.** The `.lock` sidecar is not removed with the
+file. Unlinking a file that others may hold open and flock is the classic
+race (a writer on the old inode and one on a new inode would both hold "the"
+lock); an orphan sidecar is a few bytes, no reader lists it, and a restored
+session reuses it. The mtime is kept on the copy, as section 4 asked.
+
+**What it does not prove.** The read-back is served by the page cache after the
+fsync, so it proves the bytes written, not the medium. A writer that ignores the
+lock can still append between the last check and the unlink; the checks make that
+a refusal in all but a few microseconds. The destination directory is resolved
+once (canonical, not a link, not inside the sessions directory, also by file
+identity so a bind mount of it is refused) and a same-user process that swaps it
+afterwards is outside the model, as for every owner command.
+
+**Forks.** Each file alone (decision 8). A fork is self-contained, so archiving
+a parent breaks nothing: `tole sessions --tree` lists the fork as a root, and the
+fork resumes on its own. Archiving a fork keeps the parent. Tested.
+
+**Reading or resuming an archived session.** `tole resume <id>` for an id that
+was moved answers `no session with id or name ... (nor in the session index)`:
+no index pointer was written (decision 4), and `sessions --all` skips an indexed
+file that is gone. The archive is a sessions directory (the same `<id>.jsonl`
+files, byte for byte): `tole --sessions-dir DIR sessions` and `status <id>` work on
+it (run, `tests/sessions_archive/e2e.rs`), and `resume <id>` finds the file by the
+same lookup and appends in place there (read from the code, **not run**: a resume
+needs a provider). Moving a file back
+by hand (`mv`) also works and keeps its mtime on the same file system.
+
+**Not built.** An index pointer and a "restore with ..." answer from `resume`
+(decision 4), compression, images, a selection by size or by id, a
+warning threshold, a command that lists or restores archived sessions. A request
+to erase is not served by an archive: the bytes are the same, so the same care
+applies (section 5).
