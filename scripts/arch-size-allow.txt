@@ -23,8 +23,8 @@
 #   - an entry within its cap fails (remove it).
 # Never add an entry: split the file or the crate. Cap: 500 lines per file,
 # 50,000 per crate src/. Format: `file <path> <lines>` or `crate <name> <lines>`.
-crate tole-cli 84497
-crate tole-core 64210
+crate tole-cli 84445
+crate tole-core 63997
 file crates/tole-cli/src/approvals.rs 1304
 file crates/tole-cli/src/config/apply.rs 1522
 file crates/tole-cli/src/config/apply_tests.rs 1872
@@ -45,7 +45,7 @@ file crates/tole-cli/src/discuss/tests.rs 1056
 file crates/tole-cli/src/discuss/tool.rs 637
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
-file crates/tole-cli/src/main.rs 2194
+file crates/tole-cli/src/main.rs 2186
 file crates/tole-cli/src/mission.rs 922
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
@@ -59,7 +59,6 @@ file crates/tole-cli/src/serve_support/transport.rs 882
 file crates/tole-cli/src/session/assemble.rs 953
 file crates/tole-cli/src/session/export.rs 546
 file crates/tole-cli/src/session/host.rs 1828
-file crates/tole-cli/src/session/index.rs 503
 file crates/tole-cli/src/session/runner.rs 768
 file crates/tole-cli/src/session/tools.rs 513
 file crates/tole-cli/src/session/usage.rs 781
@@ -125,7 +124,6 @@ file crates/tole-core/src/plugin_lock.rs 1095
 file crates/tole-core/src/plugin_lock_tests.rs 933
 file crates/tole-core/src/provider/openai.rs 3053
 file crates/tole-core/src/provider/replay.rs 631
-file crates/tole-core/src/run_command.rs 652
 file crates/tole-core/src/sandbox.rs 872
 file crates/tole-core/src/sandbox/command.rs 1770
 file crates/tole-core/src/sandbox/command_tests.rs 2240
@@ -139,7 +137,7 @@ file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 564
 file crates/tole-core/src/systemone.rs 681
-file crates/tole-core/src/tools/read_file.rs 789
+file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1251
 file crates/tole-core/src/web.rs 2348
 file crates/tole-core/tests/action_summary.rs 684
