@@ -214,6 +214,7 @@ tole resume <id> "next instruction"         # continue a settled session
 tole sessions                               # list durable sessions (+ serve profile when set), then the size of the store
 tole sessions --all [--grep <text>]         # every project's sessions + where they live
 tole sessions --tree                        # sessions with their forks nested
+tole sessions archive --to DIR --older-than DAYS [--execute]   # move old, settled session files, unchanged, out of the store (a dry run unless --execute; owner only)
 tole branch <id> [--at <entry>]             # fork a session at a settled entry, then resume the fork
 tole import-claude <transcript.jsonl>       # import a Claude Code session as cc-<id>, then resume it
 tole cron create "@daily" --script "backup.sh"  # scheduled job; `tole cron tick` (every minute from cron/systemd) runs what is due; list|pause|resume|remove|runs

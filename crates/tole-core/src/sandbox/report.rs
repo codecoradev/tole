@@ -364,5 +364,5 @@ pub fn log_startup_once(name: &str, launch: &Launch) {
 }
 
 #[cfg(test)]
-#[path = "report_tests.rs"]
+#[path = "../../tests/unit/report_tests.rs"]
 mod tests;

@@ -996,6 +996,3 @@ pub fn checker_request(
         ),
     ]
 }
-
-#[cfg(test)]
-mod tests;

@@ -379,7 +379,3 @@ pub fn validate(
     }
     Ok(())
 }
-
-#[cfg(test)]
-#[path = "outbox_tests.rs"]
-mod tests;

@@ -4,6 +4,25 @@
 use clap::Subcommand;
 
 #[derive(Subcommand)]
+pub(crate) enum SessionsAction {
+    /// Move old, settled session files, unchanged, to a directory you name
+    /// (#1020). Lists what it would move; moves only with --execute. Owner
+    /// command: refused under an agent session.
+    Archive {
+        /// The archive directory, outside the sessions directory. Created
+        /// owner-only if missing. No default.
+        #[arg(long, value_name = "DIR")]
+        to: std::path::PathBuf,
+        /// Only sessions last written more than this many days ago.
+        #[arg(long, value_name = "DAYS", value_parser = clap::value_parser!(u64).range(1..))]
+        older_than: u64,
+        /// Do the move (default: a dry run that changes nothing).
+        #[arg(long)]
+        execute: bool,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum DelegationAction {
     /// Approval requests of this workspace's delegated children.
     Approvals {

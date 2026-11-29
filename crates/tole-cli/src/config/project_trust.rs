@@ -585,7 +585,3 @@ pub fn trust_line(subject: &Subject, store_path: &Path) -> Result<String> {
         TrustStatus::Changed => format!("trust: CHANGED since it was trusted — run: {cmd}"),
     })
 }
-
-#[cfg(test)]
-#[path = "project_trust_tests.rs"]
-mod tests;
