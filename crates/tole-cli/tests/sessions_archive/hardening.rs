@@ -7,7 +7,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
-use tole_cli::session::archive::{move_one, run, Outcome, Step};
+use tole_cli::session::archive::{move_one, run, tmp_name, Outcome, Step};
 use tole_core::state::Pc;
 
 #[test]
@@ -225,4 +225,144 @@ fn publish_falls_back_to_a_rename_only_when_the_file_system_has_no_hard_links() 
     let (r, has_tmp, content) = attempt(None, false);
     assert_eq!(r, Ok(false));
     assert!(!has_tmp && content.as_deref() == Some(&b"copy"[..]));
+}
+
+#[test]
+fn a_finish_never_trusts_a_name_that_changed_after_the_compare() {
+    // The copy of an interrupted move is in place. At the hook (after the finish
+    // was decided) the final name is overwritten in place with same-length
+    // garbage, or replaced by another file: the source must be kept.
+    type Swap = fn(&Path, &[u8]);
+    let garbage: Swap = |p, b| fs::write(p, vec![b'X'; b.len()]).unwrap();
+    let same_bytes_new_inode: Swap = |p, b| {
+        fs::remove_file(p).unwrap();
+        fs::write(p, b).unwrap();
+    };
+    let cases = [
+        (
+            "garbage in place, before the open",
+            Step::SyncDestination,
+            garbage,
+        ),
+        (
+            "garbage in place, after the compare point",
+            Step::SyncCopy,
+            garbage,
+        ),
+        (
+            "another file, after the open",
+            Step::SyncCopy,
+            same_bytes_new_inode,
+        ),
+    ];
+    for (name, at, swap) in cases {
+        let t = TestDir::new("arch-finish-swap");
+        let (from, to) = (t.join("sessions"), t.join("archive"));
+        old(&from, "a", 60);
+        mkdest(&to);
+        fs::copy(file(&from, "a"), file(&to, "a")).unwrap();
+        let bytes = fs::read(file(&from, "a")).unwrap();
+        let mut hook = |s| {
+            if s == at {
+                swap(&file(&to, "a"), &bytes);
+            }
+            Ok(())
+        };
+        let r = run(&opts(&from, &to, true), &mut hook).unwrap();
+        assert!(
+            out(&r, "a").contains("is not the verified copy"),
+            "{name}: {r:?}"
+        );
+        assert_eq!(
+            fs::read(file(&from, "a")).unwrap(),
+            bytes,
+            "{name}: the source is kept"
+        );
+    }
+}
+
+#[test]
+fn a_finish_syncs_the_final_file_before_it_removes_the_source() {
+    let t = TestDir::new("arch-finish-sync");
+    let (from, to) = (t.join("sessions"), t.join("archive"));
+    old(&from, "a", 60);
+    mkdest(&to);
+    fs::copy(file(&from, "a"), file(&to, "a")).unwrap();
+    let mut seen = Vec::new();
+    let mut hook = |s| {
+        seen.push(s);
+        Ok(())
+    };
+    let r = run(&opts(&from, &to, true), &mut hook).unwrap();
+    assert!(out(&r, "a").contains("this run fsynced it"), "{r:?}");
+    let at = |s| seen.iter().position(|x| *x == s).unwrap();
+    assert!(at(Step::SyncCopy) < at(Step::RemoveSource), "{seen:?}");
+    assert!(at(Step::SyncDestination) < at(Step::SyncCopy), "{seen:?}");
+    assert!(
+        !seen.contains(&Step::Copy),
+        "a finish copies nothing: {seen:?}"
+    );
+    // The dry run says the same before it happens.
+    let t = TestDir::new("arch-finish-dry");
+    let (from, to) = (t.join("sessions"), t.join("archive"));
+    old(&from, "a", 60);
+    mkdest(&to);
+    fs::copy(file(&from, "a"), file(&to, "a")).unwrap();
+    let text = go(&from, &to, false).render();
+    assert!(
+        text.contains("you copied it") && text.contains("fsyncs it, then removes the source"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_leftover_temp_that_is_a_link_of_the_final_file_is_finished_any_other_is_refused() {
+    let t = TestDir::new("arch-linktmp");
+    let (from, to) = (t.join("sessions"), t.join("archive"));
+    old(&from, "linked", 60);
+    old(&from, "stale", 60);
+    mkdest(&to);
+    let tmp = |id: &str| to.join(tmp_name(id));
+    for id in ["linked", "stale"] {
+        fs::copy(file(&from, id), file(&to, id)).unwrap();
+    }
+    fs::hard_link(file(&to, "linked"), tmp("linked")).unwrap();
+    fs::write(tmp("stale"), b"half").unwrap(); // another file: a partial copy
+    let r = go(&from, &to, true);
+    assert!(
+        out(&r, "linked").contains("finished a previous move"),
+        "{r:?}"
+    );
+    assert!(!file(&from, "linked").exists() && !tmp("linked").exists());
+    assert!(out(&r, "stale").contains("partial copy"), "{r:?}");
+    assert!(file(&from, "stale").exists() && tmp("stale").exists());
+}
+
+#[test]
+fn a_new_archive_directory_needs_a_parent_others_cannot_rename_in() {
+    let t = TestDir::new("arch-parent");
+    let (from, parent) = (t.join("sessions"), t.join("parent"));
+    old(&from, "a", 60);
+    fs::create_dir(&parent).unwrap();
+    let to = parent.join("archive");
+    for (mode, ok) in [
+        (0o777, false),
+        (0o770, false),
+        (0o757, false),
+        (0o1777, true),
+        (0o755, true),
+    ] {
+        fs::set_permissions(&parent, fs::Permissions::from_mode(mode)).unwrap();
+        let r = run(&opts(&from, &to, false), &mut |_| Ok(()));
+        match (ok, r) {
+            (true, Ok(_)) => {}
+            (false, Err(e)) => assert!(e.contains("sticky bit"), "{mode:o}: {e}"),
+            (_, r) => panic!("{mode:o}: {r:?}"),
+        }
+        assert!(!to.exists());
+    }
+    // An existing destination is judged by its own mode, not its parent's.
+    fs::set_permissions(&parent, fs::Permissions::from_mode(0o777)).unwrap();
+    mkdest(&to);
+    assert_eq!(go(&from, &to, true).failed(), 0);
 }

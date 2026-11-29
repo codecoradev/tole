@@ -230,17 +230,25 @@ pub fn verify(src: &mut File, snap: &Snapshot, tmp: &Path) -> Result<(), String>
     unchanged(src)
 }
 
-/// Give `tmp` its final name without ever replacing a file: a hard link fails
-/// when the name is taken; where the file system has no hard links, an absent
-/// check and a rename. `Ok(true)` when the temp name could not be removed.
+/// Give `tmp` its final name without ever replacing a file (see [`link_with`]).
+/// `Ok(true)` when the temp name could not be removed.
 pub fn publish(tmp: &Path, dest: &Path) -> Result<bool, String> {
     publish_with(&|a, b| fs::hard_link(a, b), tmp, dest)
 }
 
-/// [`publish`] with the link call given, so a test can force the fallback. Only
-/// "no hard links here" (EPERM, ENOTSUP, ENOSYS, EXDEV) falls back to the rename;
-/// any other error (ENOSPC, EIO, EMLINK, ...) is a failure.
+/// [`publish`] with the link call given, so a test can force the fallback.
 pub fn publish_with(
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    tmp: &Path,
+    dest: &Path,
+) -> Result<bool, String> {
+    Ok(link_with(link, tmp, dest)? && fs::remove_file(tmp).is_err())
+}
+
+/// A hard link fails when the name is taken. Only "no hard links here" (EPERM,
+/// ENOTSUP, ENOSYS, EXDEV) falls back to an absent check and a rename; any other
+/// error (ENOSPC, EIO, EMLINK, ...) fails. `Ok(true)`: linked, `tmp` still exists.
+pub fn link_with(
     link: &dyn Fn(&Path, &Path) -> io::Result<()>,
     tmp: &Path,
     dest: &Path,
@@ -248,7 +256,7 @@ pub fn publish_with(
     use io::ErrorKind::{AlreadyExists, CrossesDevices, PermissionDenied, Unsupported};
     let taken = || format!("{} already exists; it is not overwritten", dest.display());
     match link(tmp, dest) {
-        Ok(()) => return Ok(fs::remove_file(tmp).is_err()),
+        Ok(()) => return Ok(true),
         Err(e) if e.kind() == AlreadyExists => return Err(taken()),
         Err(e) if !matches!(e.kind(), PermissionDenied | Unsupported | CrossesDevices) => {
             return Err(format!("cannot link the copy into place: {e}"))

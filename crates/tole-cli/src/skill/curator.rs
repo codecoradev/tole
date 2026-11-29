@@ -732,5 +732,5 @@ pub fn cli(action: CuratorAction) -> anyhow::Result<()> {
 }
 
 #[cfg(test)]
-#[path = "curator_tests.rs"]
+#[path = "../../tests/unit/curator_tests.rs"]
 mod tests;

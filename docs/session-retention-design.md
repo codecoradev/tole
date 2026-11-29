@@ -617,7 +617,9 @@ lock, and no repair of a torn tail), its state is `Idle` or `Final`, and neither
 a different `<id>.jsonl` nor the temp name exists in the archive. An existing
 archive directory must be owner-only (no group or other bit): a copy keeps the
 mode of its source, so a 0755 directory would show session content; the command
-refuses, with the `chmod 700` to run. A directory it creates itself is 0700. The dry run applies the same
+refuses, with the `chmod 700` to run. A directory it creates itself is 0700, and its parent must not be writable by
+group or others unless it has the sticky bit (like `/tmp`): otherwise another local
+user could rename the new directory away and put theirs in its place. The dry run applies the same
 checks except the lock: probing a lock would write the pid into the sidecar (or
 create it) and could make a live `resume` fail for a moment, so the dry run does
 not, and says so. **Known cost:** the replay holds the whole file in memory (about
@@ -658,12 +660,22 @@ before each step with no clean-up, as a crash would
 temp name, which only a crash leaves (a failed move removes its own), is reported
 with the instruction to check it and delete it by hand. A taken final name that
 differs from the source is reported. A final name that is byte for byte the source
-(a crash between the link and the unlink) finishes the move: the source, still
-settled and unchanged under the lock, is removed and the row says "finished a
-previous move"; the dry run says "would finish". Before the source goes, the final
+(a crash between the link and the unlink, or a copy the owner made with `cp`)
+finishes the move: the source, still settled and unchanged under the lock, is
+removed and the row says "finished a previous move"; the dry run says "would
+finish" and that the source will be removed on the strength of that copy. The
+finish works on the file it opened, not on a name: it opens the final file,
+checks it is a regular file of the source's length, fsyncs that handle (a
+directory fsync does not flush file data, and an owner's own `cp` was never
+fsynced), fsyncs the directory, checks the name still is that same file (device,
+inode, length; the mtime is not compared, network file systems round it), and
+compares the bytes through the handle as the last look before the unlink. A leftover
+temp name that is a hard link of the published file (a crash between the link and
+the temp unlink) is removed and the move finished; any other leftover temp is
+still refused. Before the source goes, the final
 name is checked again: a regular file of the same length and, when this run made
-it, the very file that was verified (a link that lies on a network or FUSE mount,
-or a name replaced since, keeps the source). The hard link is the only way the
+it, the very file that was verified (same device and inode; a link that lies on a
+network or FUSE mount, or a name replaced since, keeps the source). The hard link is the only way the
 final name is made without a check; the rename fallback is used only when the file
 system reports that it has no hard links (EPERM, ENOTSUP, ENOSYS, EXDEV), never for
 ENOSPC, EIO or EMLINK, and its absent-check followed by a rename can still lose to

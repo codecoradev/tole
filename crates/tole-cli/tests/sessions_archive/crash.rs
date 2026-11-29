@@ -49,6 +49,7 @@ fn a_crash_at_any_step_leaves_the_whole_source_or_the_whole_verified_copy() {
         (Step::Copy, (true, false, false)),
         (Step::Verify, (true, false, true)),
         (Step::Publish, (true, false, true)),
+        (Step::Linked, (true, true, true)),
         (Step::SyncDestination, (true, true, false)),
         (Step::RemoveSource, (true, true, false)),
         (Step::SyncSource, (false, true, false)),
@@ -79,20 +80,24 @@ fn a_crash_at_any_step_leaves_the_whole_source_or_the_whole_verified_copy() {
             Step::SyncSource => assert!(again.rows.is_empty()),
             Step::Copy => assert_eq!(out(&again, "a"), "Moved { warning: None }"),
             // The copy is in place and identical: the rerun finishes the move.
-            Step::SyncDestination | Step::RemoveSource => {
+            Step::Linked | Step::SyncDestination | Step::RemoveSource => {
                 assert!(
                     out(&again, "a").contains("finished a previous move"),
                     "{again:?}"
                 );
                 assert!(!file(&from, "a").exists());
                 assert_eq!(fs::read(file(&to, "a")).unwrap(), bytes);
+                assert!(
+                    !to.join(tmp_name("a")).exists(),
+                    "{step:?}: the link-temp is removed"
+                );
             }
             _ => {
                 assert_eq!(again.failed(), 1, "{step:?}: {}", again.render());
                 assert_eq!(fs::read(file(&from, "a")).unwrap(), bytes);
             }
         }
-        if temp {
+        if temp && step != Step::Linked {
             fs::remove_file(to.join(tmp_name("a"))).unwrap();
             let r = go(&from, &to, true);
             assert_eq!(out(&r, "a"), "Moved { warning: None }");

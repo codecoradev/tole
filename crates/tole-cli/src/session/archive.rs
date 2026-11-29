@@ -20,7 +20,9 @@
 //! `move_one` are public only so that `tests/sessions_archive` can inject a crash.
 #![doc(hidden)]
 
-use super::archive_check::{multi_linked, private_dir, same_file};
+use super::archive_check::{
+    ident, multi_linked, private_dir, safe_parent, same_file, same_handles, same_inode,
+};
 use super::size::human;
 use std::fs::{self, File};
 use std::io;
@@ -38,7 +40,11 @@ pub enum Step {
     Copy,
     Verify,
     Publish,
+    /// The copy is linked into place; its temp name still exists.
+    Linked,
     SyncDestination,
+    /// The final file was compared and is about to be fsynced.
+    SyncCopy,
     RemoveSource,
     SyncSource,
 }
@@ -113,6 +119,8 @@ pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
     let dest = fs_::resolve_dest(o.to, o.sessions_dir)?;
     if dest.exists {
         private_dir(&dest.dir)?;
+    } else {
+        safe_parent(&dest.dir)?;
     }
     let from = o.sessions_dir.canonicalize().map_err(|e| e.to_string())?;
     let cutoff = o
@@ -199,13 +207,14 @@ fn judge(path: &Path, id: &str, dest: &Path) -> Result<(), Why> {
         return Err(Why::Skip(format!("not settled (state {pc:?})")));
     }
     let taken = |n: String| fs::symlink_metadata(dest.join(n)).is_ok();
-    if taken(tmp_name(id)) {
+    let dst = dest.join(format!("{id}.jsonl"));
+    // A leftover temp name that is a hard link of the published file is finishable.
+    if taken(tmp_name(id)) && !same_inode(&dest.join(tmp_name(id)), &dst) {
         return Err(Why::Fail(format!(
             "{} exists in the destination: a partial copy of an interrupted run; check it, delete it by hand, run again",
             tmp_name(id)
         )));
     }
-    let dst = dest.join(format!("{id}.jsonl"));
     if taken(format!("{id}.jsonl")) {
         return Err(match same_file(path, &dst) {
             Ok(true) => Why::Finish,
@@ -273,13 +282,14 @@ fn locked_move(
             }
             return Err(fail(format!("copying: {e}")));
         }
-        let staged = (|| -> Result<(bool, Snapshot), Why> {
+        let staged = (|| -> Result<(bool, _), Why> {
             step(Step::Verify)?;
             fs_::verify(&mut src, &snap, &tmp).map_err(fail)?;
-            let verified =
-                Snapshot::of(&fs::symlink_metadata(&tmp).map_err(fail)?).map_err(fail)?;
+            let verified = ident(&fs::symlink_metadata(&tmp).map_err(fail)?);
             step(Step::Publish)?;
-            Ok((fs_::publish(&tmp, &dst).map_err(fail)?, verified))
+            let linked = fs_::link_with(&|a, b| fs::hard_link(a, b), &tmp, &dst).map_err(fail)?;
+            step(Step::Linked)?;
+            Ok((linked && fs::remove_file(&tmp).is_err(), verified))
         })();
         match staged {
             Ok((l, c)) => (leftover, copy) = (l, Some(c)),
@@ -298,6 +308,24 @@ fn locked_move(
         ))
     };
     step(Step::SyncDestination)?;
+    // The file that is compared, synced and checked is the one opened here, not a name.
+    let mut df = File::open(&dst).map_err(|e| kept(e.to_string()))?;
+    let dm = df.metadata().map_err(|e| kept(e.to_string()))?;
+    let not_copy = || {
+        fail(format!(
+            "the final name {} is not the verified copy; the source is kept",
+            dst.display()
+        ))
+    };
+    if !dm.is_file() || dm.len() != snap.len || copy.is_some_and(|c| c != ident(&dm)) {
+        return Err(not_copy());
+    }
+    step(Step::SyncCopy)?;
+    df.sync_all()
+        .map_err(|e| kept(format!("cannot fsync the copy: {e}")))?;
+    if finish {
+        let _ = fs::remove_file(&tmp); // judge saw it is a link of the final file
+    }
     fs_::sync_dir(dest).map_err(|e| kept(format!("cannot fsync the destination: {e}")))?;
     let now = fs::symlink_metadata(path)
         .map_err(|e| kept(e.to_string()))
@@ -305,17 +333,14 @@ fn locked_move(
     if now != snap {
         return Err(kept("the source changed after the copy".into()));
     }
-    // The final name must be the verified file itself (a file system whose link
-    // lies, or a name replaced since): same length and, where we made it, the same file.
+    // Just before the unlink, the name still is that very file.
     let put = fs::symlink_metadata(&dst).map_err(|e| kept(e.to_string()))?;
-    let is_copy = put.is_file()
-        && Snapshot::of(&put)
-            .is_ok_and(|p| p.len == snap.len && copy.as_ref().is_none_or(|c| *c == p));
-    if !is_copy {
-        return Err(fail(format!(
-            "the final name {} is not the verified copy; the source is kept",
-            dst.display()
-        )));
+    if !put.is_file() || ident(&put) != ident(&dm) {
+        return Err(not_copy());
+    }
+    // The last look: the bytes behind the fsynced handle are still the source's.
+    if finish && !same_handles(&mut src, &mut df, snap.len).map_err(fail)? {
+        return Err(not_copy());
     }
     step(Step::RemoveSource)?;
     fs::remove_file(path).map_err(|e| kept(format!("cannot remove the source: {e}")))?;
@@ -324,7 +349,7 @@ fn locked_move(
     let mut warn = Vec::new();
     if finish {
         warn.push(
-            "finished a previous move: the identical copy was already in the archive".to_string(),
+            "finished a previous move: the identical copy was already in the archive; this run fsynced it before removing the source".to_string(),
         );
     }
     if leftover {
@@ -382,7 +407,7 @@ impl Report {
                 Outcome::WouldFinish => (
                     "would finish",
                     format!(
-                        "an identical copy is already at {}/{}.jsonl; the source would be removed",
+                        "an identical copy is already at {}/{}.jsonl (a previous move was cut off, or you copied it); --execute fsyncs it, then removes the source",
                         self.to.display(),
                         r.id
                     ),

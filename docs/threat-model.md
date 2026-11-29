@@ -1462,7 +1462,8 @@ with it, and what it does not change:
   export if wanted, with the images and the index line) and needs the care of a
   live log. The directory is created `0700` when missing; an existing one that is
   open to group or others is refused (with the `chmod 700` to run), because a copy
-  keeps the mode of its source.
+  keeps the mode of its source; a new one is refused under a parent that others can
+  write without the sticky bit (they could swap the directory).
 - **Where it can write.** Only into the directory named by `--to`: not a symbolic
   link, not the sessions directory or anything inside it (by name and by file
   identity), never replacing a file. It writes nothing else: no index line, no
