@@ -108,3 +108,15 @@ pub(crate) fn tui_command(
     println!("session {id} closed (resume: tole resume {id} \"…\")");
     Ok(())
 }
+
+/// Bare `tole` (no arguments at all) on an interactive terminal opens the
+/// TUI (#459/#460) through the hidden `tui` subcommand, so it shares the
+/// config gate and settings resolution with every other command. Anything
+/// else, including a non-TTY, falls through to clap unchanged.
+pub(crate) fn bare_tui_args() -> Option<Vec<std::ffi::OsString>> {
+    use std::io::IsTerminal;
+    (std::env::args_os().count() == 1
+        && std::io::stdout().is_terminal()
+        && std::io::stdin().is_terminal())
+    .then(|| vec!["tole".into(), "tui".into()])
+}

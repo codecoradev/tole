@@ -5,8 +5,8 @@ Started in the background, from CI or by a script, nobody is there to press
 `y`, and two things decide whether it finishes: **which tools you pre-approve**
 and **what `--verify` checks**. The first real coding mission (#1223: one function, an
 index migration and tests, on 0.12.0, in the background) hit the `todo_write`
-and `job_*` stalls, the goal required on `--resume`, two budget ceilings and a
-verify gate that failed twice before it passed. The rest of this page is read
+and `job_*` stalls, the goal required on `--resume` (no longer: it is read back
+from the session), two budget ceilings and a verify gate that failed twice before it passed. The rest of this page is read
 from the code of the tree at `develop` of 2026-11-26 (references are to it), not
 observed in that run. What #1223 saw: the `todo_write` stall, the `job_*` stall,
 the goal required on `--resume`, two ceilings and the gate failing twice.
@@ -79,6 +79,15 @@ tole mission --workspace . --sessions-dir /path/to/sessions \
   "<goal>" < /dev/null
 ```
 
+- A long goal does not have to sit in argv, where `ps` shows it: write it to a
+  file and pass `--goal-file goal.md` instead of `"<goal>"` (not both). `-`
+  reads stdin, which is then at end of file for any approval prompt, so a
+  missing pre-approval stops the mission as above (on a terminal tole prints a
+  hint that it waits for Ctrl-D). The file is at most 64 KiB, UTF-8, must be a
+  regular file, and has a leading byte order mark and its trailing line breaks
+  dropped; an empty goal, in a file or on the line, is refused. The goal is
+  pinned in the system prompt of every request, so keep it a goal and put the
+  detail in a file the model reads.
 - The gate runs as `sh -c <command>`, so it must be executable (`chmod +x`).
   Under the default sandbox on a bubblewrap host it sees only the system
   directories (`/usr`, `/bin`, `/lib*`, `/sbin`), the workspace and a fresh `/tmp`
@@ -232,15 +241,22 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   --workspace . --trust workspace \
   --allow todo_write --allow 'job_*' --allow run_command --allow git \
   --verify /usr/local/bin/mission-gate.sh \
-  "<goal>" < /dev/null
+  < /dev/null
 ```
 
-- **The goal is still required** (the positional argument; there is no
-  `--goal-file`). On a resume it is not sent to the model again, since the
-  original is pinned in the session's system prompt, but it is recorded in the
-  new summary. Pass the same text. The session keeps its pinned system prompt,
-  which names the original `--verify` command: resume with the same gate.
-  The session is looked up in `--sessions-dir` (the same one as the first run).
+- **The goal is optional with `--resume`.** Left out, it is read back from
+  the session: the mission prompt pins it in the session header between
+  `<goal>` and `</goal>`, and that header exists even for a mission cut off
+  before its first summary. The text comes back exactly as it was given, a
+  goal that itself holds `</goal>` included. A session with no such block (a
+  `tole run` session, say) is refused with a message that says to pass the
+  goal. Give the goal on the line, or with `--goal-file`, and that text is
+  used instead. On a resume the goal is not sent to the model again, since the
+  original is pinned in the session's system prompt; it is recorded in the new
+  summary and named in the advisor's context. The session keeps its pinned
+  system prompt, which names the original `--verify` command: resume with the
+  same gate. The session is looked up in `--sessions-dir` (the same one as the
+  first run).
 - **Approvals are not stored in the session.** Repeat `--trust` and `--allow`.
   If the mission stopped on a denied call, add the pattern it names.
 - **Steps and tokens count the whole session**, from its durable usage
@@ -271,8 +287,10 @@ budget; nothing compacts because a ceiling is near.
 
 ## What is not here
 
-Open asks of #1223 that need code, not a page: the recipe in `tole mission
---help`, a goal that is optional with `--resume` (or `--goal-file`), and
-compaction as a budget ceiling nears (a design question of its own: compaction
-follows the context window, not the budget, and would change what the model
-sees). Until those land, this page and the flags above are the whole answer.
+The one open ask of #1223 that needs code, not a page, is compaction as a budget
+ceiling nears: a design question of its own, because compaction follows the
+context window, not the budget, and would change what the model sees. The
+recipe of this page is also in `tole mission --help`, the goal is optional with
+`--resume` (or `--goal-file`), and tole warns at the start about a missing or
+trivial gate and once per resource as a ceiling nears; this page and the flags
+above are the rest of the answer.

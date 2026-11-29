@@ -85,7 +85,7 @@ impl BudgetTier {
 pub struct MissionConfig {
     /// The session's cancel token, shared with a parked delegated approver (#714).
     pub cancel: tole_core::cancel::CancelToken,
-    /// The goal, verbatim from the operator.
+    /// The goal, verbatim; empty with `resume_id` reads it back from the session (#1334).
     pub goal: String,
     /// Total provider steps across all chained turns.
     pub max_steps: u64,
@@ -341,7 +341,7 @@ pub struct MissionOutcome {
 /// failure before or while writing the session; a mission that did not
 /// complete is an `Ok` outcome with its `status`.
 pub fn run_mission_outcome(
-    cfg: MissionConfig,
+    mut cfg: MissionConfig,
     mut registry: ToolRegistry,
     sessions_dir: &std::path::Path,
     route: &dyn Fn(&mut dyn tole_core::storage::Storage, &ToolRegistry) -> Result<()>,
@@ -356,9 +356,9 @@ pub fn run_mission_outcome(
     let (mut storage, session_id, first_prompt) = match &cfg.resume_id {
         Some(id) => {
             validate_session_id(id)?;
-            let path = sessions_dir.join(format!("{id}.jsonl"));
-            let storage = JsonlStorage::open(&path)
+            let storage = JsonlStorage::open(sessions_dir.join(format!("{id}.jsonl")))
                 .with_context(|| format!("opening mission session {id}"))?;
+            tole_cli::mission_goal::fill(&mut cfg.goal, id, storage.system_prompt())?;
             eprintln!("mission: resuming {id}");
             (storage, id.clone(), None)
         }

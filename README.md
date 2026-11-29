@@ -628,10 +628,11 @@ machinery looped until the model declares `MISSION_COMPLETE` (and
 `--verify` exits 0, when set) or a budget trips (`--max-steps`,
 `--max-minutes`, `--max-tokens`). Every chained turn is a normal durable turn — after a
 crash, `tole resume <id>` finishes the cut-off turn and `tole mission --resume
-<id>` continues the mission (it refuses a cut-off turn), cancel works unchanged, Destructive
+<id>` continues the mission (it refuses a cut-off turn; the goal is optional there and is read back from the session, #1334), cancel works unchanged, Destructive
 tools stay un-auto-allowable, and a durable summary lands on the
 session either way. Plans ride the `todo_write`/`todo_read` tools
 (#198); budget exhaustion settles resumably, never a dead session.
+A long goal can come from a file with `tole mission --goal-file <path>` (`-` = stdin; at most 64 KiB; not together with the goal argument), and `tole mission --help` ends with the unattended recipe (#1337).
 Run ergonomics (#216): `run --prompt-file <path>` (`-` = stdin),
 `--name <alias>` (stored in the session header — `tole sessions` shows
 it and `resume` accepts the alias), and `--timeout <secs>` (wall-clock
