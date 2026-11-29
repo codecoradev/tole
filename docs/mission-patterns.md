@@ -188,7 +188,9 @@ setting. A mission budget is checked between turns, not inside one, so a turn
 that starts under `--max-steps` runs to its own end. The overshoot is bounded by
 one turn: at most 32 model steps, plus the polls of a model waiting on a job (a
 turn allows 120 of them, which count as steps in the mission's total). The
-mission then ends as `exhausted_steps` at the next check.
+mission then ends as `exhausted_steps` at the next check, unless that turn ends
+the mission itself first: a final answer with `MISSION_COMPLETE` (`complete`), the
+poll budget or the loop guard (`stopped`).
 Every status reached inside the loop (`error` included) writes a summary to the
 session; a failure before the loop (provider config, creating or opening the
 session) returns an error and writes none. A stopped or exhausted mission can
