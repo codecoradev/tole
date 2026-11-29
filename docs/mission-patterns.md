@@ -138,13 +138,22 @@ else, once at every start (a `--resume` included), on stderr, and goes on
 (#1335; a warning is never a refusal, and a mission without a gate is a
 legitimate throwaway run):
 
-- `mission: no --verify gate; MISSION_COMPLETE alone will settle this mission as complete`
-- `mission: --verify gate `true` looks like it always succeeds; MISSION_COMPLETE will be accepted as verified`
-  when the whole command (trimmed) is empty, `true`, `:` or `exit 0`, or ends
-  with `|| true` or `; true`. A fixed list, not a shell parser: `echo ok`, a
-  script that swallows a status, `cargo test | tee log` and a multi-line script
-  whose last line is a bare `true` are not caught, and a multi-line command is
-  judged as one text.
+- ``mission: no --verify gate; MISSION_COMPLETE alone will settle this mission as complete``
+- ``mission: --verify gate looks like it always succeeds (it ends with `|| true`); MISSION_COMPLETE will be accepted as verified``
+  when the whole command (trimmed, a trailing `;` ignored) is empty, `true`,
+  `:` or `exit 0`, or ends with `|| true`, `; true`, `|| :`, `; exit 0`,
+  `|| exit 0` or `|| /bin/true`. The parentheses name the rule that matched,
+  never the command: the command is not printed, because it may hold a
+  credential and on `tole serve` stderr is a log.
+
+This is a heuristic with known gaps, a fixed list and not a shell parser. It
+does not parse comments (`cargo test # never || true` is flagged as written,
+`cargo test || true # why` is missed), it does not follow `set -e` beyond
+leaving the `;` forms alone when the script sets it (`set -e; cargo test; true`
+is not flagged, since a failing `cargo test` stops it; `set -e; cargo test ||
+true` still is), and it cannot see a wrapper script or a pipe that swallows a
+status (`echo ok`, `cargo test | tee log`). A multi-line command is judged as
+one text, by how it ends.
 
 The same lines come out of `POST /missions` on `tole serve`, on the server's
 stderr (the verify command is the owner's configuration there).

@@ -219,22 +219,33 @@ fn a_trivial_gate_is_named_once_per_start_and_still_runs() {
     let base = spawn_mock();
     let dir = TestDir::new("tole-mission-warn-gate");
     let sessions = dir.join("sessions");
+    // The gate leaves a line per run in a file, so the test sees it ran; the
+    // secret-like word must never reach the warning.
+    let ran = dir.join("gate-ran");
+    let gate = format!(
+        "  GATE_TOKEN=abc123 echo ran >> {} || true  ",
+        ran.display()
+    );
     let r = mission(
         &base,
         &home(&dir),
         &sessions,
-        &[
-            "--max-steps",
-            "3",
-            "--verify",
-            "  echo checked || true  ",
-            "the goal",
-        ],
+        &["--max-steps", "3", "--verify", &gate, "the goal"],
     );
     assert_ne!(r.code, 0, "{}", r.err);
     assert!(r.out.contains("status: exhausted_steps"), "{}", r.out);
     assert_eq!(r.count(ALWAYS_OK), 1, "{}", r.err);
-    assert!(r.err.contains("`echo checked || true`"), "{}", r.err);
+    assert!(r.err.contains("(it ends with `|| true`)"), "{}", r.err);
     assert_eq!(r.count(NO_GATE), 0, "{}", r.err);
+    // The command is never echoed.
+    assert!(
+        !r.err.contains("GATE_TOKEN") && !r.err.contains("abc123"),
+        "{}",
+        r.err
+    );
+    assert!(!r.err.contains(ran.to_str().unwrap()), "{}", r.err);
+    // The warning changed nothing: the gate ran after each of the 3 turns.
+    let runs = std::fs::read_to_string(&ran).unwrap_or_default();
+    assert_eq!(runs.lines().count(), 3, "gate runs: {runs:?}\n{}", r.err);
     let _ = std::fs::remove_dir_all(&dir);
 }

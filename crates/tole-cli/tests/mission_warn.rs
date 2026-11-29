@@ -7,14 +7,23 @@
 mod warn;
 use warn::{gate_warning, BudgetWatch};
 
-/// `SHOWN` of the module: the longest part of a command shown.
-const SHOWN: usize = 60;
-
 const NO_GATE: &str =
     "mission: no --verify gate; MISSION_COMPLETE alone will settle this mission as complete";
 
+fn warning(cmd: &str) -> Option<String> {
+    gate_warning(Some(cmd))
+}
+
 fn warns(cmd: &str) -> bool {
-    gate_warning(Some(cmd)).is_some()
+    warning(cmd).is_some()
+}
+
+/// The exact line for a gate that matched `rule`.
+fn line(rule: &str) -> String {
+    format!(
+        "mission: --verify gate looks like it always succeeds ({rule}); \
+         MISSION_COMPLETE will be accepted as verified"
+    )
 }
 
 #[test]
@@ -34,56 +43,64 @@ fn a_real_gate_is_not_warned_about() {
         "grep -q true config.toml",
         "echo not true",
         "cargo test && true",
+        "cargo test && exit 0",
         "cargo run -- --flag=true",
         "./exit 0",
         "xtrue",
         "cargo test; xtrue",
         "cargo test || untrue",
+        "cargo test || exit 10",
+        "cargo test || /usr/bin/true2",
+        "cargo test || :x",
     ] {
         assert!(!warns(ok), "{ok:?} must not be flagged");
     }
 }
 
 #[test]
-fn each_trivial_form_is_flagged_with_the_agreed_words() {
-    for trivial in [
-        "true",
-        ":",
-        "exit 0",
-        "cargo test || true",
-        "cargo test; true",
-        "cargo test ;true",
-        "cargo test||true",
-        "make check ||   true",
-        "cargo test || true;",
-        "cargo test || true  ",
+fn each_trivial_form_is_flagged_and_names_the_rule_that_matched() {
+    for (gate, rule) in [
+        ("true", "it is just `true`"),
+        (":", "it is just `:`"),
+        ("exit 0", "it is just `exit 0`"),
+        ("cargo test || true", "it ends with `|| true`"),
+        ("cargo test; true", "it ends with `; true`"),
+        ("cargo test ;true", "it ends with `; true`"),
+        ("cargo test||true", "it ends with `|| true`"),
+        ("make check ||   true", "it ends with `|| true`"),
+        ("cargo test || true;", "it ends with `|| true`"),
+        ("cargo test || :", "it ends with `|| :`"),
+        ("cargo test || exit 0", "it ends with `|| exit 0`"),
+        ("cargo test; exit 0", "it ends with `; exit 0`"),
+        ("cargo test || /bin/true", "it ends with `|| /bin/true`"),
     ] {
-        let w = gate_warning(Some(trivial)).unwrap_or_else(|| panic!("{trivial:?} not flagged"));
-        assert!(w.starts_with("mission: --verify gate "), "{w}");
-        assert!(w.contains("looks like it always succeeds"), "{w}");
-        assert!(w.contains("MISSION_COMPLETE"), "{w}");
-        assert!(!w.contains('\n'), "one line: {w:?}");
+        assert_eq!(warning(gate), Some(line(rule)), "{gate:?}");
     }
+    let w = line("it is just `true`");
+    assert!(w.contains("looks like it always succeeds") && !w.contains('\n'));
 }
 
 #[test]
-fn surrounding_whitespace_does_not_hide_a_trivial_gate() {
+fn surrounding_whitespace_and_crlf_do_not_hide_a_trivial_gate() {
     for g in [
         "  true",
         "\ttrue\n",
         "\n\n  :  \n",
         "   exit 0   ",
         " \t cargo test || true \n",
+        "true\r\n",
+        "cargo test || true\r\n",
+        "cargo build\r\ncargo test || true\r\n",
     ] {
         assert!(warns(g), "{g:?}");
     }
+    assert!(!warns("set -e\r\ncargo test\r\n"));
 }
 
 #[test]
 fn an_empty_or_blank_gate_always_succeeds_and_is_named_as_such() {
-    for g in ["", "   ", "\n\t\n"] {
-        let w = gate_warning(Some(g)).unwrap_or_else(|| panic!("{g:?} not flagged"));
-        assert!(w.contains("(an empty command)"), "{w}");
+    for g in ["", "   ", "\n\t\n", ";", " ; \n"] {
+        assert_eq!(warning(g), Some(line("it is empty")), "{g:?}");
     }
 }
 
@@ -93,29 +110,90 @@ fn a_multi_line_gate_is_judged_as_one_text() {
     assert!(!warns("true\ncargo test"));
     assert!(!warns("set -e\ncargo test\ncargo clippy"));
     // The last line ends the script with `|| true`.
-    assert!(warns("set -x\ncargo test || true"));
+    assert_eq!(
+        warning("set -x\ncargo test || true"),
+        Some(line("it ends with `|| true`"))
+    );
     assert!(warns("cargo build\ncargo test; true\n"));
-    // Only the first line is shown, marked as cut.
-    let w = gate_warning(Some("cargo build\ncargo test || true\n")).unwrap();
-    assert!(w.contains("`cargo build ...`"), "{w}");
-    let w = gate_warning(Some("\n  true  \n")).unwrap();
-    assert!(w.contains("`true`") && !w.contains("..."), "{w}");
 }
 
 #[test]
-fn the_shown_command_is_short_and_printable() {
-    let long = format!("{} || true", "x".repeat(200));
-    let w = gate_warning(Some(&long)).unwrap();
-    assert!(w.contains(&format!("`{} ...`", "x".repeat(SHOWN))), "{w}");
-    assert!(w.len() < 200, "{w}");
-    // Multi-byte characters are cut on a character boundary.
-    let wide = format!("{} || true", "é".repeat(100));
-    assert!(gate_warning(Some(&wide)).unwrap().contains("é ..."));
-    // A terminal escape in the command is not echoed.
-    let w = gate_warning(Some("\u{1b}[31mtrue")).unwrap_or_default();
-    assert!(!w.contains('\u{1b}'), "{w:?}");
-    let w = gate_warning(Some("true\u{1b}[2J; true")).unwrap();
-    assert!(!w.contains('\u{1b}'), "{w:?}");
+fn set_e_keeps_the_sequential_forms_quiet_but_not_the_or_forms() {
+    // Under `set -e` a failing command stops the script before `; true`.
+    for ok in [
+        "set -e; cargo test; true",
+        "set -eu; cargo test; exit 0",
+        "set -o errexit; cargo test; true",
+        "set -e\ncargo test\ntrue",
+        "set -e\ncargo test; true",
+        "echo hi && set -euo pipefail; cargo test; exit 0",
+    ] {
+        assert!(!warns(ok), "{ok:?} must not be flagged");
+    }
+    // `||` swallows the failure whether or not the script stops on errors.
+    for bad in [
+        "set -e; cargo test || true",
+        "set -e; cargo test || :",
+        "set -e; cargo test || exit 0",
+        "set -e; cargo test || /bin/true",
+    ] {
+        assert!(warns(bad), "{bad:?} must be flagged");
+    }
+    // `set` without an `e` flag does not stop on errors.
+    assert!(warns("set -x; cargo test; true"));
+    assert!(warns("set -o pipefail; cargo test; true"));
+}
+
+#[test]
+fn a_comment_is_not_parsed_it_is_judged_as_written() {
+    // Known limits of a fixed list, pinned so a change is a decision:
+    // the text ends with `|| true` although a shell reads it as a comment ...
+    assert_eq!(
+        warning("cargo test # never || true"),
+        Some(line("it ends with `|| true`"))
+    );
+    // ... and a real `|| true` followed by a comment is missed.
+    assert!(!warns("cargo test || true # why"));
+}
+
+#[test]
+fn the_command_is_never_echoed_only_the_rule() {
+    let secrets = [
+        "TOKEN=abc123 ./check.sh || true",
+        "API_KEY=sk-live-0123456789 cargo test; true",
+        "curl -H 'Authorization: Bearer s3cr3t' https://x || :",
+        "\u{1b}[31mSECRET=hunter2\u{1b}[0m make || exit 0",
+        "cargo test\nPASSWORD=hunter2 ./gate.sh || true\n",
+        "cargo test || true\nPASSWORD=hunter2 true",
+    ];
+    for g in secrets {
+        let Some(w) = warning(g) else {
+            // Not every sample is a flagged gate: those print nothing at all.
+            continue;
+        };
+        for needle in [
+            "abc123", "sk-live", "s3cr3t", "hunter2", "check.sh", "cargo", "curl",
+        ] {
+            assert!(!w.contains(needle), "{needle} echoed: {w:?}");
+        }
+        assert!(!w.contains('\u{1b}') && !w.contains('\n'), "{w:?}");
+    }
+    // The samples that are flagged name only the rule.
+    assert_eq!(
+        warning("TOKEN=abc123 ./check.sh || true"),
+        Some(line("it ends with `|| true`"))
+    );
+    assert_eq!(
+        warning("\u{1b}[31mSECRET=hunter2\u{1b}[0m make || exit 0"),
+        Some(line("it ends with `|| exit 0`"))
+    );
+    assert_eq!(
+        warning("curl -H 'Authorization: Bearer s3cr3t' https://x || :"),
+        Some(line("it ends with `|| :`"))
+    );
+    // A flagged gate that is mostly control characters and secrets.
+    let w = warning("\u{1b}]0;SECRET\u{7}TOKEN=abc123 \u{1b}[2J; true").unwrap();
+    assert_eq!(w, line("it ends with `; true`"));
 }
 
 fn watch() -> BudgetWatch {
