@@ -309,7 +309,8 @@ fn the_help_recipe_matches_the_docs_page() {
 /// global one): the help is read from the binary, before its recipe.
 #[test]
 fn the_flags_named_in_the_help_recipe_exist() {
-    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tole"))
+    let home = TestDir::new("tole-goal-help");
+    let out = common::hermetic_command(env!("CARGO_BIN_EXE_tole"), home.path(), &[])
         .args(["mission", "--help"])
         .output()
         .expect("run tole");
