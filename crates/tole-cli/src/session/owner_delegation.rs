@@ -42,3 +42,30 @@ pub fn require() -> Result<&'static Setup, String> {
             .to_string()
     })
 }
+
+/// The tools that start a child: `agent_start` is the alias of `delegate`.
+const SPAWNING: [&str; 3] = ["agent_start", "delegate", "discuss"];
+
+/// The allow list a server session hands to its delegation host, which makes
+/// it the ceiling of every child's own list (#994). A child must not inherit an
+/// entry that lets it start more children without an approval: before this,
+/// the classic `agent_start` child had no agent tools at all, so an owner's
+/// `--allow agent_start` only ever covered the session itself. When any
+/// positive pattern (a glob such as `*` or `agent_*` included) covers a
+/// spawning tool, the child's list gets a deny of each, which wins and is
+/// inherited by its own children. Nothing else changes, and a list that allows
+/// no spawning tool is returned as it is, so the child still asks the owner.
+pub fn inheritable(allow: &[String]) -> Vec<String> {
+    use tole_core::approval::{glob_match, COMMAND_PATTERN_PREFIX, DENY_PREFIX, WORKSPACE_GUARD};
+    let spawns = allow.iter().any(|p| {
+        let name = p.strip_suffix(WORKSPACE_GUARD).unwrap_or(p);
+        !p.starts_with(DENY_PREFIX)
+            && !p.starts_with(COMMAND_PATTERN_PREFIX)
+            && SPAWNING.iter().any(|t| glob_match(name, t))
+    });
+    let mut out = allow.to_vec();
+    if spawns {
+        out.extend(SPAWNING.iter().map(|t| format!("{DENY_PREFIX}{t}")));
+    }
+    out
+}

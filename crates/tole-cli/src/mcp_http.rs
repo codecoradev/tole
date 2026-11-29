@@ -331,6 +331,7 @@ pub async fn run_mcp_http(
     let countdown = shutdown::Countdown::start(shutdown_grace);
     let ending = loop {
         let running = tole_cli::session_host::detach_running_turns(&sessions);
+        tole_cli::spawned::terminate_all();
         if let Some(ending) = countdown.check(running == 0) {
             break ending;
         }

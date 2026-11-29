@@ -1100,8 +1100,8 @@ fn launch(
     if let Some(p) = &spec.profile {
         command.extend(["--profile".into(), p.into()]);
     }
-    if spec.participant {
-        // No Write tool exists in plan mode (the report tool apart).
+    if spec.participant || spec.mode == Mode::Consult {
+        // `consult` never writes (#994): plan mode has no Write tool (report tool apart).
         command.push("--plan-mode".into());
     }
     let mut start = AgentStartTool::new(spec.bin.clone(), spec.root.clone())
@@ -1149,7 +1149,7 @@ fn launch(
         .ok_or_else(|| format!("delegate: invalid agent id {agent:?}"))?;
     d.start(
         &spec.node,
-        lease_of(pid),
+        crate::spawned::record(lease_of(pid), kill),
         Some(&dir.to_string_lossy()),
         now(),
     )

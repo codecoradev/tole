@@ -581,7 +581,7 @@ fn open_session_inner(
         crate::session::assemble::RosterInputs {
             workspace: workspace_canon.clone(),
             plan_mode,
-            allow_patterns: &parent_allows,
+            allow_patterns: &crate::session::owner_delegation::inheritable(&parent_allows),
             agents_worktree: false,
             // The owner's profiles and `[delegation]` limits, read at startup
             // (#994): never from the request or its overrides.

@@ -196,6 +196,12 @@ impl Owner {
     }
 }
 
+/// A guard that marks the discussion ended when it is dropped, by returning,
+/// by a panic, or unrun with a closure that never started (#994).
+pub(super) fn ended(done: Arc<AtomicBool>) -> impl Drop {
+    Claim(done)
+}
+
 /// Runs `work` and marks the discussion as no longer driven when it ends, by
 /// returning or by panicking. Without the guard a panic in the driver would
 /// leave the discussion reported as running until the process restarts: a

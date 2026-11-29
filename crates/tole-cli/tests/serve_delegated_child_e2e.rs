@@ -257,3 +257,51 @@ fn a_plan_mode_server_registers_no_delegation_tool_and_a_normal_one_does() {
         assert!(!plan.contains(t), "{t} on a plan-mode server: {plan}");
     }
 }
+
+/// Review round 1 (#994): a serve that is stopped with SIGTERM ends the
+/// children its sessions started, instead of leaving them to run with their
+/// allow list until their deadline.
+#[test]
+fn a_serve_that_is_stopped_ends_the_children_it_started() {
+    let mut serve = serve_with(&spawn_mock(), &["--allow", "delegate"]);
+    let session = new_session(&serve);
+    // `--allow delegate` pre-authorizes the start: the turn runs the tool at once.
+    let (code, v) = serve.http(
+        "POST",
+        &format!("/sessions/{session}/prompt"),
+        Some(&json!({"text": "please DELEGATE the work"}).to_string()),
+    );
+    assert_eq!(code, 200, "{v}");
+    // The child is up and parked at its own approval request.
+    common::wait_for(common::WAIT, "the child's approval request", || {
+        approvals(&serve)
+            .into_iter()
+            .find(|a| a["source"] == "delegation")
+    });
+    let log = tole_cli::delegate::log_path(
+        &home_of(&serve.dir).join("tole"),
+        &serve.dir.canonicalize().unwrap(),
+    )
+    .expect("the delegation log");
+    let tree = tole_core::delegation::Delegation::open(tole_cli::ledger_file::FileStore::new(log))
+        .unwrap();
+    let lease = tree
+        .nodes()
+        .filter(|n| n.status == tole_core::delegation::NodeStatus::Running)
+        .find_map(|n| n.lease)
+        .expect("a running child");
+    assert!(tole_cli::ledger_file::lease_alive(&lease), "the child runs");
+
+    // SIGTERM to serve: it drains and exits, and the child goes with it.
+    let pid = serve.child.id().to_string();
+    assert!(std::process::Command::new("kill")
+        .arg(&pid)
+        .status()
+        .unwrap()
+        .success());
+    let status = common::wait_exit(&mut serve.child, common::WAIT).expect("serve exits");
+    assert!(status.success(), "{status:?}");
+    common::wait_for(common::WAIT, "the child to end", || {
+        (!tole_cli::ledger_file::lease_alive(&lease)).then_some(())
+    });
+}

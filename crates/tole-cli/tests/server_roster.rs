@@ -14,11 +14,26 @@ use tole_core::tool::Risk;
 /// What the entrypoint (`tole serve`, `tole acp`) installs before a session
 /// opens.
 fn init() {
-    tole_cli::session_host::set_server_skills(
-        tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
-    );
-    tole_cli::session::owner_mcp::set(vec![]).unwrap();
-    tole_cli::session::owner_delegation::set(Default::default());
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        // The discussion tools need a provider configuration.
+        std::env::set_var("TOLE_BASE_URL", "http://127.0.0.1:9/v1");
+        std::env::set_var("TOLE_MODEL", "m");
+        std::env::set_var("TOLE_API_KEY", "sk-test-roster");
+        std::env::remove_var("TOLE_AGENT_DEPTH");
+        std::env::remove_var("TOLE_DELEGATION_LOG");
+        tole_cli::session_host::set_server_skills(
+            tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
+        );
+        tole_cli::session::owner_mcp::set(vec![]).unwrap();
+        // A data dir makes the delegation host exist (without one a session has
+        // no `delegate` at all, so an absence check would prove nothing). A
+        // roster creates nothing in it, so the path is never made.
+        tole_cli::session::owner_delegation::set(tole_cli::delegate::Setup {
+            data_dir: Some(std::env::temp_dir().join("tole-roster-never-created")),
+            ..Default::default()
+        });
+    });
 }
 
 fn open(tag: &str, plan_mode: bool) -> (SessionState, TestDir) {
@@ -51,6 +66,16 @@ fn server_sessions_use_the_shared_roster() {
     assert!(s.registry.get("write_file").is_some());
     assert!(s.registry.get("todo_write").is_some());
     assert!(s.registry.get("delete_file").is_none());
+    // Present here, so their absence in plan mode below is a fact about plan mode.
+    for name in [
+        "delegate",
+        "delegate_poll",
+        "discuss",
+        "discuss_status",
+        "discuss_stop",
+    ] {
+        assert!(s.registry.get(name).is_some(), "{name} missing");
+    }
 
     let (p, _ws2) = open("plan", true);
     assert!(p.registry.get("read_file").is_some());

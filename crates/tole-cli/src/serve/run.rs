@@ -178,6 +178,8 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
             // session after the first sweep.
             let turns = tole_cli::session_host::detach_running_turns(&state.sessions);
             let missions = state.missions.cancel_running();
+            // Children a session delegated do not outlive the server (#994).
+            tole_cli::spawned::terminate_all();
             let drained = turns + missions == 0
                 && helpers.running() == 0
                 && state.live_connections.load(Ordering::Relaxed) == 0;

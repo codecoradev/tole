@@ -57,6 +57,12 @@ fn ctx<'a>(store: &'a Store, secrets: &'a SecretSet, now: i64) -> Ctx<'a> {
     }
 }
 
+/// The set a `dap-*` row and its decision are redacted with: the one an `apr-*`
+/// row uses (#1314), so no secret is shown here that is hidden there.
+pub fn egress() -> SecretSet {
+    crate::approvals::egress_secrets()
+}
+
 /// The pending requests of every goal, for `GET /approvals`.
 pub fn list(data: &Path, secrets: &SecretSet, now: i64) -> Vec<Value> {
     let mut out = Vec::new();
