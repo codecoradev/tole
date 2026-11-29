@@ -33,9 +33,32 @@ struct Live {
     done: Arc<AtomicBool>,
 }
 
+/// Discussions a session's `discuss` tool drives in this process (#994): the
+/// owner's routes must see them as running and start no second driver.
+static BY_SESSIONS: Mutex<BTreeMap<String, Arc<AtomicBool>>> = Mutex::new(BTreeMap::new());
+
+/// Records that a session's `discuss` tool drives `id` until `done` is set, in
+/// the host's map (`own`) and in the process-wide one the owner's routes read.
+pub fn driven_by_session(
+    own: &Mutex<BTreeMap<String, Arc<AtomicBool>>>,
+    id: &str,
+    done: &Arc<AtomicBool>,
+) {
+    if let Ok(mut l) = own.lock() {
+        l.insert(id.to_string(), Arc::clone(done));
+    }
+    let mut m = BY_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
+    m.retain(|_, d| !d.load(Ordering::SeqCst));
+    m.insert(id.to_string(), Arc::clone(done));
+}
+
 /// Whether a thread of this process still drives `id`.
 fn is_live(live: &BTreeMap<String, Live>, id: &str) -> bool {
+    let by_session = BY_SESSIONS.lock().unwrap_or_else(|e| e.into_inner());
     live.get(id).is_some_and(|l| !l.done.load(Ordering::SeqCst))
+        || by_session
+            .get(id)
+            .is_some_and(|d| !d.load(Ordering::SeqCst))
 }
 
 /// A registration of the caller as the driver of one discussion; the
@@ -169,6 +192,11 @@ impl Owner {
         }
         Ok(out)
     }
+}
+
+/// Marks the discussion ended when dropped (return, panic, unrun closure).
+pub(super) fn ended(done: Arc<AtomicBool>) -> impl Drop {
+    Claim(done)
 }
 
 /// Runs `work` and marks the discussion as no longer driven when it ends, by

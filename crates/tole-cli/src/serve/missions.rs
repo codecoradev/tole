@@ -249,9 +249,11 @@ fn build_registry(
         tole_cli::session::assemble::RosterInputs {
             workspace: state.workspace_root.clone(),
             plan_mode: false,
-            allow_patterns: &state.allow_patterns,
+            allow_patterns: &tole_cli::session::owner_delegation::inheritable(
+                &state.allow_patterns,
+            ),
             agents_worktree: false,
-            delegation: None,
+            delegation: Some(tole_cli::session::owner_delegation::require()?),
             mcp_specs: &[],
         },
     )

@@ -58,14 +58,18 @@ pub(crate) fn owner_mcp_specs(
     }
 }
 
-/// Installs the owner's MCP servers for the server sessions of `face`.
+/// Installs what the OWNER configured for the server sessions of `face`: the
+/// MCP servers (#946) and the delegation setup (#994).
 #[cfg(feature = "shell-tools")]
-pub(crate) fn install_owner_mcp(
+pub(crate) fn install_owner_setup(
     face: &str,
     settings: &tole_cli::config_apply::Settings,
+    host: &HostConfig,
 ) -> Result<()> {
     let specs = owner_mcp_specs(face, settings)?;
-    tole_cli::session::owner_mcp::set(specs).map_err(anyhow::Error::msg)
+    tole_cli::session::owner_mcp::set(specs).map_err(anyhow::Error::msg)?;
+    tole_cli::session::owner_delegation::set(host.delegation.clone());
+    Ok(())
 }
 
 /// The CLI faces' registry: the shared tool roster behind the

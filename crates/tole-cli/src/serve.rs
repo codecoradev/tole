@@ -613,9 +613,8 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             // session owns those, so a `?session=` filter leaves them out.
             if session.is_none() {
                 if let Some(data) = tole_core::paths::tole_data_dir() {
-                    let sx = tole_cli::provider_chain::process_secrets(
-                        &tole_cli::config_apply::real_env,
-                    );
+                    // The same set as an `apr-` row (#1314, #994).
+                    let sx = tole_cli::serve_delegation::egress();
                     let now = tole_cli::delegated_approver::real_now();
                     list.extend(tole_cli::serve_delegation::list(&data, &sx, now));
                 }
@@ -635,8 +634,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             // A delegated child's request (#714): the durable queue, not
             // serve's in-memory one. The child is already waiting: no resume.
             if id.starts_with("dap-") {
-                let sx =
-                    tole_cli::provider_chain::process_secrets(&tole_cli::config_apply::real_env);
+                let sx = tole_cli::serve_delegation::egress();
                 return tole_cli::serve_delegation::decide_route(
                     tole_core::paths::tole_data_dir().as_deref(),
                     &sx,

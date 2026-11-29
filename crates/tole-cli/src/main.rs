@@ -55,7 +55,7 @@ use owner_cmds::{delegation_command, discuss_command};
 #[cfg(all(feature = "mcp-http", feature = "shell-tools"))]
 use registry::build_server_registry_for_mcp;
 #[cfg(feature = "shell-tools")]
-use registry::install_owner_mcp;
+use registry::install_owner_setup;
 #[cfg(all(feature = "mcp", feature = "shell-tools"))]
 use registry::mcp_server_command;
 use registry::{build_approver, build_registry};
@@ -1607,11 +1607,11 @@ fn dispatch(cli: Cli) -> Result<()> {
                 tole_cli::mission_goal::resolve(goal, goal_file.as_deref(), resume.is_some())?;
             let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
             let images = tole_cli::turn_runner::resolve_images(&images)?;
-            // An independent discussion participant (#704) is launched as
-            // `mission --plan-mode` by its host: read-only is the point of it.
-            // Only the host's participant marker lifts the refusal; plan mode
+            // A discussion participant (#704) and a delegated `consult` child (#994)
+            // are launched as `mission --plan-mode` by their host: read-only is the
+            // point of them. Only the host's markers lift the refusal; plan mode
             // there removes tools, it never adds one.
-            let participant = tole_core::child_env::discussion_participant(&config_apply::real_env);
+            let participant = tole_cli::spawned::may_plan(&config_apply::real_env);
             if host.plan_mode && !participant {
                 return Err(refuse(
                     "--plan-mode has no meaning for a mission (missions mutate by definition)",
@@ -1744,7 +1744,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 ));
             }
             check_server_face_flags("acp", &host, &settings, false)?;
-            install_owner_mcp("acp", &settings)?;
+            install_owner_setup("acp", &settings, &host)?;
             tole_cli::session_host::set_server_skills(
                 tole_cli::session::assemble::ServerSkills::new(host.skills.clone(), host.no_skills)
                     .map_err(anyhow::Error::msg)?,
@@ -1813,7 +1813,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 ));
             }
             check_server_face_flags("serve", &host, &settings, false)?;
-            install_owner_mcp("serve", &settings)?;
+            install_owner_setup("serve", &settings, &host)?;
             tole_cli::session_host::set_server_skills(
                 tole_cli::session::assemble::ServerSkills::new(host.skills.clone(), host.no_skills)
                     .map_err(anyhow::Error::msg)?,

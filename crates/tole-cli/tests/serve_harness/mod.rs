@@ -202,6 +202,11 @@ impl Serve {
 
 impl Drop for Serve {
     fn drop(&mut self) {
+        // A serve that delegated has children outside its own process: its drain
+        // ends them (#994), which a SIGKILL would not.
+        if home_of(&self.dir).join("tole/delegation").exists() {
+            raw::drain(self);
+        }
         self.kill();
         if self.own_dir {
             let _ = std::fs::remove_dir_all(&self.dir);

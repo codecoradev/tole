@@ -178,7 +178,10 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
             // session after the first sweep.
             let turns = tole_cli::session_host::detach_running_turns(&state.sessions);
             let missions = state.missions.cancel_running();
+            // Children a session delegated do not outlive the server (#994).
+            tole_cli::spawned::terminate_all();
             let drained = turns + missions == 0
+                && tole_cli::spawned::pending() == 0
                 && helpers.running() == 0
                 && state.live_connections.load(Ordering::Relaxed) == 0;
             if let Some(ending) = countdown.check(drained) {
@@ -213,6 +216,8 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
             handle_conn(stream, Arc::clone(&state));
         });
     };
+    // What outlived the grace is killed, not left to run (#994).
+    tole_cli::spawned::kill_all();
     // Leaving the function drops the listener: a local socket's file is removed
     // and its `<socket>.lock` is released, the supervisor's proof that this
     // serve is gone. Session writer locks go with the process.
