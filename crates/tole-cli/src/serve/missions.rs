@@ -251,7 +251,7 @@ fn build_registry(
             plan_mode: false,
             allow_patterns: &state.allow_patterns,
             agents_worktree: false,
-            delegation: None,
+            delegation: Some(tole_cli::session::owner_delegation::require()?),
             mcp_specs: &[],
         },
     )

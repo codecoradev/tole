@@ -11,6 +11,7 @@ pub(super) fn test_state(root: std::path::PathBuf, sessions_dir: std::path::Path
         tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
+    tole_cli::session::owner_delegation::set(Default::default());
     State {
         sessions: Arc::new(Mutex::new(Sessions::default())),
         approvals: tole_cli::approvals::ApprovalQueue::shared(),

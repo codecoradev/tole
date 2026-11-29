@@ -425,9 +425,9 @@ pub enum ShellDir {
 pub enum AgentsPolicy {
     /// None.
     None,
-    /// The classic depth-1 agent tools, without delegation (serve, ACP).
+    /// The classic depth-1 agent tools, without delegation (no built-in face).
     Classic,
-    /// `delegate` / `delegate_poll` over the delegation tree (the CLI faces).
+    /// `delegate`, `delegate_poll`, `discuss*` over the delegation tree (CLI, serve, ACP).
     Delegating,
 }
 
@@ -470,7 +470,7 @@ impl FacePolicy {
     pub const SERVER_SESSION: FacePolicy = FacePolicy {
         name: "server-session",
         shell_dir: ShellDir::Workspace,
-        agents: AgentsPolicy::Classic,
+        agents: AgentsPolicy::Delegating,
         mcp_clients: true,
     };
     /// A cron run.
@@ -828,10 +828,10 @@ mod face_policy_tests {
         assert_eq!(r.shell_dir, cwd);
         assert!(r.agents.is_none());
 
-        let r = roster_for(&FacePolicy::SERVER_SESSION, inputs(&allow, None)).unwrap();
+        let r = roster_for(&FacePolicy::SERVER_SESSION, inputs(&allow, Some(&d))).unwrap();
         assert_eq!(r.shell_dir, r.workspace);
         let a = r.agents.expect("server agents");
-        assert!(!a.worktrees && a.delegation.is_none());
+        assert!(a.delegation.is_some(), "a server session delegates (#994)");
         assert_eq!(a.parent_allows, allow);
 
         let r = roster_for(&FacePolicy::CRON, inputs(&allow, None)).unwrap();

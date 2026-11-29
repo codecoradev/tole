@@ -275,9 +275,7 @@ impl DiscussHost {
             }
         };
         let done = Arc::new(AtomicBool::new(false));
-        if let Ok(mut l) = self.live.lock() {
-            l.insert(id.clone(), Arc::clone(&done));
-        }
+        super::owner::driven_by_session(&self.live, &id, &done);
         let host = Arc::clone(self);
         let (tid, tnode) = (id.clone(), node.clone());
         let spawned = std::thread::Builder::new()

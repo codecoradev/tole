@@ -583,7 +583,9 @@ fn open_session_inner(
             plan_mode,
             allow_patterns: &parent_allows,
             agents_worktree: false,
-            delegation: None,
+            // The owner's profiles and `[delegation]` limits, read at startup
+            // (#994): never from the request or its overrides.
+            delegation: Some(crate::session::owner_delegation::require()?),
             // The owner's servers, read at startup (#946): never from the
             // request or its overrides.
             mcp_specs: owner_mcp,

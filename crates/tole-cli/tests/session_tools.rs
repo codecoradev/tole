@@ -14,6 +14,7 @@ fn ws(tag: &str) -> TestDir {
         tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
+    tole_cli::session::owner_delegation::set(Default::default());
     let d = TestDir::new(&format!("tole-sess-tools-{tag}"));
     std::fs::create_dir_all(d.join("a")).unwrap();
     std::fs::create_dir_all(d.join("b")).unwrap();

@@ -55,7 +55,7 @@ use owner_cmds::{delegation_command, discuss_command};
 #[cfg(all(feature = "mcp-http", feature = "shell-tools"))]
 use registry::build_server_registry_for_mcp;
 #[cfg(feature = "shell-tools")]
-use registry::install_owner_mcp;
+use registry::install_owner_setup;
 #[cfg(all(feature = "mcp", feature = "shell-tools"))]
 use registry::mcp_server_command;
 use registry::{build_approver, build_registry};
@@ -1748,7 +1748,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 ));
             }
             check_server_face_flags("acp", &host, &settings, false)?;
-            install_owner_mcp("acp", &settings)?;
+            install_owner_setup("acp", &settings, &host)?;
             tole_cli::session_host::set_server_skills(
                 tole_cli::session::assemble::ServerSkills::new(host.skills.clone(), host.no_skills)
                     .map_err(anyhow::Error::msg)?,
@@ -1817,7 +1817,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 ));
             }
             check_server_face_flags("serve", &host, &settings, false)?;
-            install_owner_mcp("serve", &settings)?;
+            install_owner_setup("serve", &settings, &host)?;
             tole_cli::session_host::set_server_skills(
                 tole_cli::session::assemble::ServerSkills::new(host.skills.clone(), host.no_skills)
                     .map_err(anyhow::Error::msg)?,

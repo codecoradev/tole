@@ -1,7 +1,8 @@
 //! The tool roster and the pinned prompt of a server session, through the
-//! session host (#420, #945). Moved from `session/host.rs` (module
-//! `roster_tests`, same test names) because the size guard only lets that file
-//! shrink; only the paths and the entrypoint's start-up calls differ.
+//! session host (#420, #945, #994). Moved from `session/host.rs` (module
+//! `roster_tests`, same test names) to keep that file under the size guard;
+//! only the paths and the entrypoint's start-up calls differ, and the plan-mode
+//! check also names `delegate` and `discuss`.
 
 mod common;
 use common::TestDir;
@@ -17,6 +18,7 @@ fn init() {
         tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
+    tole_cli::session::owner_delegation::set(Default::default());
 }
 
 fn open(tag: &str, plan_mode: bool) -> (SessionState, TestDir) {
@@ -53,7 +55,14 @@ fn server_sessions_use_the_shared_roster() {
     let (p, _ws2) = open("plan", true);
     assert!(p.registry.get("read_file").is_some());
     assert!(p.registry.get("todo_read").is_some());
-    for name in ["write_file", "run_command", "agent_start", "todo_write"] {
+    for name in [
+        "write_file",
+        "run_command",
+        "agent_start",
+        "todo_write",
+        "delegate",
+        "discuss",
+    ] {
         assert!(p.registry.get(name).is_none(), "{name} in plan mode");
     }
     assert!(p

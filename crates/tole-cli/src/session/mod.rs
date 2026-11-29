@@ -11,6 +11,7 @@ pub mod export;
 pub mod host;
 pub mod index;
 pub mod interrupted;
+pub mod owner_delegation;
 pub mod owner_mcp;
 pub mod problem;
 pub mod runner;
