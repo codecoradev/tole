@@ -9,7 +9,7 @@ use common::TestDir;
 use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 const NO_GATE: &str = "mission: no --verify gate; MISSION_COMPLETE alone will settle";
 const ALWAYS_OK: &str = "looks like it always succeeds";
@@ -100,15 +100,13 @@ impl Run {
 /// `tole mission` against the mock; `sandbox_off` lets a `--verify` gate run
 /// unsandboxed so the test does not depend on the host's bubblewrap.
 fn mission(base: &str, home: &std::path::Path, sessions: &std::path::Path, args: &[&str]) -> Run {
-    let mut cmd = Command::new(env!("CARGO_BIN_EXE_tole"));
+    let mut cmd = common::hermetic_command(env!("CARGO_BIN_EXE_tole"), home, &[]);
     cmd.arg("mission")
         .args(["-s", sessions.to_str().unwrap(), "--yes"])
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("PATH", common::path_without_sibling_binaries())
-        .env("CODECORA_HOME", home)
         .env("TOLE_BASE_URL", base)
         .env("TOLE_MODEL", "mock-model")
         .env("TOLE_API_KEY", "sk-test")
