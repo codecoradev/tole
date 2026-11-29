@@ -80,6 +80,26 @@ fn read_goal_drops_the_trailing_line_break_only() {
 }
 
 #[test]
+fn read_goal_drops_a_leading_byte_order_mark() {
+    let bom = "\u{feff}";
+    assert_eq!(
+        read_goal(Cursor::new(format!("{bom}the goal\r\n")), "x").unwrap(),
+        "the goal"
+    );
+    // Only the first one: a mark inside the text is the author's.
+    let two = format!("{bom}a{bom}b");
+    assert_eq!(
+        read_goal(Cursor::new(two), "x").unwrap(),
+        format!("a{bom}b")
+    );
+    // A file of a mark and a line break holds no goal.
+    for only in [vec![0xef, 0xbb, 0xbf, b'\n'], vec![0xef, 0xbb, 0xbf]] {
+        let err = read_goal(Cursor::new(only), "f").unwrap_err().to_string();
+        assert!(err.contains("empty"), "{err}");
+    }
+}
+
+#[test]
 fn read_goal_refuses_empty_oversize_and_non_utf8_text() {
     for empty in ["", "\n", " \t\r\n\n"] {
         let err = read_goal(Cursor::new(empty), "f").unwrap_err().to_string();
@@ -119,6 +139,24 @@ fn resolve_takes_the_argument_as_it_is() {
         resolve(Some("again".into()), None, true, no_stdin()).unwrap(),
         "again"
     );
+}
+
+#[test]
+fn resolve_refuses_an_empty_argument_and_names_the_way_out_on_a_resume() {
+    for empty in ["", " ", "\n\t "] {
+        let err = resolve(Some(empty.into()), None, false, no_stdin())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("goal is empty"), "{err}");
+        // On a resume an empty argument must not silently read the goal back.
+        let err = resolve(Some(empty.into()), None, true, no_stdin())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("non-empty goal") && err.contains("omit it"),
+            "{err}"
+        );
+    }
 }
 
 #[test]
@@ -182,6 +220,40 @@ fn resolve_names_the_file_in_its_errors() {
 }
 
 #[test]
+fn resolve_refuses_a_device_and_a_fifo_without_waiting() {
+    let err = resolve(None, Some("/dev/null"), false, no_stdin())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("not a regular file"), "{err}");
+    // A FIFO with no writer must not block the open (`mkfifo` the tool, so no unsafe here).
+    let dir = TestDir::new("tole-goal-fifo");
+    let fifo = dir.join("goal.fifo");
+    let made = std::process::Command::new("mkfifo").arg(&fifo).status();
+    if made.is_ok_and(|s| s.success()) {
+        let err = resolve(None, fifo.to_str(), false, no_stdin())
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("not a regular file"), "{err}");
+    }
+}
+
+#[test]
+fn resolve_drops_the_byte_order_mark_of_a_file() {
+    let dir = TestDir::new("tole-goal-bom");
+    let file = dir.join("goal.txt");
+    std::fs::write(&file, "\u{feff}goal\n").unwrap();
+    assert_eq!(
+        resolve(None, file.to_str(), false, no_stdin()).unwrap(),
+        "goal"
+    );
+    std::fs::write(&file, "\u{feff}\n").unwrap();
+    let err = resolve(None, file.to_str(), false, no_stdin())
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("empty"), "{err}");
+}
+
+#[test]
 fn resolve_reads_stdin_for_a_dash() {
     let got = resolve(None, Some("-"), false, Cursor::new("piped goal\n")).unwrap();
     assert_eq!(got, "piped goal");
@@ -231,4 +303,42 @@ fn the_help_recipe_matches_the_docs_page() {
     // Read in a terminal: short lines, short text.
     assert!(UNATTENDED_HELP.lines().all(|l| l.len() <= 80));
     assert!(UNATTENDED_HELP.lines().count() <= 20);
+}
+
+/// Every flag the recipe names is a flag of `tole mission` (its own or a
+/// global one): the help is read from the binary, before its recipe.
+#[test]
+fn the_flags_named_in_the_help_recipe_exist() {
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_tole"))
+        .args(["mission", "--help"])
+        .output()
+        .expect("run tole");
+    let help = String::from_utf8_lossy(&out.stdout).into_owned();
+    let options = help.split(UNATTENDED_HELP).next().unwrap();
+    assert!(options.len() < help.len(), "the recipe is part of --help");
+    let mut flags: Vec<&str> = UNATTENDED_HELP
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '-'))
+        .filter(|w| w.starts_with("--") && w.len() > 2)
+        .collect();
+    flags.sort_unstable();
+    flags.dedup();
+    for want in [
+        "--goal-file",
+        "--resume",
+        "--verify",
+        "--allow",
+        "--trust",
+        "--sessions-dir",
+    ] {
+        assert!(flags.contains(&want), "the recipe no longer names {want}");
+    }
+    for flag in flags {
+        let named = options
+            .lines()
+            .any(|l| l.trim_start().split([' ', ',', '=']).any(|w| w == flag));
+        assert!(
+            named,
+            "{flag} is named by the recipe but is no option of `tole mission`"
+        );
+    }
 }

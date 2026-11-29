@@ -2,7 +2,7 @@
 //! `--goal-file`, or the session on a `--resume`) and the `--help` recipe (#1337).
 
 use anyhow::{bail, Context, Result};
-use std::io::Read;
+use std::io::{IsTerminal, Read};
 
 /// The largest goal `--goal-file` accepts. The goal is pinned in the system
 /// prompt of the session, so every request carries it: a bigger text belongs
@@ -10,7 +10,7 @@ use std::io::Read;
 pub const MAX_GOAL_BYTES: usize = 64 * 1024;
 
 /// Printed by `tole mission --help` after the options (#1337); checked
-/// against `docs/mission-patterns.md` by `tests/mission_goal_help.rs`.
+/// against `docs/mission-patterns.md` by `tests/mission_goal_unit.rs`.
 pub const UNATTENDED_HELP: &str = "\
 Unattended (background, CI, a script):
   With nobody to press y, a call that needs approval stops the mission as
@@ -59,7 +59,8 @@ pub fn recover(id: &str, system_prompt: Option<&str>) -> Result<String> {
 }
 
 /// The goal text of a `--goal-file`, from `reader`: at most [`MAX_GOAL_BYTES`],
-/// UTF-8, not empty; the trailing line break of the file is not part of it.
+/// UTF-8, not empty. A leading byte order mark and every trailing line break
+/// are not part of it.
 pub fn read_goal(reader: impl Read, what: &str) -> Result<String> {
     let mut buf = Vec::new();
     let mut limited = reader.take(MAX_GOAL_BYTES as u64 + 1);
@@ -71,6 +72,7 @@ pub fn read_goal(reader: impl Read, what: &str) -> Result<String> {
     }
     let text = String::from_utf8(buf)
         .map_err(|_| anyhow::anyhow!("the goal in {what} is not valid UTF-8"))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
     let text = text.trim_end_matches(['\n', '\r']);
     if text.trim().is_empty() {
         bail!("the goal in {what} is empty");
@@ -82,6 +84,9 @@ pub fn read_goal(reader: impl Read, what: &str) -> Result<String> {
 /// an empty string for a `--resume` with neither, which reads it from the
 /// session ([`recover`]).
 pub fn resolve(goal: Option<String>, goal_file: Option<&str>, resume: bool) -> Result<String> {
+    if goal_file == Some("-") && std::io::stdin().is_terminal() {
+        eprintln!("reading the goal from stdin until end of file (Ctrl-D)");
+    }
     resolve_from(goal, goal_file, resume, std::io::stdin())
 }
 
@@ -95,15 +100,11 @@ pub fn resolve_from(
     match (goal, goal_file) {
         (Some(_), Some(_)) => bail!("pass the goal as an argument or with --goal-file, not both"),
         (None, Some("-")) => read_goal(stdin, "stdin"),
-        (None, Some(path)) => {
-            let what = format!("goal file {path}");
-            let meta = std::fs::metadata(path).with_context(|| format!("reading {what}"))?;
-            if !meta.is_file() {
-                bail!("{what} is not a regular file (use - to read stdin)");
-            }
-            let file = std::fs::File::open(path).with_context(|| format!("opening {what}"))?;
-            read_goal(file, &what)
+        (None, Some(path)) => read_goal(open_regular(path)?, &format!("goal file {path}")),
+        (Some(goal), None) if goal.trim().is_empty() && resume => {
+            bail!("the goal is empty: pass a non-empty goal or omit it to read it back from the session")
         }
+        (Some(goal), None) if goal.trim().is_empty() => bail!("the goal is empty"),
         (Some(goal), None) => Ok(goal),
         (None, None) if resume => Ok(String::new()),
         (None, None) => bail!(
@@ -111,4 +112,21 @@ pub fn resolve_from(
              (a --resume reads it back from the session)"
         ),
     }
+}
+
+/// Opens `path` for reading and refuses what is not a regular file, on the
+/// opened handle: a FIFO swapped in after a check would block a plain open,
+/// so on unix the open does not wait (`O_NONBLOCK`; a regular file ignores it).
+fn open_regular(path: &str) -> Result<std::fs::File> {
+    let what = format!("goal file {path}");
+    let mut opts = std::fs::OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::custom_flags(&mut opts, libc::O_NONBLOCK);
+    let file = opts.open(path).with_context(|| format!("opening {what}"))?;
+    let meta = file.metadata().with_context(|| format!("reading {what}"))?;
+    if !meta.is_file() {
+        bail!("{what} is not a regular file (use - to read stdin)");
+    }
+    Ok(file)
 }

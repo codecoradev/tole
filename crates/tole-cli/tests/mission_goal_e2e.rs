@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 
 /// A provider that ends every turn with the completion marker.
 fn spawn_mock() -> String {
@@ -68,23 +68,31 @@ struct Out {
     code: i32,
 }
 
-/// `tole <args>` against the mock, with `stdin` piped in (end of file when none).
-fn tole(base: &str, args: &[&str], stdin: Option<&str>) -> Out {
-    let mut child = Command::new(env!("CARGO_BIN_EXE_tole"))
+/// `tole <args>` against the mock, in the hermetic directory `home` (#993), with
+/// `stdin` piped in (end of file when none).
+fn tole(base: &str, home: &Path, args: &[&str], stdin: Option<&str>) -> Out {
+    let mut cmd = common::hermetic_command(
+        env!("CARGO_BIN_EXE_tole"),
+        &home.join("home"),
+        &[
+            ("TOLE_BASE_URL", base),
+            ("TOLE_MODEL", "mock-model"),
+            ("TOLE_API_KEY", "sk-test"),
+            ("TOLE_NO_UPDATE_CHECK", "1"),
+        ],
+    );
+    let mut child = cmd
         .args(args)
+        .current_dir(home)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .env("PATH", common::path_without_sibling_binaries())
         .env_remove("TOLE_MEMORY")
         .env_remove("TOLE_MEMORY_NAMESPACE")
         .env_remove("TOLE_SYSTEM_PROMPT")
         .env_remove("TOLE_TRUST")
         .env_remove("TOLE_AGENT_DEPTH")
         .env_remove("TOLE_STREAM")
-        .env("TOLE_BASE_URL", base)
-        .env("TOLE_MODEL", "mock-model")
-        .env("TOLE_API_KEY", "sk-test")
         .spawn()
         .expect("run tole");
     let mut pipe = child.stdin.take().unwrap();
@@ -164,7 +172,7 @@ impl Fixture {
     fn mission(&self, extra: &[&str], stdin: Option<&str>) -> Out {
         let s = self.sessions.to_str().unwrap();
         let args = [&["mission", "-s", s, "--yes"][..], extra].concat();
-        tole(&self.base, &args, stdin)
+        tole(&self.base, &self.dir, &args, stdin)
     }
 
     /// A completed mission whose goal is [`GOAL`], given through a file.
@@ -257,6 +265,24 @@ fn a_mission_without_a_goal_fails_before_it_makes_a_session() {
 }
 
 #[test]
+fn an_empty_goal_argument_is_refused_also_on_a_resume() {
+    let f = fixture("emptyarg");
+    let out = f.mission(&["  "], None);
+    assert_ne!(out.code, 0);
+    assert!(out.stderr.contains("goal is empty"), "{}", out.stderr);
+    let id = f.first_run();
+    let out = f.mission(&["--resume", &id, ""], None);
+    assert_ne!(out.code, 0);
+    assert!(
+        out.stderr.contains("omit it to read it back"),
+        "{}",
+        out.stderr
+    );
+    // Only the run of `first_run` made a session.
+    assert_eq!(session_files(&f.sessions).len(), 1);
+}
+
+#[test]
 fn a_goal_and_a_goal_file_together_are_refused() {
     let f = fixture("both");
     let file = f.dir.join("g.txt");
@@ -306,7 +332,7 @@ fn resume_of_a_session_without_a_goal_block_says_to_pass_the_goal() {
     let f = fixture("noblock");
     // A plain `run` session: it has a header, but no mission goal block.
     let s = f.sessions.to_str().unwrap();
-    let ran = tole(&f.base, &["run", "-s", s, "say hi"], None);
+    let ran = tole(&f.base, &f.dir, &["run", "-s", s, "say hi"], None);
     assert_eq!(ran.code, 0, "{}\n{}", ran.stdout, ran.stderr);
     let files = session_files(&f.sessions);
     assert_eq!(files.len(), 1, "{files:?}");
@@ -331,7 +357,7 @@ fn resume_of_a_session_without_a_goal_block_says_to_pass_the_goal() {
 #[test]
 fn help_shows_the_unattended_recipe_and_the_new_flag() {
     let f = fixture("help");
-    let out = tole(&f.base, &["mission", "--help"], None);
+    let out = tole(&f.base, &f.dir, &["mission", "--help"], None);
     assert_eq!(out.code, 0, "{}", out.stderr);
     for needle in [
         "Unattended (background, CI, a script):",

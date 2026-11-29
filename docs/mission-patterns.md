@@ -82,10 +82,12 @@ tole mission --workspace . --sessions-dir /path/to/sessions \
 - A long goal does not have to sit in argv, where `ps` shows it: write it to a
   file and pass `--goal-file goal.md` instead of `"<goal>"` (not both). `-`
   reads stdin, which is then at end of file for any approval prompt, so a
-  missing pre-approval stops the mission as above. The file is at most 64 KiB,
-  UTF-8, with its trailing line break dropped; the goal is pinned in the system
-  prompt of every request, so keep it a goal and put the detail in a file the
-  model reads.
+  missing pre-approval stops the mission as above (on a terminal tole prints a
+  hint that it waits for Ctrl-D). The file is at most 64 KiB, UTF-8, must be a
+  regular file, and has a leading byte order mark and its trailing line breaks
+  dropped; an empty goal, in a file or on the line, is refused. The goal is
+  pinned in the system prompt of every request, so keep it a goal and put the
+  detail in a file the model reads.
 - The gate runs as `sh -c <command>`, so it must be executable (`chmod +x`).
   Under the default sandbox on a bubblewrap host it sees only the system
   directories (`/usr`, `/bin`, `/lib*`, `/sbin`), the workspace and a fresh `/tmp`
