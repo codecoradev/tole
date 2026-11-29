@@ -14,9 +14,16 @@ changes. What is here:
 | [`templates/container/compose.yaml`](../templates/container/compose.yaml) | tole plus one Caddy proxy; only the proxy publishes ports |
 | [`templates/container/Caddyfile`](../templates/container/Caddyfile), [`nginx.conf`](../templates/container/nginx.conf) | The proxy settings that keep the stream unbuffered |
 
+No Docker on the VPS, or you would rather not use it? See
+[vps-without-docker.md](vps-without-docker.md): the same layout as a systemd
+service with a TLS proxy on the host.
+
 Status: run end to end on one Docker host (Docker 29.9.3) with a stand-in
-model provider, **but the image of the committed `Dockerfile` has not been
-built there** (the sandbox had no route to the Debian package mirror). "What was
+model provider. The committed `Dockerfile` was **built there on 2026-11-29 for
+`linux/amd64` with two differences the sandbox forced** (no `apt-get` step: the
+Debian package mirror is denied by its network policy, so the image used for the
+tests has no `git` and no CA bundle; and the proxy's CA given to `cargo`, see "Re-run
+on 2026-11-29"), and it has not been built for arm64. "What was
 and was not verified" lists exactly what was exercised. A workflow
 (`.github/workflows/container.yml`, #1015) builds and publishes the image to
 GHCR as `ghcr.io/codecoradev/tole` in two channels, see "Channels and tags"; it
@@ -40,8 +47,8 @@ curl -H "Authorization: Bearer $(sudo cat secrets/tole_serve_token)" \
      https://$TOLE_DOMAIN/info                         # 200 {"features":[...],"protocolVersion":1,"version":"..."}
 ```
 
-`/health` answers without a credential (it is what the container health check
-and a load balancer use); `/info` needs the token, so a `200` there also proves
+`/health` and `/ready` answer without a credential (`/ready` is what the container
+health check uses, `/health` is the liveness answer for a load balancer); `/info` needs the token, so a `200` there also proves
 the token reached serve. Run `scripts/container/stream_probe.py` (below) once
 before you rely on the stack.
 
@@ -639,10 +646,11 @@ daily `nightly-YYYYMMDD` tags (they accumulate; a cleanup job is a follow-up).
 
 ## What was and was not verified
 
-Run on one Linux host with Docker Engine 29.9.3 and Compose 5.7.1 (2026-11-28).
+**First run, 2026-11-28** (the "Re-run on 2026-11-29" below supersedes it where
+they overlap). One Linux host with Docker Engine 29.9.3 and Compose 5.7.1.
 The sandbox that ran it had no route to the Debian package mirror
-(`deb.debian.org` is refused by its network policy), so **the image of the
-committed `Dockerfile` was not built**: its `apt-get install ca-certificates git`
+(`deb.debian.org` is refused by its network policy), so at that time **the image of
+the committed `Dockerfile` was not built**: its `apt-get install ca-certificates git`
 step cannot run there. What was done instead, and what that does and does not show:
 
 - **The build stage**, as written: `cargo build --release --locked -p tole-cli` in
@@ -712,9 +720,36 @@ step cannot run there. What was done instead, and what that does and does not sh
   `cargo check` in a scratch copy, the entrypoint and health scripts against a
   stub) were not repeated; the runs above supersede them where they overlap.
 
-**Not run:** `docker build` of the committed `Dockerfile` (the `apt-get` step; the
-BuildKit cache mounts; the `COPY --from=build` of the real build output); the
-size of the real image; a build on arm64; the Caddy certificate path with a
+**Re-run on 2026-11-29** (same Docker Engine 29.9.3, `develop` at `bdb0d28`, still
+no route to the Debian mirror). This time the committed `Dockerfile` itself was
+built with `docker buildx build`, from a copy that differs in exactly two places,
+both forced by the sandbox and neither touching what the page claims about the
+image: (1) the `cargo build` step gets `CARGO_HTTP_CAINFO`, `SSL_CERT_FILE` and
+`HTTPS_PROXY` and a read-only mount of the sandbox proxy's CA (the sandbox
+re-terminates TLS, and the build container does not trust its CA); (2) the
+`apt-get update && apt-get install ca-certificates git` lines are removed (the
+rest of that `RUN`, the user and the directories, is kept).
+
+- **The pinned base images** (`rust:1.97.0-slim-bookworm@sha256:6d22...` and
+  `debian:bookworm-20261123-slim@sha256:e67e...`) exist and pull by digest.
+- **The build stage, as written,** under BuildKit: `cargo build --release --locked
+  -p tole-cli` finished in 4 min 37 s (4 cores), with the `RUN --mount=type=cache`
+  mounts, `strip` and the `/out/tole --version` check in the same `RUN` (`tole
+  0.12.0`); the binary is 24 MB.
+- **The runtime stage:** `COPY --from=build`, `COPY --chmod=0755` of the two
+  scripts, `WORKDIR`, `USER 10001:10001`, `HEALTHCHECK` and `ENTRYPOINT` all
+  built; the image is **149 MB without `git` and `ca-certificates`** (the real
+  one is larger by what they add, not measured).
+- **`scripts/container/smoke.sh tole-serve:sandbox 0.12.0`** exits 0 on that image:
+  `tole --version` reports `tole 0.12.0`, the image runs as uid 10001, and `tole
+  serve` started the way the compose recipe starts it reaches `healthy` through
+  the image's own `HEALTHCHECK` (`GET /ready`, which supersedes the earlier run that
+  used `/health`).
+- The binary of that image was also run outside Docker, which is what
+  [vps-without-docker.md](vps-without-docker.md) rests on.
+
+**Not run:** the `apt-get install ca-certificates git` step of the `Dockerfile`
+(and so the size and content of the real image); a build on arm64; the Caddy certificate path with a
 **public name** (Let's Encrypt: only `localhost` and its local CA were run, with
 `--insecure` in the probe); the nginx recipe on a host rather than in the
 compose network; the stack with a real model provider; a stop during a running
