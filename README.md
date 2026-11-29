@@ -636,6 +636,7 @@ Run ergonomics (#216): `run --prompt-file <path>` (`-` = stdin),
 `--name <alias>` (stored in the session header — `tole sessions` shows
 it and `resume` accepts the alias), and `--timeout <secs>` (wall-clock
 cap; expiry cancels at a checkpoint — resumable, never dead).
+A mission says so on stderr, once per start, when it has no `--verify` gate or the gate looks like it always succeeds (`true`, `:`, `exit 0`, `... || true`; #1335), and once per resource when tokens, steps or minutes pass 80% of their ceiling (#1336); both are warnings, nothing changes.
 Budget default (#201, raised by #1226): 160 steps / 60 min / 4,000,000
 tokens, the same under `--trust internal`; to go back to the old, smaller
 ceiling (48 / 15 / 200k) set `--max-steps`, `--max-minutes` and

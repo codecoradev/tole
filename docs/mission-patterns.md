@@ -133,9 +133,21 @@ truth a mission has. How the loop uses it (`crates/tole-cli/src/mission.rs`):
 So: **always pass a gate whose only success path is exit 0.** A gate that
 always exits 0 (`true`, `echo ok`, a script that swallows the test runner's
 status) lets the model's own `MISSION_COMPLETE` through: a false completion
-with a green exit code. tole does not check for this. It does not warn when no
-gate is set (tole has no such warning today), and it does not look inside the
-command.
+with a green exit code. tole warns about the two obvious cases and nothing
+else, once at every start (a `--resume` included), on stderr, and goes on
+(#1335; a warning is never a refusal, and a mission without a gate is a
+legitimate throwaway run):
+
+- `mission: no --verify gate; MISSION_COMPLETE alone will settle this mission as complete`
+- `mission: --verify gate `true` looks like it always succeeds; MISSION_COMPLETE will be accepted as verified`
+  when the whole command (trimmed) is empty, `true`, `:` or `exit 0`, or ends
+  with `|| true` or `; true`. A fixed list, not a shell parser: `echo ok`, a
+  script that swallows a status, `cargo test | tee log` and a multi-line script
+  whose last line is a bare `true` are not caught, and a multi-line command is
+  judged as one text.
+
+The same lines come out of `POST /missions` on `tole serve`, on the server's
+stderr (the verify command is the owner's configuration there).
 
 A gate worth passing:
 
@@ -178,6 +190,13 @@ How a mission ended is its `status` (printed at the end, and in the
 | `verify_refused` | the owner's sandbox could not run the gate | fix the sandbox setting |
 | `stopped` | a turn settled for a reason the mission does not continue from: a denied approval, the loop guard, a provider failure, an unknown tool, a blocked stop gate, a cancel, or the 120-poll budget | read the `mission: turn settled:` line on stderr |
 | `error` | a storage failure or a loop error | the session file is the record |
+
+A ceiling does not arrive unannounced (#1336): before a turn starts, the
+first time tokens, steps or minutes pass 80% of their ceiling, tole prints one
+stderr line for that resource and goes on, for example `mission: token budget at
+83% (3.3M of 4.0M); steps 41/160; 17 of 60 minutes used`. Each resource is
+reported once per start; a `--resume` that begins past 80% says so before its
+first turn. It changes no settlement and does not compact.
 
 A turn that hits the per-turn step cap does not end the mission: it gets a
 "produce the deliverable now" nudge and the mission goes on; only the third such
@@ -237,7 +256,7 @@ budget; nothing compacts because a ceiling is near.
 ## What is not here
 
 Open asks of #1223 that need code, not a page: the recipe in `tole mission
---help`, a goal that is optional with `--resume` (or `--goal-file`), a
-warning at start when no gate is set or the gate is trivially `exit 0`, and
-compaction or a warning as a budget ceiling nears. Until those land, this
-page and the flags above are the whole answer.
+--help`, a goal that is optional with `--resume` (or `--goal-file`), and
+compaction as a budget ceiling nears (a design question of its own: compaction
+follows the context window, not the budget, and would change what the model
+sees). Until those land, this page and the flags above are the whole answer.
