@@ -59,8 +59,7 @@ pub(crate) fn owner_mcp_specs(
 }
 
 /// Installs what the OWNER configured for the server sessions of `face`: the
-/// MCP servers (#946) and the delegation setup, profiles and `[delegation]`
-/// limits of the user config (#994).
+/// MCP servers (#946) and the delegation setup (#994).
 #[cfg(feature = "shell-tools")]
 pub(crate) fn install_owner_setup(
     face: &str,

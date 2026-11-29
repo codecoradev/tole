@@ -57,8 +57,7 @@ fn ctx<'a>(store: &'a Store, secrets: &'a SecretSet, now: i64) -> Ctx<'a> {
     }
 }
 
-/// The set a `dap-*` row and its decision are redacted with: the one an `apr-*`
-/// row uses (#1314), so no secret is shown here that is hidden there.
+/// The set a `dap-*` row and its decision are redacted with: an `apr-*` row's (#1314).
 pub fn egress() -> SecretSet {
     crate::approvals::egress_secrets()
 }

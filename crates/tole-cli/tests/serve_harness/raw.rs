@@ -147,3 +147,14 @@ pub fn spawn_logged(mock: &str) -> Logged {
     }
     panic!("tole serve did not start");
 }
+
+/// SIGTERM to `serve` and a wait for it to exit, so its drain ends the children
+/// its sessions delegated (#994).
+pub fn drain(serve: &mut Serve) {
+    let _ = std::process::Command::new("kill")
+        .arg(serve.child.id().to_string())
+        .status();
+    crate::common::poll_until(Duration::from_secs(15), || {
+        serve.child.try_wait().ok().flatten()
+    });
+}

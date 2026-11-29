@@ -283,6 +283,46 @@ fn pid_exists(_pid: u32) -> bool {
     true // conservative: an unknown owner is treated as alive
 }
 
+/// Is the leader of a lease gone (no such process, or an unreaped zombie)? A
+/// pid that another process reused is not.
+pub fn leader_gone(lease: &Lease) -> bool {
+    !pid_exists(lease.pid) || zombie(lease.pid)
+}
+
+/// A signal [`signal_group`] sends (`Probe` only asks whether the group has a member).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Sig {
+    Probe,
+    Term,
+    Kill,
+}
+
+/// Sends `sig` to the process group `pgid`; returns whether it has a member to
+/// receive it. A pgid of 0 or 1 is refused: `kill(-0, ..)` reaches our own group.
+#[cfg(unix)]
+#[allow(unsafe_code)] // SAFETY: group signal FFI; see the block.
+pub fn signal_group(pgid: u32, sig: Sig) -> bool {
+    let Ok(pgid) = libc::pid_t::try_from(pgid) else {
+        return false;
+    };
+    if pgid <= 1 {
+        return false;
+    }
+    let n = match sig {
+        Sig::Probe => 0,
+        Sig::Term => libc::SIGTERM,
+        Sig::Kill => libc::SIGKILL,
+    };
+    // SAFETY: kill takes two integers; a negative pid addresses the group
+    // `pgid`, which is at least 2 here.
+    unsafe { libc::kill(-pgid, n) == 0 }
+}
+
+#[cfg(not(unix))]
+pub fn signal_group(_pgid: u32, _sig: Sig) -> bool {
+    false
+}
+
 #[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests {
     use super::*;

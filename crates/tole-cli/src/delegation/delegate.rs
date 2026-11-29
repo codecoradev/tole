@@ -454,11 +454,7 @@ impl Delegator {
         let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
         let task = tole_core::action_summary::task_text(input, &["task", "prompt"])
             .ok_or("delegate: missing or empty 'task'")?;
-        let mode = match s("mode").as_deref() {
-            None | Some("execute") => Mode::Execute,
-            Some("consult") => Mode::Consult,
-            Some(m) => return Err(format!("delegate: mode {m:?} is not consult or execute")),
-        };
+        let mode = crate::spawned::mode_of(s("mode").as_deref(), s("role").as_deref())?;
         let requested = tole_core::action_summary::requested_allow(input);
         let profile = match s("profile") {
             None => None,
@@ -1149,7 +1145,7 @@ fn launch(
         .ok_or_else(|| format!("delegate: invalid agent id {agent:?}"))?;
     d.start(
         &spec.node,
-        crate::spawned::record(lease_of(pid), kill),
+        crate::spawned::record(lease_of(pid)),
         Some(&dir.to_string_lossy()),
         now(),
     )
@@ -1286,7 +1282,7 @@ impl Tool for DelegateTool {
                 "task": {"type": "string", "description": "The child's task (alias: prompt)"},
                 "prompt": {"type": "string", "description": "Alias of task"},
                 "profile": {"type": "string", "description": "Run the child as this configured profile"},
-                "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult never writes (default execute)"},
+                "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult runs in plan mode, never writes, takes no role (default execute)"},
                 "budget": {"type": "object", "description": "Carved from yours; omitted parts take half of what is left",
                     "properties": {"tokens": {"type": "integer"}, "steps": {"type": "integer"}, "minutes": {"type": "integer"}}},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "Without a profile: allow patterns, each covered by one of yours"},

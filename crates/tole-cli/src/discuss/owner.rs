@@ -33,14 +33,12 @@ struct Live {
     done: Arc<AtomicBool>,
 }
 
-/// Discussions a session's `discuss` tool drives in this process (#994): on a
-/// server they share the ledger directory with the owner's routes, which must
-/// see them as running and never start a second driver next to them.
+/// Discussions a session's `discuss` tool drives in this process (#994): the
+/// owner's routes must see them as running and start no second driver.
 static BY_SESSIONS: Mutex<BTreeMap<String, Arc<AtomicBool>>> = Mutex::new(BTreeMap::new());
 
-/// Records that a session's `discuss` tool drives `id` until `done` is set: in
-/// the host's own map (`own`) and in the process-wide one the owner's routes
-/// read.
+/// Records that a session's `discuss` tool drives `id` until `done` is set, in
+/// the host's map (`own`) and in the process-wide one the owner's routes read.
 pub fn driven_by_session(
     own: &Mutex<BTreeMap<String, Arc<AtomicBool>>>,
     id: &str,
@@ -196,8 +194,7 @@ impl Owner {
     }
 }
 
-/// A guard that marks the discussion ended when it is dropped, by returning,
-/// by a panic, or unrun with a closure that never started (#994).
+/// Marks the discussion ended when dropped (return, panic, unrun closure).
 pub(super) fn ended(done: Arc<AtomicBool>) -> impl Drop {
     Claim(done)
 }
