@@ -1,17 +1,26 @@
-use super::*;
+//! Moved whole from `src/delegation/serve_delegation_tests.rs` (same test names) to keep `tole-cli` under its size cap.
+
+mod common;
+use serde_json::Value;
+use std::path::{Path, PathBuf};
+
 use serde_json::json;
+use tole_cli::delegated_approver::Store;
+use tole_cli::delegation::serve_delegation::*;
 use tole_core::delegation::{
     Budget, BudgetRequest, DelegateRequest, Delegation, Goal, Mode, Outcome, Spend,
 };
 use tole_core::delegation_approvals::{By, NewRequest, Origin, Record};
+use tole_core::delegation_approvals::{Choice, Via};
 use tole_core::ledger::Lease;
+use tole_core::secrets::SecretSet;
 
-use crate::ledger_file::FileStore;
+use tole_cli::ledger_file::FileStore;
 
 const T: i64 = 1_000_000;
 const SECRET: &str = "s3cr3t-value-123456";
 
-use crate::test_dir::TestDir;
+use common::TestDir;
 fn data_dir(tag: &str) -> TestDir {
     TestDir::new(&format!("tole-sdeleg-{tag}"))
 }

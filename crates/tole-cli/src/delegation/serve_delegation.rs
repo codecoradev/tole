@@ -166,7 +166,3 @@ pub fn decide_route(
         Err(e) => err(500, e),
     }
 }
-
-#[cfg(test)]
-#[path = "serve_delegation_tests.rs"]
-mod tests;
