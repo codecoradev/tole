@@ -1,0 +1,468 @@
+# Running `tole serve` on a VPS without Docker
+
+The same job as [container.md](container.md) (a `tole serve` that a desktop, a
+phone or a script on another machine can reach, with the live event stream), on a
+Linux host with **systemd and no container**. It is a deployment recipe: no route,
+flag or default of tole changes. Use the container when you can: it bounds what a
+command the model runs can reach. Use this page when you cannot or do not want
+Docker, or when the VPS is yours alone and you want one binary and one unit file.
+
+The layout deliberately mirrors the container's, so the two pages describe the
+same state:
+
+| Path | Holds | Container equivalent |
+|---|---|---|
+| `/usr/local/bin/tole` | the binary | `/usr/local/bin/tole` |
+| `/etc/tole/provider.env` | `TOLE_SERVE_TOKEN`, `TOLE_API_KEY`, `TOLE_BASE_URL`, `TOLE_MODEL` (`root:root`, `0600`) | Docker secrets `tole_serve_token` and `tole_api_key`, and `.env` |
+| `/var/lib/tole/codecora` (`CODECORA_HOME`) | user config, cron store, discussion logs, trust records, skills | `/data/codecora` |
+| `/var/lib/tole/sessions` (`--sessions-dir`) | the session ledgers (append-only JSONL and their lock files) | `/data/sessions` |
+| `/var/lib/tole/home` (`HOME`, and the passwd home of the user) | the account home (for example a `~/.gitconfig`) | `/data/home` |
+| `/srv/tole/workspace` (`--workspace`) | the folder serve is jailed to and the tools work in | `/workspace` |
+
+Status of this page: the commands that need no systemd were run on a Linux host
+against the binary built from `develop` (`bdb0d28`, `tole 0.12.0`); the unit file
+passes `systemd-analyze verify`; **the unit was never started under systemd, and
+Caddy was never run here**. "What was and was not verified" lists both.
+
+## 1. Install the binary
+
+**Which version.** This page needs a build newer than `v0.12.0`. These are in
+`develop` (CHANGELOG `[Unreleased]`) and not in the `v0.12.0` archive: the graceful
+SIGTERM drain and `--shutdown-grace` (#1014), `GET /ready` (#1017), `GET /info`
+(#1024), the per-device tokens (`tole serve token`, #1320), the session size report
+of `tole sessions` and `tole doctor`, and `tole sessions archive` (#1020). With
+`v0.12.0`, SIGTERM does not drain (the stop and upgrade steps below do not apply),
+there is no `/ready`, and no device token. So, **until the next release is tagged,
+build `develop`**; use a release archive once it has these.
+
+```bash
+# Build a commit of develop (or a tag) on the VPS or on a machine with the same glibc.
+git clone https://github.com/codecoradev/tole && cd tole
+git checkout <the commit or tag you chose>        # note it: it is your "version"
+cargo build --release --locked -p tole-cli        # about 5 minutes on 4 cores
+sudo install -m 0755 target/release/tole /usr/local/bin/tole
+tole --version
+tole serve --help | grep -A1 -- 'token  '         # the `token` subcommand must be listed
+```
+
+A release archive, once one has the items above (names as in `release.yml`):
+
+```bash
+V=vX.Y.Z                                   # an exact release; read the CHANGELOG first
+A=tole-x86_64-unknown-linux-gnu            # or tole-aarch64-unknown-linux-gnu
+cd "$(mktemp -d)"
+curl -fsSLO "https://github.com/codecoradev/tole/releases/download/$V/$A-$V.tar.gz"
+curl -fsSLO "https://github.com/codecoradev/tole/releases/download/$V/checksums-sha256.txt"
+sha256sum --check --ignore-missing checksums-sha256.txt     # must print "...: OK"
+tar xzf "$A-$V.tar.gz"                                      # one file: tole
+sudo install -m 0755 tole /usr/local/bin/tole
+```
+
+The archive holds a single `tole` binary linked against glibc; if `tole --version`
+fails with `GLIBC_x.y not found` on an old distribution, build it there (as above) or
+use the container. The checksum file is not signed (no signature step in
+`release.yml` yet): it proves the download is intact, not who made it.
+
+The tools the model uses need `git` and CA certificates on the host:
+`sudo apt-get install -y git ca-certificates` (Debian and Ubuntu).
+
+## 2. A service user, the folders and the two secrets
+
+```bash
+sudo useradd --system --user-group --no-create-home \
+     --home-dir /var/lib/tole/home --shell /usr/sbin/nologin tole
+# The home is set here on purpose: tole's `git` tool takes HOME from the passwd entry
+# (paths::account_home), not from $HOME, so a ~/.gitconfig must be in THIS directory.
+sudo install -d -o tole -g tole -m 0700 /srv/tole/workspace
+sudo install -d -m 0755 -o root -g root /etc/tole
+
+(
+  umask 077
+  sudo tee /etc/tole/provider.env >/dev/null <<EOF
+TOLE_BASE_URL=https://api.example.com/v1
+TOLE_MODEL=your-model
+TOLE_API_KEY=paste-the-provider-key-here
+TOLE_SERVE_TOKEN=$(openssl rand -hex 32)
+EOF
+)
+sudo chown root:root /etc/tole/provider.env && sudo chmod 0600 /etc/tole/provider.env
+```
+
+`provider.env` is root only: systemd reads it and puts the values in the service's
+environment, the service never opens the file. **The serve token lives there too**
+(`TOLE_SERVE_TOKEN`; run here: serve starts and answers with the token from the
+environment alone, with no `--token-file`). Unlike a token file the service user can
+read, a command the model runs cannot `cat` it, and tole removes secret roles from the
+environment of every command it spawns and marks itself non-dumpable. Read it back
+as an administrator with `sudo grep TOLE_SERVE_TOKEN /etc/tole/provider.env`.
+If you prefer a separate token file (`--token-file`), make it `root:tole 0440`; the
+model's commands can then read it, see section 6.
+
+`/var/lib/tole/...` is made by systemd (`StateDirectory=` below), owned by `tole`.
+tole has no built-in provider default: set all three of the base URL, the model and
+the key, or leave them out and put the provider in
+`/var/lib/tole/codecora/tole/config.toml` instead. serve refuses to start without a
+credential, and a token file is trimmed of surrounding whitespace (an empty one stops
+serve). Keep `provider.env` and the token out of version control and
+out of chat.
+
+## 3. The unit
+
+`/etc/systemd/system/tole-serve.service`:
+
+```ini
+[Unit]
+Description=tole serve (loopback, behind a TLS proxy)
+Documentation=https://github.com/codecoradev/tole/blob/develop/docs/vps-without-docker.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tole
+Group=tole
+UMask=0077
+# One state tree under /var/lib/tole, created and owned by the service user.
+StateDirectory=tole tole/sessions tole/codecora tole/home
+StateDirectoryMode=0700
+WorkingDirectory=/srv/tole/workspace
+Environment=HOME=/var/lib/tole/home
+Environment=CODECORA_HOME=/var/lib/tole/codecora
+# The PATH of the commands the model runs (run_command). The git tool ignores it and
+# looks in /usr/local/bin, /usr/bin, /bin and /opt/homebrew/bin.
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# Read by systemd as root, so the file can stay 0600 root:root. Holds
+# TOLE_API_KEY, TOLE_BASE_URL, TOLE_MODEL (set all three) and TOLE_SERVE_TOKEN.
+EnvironmentFile=/etc/tole/provider.env
+ExecStart=/usr/local/bin/tole serve \
+    --bind 127.0.0.1 --port 7801 \
+    --workspace /srv/tole/workspace \
+    --sessions-dir /var/lib/tole/sessions
+Restart=on-failure
+RestartSec=5
+# serve drains for --shutdown-grace (20 s) after SIGTERM.
+TimeoutStopSec=30
+
+# Hardening for a host WITHOUT tole's command sandbox. It is not that sandbox, and
+# several lines below (ProtectKernelTunables, PrivateDevices, NoNewPrivileges) are
+# likely to stop bubblewrap: read section 6 before you turn the sandbox on.
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/srv/tole/workspace
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+TasksMax=512
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+sudo systemctl daemon-reload
+sudo systemctl enable --now tole-serve
+systemctl status tole-serve --no-pager
+curl -s http://127.0.0.1:7801/health        # {"protocol":1,"status":"ok","version":"..."}
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:7801/ready                       # 200
+sudo grep '^TOLE_SERVE_TOKEN=' /etc/tole/provider.env | sed 's/^TOLE_SERVE_TOKEN=/Authorization: Bearer /' \
+  | curl -s -H @- http://127.0.0.1:7801/info     # the header comes from stdin, not from the command line
+journalctl -u tole-serve -f
+```
+
+- **Bind stays on `127.0.0.1`.** serve speaks plain HTTP; the next section puts TLS
+  in front of it. Do not bind it to a public address and do not open port 7801 in
+  the firewall.
+- **`ProtectHome=yes`** hides `/home`, so the workspace must not live there (it is
+  under `/srv`). **`ProtectSystem=strict`** makes everything read-only except the
+  state directory and `ReadWritePaths=`: a command the model runs cannot write to
+  `/usr` or `/etc`. Add a path to `ReadWritePaths=` for each extra folder a client
+  may use as its `cwd`; a client's `cwd` must resolve inside `--workspace`.
+- **If you mean to turn on tole's own command sandbox** (section 6), `RestrictNamespaces=`
+  must stay unset, and `ProtectKernelTunables=`, `PrivateDevices=` and `NoNewPrivileges=`
+  have to be removed or tested together with it: bubblewrap needs user namespaces and a
+  fresh `/proc` and `/dev`.
+- **Stopping the unit kills detached jobs.** `job_start` jobs are only detached by process
+  group, and `systemctl stop` or a restart kills the whole control group (the default
+  `KillMode=control-group`). A running turn is detached and resumes with the next
+  prompt; a background job does not survive an upgrade.
+- **`--cron`** hosts the scheduler inside serve: add it to `ExecStart`. A separate
+  `tole cron tick` timer is described in [fleet-daemon.md](fleet-daemon.md).
+- **Do not run a second server on `/var/lib/tole/sessions`**: each session file has a
+  writer lock and a second writer gets `409`.
+
+## 4. TLS and the live stream: Caddy on the host
+
+```bash
+sudo apt-get install -y caddy               # or the package of your distribution; see the note on versions below
+```
+
+`/etc/caddy/Caddyfile` (the settings are those of
+[`templates/container/Caddyfile`](../templates/container/Caddyfile) with the upstream
+changed to the loopback; the reasons for each line are in
+[container.md](container.md), "TLS and the live event stream"):
+
+```caddyfile
+tole.example.com {
+	request_body {
+		max_size 12MB
+	}
+	header {
+		X-Content-Type-Options "nosniff"
+		Strict-Transport-Security "max-age=31536000"
+		-Server
+	}
+	reverse_proxy 127.0.0.1:7801 {
+		flush_interval -1          # forward every write at once: no batching of text_delta frames
+		request_buffers 12MB       # tole refuses chunked request bodies (it needs a Content-Length)
+		transport http {
+			versions 1.1         # tole speaks HTTP/1.1 and ends a stream by closing it
+		}
+	}
+	# No `encode` block (a compressor holds a text/event-stream back) and no read
+	# timeout: POST .../prompt answers only when the whole turn is over.
+}
+```
+
+```bash
+sudo systemctl reload caddy
+curl https://tole.example.com/health
+```
+
+The name must point at the VPS and ports 80 and 443 must reach Caddy (it fetches
+and renews the certificate). **Caddy version:** the proxy behaviour in container.md
+was measured on Caddy 2.11.9 (the version pinned in the compose file); a distribution
+package may be older, and `request_buffers` and the HTTP/2 `Content-Length` handling
+were not measured on it. Run `caddy version`, and if it is older install Caddy from
+its own repository, or run `stream_probe.py` below and trust only what it shows.
+Create the Caddyfile so the `caddy` user can read it (`sudo tee /etc/caddy/Caddyfile`
+from a shell with the default umask). With nginx use
+[`templates/container/nginx.conf`](../templates/container/nginx.conf) and change
+`proxy_pass` to `http://127.0.0.1:7801`.
+
+**Firewall.** Allow 22, 80 and 443 and nothing else inbound, for example
+`sudo ufw allow OpenSSH && sudo ufw allow 80,443/tcp && sudo ufw enable` (if SSH is not
+on port 22, allow its port instead, before you enable the firewall). Check from
+another machine that `curl http://<vps-ip>:7801/health` does not connect.
+
+**No public proxy at all.** If only you use it, skip Caddy and reach the loopback
+listener through a tunnel: `ssh -N -L 7801:127.0.0.1:7801 you@vps`, then use
+`http://127.0.0.1:7801` locally (a loopback URL needs no `https://`), or a
+WireGuard-style private network. This is the safest option: nothing is exposed and
+the lock-out below cannot be triggered from the internet (every local process still
+shares the source address `127.0.0.1`, the model's own `curl` included).
+
+Check streaming through the proxy with `scripts/container/stream_probe.py` (see
+container.md) before you rely on it:
+
+```bash
+python3 scripts/container/stream_probe.py https://tole.example.com \
+    --token-file /path/to/a-0600-copy-of-the-token --cwd /srv/tole/workspace
+```
+
+(`stream_probe.py` is in the repository, not in the release archive; run it from a
+checkout on your own machine. It spends one prompt per phase on the real provider.
+Delete the token copy afterwards.)
+
+## 5. Authentication
+
+serve requires a credential on every route except `/health`, `/ready` and the
+webhook routes (which keep their own HMAC gate), and refuses to start without one.
+Over the internet, only ever behind `https://`: the token or the password travels
+in a header of every request.
+
+| Credential | How | Notes |
+|---|---|---|
+| **Shared bearer token** | `TOLE_SERVE_TOKEN` in `/etc/tole/provider.env` (above), or `--token-file` | One secret for all clients; no scope; changing it needs a restart. |
+| **Per-device token** (#1320) | `sudo -u tole env CODECORA_HOME=/var/lib/tole/codecora tole serve token add phone --scope read-only` | A named token per device, `read-only` or `full`, revoked alone with `tole serve token revoke phone`: **no restart**. Printed once, stored only as a SHA-256. |
+| **HTTP Basic** | `--auth basic --basic-user owner --basic-hash-file <file>` | One user, one password, no scope. Make the hash with `printf '%s' "$PW" \| tole serve-hash > /etc/tole/basic.hash`, then `chown root:tole` and `chmod 0440` it (the service reads it as `tole`). Add the three flags to `ExecStart`. On the loopback behind the proxy it needs no extra flag. The shared token keeps working next to it, for scripts. |
+
+```bash
+# a per-device token (add prints the token once, on stdout; it is never an argument)
+T=$(sudo -u tole env CODECORA_HOME=/var/lib/tole/codecora tole serve token add laptop --scope full)
+sudo -u tole env CODECORA_HOME=/var/lib/tole/codecora tole serve token list
+```
+
+Run the `token` subcommands as the service user with the **same `CODECORA_HOME`** as
+the unit (the store is `$CODECORA_HOME/tole/serve-tokens.jsonl`, and `HOME` plays no
+part when it is set), or they write a store the server does not read. The directory
+exists once the service has started for the first time, and tole refuses a store
+directory that is writable by group or others (`StateDirectoryMode=0700` is fine). A
+client reads its own scope from `GET /info` (`"scope":"read-only"` or `"full"`); a
+`read-only` token reads everything but can neither start a turn nor answer an approval
+(`403`).
+
+What to know before you expose it:
+
+- **A token is approval authority.** Whoever holds a `full` credential can read
+  every transcript, start turns on your provider key and **approve the Writes the
+  model asks for**, which on this host run as the `tole` user. Treat it like an SSH
+  key: `openssl rand -hex 32`, kept in a root-only file, never in a URL, a chat or a
+  shell history. A `read-only` token still reads the full transcripts. On a command
+  line a token is visible to local users: pass it to curl from stdin, as in section 3.
+- **A public name invites a lock-out.** The failed-auth limiter (10 failures a
+  minute) counts per source address, and behind Caddy that address is the proxy's: tole
+  does not read `X-Forwarded-For`. Anyone who sends ten wrong tokens in a minute
+  makes every request, yours included (`/health` and `/ready` too), answer `429` until
+  the window passes (run here: eleven bad tokens, then the right one: `429`). Prefer the
+  tunnel or a private network, or restrict the proxy to your addresses.
+- **Rotate the shared token** (after a lost laptop, a shared screen, or any doubt):
+  ```bash
+  sudo sed -i "s/^TOLE_SERVE_TOKEN=.*/TOLE_SERVE_TOKEN=$(openssl rand -hex 32)/" /etc/tole/provider.env
+  sudo systemctl restart tole-serve          # the token is read once, at start
+  ```
+  Then update every client and check that the old token answers `401`. If it could
+  have been used, read the transcripts since the leak for commands you did not
+  start, and rotate the provider key (`provider.env`, then restart; revoke the old
+  one at the provider). Per-device tokens are separate: revoke the one that leaked.
+- **OIDC and per-user identity are not built** (#742 stays parked): one owner, many
+  devices.
+
+## 6. What this does not add compared with the container
+
+- **No container boundary.** The model's commands run as the `tole` user on the
+  VPS itself, with open network access. The unit's `ProtectSystem=strict`,
+  `ProtectHome=yes`, `NoNewPrivileges` and `PrivateTmp` limit what they can write
+  and gain, not what they can read: they can read everything the `tole` user can see
+  (the ledgers, the config, the workspace), and, if you chose a `--token-file` that
+  is `root:tole 0440`, the token. Approve commands one by one, as on a bare host, and
+  pass no broad `--allow` pattern to a serve that has a model attached.
+- **The device-token store belongs to the same user as those commands.** A command the
+  model runs (an approved interpreter that edits `$CODECORA_HOME/tole/serve-tokens.jsonl`)
+  could append a line and mint itself a `full` token; `tole serve token add` refuses
+  under a session, but a script that edits the file is not stopped. This is a residual
+  recorded in [threat-model.md](threat-model.md); it is one more reason to approve
+  commands one by one.
+- **Nothing else of yours on the same user.** Run it as its own user, on a host that
+  holds nothing the model must not read; do not share the host with a second
+  tenant's data.
+- **The serve token and the provider key are not readable by the model's commands** when
+  they live only in `provider.env` (root only): tole marks itself non-dumpable, so
+  `cat /proc/<pid>/environ` of the server fails for the same user (run here), and it
+  removes secret roles and secret-shaped variables from every command it spawns.
+  Whatever you put in a file the `tole` user can read is not covered.
+- **tole's command sandbox is off by default.** It is opt-in (`[sandbox]` and
+  `[sandbox.consumers]` in `/var/lib/tole/codecora/tole/config.toml`, see
+  [sandbox-design.md](sandbox-design.md)) and needs `bwrap` (`apt-get install
+  bubblewrap`) and unprivileged user namespaces. Whether those are allowed depends on
+  the kernel and the distribution (some restrict them by default, and a container's
+  default seccomp profile usually forbids them). In `tole serve` an `optional` sandbox
+  counts as `required` (nobody can answer a prompt), so a sandbox that cannot start makes
+  the consumer refuse to run instead of falling back. **The unit of section 3 is likely
+  to stop bubblewrap** (`ProtectKernelTunables=` puts read-only mounts over `/proc/sys`,
+  which a new user namespace cannot remount a fresh `/proc` over; `PrivateDevices=` and
+  `NoNewPrivileges=` also interfere). That is reasoning from the kernel and systemd
+  documentation, not a test. Remove those lines when you enable the sandbox, and check
+  under the unit's own restrictions, not from a shell, because `tole doctor` run from a
+  shell does not see them:
+  `sudo systemd-run --pty --wait -p User=tole -p Environment=CODECORA_HOME=/var/lib/tole/codecora <the same properties as the unit> /usr/local/bin/tole doctor`.
+
+## 7. Operating it
+
+- **Logs.** `journalctl -u tole-serve`. Nothing logs a token; an error names a flag
+  or a file, never a value.
+- **Upgrade.** Install the new binary and restart:
+  ```bash
+  sudo systemctl stop tole-serve                       # drains for up to 20 s; running turns detach and stay resumable
+  sudo cp /usr/local/bin/tole /usr/local/bin/tole.prev # keep the old one for a rollback
+  sudo install -m 0755 <the new tole> /usr/local/bin/tole
+  sudo systemctl start tole-serve && tole --version
+  ```
+  The ledgers are append-only and an older binary cannot be assumed to read what a
+  newer one wrote: read the CHANGELOG between the versions and back up first. A turn
+  that was running resumes with the next prompt (`POST /sessions {"resume": id}`); a
+  background job started with `job_start` does not survive the stop (section 3). If a
+  drain takes longer than the 20 s grace, tole exits non-zero and the unit may show
+  `failed`; that is cosmetic.
+- **Back up** `/var/lib/tole` while the service is stopped. The archive holds every
+  transcript and the device-token store, so make it owner-only:
+  ```bash
+  sudo systemctl stop tole-serve
+  sudo sh -c 'umask 077; tar czf /root/tole-data-$(date +%F).tgz -C /var/lib tole'
+  sudo systemctl start tole-serve
+  ```
+  **Restoring brings back every device token revoked since the backup**
+  (`serve-tokens.jsonl` is replayed from the file): revoke or replace all of them
+  after a restore. So rehearse a restore into a scratch directory, not over the live
+  `/var/lib/tole`.
+- **Disk growth.** Nothing in tole removes a settled session file or a spilled image:
+  they only grow, and a full disk stops everything. `GET /ready` fails on a volume
+  that takes no write but is not a space alarm: watch `df -h /var/lib/tole`. `tole
+  sessions` and `tole doctor` print the number, size and age of the session files, and
+  `tole sessions archive --to DIR --older-than DAYS` moves settled ones (a dry run
+  unless `--execute`; `DIR` must be an owner-only directory the `tole` user can write,
+  on another volume if you want the space back; see container.md, "Disk growth", and
+  [session-retention-design.md](session-retention-design.md)). Run it as the service
+  user with the same `CODECORA_HOME` and `--sessions-dir /var/lib/tole/sessions`.
+- **Roll back.** Stop the unit, put `tole.prev` back, start it, after reading the
+  CHANGELOG.
+
+## 8. Checklist
+
+- [ ] `https://<name>/health` is `200`; `.../info` is `401` without the token and
+      `200` with it; `curl http://<vps-ip>:7801/health` from outside does not connect.
+- [ ] `systemctl status tole-serve` is `active (running)`, as user `tole`; the
+      firewall allows only SSH, 80 and 443 (or only SSH, with a tunnel).
+- [ ] `/etc/tole/provider.env` is `root:root 0600` and holds the serve token; it is
+      not in git or in a chat; a copy of the token is in your password manager only.
+- [ ] The binary is an exact commit or release you chose (and, for an archive, whose
+      checksum you checked); you read the CHANGELOG step before an upgrade.
+- [ ] `stream_probe.py` through Caddy exits 0 (frames spread over the turn, resume
+      with `after=<seq>` equals the log).
+- [ ] You know a failed-auth flood on a public name locks you out, and chose a
+      tunnel, a private network or an address restriction.
+- [ ] The model's commands are approved one by one; you know they run as `tole`
+      with open network and can read everything that user can.
+- [ ] A backup was taken (owner-only) and a restore rehearsed in a scratch directory;
+      a token rotation was rehearsed.
+
+## What was and was not verified
+
+Run on one Linux host (2026-11-29) with the binary built from `develop`
+(`bdb0d28`, `tole 0.12.0`, built by the repository's `Dockerfile`, see
+container.md), in a scratch directory, with a stand-in provider URL that nothing
+listens on:
+
+- **Token auth.** `tole serve` on `127.0.0.1` with the token from `--token-file` and,
+  separately, from `TOLE_SERVE_TOKEN` alone: `/health` and `/ready` `200` without a
+  credential, `/info` `401` without and `200` with the token (the header also works
+  through `curl -H @-` from stdin, and the token was not in the server's command
+  line); serve stops at start without a credential
+  (`refusing to start an unauthenticated server`); `SIGTERM` drains and exits
+  (`shutting down (grace 20s)`, `drained, exiting`).
+- **As a non-root user.** Started as an unprivileged `tole` user with a token file at
+  `root:tole 0440`: `/info` `200`; another user cannot read the token; the same
+  user cannot read `/proc/<pid>/environ` of the server.
+- **Per-device tokens.** `tole serve token add` printed a `tole_dt_` token (51
+  characters) once; `GET /info` with it reported `"scope":"read-only"`; a `POST
+  /sessions` with it was `403` and with the shared token `200`; after
+  `tole serve token revoke` the same token was `401` **without a restart**.
+- **Basic.** `printf ... | tole serve-hash` (mode `0600` file); `--auth basic` on the
+  loopback: right password `200`, wrong password `401`, none `401`; with
+  `--bind 0.0.0.0` and no `--allow-insecure-basic` serve refuses to start.
+- **The lock-out.** Eleven wrong tokens in a row, then the right one: `429`.
+- **The unit** passes `systemd-analyze verify` (systemd 255); `systemd-analyze
+  security --offline` scores it 6.5 (MEDIUM). This checks the syntax and the
+  directive names, nothing about running.
+- **The claims about the code** (the `git` tool's `HOME` from the passwd entry, the
+  device-token store path, the restore hazard, `TOLE_SERVE_TOKEN` as a role secret)
+  were checked against the source and `docs/threat-model.md` by an independent
+  read-only reviewer and by hand; they are not run.
+
+**Not run:** the unit under a real systemd (this host has no systemd as PID 1:
+`StateDirectory=`, `EnvironmentFile=`, `ProtectSystem=strict` with the workspace in
+`ReadWritePaths=`, and the stop and restart behaviour are read from the systemd
+documentation, not exercised); any released archive (the `v0.12.0` one lacks the
+features of section 1, and the checksum and extract steps follow `release.yml` without
+having been run); Caddy or nginx on the host with a public name and a certificate,
+Caddy of a distribution package, Basic through Caddy, and `stream_probe.py` through it
+(the proxy settings were run in the container recipe on Caddy 2.11.9, see
+container.md); bubblewrap on a VPS and under this unit; a glibc older than the build
+host's; `--cron` under the unit; the upgrade, backup, restore and rollback commands;
+the Basic hash file as `root:tole 0440`; a client from another machine.
