@@ -183,7 +183,9 @@ Everything below is merged; CHANGELOG entries carry the detail.
   mission mode for autonomous work):** durable task-list tools
   `todo_write`/`todo_read` (#198/#205); `tole mission` budgeted
   turn-chaining with `--max-steps/--max-minutes/--max-tokens/--verify`
-  and durable mission summaries (#199/#206); budget tiers + cost
+  and durable mission summaries (#199/#206); a goal that is optional
+  with `--resume`, `--goal-file` and the unattended recipe in
+  `tole mission --help` (#1334/#1337, from #1223); budget tiers + cost
   report (#201/#207); ACP intra-turn visibility + true text streaming
   (#196/#203/#204); ACP model picker auto-advertised from the
   provider `/models` endpoint (#195/#197); remote approvals via the
