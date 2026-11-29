@@ -12,8 +12,15 @@
 //! is removed last, so a crash leaves the whole source, or the whole verified
 //! copy, or both; never neither. The `<id>.jsonl.lock` sidecar stays: unlinking
 //! a flock file others may hold open is a race (a writer on the old inode and
-//! one on a new inode would both hold "the" lock).
+//! one on a new inode would both hold "the" lock). A rerun after a crash between the
+//! link and the unlink finds the final file, and finishes the move only when it is
+//! byte for byte the source; otherwise it refuses.
+//!
+//! Unstable and for the CLI host only: hidden from the docs. `Step`, `Hook` and
+//! `move_one` are public only so that `tests/sessions_archive` can inject a crash.
+#![doc(hidden)]
 
+use super::archive_check::{multi_linked, private_dir, same_file};
 use super::size::human;
 use std::fs::{self, File};
 use std::io;
@@ -50,6 +57,8 @@ pub struct Opts<'a> {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Outcome {
     Would,
+    /// The verified copy is already in the archive: the source would only be removed.
+    WouldFinish,
     Moved {
         warning: Option<String>,
     },
@@ -82,9 +91,13 @@ pub struct Report {
 enum Why {
     Skip(String),
     Fail(String),
+    /// The final file already is a byte-identical copy: finish the move.
+    Finish,
     /// The hook aborted: a simulated crash, nothing is cleaned up.
     Crash,
 }
+
+const MULTI: &str = "has more than one hard link (tole makes none; not archived)";
 
 fn fail(e: impl std::fmt::Display) -> Why {
     Why::Fail(e.to_string())
@@ -98,6 +111,9 @@ pub fn tmp_name(id: &str) -> String {
 /// moves. `Err` for what stops the whole run before any file is looked at.
 pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
     let dest = fs_::resolve_dest(o.to, o.sessions_dir)?;
+    if dest.exists {
+        private_dir(&dest.dir)?;
+    }
     let from = o.sessions_dir.canonicalize().map_err(|e| e.to_string())?;
     let cutoff = o
         .now
@@ -112,8 +128,9 @@ pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
         else {
             continue; // not a session file: `.lock`, temp files and the rest are never looked at
         };
-        let (id, bytes) = (id.to_string(), e.metadata().map_or(0, |m| m.len()));
-        let mtime = e.metadata().ok().and_then(|m| m.modified().ok());
+        let md = e.metadata().ok();
+        let (id, bytes) = (id.to_string(), md.as_ref().map_or(0, |m| m.len()));
+        let mtime = md.as_ref().and_then(|m| m.modified().ok());
         let secs = mtime
             .and_then(|t| t.duration_since(SystemTime::UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_secs());
@@ -127,6 +144,8 @@ pub fn run(o: &Opts, hook: Hook) -> Result<Report, String> {
             found.push(row(Outcome::Skipped(
                 "not a regular file (a link or a directory)".into(),
             )));
+        } else if md.as_ref().is_some_and(multi_linked) {
+            found.push(row(Outcome::Skipped(MULTI.into())));
         } else if mtime.is_none() {
             found.push(row(Outcome::Skipped(
                 "no readable modification time".into(),
@@ -165,6 +184,7 @@ fn outcome(w: Why) -> Outcome {
     match w {
         Why::Skip(s) => Outcome::Skipped(s),
         Why::Fail(s) => Outcome::Failed(s),
+        Why::Finish => Outcome::WouldFinish,
         Why::Crash => Outcome::Failed("interrupted".into()),
     }
 }
@@ -179,16 +199,19 @@ fn judge(path: &Path, id: &str, dest: &Path) -> Result<(), Why> {
         return Err(Why::Skip(format!("not settled (state {pc:?})")));
     }
     let taken = |n: String| fs::symlink_metadata(dest.join(n)).is_ok();
-    if taken(format!("{id}.jsonl")) {
-        return Err(Why::Fail(format!(
-            "{id}.jsonl already exists in the destination; it is not overwritten"
-        )));
-    }
     if taken(tmp_name(id)) {
         return Err(Why::Fail(format!(
             "{} exists in the destination: a partial copy of an interrupted run; check it, delete it by hand, run again",
             tmp_name(id)
         )));
+    }
+    let dst = dest.join(format!("{id}.jsonl"));
+    if taken(format!("{id}.jsonl")) {
+        return Err(match same_file(path, &dst) {
+            Ok(true) => Why::Finish,
+            Ok(false) => Why::Fail(format!("{id}.jsonl already exists in the destination and differs from the source; it is not overwritten")),
+            Err(e) => fail(format!("{id}.jsonl already exists in the destination: {e}")),
+        });
     }
     Ok(())
 }
@@ -199,7 +222,7 @@ pub fn move_one(path: &Path, id: &str, cutoff: SystemTime, dest: &Path, hook: Ho
     let lock = match fs_::try_lock_session(path) {
         Ok(l) => l,
         Err(e @ StorageError::Locked { .. }) => return Outcome::Skipped(format!("locked: {e}")),
-        Err(e) => return Outcome::Skipped(format!("cannot take the writer lock: {e}")),
+        Err(e) => return Outcome::Failed(format!("cannot take the writer lock: {e}")),
     };
     let r = locked_move(path, id, cutoff, dest, hook);
     drop(lock);
@@ -230,32 +253,44 @@ fn locked_move(
     if snap.mtime >= cutoff {
         return Err(Why::Skip("written since the listing".into()));
     }
-    judge(path, id, dest)?;
-    fs_::ensure_dest(dest).map_err(|e| fail(format!("destination {}: {e}", dest.display())))?;
+    if multi_linked(&meta) {
+        return Err(Why::Skip(MULTI.into()));
+    }
+    let finish = match judge(path, id, dest) {
+        Ok(()) => false,
+        Err(Why::Finish) => true,
+        Err(w) => return Err(w),
+    };
     let (tmp, dst) = (dest.join(tmp_name(id)), dest.join(format!("{id}.jsonl")));
     let mut step = |s| hook(s).map_err(|_| Why::Crash);
-    step(Step::Copy)?;
-    if let Err(e) = fs_::copy_to_temp(&mut src, &meta, &snap, &tmp) {
-        if e.kind() != io::ErrorKind::AlreadyExists {
-            let _ = fs::remove_file(&tmp); // ours: created by this call
-        }
-        return Err(fail(format!("copying: {e}")));
-    }
-    let staged = (|| -> Result<bool, Why> {
-        step(Step::Verify)?;
-        fs_::verify(&mut src, &snap, &tmp).map_err(fail)?;
-        step(Step::Publish)?;
-        fs_::publish(&tmp, &dst).map_err(fail)
-    })();
-    let leftover = match staged {
-        Ok(l) => l,
-        Err(w) => {
-            if matches!(w, Why::Fail(_)) {
-                let _ = fs::remove_file(&tmp);
+    let (mut leftover, mut copy) = (false, None);
+    if !finish {
+        fs_::ensure_dest(dest).map_err(|e| fail(format!("destination {}: {e}", dest.display())))?;
+        step(Step::Copy)?;
+        if let Err(e) = fs_::copy_to_temp(&mut src, &meta, &snap, &tmp) {
+            if e.kind() != io::ErrorKind::AlreadyExists {
+                let _ = fs::remove_file(&tmp); // ours: created by this call
             }
-            return Err(w);
+            return Err(fail(format!("copying: {e}")));
         }
-    };
+        let staged = (|| -> Result<(bool, Snapshot), Why> {
+            step(Step::Verify)?;
+            fs_::verify(&mut src, &snap, &tmp).map_err(fail)?;
+            let verified =
+                Snapshot::of(&fs::symlink_metadata(&tmp).map_err(fail)?).map_err(fail)?;
+            step(Step::Publish)?;
+            Ok((fs_::publish(&tmp, &dst).map_err(fail)?, verified))
+        })();
+        match staged {
+            Ok((l, c)) => (leftover, copy) = (l, Some(c)),
+            Err(w) => {
+                if matches!(w, Why::Fail(_)) {
+                    let _ = fs::remove_file(&tmp);
+                }
+                return Err(w);
+            }
+        }
+    }
     let kept = |e: String| {
         Why::Fail(format!(
             "{e}; the verified copy {} is in place and the source is kept",
@@ -270,11 +305,28 @@ fn locked_move(
     if now != snap {
         return Err(kept("the source changed after the copy".into()));
     }
+    // The final name must be the verified file itself (a file system whose link
+    // lies, or a name replaced since): same length and, where we made it, the same file.
+    let put = fs::symlink_metadata(&dst).map_err(|e| kept(e.to_string()))?;
+    let is_copy = put.is_file()
+        && Snapshot::of(&put)
+            .is_ok_and(|p| p.len == snap.len && copy.as_ref().is_none_or(|c| *c == p));
+    if !is_copy {
+        return Err(fail(format!(
+            "the final name {} is not the verified copy; the source is kept",
+            dst.display()
+        )));
+    }
     step(Step::RemoveSource)?;
     fs::remove_file(path).map_err(|e| kept(format!("cannot remove the source: {e}")))?;
     step(Step::SyncSource)?;
     let synced = path.parent().map_or(Ok(()), fs_::sync_dir);
     let mut warn = Vec::new();
+    if finish {
+        warn.push(
+            "finished a previous move: the identical copy was already in the archive".to_string(),
+        );
+    }
     if leftover {
         warn.push(format!(
             "could not remove the temporary name {}",
@@ -327,6 +379,14 @@ impl Report {
                     "would move",
                     format!("-> {}/{}.jsonl", self.to.display(), r.id),
                 ),
+                Outcome::WouldFinish => (
+                    "would finish",
+                    format!(
+                        "an identical copy is already at {}/{}.jsonl; the source would be removed",
+                        self.to.display(),
+                        r.id
+                    ),
+                ),
                 Outcome::Moved { warning } => (
                     "moved",
                     format!(
@@ -335,13 +395,16 @@ impl Report {
                         r.id,
                         warning
                             .as_ref()
-                            .map_or(String::new(), |w| format!(" [warning: {w}]"))
+                            .map_or(String::new(), |w| format!(" [{w}]"))
                     ),
                 ),
                 Outcome::Skipped(s) => ("skip", s.clone()),
                 Outcome::Failed(s) => ("FAILED", s.clone()),
             };
-            if matches!(r.outcome, Outcome::Would | Outcome::Moved { .. }) {
+            if matches!(
+                r.outcome,
+                Outcome::Would | Outcome::WouldFinish | Outcome::Moved { .. }
+            ) {
                 moved += 1;
                 bytes += r.bytes;
             } else if matches!(r.outcome, Outcome::Skipped(_)) {

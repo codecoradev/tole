@@ -358,8 +358,11 @@ on the volume you want the bytes to go to (a directory on the same `tole-data`
 volume frees no space; mount a second volume for it). It copies, verifies the copy
 byte for byte, fsyncs, and only then removes the original, so an interruption
 leaves the whole file in one place or both; it never deletes a session, never runs
-by itself and is refused for an agent session. An archived session is no longer
-found by `tole resume`; read or continue it with `--sessions-dir DIR`. Images
+by itself and is refused for an agent session. The directory must be owner-only
+(`chmod 700`); an archived session is no longer found by `tole resume`: read or
+continue it with `--sessions-dir DIR`, or move the file back with `mv -n` (never a
+plain `mv`, which overwrites a new session that reused the id), and never delete a
+`*.lock` file in `/data/sessions` while any tole process is running. Images
 (`/data/codecora/tole/images`) are not moved: they stay an operator cleanup. See
 [session-retention-design.md](session-retention-design.md), section 10 (sizing the
 volume), section 12 (the decisions) and section 13 (the command as built).

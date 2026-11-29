@@ -9,4 +9,5 @@ mod basic;
 mod common;
 mod crash;
 mod e2e;
+mod hardening;
 mod support;

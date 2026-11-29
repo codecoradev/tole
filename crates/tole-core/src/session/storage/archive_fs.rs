@@ -1,7 +1,8 @@
-//! The file half of moving a session file out of the store (#1020, `tole
-//! sessions archive`): the writer lock of the file, where an archive may be, and
-//! the copy, verify and publish steps. It does not know what a settled session is;
-//! the host decides what may move. The bytes of a file are never changed here.
+//! The file half of moving a session file out of the store (#1020, `tole sessions
+//! archive`): the writer lock, where an archive may be, and the copy, verify and
+//! publish steps. The host decides what may move; no byte of a file is changed here.
+//! Unstable and for the CLI host only: hidden from the docs, not a supported API.
+#![doc(hidden)]
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom};
@@ -59,25 +60,19 @@ pub struct Dest {
 /// `dir` is `sessions` or lies below it (by name, or by file identity, which
 /// also catches a bind mount of the sessions directory).
 fn inside(dir: &Path, sessions: &Path) -> bool {
-    #[cfg(unix)]
-    let ident = |p: &Path| {
-        use std::os::unix::fs::MetadataExt;
-        fs::metadata(p).ok().map(|m| (m.dev(), m.ino()))
-    };
-    #[cfg(unix)]
-    let want = ident(sessions);
-    dir.ancestors().any(|a| {
-        a == sessions || {
-            #[cfg(unix)]
-            {
-                want.is_some() && ident(a) == want
-            }
-            #[cfg(not(unix))]
-            {
-                false
-            }
-        }
-    })
+    dir.ancestors()
+        .any(|a| a == sessions || same_dir(a, sessions))
+}
+
+#[cfg(unix)]
+fn same_dir(a: &Path, b: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    matches!((fs::metadata(a), fs::metadata(b)), (Ok(x), Ok(y)) if (x.dev(), x.ino()) == (y.dev(), y.ino()))
+}
+
+#[cfg(not(unix))]
+fn same_dir(_: &Path, _: &Path) -> bool {
+    false
 }
 
 /// Check `to` against the sessions directory: it must be a real directory (or a
@@ -177,10 +172,7 @@ pub fn copy_to_temp(
     src.seek(SeekFrom::Start(0))?;
     let n = io::copy(&mut (&*src).take(snap.len), &mut out)?;
     if n != snap.len {
-        return Err(io::Error::new(
-            io::ErrorKind::UnexpectedEof,
-            "the source is shorter than it was",
-        ));
+        return Err(io::Error::other("the source is shorter than it was"));
     }
     out.set_permissions(meta.permissions())?;
     out.set_modified(snap.mtime)?;
@@ -242,21 +234,29 @@ pub fn verify(src: &mut File, snap: &Snapshot, tmp: &Path) -> Result<(), String>
 /// when the name is taken; where the file system has no hard links, an absent
 /// check and a rename. `Ok(true)` when the temp name could not be removed.
 pub fn publish(tmp: &Path, dest: &Path) -> Result<bool, String> {
-    match fs::hard_link(tmp, dest) {
+    publish_with(&|a, b| fs::hard_link(a, b), tmp, dest)
+}
+
+/// [`publish`] with the link call given, so a test can force the fallback. Only
+/// "no hard links here" (EPERM, ENOTSUP, ENOSYS, EXDEV) falls back to the rename;
+/// any other error (ENOSPC, EIO, EMLINK, ...) is a failure.
+pub fn publish_with(
+    link: &dyn Fn(&Path, &Path) -> io::Result<()>,
+    tmp: &Path,
+    dest: &Path,
+) -> Result<bool, String> {
+    use io::ErrorKind::{AlreadyExists, CrossesDevices, PermissionDenied, Unsupported};
+    let taken = || format!("{} already exists; it is not overwritten", dest.display());
+    match link(tmp, dest) {
         Ok(()) => return Ok(fs::remove_file(tmp).is_err()),
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            return Err(format!(
-                "{} already exists; it is not overwritten",
-                dest.display()
-            ))
+        Err(e) if e.kind() == AlreadyExists => return Err(taken()),
+        Err(e) if !matches!(e.kind(), PermissionDenied | Unsupported | CrossesDevices) => {
+            return Err(format!("cannot link the copy into place: {e}"))
         }
         Err(_) => {}
     }
     if fs::symlink_metadata(dest).is_ok() {
-        return Err(format!(
-            "{} already exists; it is not overwritten",
-            dest.display()
-        ));
+        return Err(taken());
     }
     fs::rename(tmp, dest).map_err(|e| format!("cannot give the copy its name: {e}"))?;
     Ok(false)

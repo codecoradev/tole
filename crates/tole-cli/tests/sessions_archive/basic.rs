@@ -24,7 +24,7 @@ fn a_dry_run_lists_what_would_move_and_changes_nothing() {
     fs::write(from.join("notes.txt"), b"x").unwrap();
     for to_exists in [false, true] {
         if to_exists {
-            fs::create_dir(&to).unwrap();
+            mkdest(&to);
         }
         let before = (snap(&from), snap(&t));
         let r = go(&from, &to, false);
@@ -127,16 +127,15 @@ fn a_move_is_byte_for_byte_with_the_mode_and_the_mtime_and_touches_nothing_else(
             .unwrap(),
         fake_lock
     );
-    // An existing archive directory keeps its own mode.
+    // An existing owner-only archive directory is used as it is.
     let t2 = TestDir::new("arch-move2");
     let (from2, to2) = (t2.join("s"), t2.join("a"));
     old(&from2, "c", 40);
-    fs::create_dir(&to2).unwrap();
-    fs::set_permissions(&to2, fs::Permissions::from_mode(0o755)).unwrap();
+    mkdest(&to2);
     assert_eq!(go(&from2, &to2, true).failed(), 0);
     assert_eq!(
         fs::metadata(&to2).unwrap().permissions().mode() & 0o777,
-        0o755
+        0o700
     );
 }
 
@@ -193,7 +192,7 @@ fn a_session_that_is_not_settled_or_does_not_replay_is_not_moved() {
 fn what_is_under_the_cutoff_in_the_lock_is_rechecked() {
     let t = TestDir::new("arch-recheck");
     let (from, to) = (t.join("sessions"), t.join("archive"));
-    fs::create_dir(&to).unwrap();
+    mkdest(&to);
     session(&from, "fresh", Pc::Idle);
     session(&from, "plan", Pc::Planning);
     age(&file(&from, "plan"), 60);
@@ -229,7 +228,7 @@ fn a_taken_name_is_never_overwritten_and_a_stale_temp_is_refused() {
     old(&from, "a", 60);
     old(&from, "b", 60);
     old(&from, "c", 60);
-    fs::create_dir(&to).unwrap();
+    mkdest(&to);
     fs::write(file(&to, "a"), b"someone else's file").unwrap();
     // A partial copy of an interrupted run: tole did not make it in this run.
     fs::write(to.join(tmp_name("b")), b"half").unwrap();
@@ -237,7 +236,7 @@ fn a_taken_name_is_never_overwritten_and_a_stale_temp_is_refused() {
     for execute in [false, true] {
         let r = go(&from, &to, execute);
         assert!(
-            out(&r, "a").contains("already exists in the destination; it is not overwritten"),
+            out(&r, "a").contains("differs from the source; it is not overwritten"),
             "{r:?}"
         );
         assert!(out(&r, "b").contains("partial copy"), "{r:?}");

@@ -99,6 +99,12 @@ pub fn snap(dir: &Path) -> Snap {
     out
 }
 
+/// An archive directory the command accepts (owner-only, like one it creates).
+pub fn mkdest(p: &Path) {
+    fs::create_dir(p).unwrap();
+    fs::set_permissions(p, fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 pub fn no_locks(mut s: Snap) -> Snap {
     s.retain(|k, _| !k.ends_with(".jsonl.lock"));
     s

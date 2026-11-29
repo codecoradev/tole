@@ -71,13 +71,22 @@ fn a_crash_at_any_step_leaves_the_whole_source_or_the_whole_verified_copy() {
             "{step:?}"
         );
         assert!(source || copy, "never neither: {step:?}");
-        // A re-run: a copy that is in place is never replaced, a partial temp is
-        // refused; neither loses the source, and a clean re-run (the owner
-        // removing the stale temp) completes.
+        // A re-run: an identical copy in place finishes the move, a partial temp is
+        // refused without losing the source, and a clean re-run (the owner removing
+        // the stale temp) completes.
         let again = run(&opts(&from, &to, true), &mut |_| Ok(())).unwrap();
         match step {
             Step::SyncSource => assert!(again.rows.is_empty()),
             Step::Copy => assert_eq!(out(&again, "a"), "Moved { warning: None }"),
+            // The copy is in place and identical: the rerun finishes the move.
+            Step::SyncDestination | Step::RemoveSource => {
+                assert!(
+                    out(&again, "a").contains("finished a previous move"),
+                    "{again:?}"
+                );
+                assert!(!file(&from, "a").exists());
+                assert_eq!(fs::read(file(&to, "a")).unwrap(), bytes);
+            }
             _ => {
                 assert_eq!(again.failed(), 1, "{step:?}: {}", again.render());
                 assert_eq!(fs::read(file(&from, "a")).unwrap(), bytes);

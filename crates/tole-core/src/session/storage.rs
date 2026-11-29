@@ -12,9 +12,10 @@
 //! the wire: the names of known secrets, and `shape:<kind>` for each secret shape the detector masked.
 //! Older logs, written raw, load unchanged; nothing is rewritten.
 //!
-//! See `docs/architecture.md` §4 for the format rationale and the full line grammar. Format versions
-//! are bumped only on breaking changes; opening a file written by a **newer** format version is a hard
-//! error (refuse to guess), while older versions replay cleanly (this build understands them).
+//! See `docs/architecture.md` §4 for the format rationale and the full line
+//! grammar. Format versions are bumped only on breaking changes; opening a
+//! file written by a **newer** format version is a hard error (refuse to
+//! guess), while older versions replay cleanly (this build understands them).
 //!
 //! # Wire format
 //!
@@ -40,7 +41,6 @@ use crate::safe_dir::{Mode, SafeDir};
 use crate::secrets::SecretSet;
 use crate::state::{MachineState, Pc, StateTransition};
 use crate::STORAGE_VERSION;
-
 pub mod archive_fs;
 
 /// Errors returned by any [`Storage`] implementation.

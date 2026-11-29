@@ -1460,12 +1460,18 @@ with it, and what it does not change:
   holds exactly the bytes of the live file, secrets that predate #596 included:
   an archive is **not** erasure (a request to erase is the owner's `rm`, after an
   export if wanted, with the images and the index line) and needs the care of a
-  live log. The directory is created `0700` when missing; an existing one keeps
-  the mode the owner gave it.
+  live log. The directory is created `0700` when missing; an existing one that is
+  open to group or others is refused (with the `chmod 700` to run), because a copy
+  keeps the mode of its source.
 - **Where it can write.** Only into the directory named by `--to`: not a symbolic
   link, not the sessions directory or anything inside it (by name and by file
   identity), never replacing a file. It writes nothing else: no index line, no
   config, no sidecar removal.
+- **Sidecars and restore.** `--execute` creates a `<id>.jsonl.lock` for every old
+  candidate it locks (the dry run creates none) and leaves it. Deleting a sidecar
+  while a tole process has the session open lets the next opener lock a new inode:
+  that writer is no longer excluded. Restore by hand with `mv -n`: a plain `mv`
+  overwrites a new session that reused the id.
 - **Locks and states.** It takes the writer lock of each file without waiting and
   skips a locked session, so it does not race a live `serve`, `chat` or `resume`;
   it moves only `Idle` or `Final` sessions that replay.

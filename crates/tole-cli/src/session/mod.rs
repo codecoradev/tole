@@ -5,6 +5,7 @@
 //! `tui` feature), and the read-only `size` report of a sessions directory.
 
 pub mod archive;
+mod archive_check;
 pub mod assemble;
 pub mod compaction;
 #[cfg(feature = "tui")]

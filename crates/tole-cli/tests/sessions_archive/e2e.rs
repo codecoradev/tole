@@ -134,7 +134,7 @@ fn a_locked_session_is_skipped_by_the_binary_and_a_failure_is_a_failing_exit() {
     let home = h.join("h");
     old(&from, "s-busy", 60);
     old(&from, "s-taken", 60);
-    fs::create_dir(&to).unwrap();
+    mkdest(&to);
     fs::write(to.join("s-taken.jsonl"), b"x").unwrap();
     let held = JsonlStorage::open(file(&from, "s-busy")).unwrap();
     let o = tole(&home, &[], &archive(&from, &to, true));

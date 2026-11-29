@@ -600,20 +600,31 @@ ago). A dry run unless `--execute`. It is an owner command: it refuses under an
 agent session (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) even as a dry
 run, `run_command` and `job_start` refuse the tole binary by name, and it is not
 registered as a `Tool` (tested in `tests/owner_only_e2e.rs`). Exit status is 1
-when a session failed to move (an I/O error, a name taken in the archive, a
-copy that did not verify); a session skipped by design (not settled, locked,
-does not replay, a link) is reported and is not a failure.
+when a session failed to move (an I/O error, a writer lock that cannot be taken
+for a reason other than another writer, a name taken in the archive by a
+different file, a copy that did not verify); a session skipped by design (not
+settled, locked by a live writer, does not replay, a link, more than one hard
+link) is reported and is not a failure.
 
 **Which files.** Only `<valid id>.jsonl` regular files of the sessions directory.
-A symbolic link with such a name is reported and skipped. `.lock` sidecars,
+A symbolic link with such a name, and a file with more than one hard link
+(tole never makes one; a hard-linked backup name could be open by a writer through
+its own sidecar), are reported and skipped. `.lock` sidecars,
 temp files and anything else are not looked at. A file is a candidate when its
 last write time is strictly older than the cutoff; a future or unreadable time
 never selects it. It moves when it replays without error (`open_read_only`: no
 lock, and no repair of a torn tail), its state is `Idle` or `Final`, and neither
-`<id>.jsonl` nor the temp name exists in the archive. The dry run applies the same
+a different `<id>.jsonl` nor the temp name exists in the archive. An existing
+archive directory must be owner-only (no group or other bit): a copy keeps the
+mode of its source, so a 0755 directory would show session content; the command
+refuses, with the `chmod 700` to run. A directory it creates itself is 0700. The dry run applies the same
 checks except the lock: probing a lock would write the pid into the sidecar (or
 create it) and could make a live `resume` fail for a moment, so the dry run does
-not, and says so.
+not, and says so. **Known cost:** the replay holds the whole file in memory (about
+2.8 times its size, measured on a 20 MB session in review), once per old file in
+the dry run and once more under the lock in `--execute`; a multi-GB session is
+costly. No bounded shortcut was added: a check that reads less than the replay
+would be a second definition of "replays without error".
 
 **One move, in this order, under the writer lock.**
 
@@ -643,16 +654,30 @@ copy is durable, and the final name appears only by an atomic link or rename of
 a verified, fsynced file, so there is no moment with neither, and none with a
 partial file under the final name. Tested by a step hook that aborts a move
 before each step with no clean-up, as a crash would
-(`tests/sessions_archive/crash.rs`). A re-run never replaces a file: a taken name
-is reported (compare with `cmp`, then remove the source or the copy by hand), and
-a leftover temp name, which only a crash leaves (a failed move removes its own),
-is reported with the instruction to check it and delete it by hand.
+(`tests/sessions_archive/crash.rs`). A re-run never replaces a file. A leftover
+temp name, which only a crash leaves (a failed move removes its own), is reported
+with the instruction to check it and delete it by hand. A taken final name that
+differs from the source is reported. A final name that is byte for byte the source
+(a crash between the link and the unlink) finishes the move: the source, still
+settled and unchanged under the lock, is removed and the row says "finished a
+previous move"; the dry run says "would finish". Before the source goes, the final
+name is checked again: a regular file of the same length and, when this run made
+it, the very file that was verified (a link that lies on a network or FUSE mount,
+or a name replaced since, keeps the source). The hard link is the only way the
+final name is made without a check; the rename fallback is used only when the file
+system reports that it has no hard links (EPERM, ENOTSUP, ENOSYS, EXDEV), never for
+ENOSPC, EIO or EMLINK, and its absent-check followed by a rename can still lose to
+a file created in between by someone else.
 
 **Differences from section 11.** The `.lock` sidecar is not removed with the
 file. Unlinking a file that others may hold open and flock is the classic
 race (a writer on the old inode and one on a new inode would both hold "the"
 lock); an orphan sidecar is a few bytes, no reader lists it, and a restored
-session reuses it. The mtime is kept on the copy, as section 4 asked.
+session reuses it. For the same reason **never delete a `*.lock` sidecar while
+any tole process may have the session open**: the next opener creates a new
+inode, and the lock no longer protects the live writer. `--execute` creates a
+sidecar for every old candidate it locks, also one it then skips as not settled
+(the dry run creates none). The mtime is kept on the copy, as section 4 asked.
 
 **What it does not prove.** The read-back is served by the page cache after the
 fsync, so it proves the bytes written, not the medium. A writer that ignores the
@@ -674,7 +699,9 @@ files, byte for byte): `tole --sessions-dir DIR sessions` and `status <id>` work
 it (run, `tests/sessions_archive/e2e.rs`), and `resume <id>` finds the file by the
 same lookup and appends in place there (read from the code, **not run**: a resume
 needs a provider). Moving a file back
-by hand (`mv`) also works and keeps its mtime on the same file system.
+by hand also works and keeps its mtime on the same file system, but use `mv -n`
+(or `cp -n`): a plain `mv` silently overwrites a new session that has since reused
+the id.
 
 **Not built.** An index pointer and a "restore with ..." answer from `resume`
 (decision 4), compression, images, a selection by size or by id, a
