@@ -986,11 +986,11 @@ prompt (secret redaction applies, #595).
 ### Delegation tree (#585)
 
 `tole_core::delegation` holds the caps that replace the depth-1 rule for the
-CLI faces (`run`, `chat`, `mission`): there the agent tools are `delegate` /
+CLI faces (`run`, `chat`, `mission`) and, since #994, server sessions: there the agent tools are `delegate` /
 `delegate_poll`, with `agent_start` / `agent_poll` kept as deprecated aliases
-for one release. `tole serve` keeps the classic depth-1 `agent_start` for now,
-and cron jobs register no agent tools, so an unattended run cannot delegate at
-all. All the caps sit in one module so no caller can skip one:
+for one release. Server sessions (`tole serve`, `tole acp`) have the same
+tools since #994 (see "Server sessions delegate (#994)" below), and cron jobs
+register no agent tools, so an unattended run cannot delegate at all. All the caps sit in one module so no caller can skip one:
 - **No budget multiplication.** A child's tokens and steps are carved from its
   parent's remaining budget and its deadline is never later than the parent's;
   a running child's whole carve stays reserved, so any number of children
@@ -1475,6 +1475,32 @@ another tool executes, an oversized or truncated request. `Destructive` stays
 unreachable (a delegated child is not interactive, so those tools are not
 registered). A discussion participant (#704) never asks and never decides: it
 stays read-only.
+
+### Server sessions delegate (#994)
+
+Owner decision of 2026-11-29: a session hosted by `tole serve` or `tole acp`
+has `delegate`, `delegate_poll`, `discuss`, `discuss_status` and `discuss_stop`
+like the CLI faces (`FacePolicy::SERVER_SESSION` is `AgentsPolicy::Delegating`,
+one assembly, no second implementation). Nothing about a gate is new: each tool
+is `Risk::Write`, the start is one approval in the server's queue (`apr-`,
+with the action summary) unless the owner pre-authorized the tool with
+`--allow`, a plan-mode server or session registers none, and `tole mcp` and
+cron still start no child. A child is a `tole mission` process of the server;
+its depth, count, budget carve, write lease, secret scrub (the serve token is
+removed from its environment) and machine resource guard are those of
+"Delegation tree (#585)" and "Delegation resource guard" above, read from the
+user config at start-up (`session::owner_delegation`, set once by the
+entrypoint; a request, a header or the served repository cannot change it).
+
+| Threat | Mitigation | Residual |
+|---|---|---|
+| **A client starts a child, answers its approval or stops a discussion without the owner's scope** | Starting is a tool call inside a prompt (`POST`, full scope). The child's own approvals are the durable queue of #714, listed by `GET /approvals` (`dap-*`) and answered by `POST /approvals/{id}/decision`, which a read-only device token cannot call: `scope.rs` lets such a token `GET` the listed paths only and refuses every `POST` before the route runs, so a new route is refused until it is listed. No route was added. `tests/serve_delegated_child_e2e.rs` pins it with a real child | `GET /approvals` shows a read-only token the redacted request text, as it does for serve's own queue. The bearer token is approval authority (#200) |
+| **Unattended spawn: a model fills the machine or the budget** | Every spawn is an approval of the owner (or an `--allow delegate` the owner typed); the carve, `max_depth` (ceiling 3), `max_live_processes` and the machine-wide guard (`machine_max_live`, `min_free_disk_mb`, memory, load, pids) queue a spawn instead of starting it; `tests/server_delegation.rs` proves a server session queues under a guard that says wait and starts no process | A goal is begun per session host, so each live server session, and a session reopened after a resume or an eviction, has its own goal budget (`goal_budget`, `goal_steps`, `goal_minutes`); the machine guard and the per-call approval bound the sum. Owner decision open: persist one goal per session id |
+| **A child's Write nobody sees** | With `[delegation] approvals = "owner"` or `"chain"` it parks in the queue a serve client lists, and expires to a denial; with `off` (the default, #813) it is denied at once as on the CLI | The listing scans at most 64 delegation logs, so a server with more workspaces than that can leave a pending request unlisted until it expires (denied). A child of an MCP-over-HTTP session has no `/approvals` route: its requests are answered at a terminal, and its `delegate` needs `--allow delegate` there |
+| **A child outlives the server** | The child is its own process group with a deadline from its carve; a later `delegate` or `delegate_poll` of a session on that workspace settles it once it is gone | A serve shutdown does not kill running children; they stop at their deadline or when they finish; `tole audit` shows them. Same as the CLI |
+| **Two drivers on one discussion** (a model-started discussion looks idle to the owner's routes, whose resume would start a second) | A discussion a session's `discuss` tool drives is registered in the process (`discuss::owner::driven_by_session`), so `GET /discussions/{id}` says `running` and `Owner::resume` and a stop's own close refuse a second driver | A discussion started by another process (a terminal) is still shown as `interrupted` here, as before |
+| **Destructive and MCP tools reached through a child** | Unchanged: a delegated child is not interactive (no Destructive tool is registered), MCP tools stay `Risk::Write` and always-owner in the child queue, the three enforcement layers are untouched | None added |
+| **The owner's answer is forged from inside the server host** | `run_command` and `job_start` refuse the tole binary and mark every process they start (#684, #1307); the `dap-` route refuses when `serve` itself runs under a session | A model with a shell on the server that can read the serve token or socket credential can answer (#200, #1043): keep the token file private (the container recipe does) |
 
 ### Local socket for the desktop (#1043)
 
