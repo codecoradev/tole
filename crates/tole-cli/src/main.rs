@@ -66,7 +66,7 @@ use sessions::{
     status_command, valid_session_id,
 };
 #[cfg(feature = "tui")]
-use tui::tui_command;
+use tui::{bare_tui_args, tui_command};
 
 /// `tole` — a durable agent loop with approval gates.
 #[derive(Parser)]
@@ -308,9 +308,15 @@ enum Command {
     /// MISSION_COMPLETE (and `--verify` exits 0, when set), or a budget
     /// trips (`--max-steps` / `--max-minutes`), or the verify gate fails
     /// too many times. A durable summary lands on the session either way.
+    #[command(after_long_help = tole_cli::mission_goal::UNATTENDED_HELP)]
     Mission {
-        /// The mission goal, verbatim.
-        goal: String,
+        /// The mission goal, verbatim. Optional with --resume (read back
+        /// from the session) or with --goal-file.
+        goal: Option<String>,
+
+        /// Read the goal from a file (`-`: stdin; at most 64 KiB), not argv.
+        #[arg(long, conflicts_with = "goal")]
+        goal_file: Option<String>,
 
         /// Total provider steps across all chained turns (from the
         /// durable usage ledger). Default: 160 (config `[mission]
@@ -799,19 +805,6 @@ enum Command {
         #[command(subcommand)]
         action: ConfigAction,
     },
-}
-
-/// Bare `tole` (no arguments at all) on an interactive terminal opens the
-/// TUI (#459/#460) through the hidden `tui` subcommand, so it shares the
-/// config gate and settings resolution with every other command. Anything
-/// else, including a non-TTY, falls through to clap unchanged.
-#[cfg(feature = "tui")]
-fn bare_tui_args() -> Option<Vec<std::ffi::OsString>> {
-    use std::io::IsTerminal;
-    (std::env::args_os().count() == 1
-        && std::io::stdout().is_terminal()
-        && std::io::stdin().is_terminal())
-    .then(|| vec!["tole".into(), "tui".into()])
 }
 
 fn main() {
@@ -1602,6 +1595,7 @@ fn dispatch(cli: Cli) -> Result<()> {
         }
         Command::Mission {
             goal,
+            goal_file,
             max_steps: _,
             max_minutes: _,
             max_tokens: _,
@@ -1612,6 +1606,8 @@ fn dispatch(cli: Cli) -> Result<()> {
             yes,
             images,
         } => {
+            let goal =
+                tole_cli::mission_goal::resolve(goal, goal_file.as_deref(), resume.is_some())?;
             let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
             let images = tole_cli::turn_runner::resolve_images(&images)?;
             // An independent discussion participant (#704) is launched as

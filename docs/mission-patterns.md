@@ -5,8 +5,8 @@ Started in the background, from CI or by a script, nobody is there to press
 `y`, and two things decide whether it finishes: **which tools you pre-approve**
 and **what `--verify` checks**. The first real coding mission (#1223: one function, an
 index migration and tests, on 0.12.0, in the background) hit the `todo_write`
-and `job_*` stalls, the goal required on `--resume`, two budget ceilings and a
-verify gate that failed twice before it passed. The rest of this page is read
+and `job_*` stalls, the goal required on `--resume` (no longer: it is read back
+from the session), two budget ceilings and a verify gate that failed twice before it passed. The rest of this page is read
 from the code of the tree at `develop` of 2026-11-26 (references are to it), not
 observed in that run. What #1223 saw: the `todo_write` stall, the `job_*` stall,
 the goal required on `--resume`, two ceilings and the gate failing twice.
@@ -79,6 +79,15 @@ tole mission --workspace . --sessions-dir /path/to/sessions \
   "<goal>" < /dev/null
 ```
 
+- A long goal does not have to sit in argv, where `ps` shows it: write it to a
+  file and pass `--goal-file goal.md` instead of `"<goal>"` (not both). `-`
+  reads stdin, which is then at end of file for any approval prompt, so a
+  missing pre-approval stops the mission as above (on a terminal tole prints a
+  hint that it waits for Ctrl-D). The file is at most 64 KiB, UTF-8, must be a
+  regular file, and has a leading byte order mark and its trailing line breaks
+  dropped; an empty goal, in a file or on the line, is refused. The goal is
+  pinned in the system prompt of every request, so keep it a goal and put the
+  detail in a file the model reads.
 - The gate runs as `sh -c <command>`, so it must be executable (`chmod +x`).
   Under the default sandbox on a bubblewrap host it sees only the system
   directories (`/usr`, `/bin`, `/lib*`, `/sbin`), the workspace and a fresh `/tmp`
@@ -133,9 +142,30 @@ truth a mission has. How the loop uses it (`crates/tole-cli/src/mission.rs`):
 So: **always pass a gate whose only success path is exit 0.** A gate that
 always exits 0 (`true`, `echo ok`, a script that swallows the test runner's
 status) lets the model's own `MISSION_COMPLETE` through: a false completion
-with a green exit code. tole does not check for this. It does not warn when no
-gate is set (tole has no such warning today), and it does not look inside the
-command.
+with a green exit code. tole warns about the two obvious cases and nothing
+else, once at every start (a `--resume` included), on stderr, and goes on
+(#1335; a warning is never a refusal, and a mission without a gate is a
+legitimate throwaway run):
+
+- ``mission: no --verify gate; MISSION_COMPLETE alone will settle this mission as complete``
+- ``mission: --verify gate looks like it always succeeds (it ends with `|| true`); MISSION_COMPLETE will be accepted as verified``
+  when the whole command (trimmed, a trailing `;` ignored) is empty, `true`,
+  `:` or `exit 0`, or ends with `|| true`, `; true`, `|| :`, `; exit 0`,
+  `|| exit 0` or `|| /bin/true`. The parentheses name the rule that matched,
+  never the command: the command is not printed, because it may hold a
+  credential and on `tole serve` stderr is a log.
+
+This is a heuristic with known gaps, a fixed list and not a shell parser. It
+does not parse comments (`cargo test # never || true` is flagged as written,
+`cargo test || true # why` is missed), it does not follow `set -e` beyond
+leaving the `;` forms alone when the script sets it (`set -e; cargo test; true`
+is not flagged, since a failing `cargo test` stops it; `set -e; cargo test ||
+true` still is), and it cannot see a wrapper script or a pipe that swallows a
+status (`echo ok`, `cargo test | tee log`). A multi-line command is judged as
+one text, by how it ends.
+
+The same lines come out of `POST /missions` on `tole serve`, on the server's
+stderr (the verify command is the owner's configuration there).
 
 A gate worth passing:
 
@@ -179,6 +209,13 @@ How a mission ended is its `status` (printed at the end, and in the
 | `stopped` | a turn settled for a reason the mission does not continue from: a denied approval, the loop guard, a provider failure, an unknown tool, a blocked stop gate, a cancel, or the 120-poll budget | read the `mission: turn settled:` line on stderr |
 | `error` | a storage failure or a loop error | the session file is the record |
 
+A ceiling does not arrive unannounced (#1336): before a turn starts, the
+first time tokens, steps or minutes pass 80% of their ceiling, tole prints one
+stderr line for that resource and goes on, for example `mission: token budget at
+83% (3.3M of 4.0M); steps 41/160; 17 of 60 minutes used`. Each resource is
+reported once per start; a `--resume` that begins past 80% says so before its
+first turn. It changes no settlement and does not compact.
+
 A turn that hits the per-turn step cap does not end the mission: it gets a
 "produce the deliverable now" nudge and the mission goes on; only the third such
 turn in a row ends it as `exhausted_turn_cap`. A turn that ends in a final
@@ -204,15 +241,22 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   --workspace . --trust workspace \
   --allow todo_write --allow 'job_*' --allow run_command --allow git \
   --verify /usr/local/bin/mission-gate.sh \
-  "<goal>" < /dev/null
+  < /dev/null
 ```
 
-- **The goal is still required** (the positional argument; there is no
-  `--goal-file`). On a resume it is not sent to the model again, since the
-  original is pinned in the session's system prompt, but it is recorded in the
-  new summary. Pass the same text. The session keeps its pinned system prompt,
-  which names the original `--verify` command: resume with the same gate.
-  The session is looked up in `--sessions-dir` (the same one as the first run).
+- **The goal is optional with `--resume`.** Left out, it is read back from
+  the session: the mission prompt pins it in the session header between
+  `<goal>` and `</goal>`, and that header exists even for a mission cut off
+  before its first summary. The text comes back exactly as it was given, a
+  goal that itself holds `</goal>` included. A session with no such block (a
+  `tole run` session, say) is refused with a message that says to pass the
+  goal. Give the goal on the line, or with `--goal-file`, and that text is
+  used instead. On a resume the goal is not sent to the model again, since the
+  original is pinned in the session's system prompt; it is recorded in the new
+  summary and named in the advisor's context. The session keeps its pinned
+  system prompt, which names the original `--verify` command: resume with the
+  same gate. The session is looked up in `--sessions-dir` (the same one as the
+  first run).
 - **Approvals are not stored in the session.** Repeat `--trust` and `--allow`.
   If the mission stopped on a denied call, add the pattern it names.
 - **Steps and tokens count the whole session**, from its durable usage
@@ -243,8 +287,10 @@ budget; nothing compacts because a ceiling is near.
 
 ## What is not here
 
-Open asks of #1223 that need code, not a page: the recipe in `tole mission
---help`, a goal that is optional with `--resume` (or `--goal-file`), a
-warning at start when no gate is set or the gate is trivially `exit 0`, and
-compaction or a warning as a budget ceiling nears. Until those land, this
-page and the flags above are the whole answer.
+The one open ask of #1223 that needs code, not a page, is compaction as a budget
+ceiling nears: a design question of its own, because compaction follows the
+context window, not the budget, and would change what the model sees. The
+recipe of this page is also in `tole mission --help`, the goal is optional with
+`--resume` (or `--goal-file`), and tole warns at the start about a missing or
+trivial gate and once per resource as a ceiling nears; this page and the flags
+above are the rest of the answer.
