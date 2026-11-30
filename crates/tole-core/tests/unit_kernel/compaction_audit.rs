@@ -10,15 +10,16 @@
 //! | omp defect | tole | where |
 //! |---|---|---|
 //! | turns dropped after a reset (`/clear`) | `/new` starts a new session, nothing carries over; the only way to carry a compacted history is a fork, tested here | `a_fork_*` |
-//! | tool results counted twice when sizing | sizing reads the provider's reported prompt tokens only, never the entries | `the_trigger_*` |
+//! | tool results counted twice when sizing | the trigger reads the provider's reported prompt tokens, or the durable context-overflow flag (`overflow_pending`); neither reads the entries | `the_trigger_*` |
 //! | remote compaction with reused history and images | no remote compaction; images ride along verbatim in the summary input and the kept tail | `images_*` |
-//! | counters that outlive the session | compaction and usage state is the ledger; a reopened ledger gives the same answers | `compaction_state_*` |
+//! | counters that outlive the session | compaction and usage state is derived from the ledger by functions that take `&dyn Storage`, so there is no counter beside it; a reopened ledger gives the same answers | `compaction_state_*` |
 
 use serde_json::json;
 use serde_json::Value;
 use tole_core::entry::Entry;
 use tole_core::entry::EntryType;
 use tole_core::entry::NewEntry;
+use tole_core::image::ImageRef;
 use tole_core::provider::Provider;
 use tole_core::provider::ProviderError;
 use tole_core::provider::ProviderOutput;
@@ -119,6 +120,9 @@ fn a_fork_carries_no_usage_so_it_never_triggers_a_compaction_by_itself() {
     let f = JsonlStorage::fork(d.join("s.jsonl"), &d, "f", None).unwrap();
     assert!(f.usages().is_empty());
     assert_eq!(last_prompt_tokens(&f), None);
+    // Positive control: the source, with its usage rows, IS due at this policy,
+    // so "not due" on the fork comes from the missing usage and nothing else.
+    assert!(due(&Policy::new(100), &s));
     assert!(!due(&Policy::new(100), &f));
 }
 
@@ -152,8 +156,16 @@ fn msg_with_images(role: &str, text: &str, images: Value) -> NewEntry {
 #[test]
 fn images_ride_along_in_the_summary_input_and_the_kept_tail() {
     let (mut s, _d) = storage();
-    let old = json!([{"id": "img-old", "media_type": "image/png"}]);
-    let tail = json!([{"id": "img-tail", "media_type": "image/png"}]);
+    // Real image references (the shape `ImageRef::from_value` accepts).
+    let image = |name: &str| ImageRef {
+        path: format!("/tmp/{name}.png"),
+        mime: "image/png".into(),
+        bytes: 3,
+        fnv1a64: "0000000000000000".into(),
+    };
+    let (old_ref, tail_ref) = (image("img-old"), image("img-tail"));
+    let old = json!([old_ref.to_value()]);
+    let tail = json!([tail_ref.to_value()]);
     s.commit(Commit::new().entry(msg_with_images("user", "u1", old.clone())))
         .unwrap();
     let a1 = s
@@ -183,6 +195,11 @@ fn images_ride_along_in_the_summary_input_and_the_kept_tail() {
     let v = view(s.entries());
     let kept = v.iter().find(|e| e.payload["text"] == json!("u2")).unwrap();
     assert_eq!(kept.payload["images"], tail);
+    assert_eq!(
+        ImageRef::from_value(&kept.payload["images"][0]),
+        Some(tail_ref),
+        "the kept image reference still parses as an ImageRef"
+    );
     assert!(v[0].payload.get("images").is_none());
     assert!(
         v.iter().all(|e| e.payload["text"] != json!("u1")),
@@ -215,10 +232,12 @@ fn the_trigger_follows_provider_usage_not_the_size_of_the_entries() {
 }
 
 #[test]
-fn compaction_state_lives_in_the_ledger_and_nowhere_else() {
-    // Nothing about compaction or usage is kept in memory next to the file: a
-    // fresh read of the same ledger answers the same (what an evicted live
-    // session sees when it is opened again).
+fn compaction_state_survives_a_reopen_of_the_ledger() {
+    // A fresh read of the same ledger answers the same as the live storage
+    // (what an evicted live session sees when it is opened again). This catches
+    // drift between the in-memory replay and the file; that no counter lives
+    // beside the ledger is structural: the functions under test take
+    // `&dyn Storage` and nothing else.
     let (s, d) = compacted_session();
     let reopened = JsonlStorage::open_read_only(d.join("s.jsonl")).unwrap();
     assert_eq!(last_prompt_tokens(&reopened), last_prompt_tokens(&s));
