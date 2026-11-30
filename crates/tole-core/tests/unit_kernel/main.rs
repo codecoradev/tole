@@ -7,6 +7,7 @@ mod test_dir;
 
 mod approval;
 mod cancel;
+mod compaction_audit;
 mod problem;
 mod provider_failover;
 mod tool_registry;
