@@ -21,6 +21,14 @@ use super::State;
 use crate::mission::{self, BudgetTier, MissionConfig, MissionOutcome};
 use tole_core::storage::Storage;
 
+/// The default for [`MissionSettings::turn_cap_trips`]: turns in a row at the
+/// per-turn step cap (`MAX_STEPS`) a mission tolerates before it stops as
+/// `exhausted_turn_cap` (#1239); a finished turn resets the count. The config
+/// key `mission.turn_cap_trips` raises or lowers it. Lives here — next to the
+/// only consumer — so the no-mcp and features-alone profiles, which gate out
+/// this module, keep `mission.rs` free of an unused constant.
+pub const DEFAULT_TURN_CAP_TRIPS: u32 = 3;
+
 /// What the owner configured for missions at start-up. Read once from the
 /// user config (`[mission] verify`, `verify_timeout`, the budget ceilings),
 /// never from a request.
@@ -29,6 +37,8 @@ pub struct MissionSettings {
     /// The verify command, when the owner set one.
     pub verify: Option<String>,
     pub verify_timeout_secs: u64,
+    /// Consecutive capped turns tolerated (#1239, `mission.turn_cap_trips`).
+    pub turn_cap_trips: u32,
     /// Both the default and the ceiling of every budget: a request may ask
     /// for less, never more.
     pub ceiling: BudgetTier,
@@ -40,6 +50,7 @@ impl Default for MissionSettings {
         Self {
             verify: None,
             verify_timeout_secs: 300,
+            turn_cap_trips: DEFAULT_TURN_CAP_TRIPS,
             ceiling: mission::DEFAULT_TIER,
             compaction: Default::default(),
         }
@@ -194,6 +205,7 @@ pub(super) fn start(state: &State, body: &str) -> (u16, Value) {
         resume_id: None,
         fresh_id: Some(id.clone()),
         verify_timeout_secs: state.mission.verify_timeout_secs,
+        turn_cap_trips: state.mission.turn_cap_trips,
         compaction: state.mission.compaction,
         images: Vec::new(),
         persona: None,
@@ -350,6 +362,18 @@ pub(super) fn cancel(state: &State, id: &str) -> (u16, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two same-named defaults must never drift: the CLI face resolves
+    /// `[mission] turn_cap_trips` from the config constant (#1239), the serve
+    /// face's `MissionSettings::default()` from the one above.
+    #[test]
+    fn the_turn_cap_default_is_the_same_on_every_face() {
+        assert_eq!(
+            u64::from(DEFAULT_TURN_CAP_TRIPS),
+            tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS
+        );
+    }
+
     use tole_core::cancel::CancelToken;
 
     #[test]

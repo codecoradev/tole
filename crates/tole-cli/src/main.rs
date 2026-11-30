@@ -1711,6 +1711,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     verify_timeout_secs: settings.verify_timeout.value,
                     resume_id: resume,
                     fresh_id: None,
+                    turn_cap_trips: settings.turn_cap_trips.value as u32,
                     compaction: host.compaction,
                     images,
                     // A profile's persona replaces the default base prompt.
@@ -1953,6 +1954,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 mission: crate::serve::missions::MissionSettings {
                     verify: settings.verify.as_ref().map(|v| v.value.clone()),
                     verify_timeout_secs: settings.verify_timeout.value,
+                    turn_cap_trips: settings.turn_cap_trips.value as u32,
                     ceiling: mission::BudgetTier::resolve(
                         trust_extra.iter().any(|p| p == "todo_write"),
                         settings.max_steps.as_ref().map(|e| e.value),

@@ -554,6 +554,11 @@ pub struct Flags {
 /// `tole mission --verify-timeout` default.
 pub const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 300;
 
+/// Consecutive capped turns a mission tolerates when the config does not
+/// say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
+/// default lives here with the other config defaults.
+pub const DEFAULT_TURN_CAP_TRIPS: u64 = 3;
+
 /// A resolved list key (`None` = empty in every layer).
 pub type ListEff<T> = Option<Eff<Vec<T>>>;
 
@@ -582,6 +587,9 @@ pub struct Settings {
     pub no_skills: Eff<bool>,
     pub verify: Option<Eff<String>>,
     pub verify_timeout: Eff<u64>,
+    /// Config `mission.turn_cap_trips` (#1239); no flag, no env:
+    /// the owner's patience for capped turns in a row [default 3].
+    pub turn_cap_trips: Eff<u64>,
     /// `TOLE_CONTEXT_WINDOW` > config `context_window` (#440); `None` =
     /// detect from `/models`.
     pub context_window: Option<Eff<u64>>,
@@ -829,6 +837,10 @@ impl Settings {
                 );
                 Eff::new(v, s)
             },
+            turn_cap_trips: {
+                let (v, s) = resolve_or(None, None, mission.turn_cap_trips, DEFAULT_TURN_CAP_TRIPS);
+                Eff::new(v, s)
+            },
             context_window: resolve(
                 None,
                 env(CONTEXT_WINDOW_ENV)
@@ -949,6 +961,7 @@ impl Settings {
         one(&mut self.no_skills, "no_skills", user);
         opt(&mut self.verify, "mission.verify", user);
         one(&mut self.verify_timeout, "mission.verify_timeout", user);
+        one(&mut self.turn_cap_trips, "mission.turn_cap_trips", user);
         opt(&mut self.context_window, "context_window", user);
         one(&mut self.compact_at, "compact_at", user);
         one(&mut self.no_compaction, "no_compaction", user);
@@ -1258,6 +1271,14 @@ pub fn annotations(s: &Settings) -> BTreeMap<&'static str, String> {
             "  effective: {}  {}",
             s.verify_timeout.value,
             s.verify_timeout.describe()
+        ),
+    );
+    m.insert(
+        "mission.turn_cap_trips",
+        format!(
+            "  effective: {}  {}",
+            s.turn_cap_trips.value,
+            s.turn_cap_trips.describe()
         ),
     );
     m

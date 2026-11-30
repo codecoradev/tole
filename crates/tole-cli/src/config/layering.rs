@@ -64,6 +64,13 @@ pub fn layered(project: &Config, user: &Config) -> Config {
             any,
             u,
         ),
+        turn_cap_trips: pick(
+            "mission.turn_cap_trips",
+            &pm.turn_cap_trips,
+            &um.turn_cap_trips,
+            any,
+            u,
+        ),
     };
     let mut out = Config {
         model: pick("model", &project.model, &user.model, text, u),

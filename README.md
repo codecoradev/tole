@@ -406,6 +406,7 @@ type or a secret-like key is an error with `file:line`; the file is capped at
 | `[mission]` `max_steps`, `max_minutes`, `max_tokens` | `mission --max-*` | flag > config > default (160 / 60 / 4,000,000) |
 | `[tui]` `theme`, `[tui.colors]` | `TOLE_THEME`, `NO_COLOR` | **user config only** (a project's `[tui]` is ignored with a warning): env > user config > `NO_COLOR` (`mono`) > `default`; see docs/tui.md |
 | `[mission]` `verify`, `verify_timeout` | `mission --verify`, `--verify-timeout` | flag > config > default (`300`) |
+| `[mission]` `turn_cap_trips` | (none) | config > default (`3`, #1239): how many consecutive turns a `tole mission` tolerates at the per-turn step cap before it stops as `exhausted_turn_cap`; must be at least 1, `0` is a startup error |
 | `[discussions]` `request_timeout_secs` | `TOLE_DISCUSSION_TIMEOUT_SECS` | **user config only** (a project's `[discussions]` is ignored): env > user config > default (`120`); the config accepts 10 to 3600 seconds (1 to 9 is an error naming the key and the floor, #813), the env 1 to 3600. The global timeout of ONE discussion provider call (connect, send and reading the whole reply, which is not streamed), not an idle timeout; raise it for reasoning models that think for minutes. An invalid env value is a startup error. `tole config check` and `tole doctor` show the effective value and its source |
 | `[provider]` `request_timeout_secs` | `TOLE_REQUEST_TIMEOUT_SECS` | **user config only** (a project's `[provider]` is ignored): env > user config > default (`900`); 30 to 3600 seconds for both, anything else is a startup error naming the key and the range. The global timeout of ONE chat or mission provider request, not an idle timeout; raise it for reasoning models on a loaded gateway that think for minutes. `tole config check` and `tole doctor` show the effective value and its source |
 | `[cron]` `daily_token_cap` | (none) | **user config only** (a project's `[cron]` is ignored): tokens all cron agent runs of one UTC day may spend; past it they settle `budget` |
@@ -552,7 +553,7 @@ Flat snake_case keys mirror the global flags (`model`, `base_url`, `sessions_dir
 `workspace`, `plan_mode`, `memory`, `trust`, `allow`, `mcp_server`, `no_auto_mcp`,
 `on_pretool`, `on_posttool`, `on_turnend`, `skill`, `no_skills`, `system_prompt`)
 plus one `[mission]` table (`max_steps`, `max_minutes`, `max_tokens`, `verify`,
-`verify_timeout`). Secrets never belong in a project file: any key whose name
+`verify_timeout`, `turn_cap_trips`). Secrets never belong in a project file: any key whose name
 contains `secret`, `password`, `token` or `api_key` (any depth, any case) is a
 hard error.
 

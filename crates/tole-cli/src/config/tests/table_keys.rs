@@ -253,6 +253,35 @@ fn webhook_out_is_user_layer_only_strict_and_shown_by_name() {
     assert!(webhook_out_ignored_warning("p.toml").contains("user config"));
 }
 
+/// #1239: `mission.turn_cap_trips` is an integer of at least 1, project or
+/// user layer, rendered and reported like the other `[mission]` keys.
+#[test]
+fn mission_turn_cap_trips_is_bounded_below_by_one() {
+    let user = parse("[mission]\nturn_cap_trips = 1\n", &p()).unwrap();
+    assert_eq!(user.mission.as_ref().unwrap().turn_cap_trips, Some(1));
+    assert!(parse("[mission]\nturn_cap_trips = 7\n", &p()).is_ok());
+    assert!(parse("[mission]\nturn_cap_trips = 0\n", &p()).is_err());
+    let e = parse("[mission]\nturn_cap_trips = 0\n", &p()).unwrap_err();
+    assert!(e.to_string().contains("mission.turn_cap_trips"), "{e}");
+    assert!(parse("[mission]\nturn_cap_trips = -1\n", &p()).is_err());
+    assert!(parse("[mission]\nturn_cap_trips = \"3\"\n", &p()).is_err());
+    assert!(
+        parse("[mission]\nturn_cap_trip = 3\n", &p()).is_err(),
+        "strict"
+    );
+    // Layering: both layers may set it; the project value wins, and a key
+    // that came from the user layer is recorded like the other `[mission]`
+    // keys.
+    let project = parse("[mission]\nturn_cap_trips = 2\n", &p()).unwrap();
+    let m = layered(&project, &user);
+    assert_eq!(m.mission.as_ref().unwrap().turn_cap_trips, Some(2));
+    let m = layered(&Config::default(), &user);
+    assert_eq!(m.mission.as_ref().unwrap().turn_cap_trips, Some(1));
+    assert!(m.user_keys.contains("mission.turn_cap_trips"));
+    let shown = render(&user).join("\n");
+    assert!(shown.contains("mission.turn_cap_trips = 1"), "{shown}");
+}
+
 /// #579: `cron.max_concurrent` is a bounded, user-layer-only key.
 #[test]
 fn cron_max_concurrent_is_bounded_and_user_layer_only() {

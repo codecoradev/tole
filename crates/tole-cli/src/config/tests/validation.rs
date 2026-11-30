@@ -13,8 +13,14 @@ fn full_file_round_trips() {
     assert_eq!(c.skill.as_deref().unwrap(), ["skills/x/SKILL.md"]);
     let m = c.mission.unwrap();
     assert_eq!(
-        (m.max_steps, m.max_minutes, m.max_tokens, m.verify_timeout),
-        (Some(10), Some(5), Some(1000), Some(60))
+        (
+            m.max_steps,
+            m.max_minutes,
+            m.max_tokens,
+            m.verify_timeout,
+            m.turn_cap_trips
+        ),
+        (Some(10), Some(5), Some(1000), Some(60), Some(2))
     );
     assert_eq!(m.verify.as_deref(), Some("cargo test"));
     let lines = render(&parse(FULL, &p()).unwrap());

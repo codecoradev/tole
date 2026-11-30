@@ -40,10 +40,6 @@ pub const MISSION_COMPLETE_MARKER: &str = "MISSION_COMPLETE";
 /// failure's output in context before the cap trips.
 pub const VERIFY_FAILURE_CAP: u32 = 3;
 
-/// Turns in a row at the per-turn step cap (`MAX_STEPS`) before the mission
-/// stops as `exhausted_turn_cap` (#1239); a finished turn resets the count.
-pub const TURN_CAP_TRIPS: u32 = 3;
-
 /// Budget tier (issue #201, defaults raised by #1226): the default is sized
 /// for a real coding mission (the reference mission used 2.98M tokens over 87
 /// steps). `--trust internal` earns no headroom beyond it: the old 96 / 30 /
@@ -112,6 +108,10 @@ pub struct MissionConfig {
     /// The profile's advisor (#587): `(profile, model, max uses)`. `Some`
     /// registers `consult_advisor`, whose tokens come out of `max_tokens`.
     pub advisor: Option<(String, String, u32)>,
+    /// Consecutive capped turns tolerated before `exhausted_turn_cap`
+    /// (#1239): config `mission.turn_cap_trips`, default `3`
+    /// (the config key may raise or lower it).
+    pub turn_cap_trips: u32,
 }
 
 /// The mission addendum appended to the default system prompt.
@@ -495,7 +495,7 @@ pub fn run_mission_outcome(
             status = "exhausted_time";
             break;
         }
-        if cap_trips >= TURN_CAP_TRIPS {
+        if cap_trips >= cfg.turn_cap_trips {
             status = "exhausted_turn_cap";
             break;
         }
@@ -628,7 +628,10 @@ pub fn run_mission_outcome(
                 // The per-turn step cap (#1239); the budgets are checked above.
                 cap_trips += 1;
                 let cap = tole_core::turn::MAX_STEPS;
-                eprintln!("mission: turn hit the {cap}-step cap ({cap_trips}/{TURN_CAP_TRIPS})");
+                eprintln!(
+                    "mission: turn hit the {cap}-step cap ({cap_trips}/{})",
+                    cfg.turn_cap_trips
+                );
                 continuation = Some(
                     "Your last turn used its whole step limit without finishing. Stop \
                      gathering information and produce the deliverable now, then verify \

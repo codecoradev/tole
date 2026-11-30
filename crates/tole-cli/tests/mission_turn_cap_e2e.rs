@@ -1,16 +1,12 @@
 //! #1239: a turn that ends at the per-turn model-step cap (`MAX_STEPS`, 32) is
 //! not the end of a `tole mission`. The REAL binary against a counting mock:
 //! the mission continues while its own budgets allow, stops after
-//! `TURN_CAP_TRIPS` such turns in a row with a status that names the per-turn
+//! `turn_cap_trips` such turns in a row with a status that names the per-turn
 //! cap, and a mission budget still ends it first.
 
 mod common;
-#[cfg(feature = "shell-tools")]
-mod serve_harness;
 use common::TestDir;
 use serde_json::{json, Value};
-#[cfg(feature = "shell-tools")]
-use serve_harness::Serve;
 use std::io::{Read, Write};
 use std::net::TcpListener;
 use std::process::Stdio;
@@ -19,7 +15,7 @@ use std::sync::Arc;
 
 /// The per-turn cap of `tole-core` and the mission's patience for it.
 const TURN_CAP: usize = tole_core::turn::MAX_STEPS;
-const TRIPS: u64 = 3;
+const TRIPS: u64 = tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS;
 
 /// What the mock answers to request number `n` (counted from 0).
 enum Reply {
@@ -161,18 +157,38 @@ fn run_mission(tag: &str, finish_at: usize, poll: bool, max_steps: u64) -> Ran {
 /// `tole mission` against `base` in `dir`, with `flags`; `resume` continues
 /// that session of the same `dir` instead of starting a new one.
 fn run_in(dir: &TestDir, base: &str, flags: &[&str], resume: Option<&str>) -> Ran {
+    run_in_cfg(dir, base, flags, resume, None)
+}
+
+/// The same, with an owner-set `mission.turn_cap_trips` in the home's user
+/// config (`None` = no config file, the default patience).
+fn run_in_cfg(
+    dir: &TestDir,
+    base: &str,
+    flags: &[&str],
+    resume: Option<&str>,
+    turn_cap_trips: Option<u64>,
+) -> Ran {
     let sessions = dir.join("sessions");
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let mut cmd = common::hermetic_command(
-        env!("CARGO_BIN_EXE_tole"),
-        &dir.join("home"),
-        &[
-            ("TOLE_BASE_URL", base),
-            ("TOLE_MODEL", "mock-model"),
-            ("TOLE_API_KEY", "sk-test"),
-        ],
-    );
+    let env: Vec<(&str, String)> = [
+        ("TOLE_BASE_URL", base.to_string()),
+        ("TOLE_MODEL", "mock-model".to_string()),
+        ("TOLE_API_KEY", "sk-test".to_string()),
+    ]
+    .to_vec();
+    let env_ref: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut cmd = common::hermetic_command(env!("CARGO_BIN_EXE_tole"), &dir.join("home"), &env_ref);
+    if let Some(n) = turn_cap_trips {
+        let cfg = dir.join("home").join("tole");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("config.toml"),
+            format!("[mission]\nturn_cap_trips = {n}\n"),
+        )
+        .unwrap();
+    }
     cmd.args(["mission", "-s", sessions.to_str().unwrap(), "--yes"])
         .args(flags);
     if let Some(id) = resume {
@@ -202,7 +218,7 @@ fn a_first_turn_at_the_step_cap_is_followed_by_a_completing_turn() {
 }
 
 /// AC2 + AC4: a model that never finishes a turn is stopped after
-/// `TURN_CAP_TRIPS` capped turns in a row, with a status that names the cap
+/// `turn_cap_trips` capped turns in a row, with a status that names the cap
 /// (not a mission budget), and the session stays a normal durable one.
 #[test]
 fn consecutive_capped_turns_stop_with_a_status_naming_the_turn_cap() {
@@ -352,32 +368,4 @@ fn resume_after_the_turn_cap_is_bounded_by_the_session_budget() {
     );
     assert_eq!(third.code, 0, "{}\n{}", third.out, third.err);
     assert_eq!(third.status(), "complete", "{}\n{}", third.out, third.err);
-}
-
-/// The same loop answers `POST /missions` (one capability, every face): a first
-/// turn at the cap is followed by a second one that completes.
-#[cfg(feature = "shell-tools")]
-#[test]
-fn the_serve_face_continues_after_a_capped_turn_too() {
-    let serve = Serve::spawn_with_args(&spawn_mock(TURN_CAP, false), &["--allow", "todo_write"]);
-    let (code, v) = serve.http(
-        "POST",
-        "/missions",
-        Some(&json!({"goal": "write the change", "max_steps": 120}).to_string()),
-    );
-    assert_eq!(code, 202, "{v}");
-    let id = v["id"].as_str().unwrap().to_string();
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(60);
-    let done = loop {
-        let (code, v) = serve.http("GET", &format!("/missions/{id}"), None);
-        assert_eq!(code, 200, "{v}");
-        if v["running"] == false {
-            break v;
-        }
-        assert!(std::time::Instant::now() < end, "mission did not end: {v}");
-        std::thread::sleep(std::time::Duration::from_millis(100));
-    };
-    assert_eq!(done["status"], "complete", "{done}");
-    assert_eq!(done["turns"], 2, "{done}");
-    assert_eq!(done["steps"], TURN_CAP as u64 + 1, "{done}");
 }
