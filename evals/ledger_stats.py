@@ -99,12 +99,17 @@ def iter_records(path: Path):
 
 
 def _usage_tokens(usage):
-    """(prompt, completion) tokens of one usage payload, None when absent."""
+    """(prompt, completion) tokens of one usage payload; None when absent or not a number."""
     if not isinstance(usage, dict):
         return None, None
-    p = usage.get("prompt_tokens", usage.get("input_tokens"))
-    c = usage.get("completion_tokens", usage.get("output_tokens"))
-    return p, c
+
+    def num(v):
+        return v if isinstance(v, int) and not isinstance(v, bool) else None
+
+    return (
+        num(usage.get("prompt_tokens", usage.get("input_tokens"))),
+        num(usage.get("completion_tokens", usage.get("output_tokens"))),
+    )
 
 
 def _str(x):
@@ -139,10 +144,12 @@ def scan_session(path: Path):
         if kind == "header":
             continue
         if kind == "usage":
-            usage_rows += 1
+            u = r.get("usage")
+            if any(isinstance(t, int) for t in _usage_tokens(u)):
+                usage_rows += 1  # a provider-reported step (a row with only wire stats is not)
             eid = _str(r.get("entryId"))
             if eid is not None:
-                usage_by_entry[eid] = r.get("usage")
+                usage_by_entry[eid] = u
             continue
         if kind == "register":
             if r.get("namespace") == "fact" and r.get("key") == "model":
@@ -316,6 +323,12 @@ def cycles_report(sessions, build_re) -> dict:
     for s in sessions:
         calls = s["calls"]
         total_calls += len(calls)
+        # every build/check call, counted once, whatever cycle it falls in
+        for c in calls:
+            if c["tool"] == "run_command" and rx.search(_head(c["input"].get("command"))):
+                builds += 1
+                if s["outcome"].get(c["id"], {}).get("failed"):
+                    failed_builds += 1
         i = 0
         while i < len(calls):
             c = calls[i]
@@ -323,11 +336,9 @@ def cycles_report(sessions, build_re) -> dict:
             if not (head and rx.search(head)):
                 i += 1
                 continue
-            builds += 1
             if not s["outcome"].get(c["id"], {}).get("failed"):
                 i += 1
                 continue
-            failed_builds += 1
             # a failed build/check: look ahead for the edit that answers it
             j = i + 1
             end = None
@@ -396,8 +407,8 @@ def _print_compaction(c):
             f"max {c['gap_ms_max']} ms; {_pct(c['gap_share_of_wall'])} of the wall time of those sessions"
         )
         print(
-            f"  usage rows before the first compaction (median, only calls that reported "
-            f"usage): {c['usage_rows_before_first_compaction_median']}; "
+            f"  usage rows before the first compaction (median, only provider-reported "
+            f"steps): {c['usage_rows_before_first_compaction_median']}; "
             f"{c['compactions_without_summary_usage']} compaction(s) without a usage row for the summary call"
         )
 

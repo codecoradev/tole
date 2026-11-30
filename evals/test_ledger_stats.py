@@ -124,7 +124,8 @@ class Compaction(unittest.TestCase):
             usage = {"kind": "usage", "id": "u", "entryId": "compaction-1",
                      "usage": {"prompt_tokens": 80000, "completion_tokens": 900}}
             recs = [
-                {"kind": "usage", "id": "u0", "entryId": "x", "usage": {}},
+                {"kind": "usage", "id": "u0", "entryId": "x", "usage": {"prompt_tokens": 5}},
+                {"kind": "usage", "id": "uw", "entryId": "x", "usage": {"tole_wire": {"b": 1}}},  # wire stats only: not a step
                 intent(1, "read_file", {}, 1000),
                 result(1, 1500),
                 comp, usage,
@@ -140,6 +141,17 @@ class Compaction(unittest.TestCase):
             self.assertEqual(c["summary_completion_tokens_total"], 900)
             self.assertEqual(c["usage_rows_before_first_compaction_median"], 1)
             self.assertEqual(c["compactions_without_summary_usage"], 0)
+
+    def test_non_numeric_token_fields_do_not_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            comp = {"kind": "entry", "id": "compaction-1", "type": "compaction", "timestamp": 5,
+                    "payload": {}}
+            usage = {"kind": "usage", "id": "u", "entryId": "compaction-1",
+                     "usage": {"prompt_tokens": "80000", "completion_tokens": "900"}}
+            write_session(d, "s", [intent(1, "read_file", {}, 1), comp, usage])
+            c = compaction_report(collect([d]))
+            self.assertEqual(c["summary_completion_tokens_total"], 0)
+            self.assertEqual(c["compactions_without_summary_usage"], 1)
 
     def test_none_when_nothing_compacted(self):
         with tempfile.TemporaryDirectory() as d:
@@ -174,6 +186,19 @@ class Cycles(unittest.TestCase):
             self.assertEqual(c["calls_in_cycles"], 3)
             self.assertAlmostEqual(c["share_of_tool_calls"], 3 / 7)
             self.assertEqual(c["calls_per_cycle_median"], 3)
+
+    def test_builds_inside_a_cycle_are_counted(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                self.cmd(1, "cargo check", 1), result(1, 2, status=101),
+                self.cmd(2, "cargo check", 3), result(2, 4, status=101),
+                self.cmd(3, "cargo check", 5), result(3, 6, status=101),
+                edit(4, "a", "x", "y", 7), result(4, 8),
+            ]
+            write_session(d, "s", recs)
+            c = cycles_report(collect([d]), DEFAULT_BUILD_RE)
+            self.assertEqual((c["build_or_check_calls"], c["failed_build_or_check_calls"]), (3, 3))
+            self.assertEqual((c["cycles"], c["calls_in_cycles"]), (1, 4))
 
     def test_the_program_is_argv0_so_echo_and_commit_messages_are_not_builds(self):
         with tempfile.TemporaryDirectory() as d:
