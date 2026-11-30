@@ -386,3 +386,20 @@ fn config_check_shows_keys_ignores_a_project_table_and_flags_a_bad_one() {
         "{out}"
     );
 }
+
+// ------------------------------------------------- mission turn cap (#1239)
+
+#[test]
+fn mission_turn_cap_trips_is_config_or_default() {
+    let st = Settings::resolve(&Flags::default(), &Config::default(), &env_of(&[]));
+    assert_eq!(
+        (st.turn_cap_trips.value, st.turn_cap_trips.source),
+        (tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS, Source::Default)
+    );
+    let c = cfg("[mission]\nturn_cap_trips = 5\n");
+    let st = Settings::resolve(&Flags::default(), &c, &env_of(&[]));
+    assert_eq!(
+        (st.turn_cap_trips.value, st.turn_cap_trips.source),
+        (5, Source::Config)
+    );
+}

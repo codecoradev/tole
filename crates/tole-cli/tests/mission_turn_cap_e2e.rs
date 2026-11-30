@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 /// The per-turn cap of `tole-core` and the mission's patience for it.
 const TURN_CAP: usize = tole_core::turn::MAX_STEPS;
-const TRIPS: u64 = 3;
+const TRIPS: u64 = tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS;
 
 /// What the mock answers to request number `n` (counted from 0).
 enum Reply {
@@ -161,18 +161,38 @@ fn run_mission(tag: &str, finish_at: usize, poll: bool, max_steps: u64) -> Ran {
 /// `tole mission` against `base` in `dir`, with `flags`; `resume` continues
 /// that session of the same `dir` instead of starting a new one.
 fn run_in(dir: &TestDir, base: &str, flags: &[&str], resume: Option<&str>) -> Ran {
+    run_in_cfg(dir, base, flags, resume, None)
+}
+
+/// The same, with an owner-set `mission.turn_cap_trips` in the home's user
+/// config (`None` = no config file, the default patience).
+fn run_in_cfg(
+    dir: &TestDir,
+    base: &str,
+    flags: &[&str],
+    resume: Option<&str>,
+    turn_cap_trips: Option<u64>,
+) -> Ran {
     let sessions = dir.join("sessions");
     let work = dir.join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let mut cmd = common::hermetic_command(
-        env!("CARGO_BIN_EXE_tole"),
-        &dir.join("home"),
-        &[
-            ("TOLE_BASE_URL", base),
-            ("TOLE_MODEL", "mock-model"),
-            ("TOLE_API_KEY", "sk-test"),
-        ],
-    );
+    let env: Vec<(&str, String)> = [
+        ("TOLE_BASE_URL", base.to_string()),
+        ("TOLE_MODEL", "mock-model".to_string()),
+        ("TOLE_API_KEY", "sk-test".to_string()),
+    ]
+    .to_vec();
+    let env_ref: Vec<(&str, &str)> = env.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let mut cmd = common::hermetic_command(env!("CARGO_BIN_EXE_tole"), &dir.join("home"), &env_ref);
+    if let Some(n) = turn_cap_trips {
+        let cfg = dir.join("home").join("tole");
+        std::fs::create_dir_all(&cfg).unwrap();
+        std::fs::write(
+            cfg.join("config.toml"),
+            format!("[mission]\nturn_cap_trips = {n}\n"),
+        )
+        .unwrap();
+    }
     cmd.args(["mission", "-s", sessions.to_str().unwrap(), "--yes"])
         .args(flags);
     if let Some(id) = resume {
@@ -380,4 +400,75 @@ fn the_serve_face_continues_after_a_capped_turn_too() {
     assert_eq!(done["status"], "complete", "{done}");
     assert_eq!(done["turns"], 2, "{done}");
     assert_eq!(done["steps"], TURN_CAP as u64 + 1, "{done}");
+}
+
+/// AC2 with `mission.turn_cap_trips = 1`: the FIRST capped turn ends the
+/// mission as `exhausted_turn_cap` — the owner's patience is one turn.
+#[test]
+fn a_turn_cap_trips_of_one_stops_after_the_first_capped_turn() {
+    let dir = TestDir::new("tole-mission-cap-trips1");
+    let r = run_in_cfg(
+        &dir,
+        &spawn_mock(usize::MAX, false),
+        &["--max-steps", "200"],
+        None,
+        Some(1),
+    );
+    assert_ne!(r.code, 0, "{}", r.out);
+    assert_eq!(r.status(), "exhausted_turn_cap", "{}\n{}", r.out, r.err);
+    assert_eq!(r.count("turns:"), 1, "{}", r.out);
+    assert_eq!(r.count("steps:"), TURN_CAP as u64, "{}", r.out);
+    assert!(r.err.contains("32-step cap (1/1)"), "{}", r.err);
+}
+
+/// AC2 default: without the key the patience is exactly what it always was
+/// (`DEFAULT_TURN_CAP_TRIPS` capped turns, `(3/3)` on stderr).
+#[test]
+fn the_unset_key_keeps_the_default_patience_of_three() {
+    let dir = TestDir::new("tole-mission-cap-trips-default");
+    let r = run_in_cfg(
+        &dir,
+        &spawn_mock(usize::MAX, false),
+        &["--max-steps", "500"],
+        None,
+        None,
+    );
+    assert_ne!(r.code, 0, "{}", r.out);
+    assert_eq!(r.status(), "exhausted_turn_cap", "{}\n{}", r.out, r.err);
+    assert_eq!(r.count("turns:"), TRIPS, "{}", r.out);
+    assert!(r.err.contains("32-step cap (3/3)"), "{}", r.err);
+}
+
+/// `turn_cap_trips = 0` is refused: a mission that tolerates nothing would
+/// stop before its first turn.
+#[test]
+fn a_turn_cap_trips_of_zero_is_refused() {
+    let dir = TestDir::new("tole-mission-cap-trips0");
+    let mut cmd = common::hermetic_command(
+        env!("CARGO_BIN_EXE_tole"),
+        &dir.join("home"),
+        &[
+            ("TOLE_BASE_URL", "http://127.0.0.1:1/v1"),
+            ("TOLE_MODEL", "mock-model"),
+            ("TOLE_API_KEY", "sk-test"),
+        ],
+    );
+    let cfg = dir.join("home").join("tole");
+    std::fs::create_dir_all(&cfg).unwrap();
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(cfg.join("config.toml"), "[mission]\nturn_cap_trips = 0\n").unwrap();
+    cmd.args([
+        "mission",
+        "-s",
+        dir.join("sessions").to_str().unwrap(),
+        "--yes",
+    ])
+    .arg("write the change")
+    .current_dir(&work)
+    .stdin(Stdio::null());
+    let o = cmd.output().expect("run tole");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{}", err);
+    assert!(err.contains("mission.turn_cap_trips"), "{}", err);
 }

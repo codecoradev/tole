@@ -274,6 +274,11 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
             "mission.verify_timeout",
             m.verify_timeout.map(|n| n.to_string()),
         );
+        scalar(
+            &mut out,
+            "mission.turn_cap_trips",
+            m.turn_cap_trips.map(|n| n.to_string()),
+        );
     }
     if let Some(d) = &cfg.discussions {
         scalar(

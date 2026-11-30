@@ -29,6 +29,8 @@ pub struct MissionSettings {
     /// The verify command, when the owner set one.
     pub verify: Option<String>,
     pub verify_timeout_secs: u64,
+    /// Consecutive capped turns tolerated (#1239, `mission.turn_cap_trips`).
+    pub turn_cap_trips: u32,
     /// Both the default and the ceiling of every budget: a request may ask
     /// for less, never more.
     pub ceiling: BudgetTier,
@@ -40,6 +42,7 @@ impl Default for MissionSettings {
         Self {
             verify: None,
             verify_timeout_secs: 300,
+            turn_cap_trips: mission::DEFAULT_TURN_CAP_TRIPS,
             ceiling: mission::DEFAULT_TIER,
             compaction: Default::default(),
         }
@@ -194,6 +197,7 @@ pub(super) fn start(state: &State, body: &str) -> (u16, Value) {
         resume_id: None,
         fresh_id: Some(id.clone()),
         verify_timeout_secs: state.mission.verify_timeout_secs,
+        turn_cap_trips: state.mission.turn_cap_trips,
         compaction: state.mission.compaction,
         images: Vec::new(),
         persona: None,

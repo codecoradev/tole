@@ -15,6 +15,10 @@ pub struct MissionConfig {
     pub max_tokens: Option<u64>,
     pub verify: Option<String>,
     pub verify_timeout: Option<u64>,
+    /// Consecutive turns a mission may end at the per-turn step cap
+    /// before it stops as `exhausted_turn_cap` (#1239), 1 or more
+    /// [default 3].
+    pub turn_cap_trips: Option<u64>,
 }
 
 /// One `[tui.keys]` value: a key spec or a list of them.

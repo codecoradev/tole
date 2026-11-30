@@ -43,4 +43,5 @@ max_minutes = 5
 max_tokens = 1000
 verify = "cargo test"
 verify_timeout = 60
+turn_cap_trips = 2
 "#;
