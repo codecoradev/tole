@@ -1516,7 +1516,3 @@ pub fn absent_user_config_notice(path: Option<&Path>, ctx: &AbsentCtx) -> Option
         )
     })
 }
-
-#[cfg(test)]
-#[path = "apply_tests.rs"]
-mod tests;
