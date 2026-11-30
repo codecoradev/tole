@@ -64,6 +64,34 @@ were written to use `bash -c`, so it says nothing about real use. Run it on
 real daily-use sessions before deciding anything about `workdir` or
 pipeline support; until then `run_command` is unchanged.
 
+### Ledger statistics (`evals/ledger_stats.py`, issues #1356, #1357, #1359)
+
+Three decisions wait for data that only real sessions hold, so this read-only
+script measures them from session JSONL (any directory or file, recursively;
+counts only, no content is printed):
+
+- `edit` (#1356): per model, how many `edit_file` calls failed (stale anchor,
+  `old_text` not found, ambiguous, other), how many were retried on the same
+  path, and how much of the edit text is the old text the model had to retype
+  (an estimate, characters / 4).
+- `compaction` (#1357): how many sessions reach a compaction, the gap in front
+  of the compaction entry (an upper bound of the summary call) and its share of
+  the wall time of those sessions.
+- `cycles` (#1359): how many tool calls lie between a failed build or check
+  command and the edit that follows it (the default command pattern is a
+  heuristic; `--build-re` overrides it).
+
+```
+python3 evals/ledger_stats.py ~/.local/share/tole/sessions [--only edit|compaction|cycles] [--build-re RE] [--json]
+python3 evals/test_ledger_stats.py
+```
+
+First run (2026-11-30) over `evals/traces`: 8 session files, 217 records, 19
+tool calls (9 `read_file`, 9 `run_command`, 1 `write_file`), 0 `edit_file`
+calls, 0 compactions, 0 build or check commands. That sample comes from scripted
+Tier 2 missions, so it says nothing about the three questions; the numbers
+belong to the ledgers of real missions.
+
 ### Tier 2.5 — offline trace replay (`evals/replay/`, issue #107)
 
 The Dream-RSI replay-evaluation pattern (arXiv:2609.14858) applied to

@@ -1,0 +1,190 @@
+"""Tests for evals/ledger_stats.py (issues #1356, #1357, #1359).
+
+Run: python3 evals/test_ledger_stats.py
+"""
+
+import io
+import json
+import tempfile
+import unittest
+from contextlib import redirect_stdout
+from pathlib import Path
+
+from ledger_stats import (
+    DEFAULT_BUILD_RE,
+    collect,
+    compaction_report,
+    cycles_report,
+    edit_report,
+    main,
+)
+
+
+def intent(i, tool, inp, ts):
+    return {"kind": "entry", "id": f"i{i}", "type": "intent", "timestamp": ts,
+            "payload": {"tool": tool, "input": inp}}
+
+
+def error(i, msg, ts):
+    return {"kind": "entry", "id": f"e{i}", "parentId": f"i{i}", "type": "error",
+            "timestamp": ts, "payload": {"error": msg, "ok": False}}
+
+
+def result(i, ts, status=None, ok=True):
+    out = {"status": status} if status is not None else {"x": 1}
+    return {"kind": "entry", "id": f"r{i}", "parentId": f"i{i}", "type": "tool_result",
+            "timestamp": ts, "payload": {"ok": ok, "output": out}}
+
+
+def model(name):
+    return {"kind": "register", "op": "set", "namespace": "fact", "key": "model", "value": name}
+
+
+def edit(i, path, old, new, ts):
+    return intent(i, "edit_file", {"path": path, "old_hash": "h", "old_text": old, "new_text": new}, ts)
+
+
+def write_session(d, name, records, batch=False):
+    lines = [json.dumps({"kind": "header", "id": name})]
+    if batch:
+        lines.append(json.dumps(records))  # one line holding an array of records
+    else:
+        lines += [json.dumps(r) for r in records]
+    lines.append("not json")
+    (Path(d) / f"{name}.jsonl").write_text("\n".join(lines))
+
+
+class Edit(unittest.TestCase):
+    def test_failures_reasons_retries_and_chars(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                model("m1"),
+                edit(1, "a.rs", "0123456789", "ab", 1),  # 10 old, 2 new
+                error(1, "edit_file: old_text not found in a.rs. It may have moved", 2),
+                edit(2, "a.rs", "0123456789", "ab", 3),  # retry on the same path, ok
+                result(2, 4),
+                edit(3, "b.rs", "xx", "yyyy", 5),
+                error(3, "edit_file: old_text matches 2 times in b.rs. Make it unique", 6),
+                edit(4, "c.rs", "x", "y", 7),
+                error(4, "edit_file: stale anchor for c.rs: content hash is now 1", 8),
+                edit(5, "d.rs", "x", "y", 9),
+                error(5, "edit_file: missing 'path'", 10),
+                intent(6, "read_file", {"path": "z"}, 11),  # ignored tool
+            ]
+            write_session(d, "s", recs)
+            per = edit_report(collect([d]))
+            m = per["m1"]
+            self.assertEqual((m["calls"], m["failed"]), (5, 4))
+            self.assertEqual(
+                (m["not_found"], m["ambiguous"], m["stale_anchor"], m["other"]), (1, 1, 1, 1)
+            )
+            self.assertEqual(m["retries"], 1)
+            self.assertEqual(m["old_text_chars"], 10 + 10 + 2 + 1 + 1)
+            self.assertEqual(m["new_text_chars"], 2 + 2 + 4 + 1 + 1)
+            self.assertAlmostEqual(m["failure_share"], 0.8)
+
+    def test_no_edits_has_no_division_by_zero(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [intent(1, "read_file", {}, 1)])
+            per = edit_report(collect([d]))
+            self.assertIsNone(per["unknown"]["failure_share"])
+            self.assertIsNone(per["unknown"]["old_text_share_chars"])
+
+
+class Compaction(unittest.TestCase):
+    def test_gap_share_and_sessions_without_compaction(self):
+        with tempfile.TemporaryDirectory() as d:
+            comp = {"kind": "entry", "id": "compaction-1", "type": "compaction", "timestamp": 4500,
+                    "payload": {"summary": "s", "from_entry": "e", "compacted_entries": 7,
+                                "prompt_tokens_before": 90000}}
+            usage = {"kind": "usage", "id": "u", "entryId": "compaction-1",
+                     "usage": {"prompt_tokens": 80000, "completion_tokens": 900}}
+            recs = [
+                {"kind": "usage", "id": "u0", "entryId": "x", "usage": {}},
+                intent(1, "read_file", {}, 1000),
+                result(1, 1500),
+                comp, usage,
+                intent(2, "read_file", {}, 5000),
+            ]
+            write_session(d, "with", recs)
+            write_session(d, "without", [intent(1, "read_file", {}, 1)])
+            c = compaction_report(collect([d]))
+            self.assertEqual((c["sessions"], c["sessions_with_compaction"], c["compactions"]), (2, 1, 1))
+            self.assertEqual(c["gap_ms_median"], 3000)  # 4500 - 1500
+            self.assertEqual(c["gap_ms_total"], 3000)
+            self.assertAlmostEqual(c["gap_share_of_wall"], 3000 / 4000)
+            self.assertEqual(c["summary_completion_tokens_total"], 900)
+            self.assertEqual(c["model_calls_before_first_compaction_median"], 1)
+
+    def test_none_when_nothing_compacted(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [intent(1, "read_file", {}, 1)])
+            c = compaction_report(collect([d]))
+            self.assertEqual(c["compactions"], 0)
+            self.assertIsNone(c["gap_ms_median"])
+            self.assertIsNone(c["gap_share_of_wall"])
+
+
+class Cycles(unittest.TestCase):
+    def cmd(self, i, command, ts):
+        return intent(i, "run_command", {"command": command}, ts)
+
+    def test_failed_build_to_next_edit_is_one_cycle(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                self.cmd(1, "cargo check -p tole-core", 1), result(1, 2, status=101),  # failed
+                intent(2, "read_file", {"path": "a"}, 3), result(2, 4),
+                edit(3, "a.rs", "x", "y", 5), result(3, 6),                           # cycle = 3 calls
+                self.cmd(4, "cargo check -p tole-core", 7), result(4, 8, status=0),   # ok
+                self.cmd(5, "cargo test", 9), result(5, 10, status=1),                # failed
+                self.cmd(6, "cargo test", 11), result(6, 12, status=0),               # ok before any edit
+                self.cmd(7, "ls", 13), result(7, 14, status=0),                       # not a build
+            ]
+            write_session(d, "s", recs)
+            c = cycles_report(collect([d]), DEFAULT_BUILD_RE)
+            self.assertEqual(c["tool_calls"], 7)
+            self.assertEqual(c["build_or_check_calls"], 4)
+            self.assertEqual(c["failed_build_or_check_calls"], 2)
+            self.assertEqual(c["cycles"], 1)
+            self.assertEqual(c["calls_in_cycles"], 3)
+            self.assertAlmostEqual(c["share_of_tool_calls"], 3 / 7)
+            self.assertEqual(c["calls_per_cycle_median"], 3)
+
+    def test_build_error_entry_counts_as_failed_and_custom_pattern(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                self.cmd(1, "./gradlew assemble", 1), error(1, "run_command: timed out", 2),
+                edit(2, "a", "x", "y", 3), result(2, 4),
+            ]
+            write_session(d, "s", recs)
+            s = collect([d])
+            self.assertEqual(cycles_report(s, DEFAULT_BUILD_RE)["cycles"], 0)  # not a default build
+            self.assertEqual(cycles_report(s, r"gradlew")["cycles"], 1)
+
+
+class Cli(unittest.TestCase):
+    def test_batched_lines_bad_lines_and_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [model("m"), edit(1, "a", "x", "y", 1), result(1, 2)], batch=True)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(main([d, "--json", "--only", "edit"]), 0)
+            out = json.loads(buf.getvalue())
+            self.assertEqual(out["sessions"], 1)
+            self.assertEqual(out["edit"]["m"]["calls"], 1)
+            self.assertNotIn("compaction", out)
+
+    def test_empty_directory_and_text_output(self):
+        with tempfile.TemporaryDirectory() as d:
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(main([d]), 0)
+            text = buf.getvalue()
+            self.assertIn("sessions scanned: 0", text)
+            self.assertIn("== edit_file", text)
+            self.assertIn("== compaction", text)
+            self.assertIn("== compile-fix cycles", text)
+
+
+if __name__ == "__main__":
+    unittest.main()
