@@ -40,11 +40,6 @@ pub const MISSION_COMPLETE_MARKER: &str = "MISSION_COMPLETE";
 /// failure's output in context before the cap trips.
 pub const VERIFY_FAILURE_CAP: u32 = 3;
 
-/// Turns in a row at the per-turn step cap (`MAX_STEPS`) a mission tolerates
-/// before it stops as `exhausted_turn_cap` (#1239); a finished turn resets
-/// the count. The config key `mission.turn_cap_trips` raises or lowers it.
-pub const DEFAULT_TURN_CAP_TRIPS: u32 = 3;
-
 /// Budget tier (issue #201, defaults raised by #1226): the default is sized
 /// for a real coding mission (the reference mission used 2.98M tokens over 87
 /// steps). `--trust internal` earns no headroom beyond it: the old 96 / 30 /
@@ -114,8 +109,8 @@ pub struct MissionConfig {
     /// registers `consult_advisor`, whose tokens come out of `max_tokens`.
     pub advisor: Option<(String, String, u32)>,
     /// Consecutive capped turns tolerated before `exhausted_turn_cap`
-    /// (#1239): config `mission.turn_cap_trips`, default
-    /// [`DEFAULT_TURN_CAP_TRIPS`].
+    /// (#1239): config `mission.turn_cap_trips`, default `3`
+    /// (the config key may raise or lower it).
     pub turn_cap_trips: u32,
 }
 

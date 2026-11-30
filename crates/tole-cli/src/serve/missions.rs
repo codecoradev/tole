@@ -21,6 +21,14 @@ use super::State;
 use crate::mission::{self, BudgetTier, MissionConfig, MissionOutcome};
 use tole_core::storage::Storage;
 
+/// The default for [`MissionSettings::turn_cap_trips`]: turns in a row at the
+/// per-turn step cap (`MAX_STEPS`) a mission tolerates before it stops as
+/// `exhausted_turn_cap` (#1239); a finished turn resets the count. The config
+/// key `mission.turn_cap_trips` raises or lowers it. Lives here — next to the
+/// only consumer — so the no-mcp and features-alone profiles, which gate out
+/// this module, keep `mission.rs` free of an unused constant.
+pub const DEFAULT_TURN_CAP_TRIPS: u32 = 3;
+
 /// What the owner configured for missions at start-up. Read once from the
 /// user config (`[mission] verify`, `verify_timeout`, the budget ceilings),
 /// never from a request.
@@ -42,7 +50,7 @@ impl Default for MissionSettings {
         Self {
             verify: None,
             verify_timeout_secs: 300,
-            turn_cap_trips: mission::DEFAULT_TURN_CAP_TRIPS,
+            turn_cap_trips: DEFAULT_TURN_CAP_TRIPS,
             ceiling: mission::DEFAULT_TIER,
             compaction: Default::default(),
         }
