@@ -10,8 +10,10 @@
 //! this module is named in the AGENTS.md list next to `transport.rs`.
 #![allow(unsafe_code)] // SAFETY: the token-descriptor FFI (fcntl validity, isatty, poll); each unsafe block states its invariant.
 
-use std::io::{self, Read};
 use std::time::Duration;
+
+#[cfg(unix)]
+use std::io::{self, Read};
 
 /// How long `--token-fd` waits for the writer to finish and close its end.
 #[cfg(unix)]
