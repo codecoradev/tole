@@ -10,8 +10,10 @@
 pub mod compaction;
 mod settle;
 pub mod transcript;
+mod user_turn;
 
 pub use settle::settle_interrupted;
+pub use user_turn::{run_user_turn, UserTurn};
 
 use crate::cancel::CancelToken;
 use crate::entry::{EntryType, NewEntry};
@@ -223,39 +225,12 @@ pub fn run_turn_with_images(
     cancel: &CancelToken,
     observer: Option<&dyn TurnObserver>,
 ) -> Result<TurnOutcome, StorageError> {
-    // Precondition enforced, not just documented: the session must be at a
-    // turn boundary — Idle (never started / E1 initial state) or Final
-    // (previous turn delivered; B1 chat re-opens it). Anything else means a
-    // turn is mid-flight (e.g. after ProviderFailed) and must be resolved
-    // via resume/finish first — driving two turns concurrently is a host bug.
-    let mut current = s.state().pc;
-    // #476: a turn parked after a denied call is settled by the new prompt
-    // (the denial note stays in the transcript, so the model still sees it).
-    if current == Pc::Planning && transcript::parked_after_denial(s.entries()) {
-        settle_final(s)?;
-        current = Pc::Final;
-    }
-    if !matches!(current, Pc::Idle | Pc::Final) {
-        return Err(StorageError::Invalid(format!(
-            "run_turn requires pc Idle or Final, found {current:?} — resolve the session first (resume/finish)"
-        )));
-    }
-    // (Idle|Final) → Planning, persisting the user message in the same commit.
-    // `fact.wrote_this_turn` is deliberately NOT reset here: it is
-    // session-scoped (#143) — a session that ever executed a Write is a
-    // decision session, including after an abort (post-#84 pc=Final) and
-    // across prompt-resumes into fresh run_turn calls.
-    let seq = s.state().seq;
-    let mut payload = json!({ "role": "user", "text": user_input });
-    if !images.is_empty() {
-        payload["images"] = images.iter().map(|i| i.to_value()).collect();
-    }
-    s.commit(
-        Commit::new()
-            .entry(NewEntry::root(EntryType::new(EntryType::MESSAGE), payload))
-            .transition(StateTransition::from(seq, Pc::Planning)),
-    )?;
-    drive(s, p, registry, cancel, observer)
+    let input = UserTurn {
+        text: user_input,
+        images,
+        request_id: None,
+    };
+    run_user_turn(s, p, registry, &input, cancel, observer)
 }
 
 /// Resume a turn interrupted by a crash (or process exit) mid-flight and

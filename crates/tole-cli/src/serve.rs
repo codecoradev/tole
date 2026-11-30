@@ -30,7 +30,7 @@ use std::time::Duration;
 use approval_audit::write_approval_audit;
 use events::serve_events;
 use hooks::handle_hook;
-use images::{image_error, read_image, respond_image, upload_image};
+use images::{lookup_images, read_image, respond_image, upload_image};
 use live_sessions::{live, open_serve_session, resume_session, serve_storage_dir, warm_status};
 use pct::{id_between, with_id};
 use request::{events_target, hook_target, image_target, read_request, upload_target, ReadError};
@@ -916,23 +916,14 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                     };
                     // Images (#558): ids of this session's uploads, resolved
                     // to durable references before the turn starts.
-                    let images = match req.get("images") {
-                        None | Some(serde_json::Value::Null) => vec![],
-                        Some(v) => {
-                            if lock_sessions(&state.sessions).get(id).is_none() {
-                                return (404, json!({"error": "unknown session"}));
-                            }
-                            let Some(store) = state.uploads.as_ref() else {
-                                return (
-                                    503,
-                                    json!({"error": "image uploads need a data directory"}),
-                                );
-                            };
-                            match store.lookup_all(id, Some(v)) {
-                                Ok(refs) => refs,
-                                Err(e) => return image_error(e),
-                            }
-                        }
+                    let images = match lookup_images(state, id, &req) {
+                        Ok(images) => images,
+                        Err(refusal) => return refusal,
+                    };
+                    // The client's id for this submission (#1355).
+                    let request_id = match tole_cli::session::request_id::from_body(&req) {
+                        Ok(request_id) => request_id,
+                        Err(message) => return (400, json!({"error": message})),
                     };
                     // An observer (text deltas, tool events) only while an event
                     // stream is open on this session: with nobody watching the
@@ -950,6 +941,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                         // an entry of this session newer than the snapshot
                         // was queued by THIS turn.
                         Some(&state.approvals),
+                        request_id,
                     );
                     // The first turn gives the session a prompt to measure:
                     // learn the context window off this request path (#573).
@@ -971,7 +963,11 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                                 },
                             );
                             let p = r.problem.as_ref();
-                            let body = prompt_answer(approval, &r.stop, r.text, p);
+                            let mut body = prompt_answer(approval, &r.stop, r.text, p);
+                            if let Some(entry) = &r.replayed {
+                                body["duplicate"] = json!(true);
+                                body["entry"] = json!(entry);
+                            }
                             (200, body)
                         }
                         Err(e) => tole_cli::session::interrupted::prompt_error(e.message),

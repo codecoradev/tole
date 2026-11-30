@@ -89,6 +89,7 @@ impl Engine {
         let req = PromptRequest {
             text: sub.text.clone(),
             images: Vec::new(),
+            request_id: None,
         };
         // A status check of an earlier failed send says nothing of this turn.
         self.watch.cancel_check();

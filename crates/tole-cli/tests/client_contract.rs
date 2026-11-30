@@ -576,8 +576,8 @@ fn an_image_is_uploaded_prompted_and_read_back_through_the_client(t: &Target) {
         .prompt(
             &id,
             &PromptRequest {
-                text: "look".into(),
                 images: vec![up.id.clone()],
+                ..PromptRequest::text("look")
             },
         )
         .unwrap();

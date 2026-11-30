@@ -591,9 +591,11 @@
       "type": "object"
     },
     "PromptReply": {
-      "description": "The answer to a prompt, once the turn stopped. `stop_reason` is\n`approval_required` when a Write waits: `approval` is then the queue row\n(absent once decided or expired); `problem` says why a turn did not end.",
+      "description": "The answer to a prompt, once the turn stopped. `stop_reason` is\n`approval_required` when a Write waits: `approval` is then the queue row\n(absent once decided or expired); `problem` says why a turn did not end.\n`duplicate` is `true` when this repeats a `request_id` and `entry` is the\nuser entry that first carried it (#1355).",
       "properties": {
         "approval": {"anyOf":[{"$ref":"#/$defs/Approval"},{"type":"null"}]},
+        "duplicate": {"type":["boolean","null"]},
+        "entry": {"type":["string","null"]},
         "problem": {"anyOf":[{"$ref":"#/$defs/Problem"},{"type":"null"}]},
         "stopReason": {"type":"string"},
         "text": {"type":["string","null"]}
@@ -605,6 +607,7 @@
       "description": "`POST /sessions/{id}/prompt`.",
       "properties": {
         "images": {"description":"Ids of images uploaded to this session.","items":{"type":"string"},"type":"array"},
+        "request_id": {"description":"Names this submission (#1355), 1 to 128 characters of `A-Za-z0-9._:-`:\nthe server records it, and a repeat gets the first answer instead of\na second turn. A server without the `prompt.request_id` feature\nignores it, so a retry needs `Info::has` to be safe.","type":["string","null"]},
         "text": {"type":"string"}
       },
       "required": ["text"],

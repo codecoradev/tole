@@ -36,7 +36,9 @@ pub fn settle(sessions: &super::host::SharedSessions, id: &str) -> Result<bool, 
 pub fn prompt_error(message: String) -> (u16, Value) {
     match message.strip_prefix(PREFIX) {
         Some(state) => (409, json!({"error": "interrupted turn", "state": state})),
-        None if message.contains("session is busy") => (409, json!({"error": message})),
-        None => (500, json!({"error": message})),
+        None => super::request_id::conflict_body(&message).unwrap_or_else(|| {
+            let busy = message.contains("session is busy");
+            (if busy { 409 } else { 500 }, json!({"error": message}))
+        }),
     }
 }

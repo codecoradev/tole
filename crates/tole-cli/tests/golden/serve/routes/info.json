@@ -18,6 +18,7 @@
     "missions",
     "models",
     "profiles",
+    "prompt.request_id",
     "resume",
     "session.name",
     "sessions.index",

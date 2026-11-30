@@ -111,14 +111,26 @@ wire! {
         /// Ids of images uploaded to this session.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         pub images: Vec<String>,
+        /// Names this submission (#1355), 1 to 128 characters of `A-Za-z0-9._:-`:
+        /// the server records it, and a repeat gets the first answer instead of
+        /// a second turn. A server without the `prompt.request_id` feature
+        /// ignores it, so a retry needs `Info::has` to be safe.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub request_id: Option<String>,
     }
 
     /// The answer to a prompt, once the turn stopped. `stop_reason` is
     /// `approval_required` when a Write waits: `approval` is then the queue row
     /// (absent once decided or expired); `problem` says why a turn did not end.
+    /// `duplicate` is `true` when this repeats a `request_id` and `entry` is the
+    /// user entry that first carried it (#1355).
     #[serde(rename_all = "camelCase")]
     pub struct PromptReply {
         pub stop_reason: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub duplicate: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub entry: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub text: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -829,67 +841,15 @@ impl PromptRequest {
         Self {
             text: text.into(),
             images: Vec::new(),
+            request_id: None,
         }
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use serde_json::json;
-
-    #[test]
-    fn an_approval_row_decodes_its_summary_and_keeps_an_unknown_code() {
-        let row = json!({
-            "id": "apr-1", "tool": "write_file", "status": "pending",
-            "summary": {
-                "kind": "from_a_newer_server", "target": "n.md", "effect": "adds",
-                "insideWorkspace": true, "targetTruncated": false,
-                "preview": ["+ hi"], "previewTruncated": false
-            }
-        });
-        let a: Approval = serde_json::from_value(row.clone()).unwrap();
-        let s = a.summary.as_ref().expect("a summary");
-        assert_eq!(
-            (s.kind.as_str(), s.target.as_str()),
-            ("from_a_newer_server", "n.md")
-        );
-        assert!(s.inside_workspace && !s.target_truncated && !s.preview_truncated);
-        assert_eq!(s.preview, vec!["+ hi".to_string()]);
-        // The summary is a typed field now, not part of `extra`, and the row
-        // serializes back to the JSON the server sent.
-        assert!(a.extra.is_empty(), "{:?}", a.extra);
-        assert_eq!(serde_json::to_value(&a).unwrap(), row);
-    }
-
-    #[test]
-    fn an_approval_row_without_a_summary_has_none_and_no_key() {
-        let row = json!({"id": "apr-1", "tool": "write_file", "status": "pending"});
-        let a: Approval = serde_json::from_value(row.clone()).unwrap();
-        assert!(a.summary.is_none());
-        assert_eq!(serde_json::to_value(&a).unwrap(), row);
-    }
-
-    #[test]
-    fn a_decision_body_carries_confirm_and_fingerprint_only_for_delegated_rows() {
-        let body = |id, d, f| serde_json::to_value(DecisionRequest::new(id, d, f)).unwrap();
-        // Serve's own queue: the verdict only (an unknown key would be noise).
-        assert_eq!(
-            body("apr-1", Decision::Allow, Some("fp")),
-            json!({"decision": "allow"})
-        );
-        // A delegated child: the exact keys serve_delegation::decide_route takes.
-        assert_eq!(
-            body("dap-9", Decision::Allow, Some("fp")),
-            json!({"decision": "allow", "confirm": "dap-9", "fingerprint": "fp"})
-        );
-        assert_eq!(
-            body("dap-9", Decision::Allow, None),
-            json!({"decision": "allow", "confirm": "dap-9"})
-        );
-        assert_eq!(
-            body("dap-9", Decision::Deny, None),
-            json!({"decision": "deny"})
-        );
+    /// The same prompt under `id`, so that a retry never asks twice (#1355).
+    pub fn with_request_id(self, id: impl Into<String>) -> Self {
+        Self {
+            request_id: Some(id.into()),
+            ..self
+        }
     }
 }

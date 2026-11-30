@@ -10,6 +10,23 @@ pub(super) fn image_error(e: tole_cli::serve_images::ImageApiError) -> (u16, ser
     (e.status(), json!({"error": e.message()}))
 }
 
+/// The images of a prompt body (#558): ids of this session's uploads,
+/// resolved to the references the turn records. No `images` is none.
+pub(super) fn lookup_images(
+    state: &State,
+    id: &str,
+    req: &serde_json::Value,
+) -> Result<Vec<tole_core::image::ImageRef>, (u16, serde_json::Value)> {
+    let Some(ids) = req.get("images").filter(|v| !v.is_null()) else {
+        return Ok(vec![]);
+    };
+    live(state, id)?;
+    let Some(store) = state.uploads.as_ref() else {
+        return Err((503, json!({"error": "image uploads need a data directory"})));
+    };
+    store.lookup_all(id, Some(ids)).map_err(image_error)
+}
+
 /// `POST /sessions/{id}/images` (#558): store the raw body as an image of
 /// a live session; answers the reference (`id`, `mime`, `bytes`, `fnv1a64`).
 pub(super) fn upload_image(state: &State, id: &str, body: &[u8]) -> (u16, serde_json::Value) {
