@@ -53,7 +53,7 @@ file crates/tole-cli/src/review_gate.rs 945
 file crates/tole-cli/src/serve.rs 1064
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/images.rs 526
-file crates/tole-cli/src/serve_support/transport.rs 882
+file crates/tole-cli/src/serve_support/transport.rs 855
 file crates/tole-cli/src/session/assemble.rs 885
 file crates/tole-cli/src/session/export.rs 546
 file crates/tole-cli/src/session/host.rs 1664
