@@ -84,8 +84,9 @@ The goal ("Execute the plan in plan.md") is recorded in the mission session and
 in the `fact/mission` summary, and `plan.md` is a file in the workspace the owner
 approved. Nothing runs without the owner's explicit command, so there is no
 approval to bypass and no gate that `--yes` can turn into a no-op. Notes: the
-goal is pinned in the system prompt of every request (at most 64 KiB), which is
-why the goal is one line and the plan stays in a file; `check.sh` must be
+goal is pinned in the system prompt of every request (`--goal-file` is capped at
+64 KiB, a serve goal at 8000 characters), which is why the goal is one line and
+the plan stays in a file; `check.sh` must be
 reachable under the verify sandbox (in the workspace is fine, another directory
 ends in exit 127, `docs/mission-patterns.md`); the plan phase keeps the `ReadOnly`
 web tools where they are configured, so a page can steer text that then reaches
@@ -193,7 +194,7 @@ loop switching to the normal registry afterwards. It does not work as written:
   `fact/mission_plan`, the continuation prompt of the resumed phase, the exit rule
   of `run_mission`, and the verify preflight order (it runs before turn 0);
 - `MissionConfig` gets a field; it has two construction sites (`main.rs` and
-  `serve/missions.rs`) and tests;
+  `serve/missions.rs`), and the mission tests reach it through the CLI and HTTP;
 - serve, if it should have it: the roster's plan-mode flag, the refusal of
   missions on a plan-mode server, the closed `KEYS` list and its error text, and
   `docs/mobile-control.md` line for `POST /missions`;
