@@ -83,12 +83,36 @@ class Edit(unittest.TestCase):
             self.assertEqual(m["new_text_chars"], 2 + 2 + 4 + 1 + 1)
             self.assertAlmostEqual(m["failure_share"], 0.8)
 
-    def test_no_edits_has_no_division_by_zero(self):
+    def test_no_edits_means_no_groups(self):
         with tempfile.TemporaryDirectory() as d:
             write_session(d, "s", [intent(1, "read_file", {}, 1)])
+            self.assertEqual(edit_report(collect([d])), {})
+
+    def test_model_is_the_override_in_force_at_each_call(self):
+        def unset():
+            return {"kind": "register", "op": "delete", "namespace": "fact", "key": "model"}
+
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                edit(1, "a", "x", "y", 1), result(1, 2),   # no override yet
+                model("m1"),
+                edit(2, "a", "x", "y", 3), result(2, 4),   # m1
+                model("m2"),
+                edit(3, "a", "x", "y", 5), result(3, 6),   # switched to m2
+                unset(),
+                edit(4, "a", "x", "y", 7), result(4, 8),   # override removed
+            ]
+            write_session(d, "s", recs)
             per = edit_report(collect([d]))
-            self.assertIsNone(per["unknown"]["failure_share"])
-            self.assertIsNone(per["unknown"]["old_text_share_chars"])
+            self.assertEqual(sorted(per), ["default (no override)", "m1", "m2"])
+            self.assertEqual(per["default (no override)"]["calls"], 2)
+            self.assertEqual((per["m1"]["calls"], per["m2"]["calls"]), (1, 1))
+
+    def test_a_result_with_ok_false_counts_as_a_failed_edit(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [edit(1, "a", "x", "y", 1), result(1, 2, ok=False)])
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["calls"], m["failed"], m["other"]), (1, 1, 1))
 
 
 class Compaction(unittest.TestCase):
@@ -160,6 +184,22 @@ class Cycles(unittest.TestCase):
             s = collect([d])
             self.assertEqual(cycles_report(s, DEFAULT_BUILD_RE)["cycles"], 0)  # not a default build
             self.assertEqual(cycles_report(s, r"gradlew")["cycles"], 1)
+
+
+class Inputs(unittest.TestCase):
+    def test_a_file_without_a_header_is_not_a_session(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "real", [intent(1, "read_file", {}, 1)])
+            (Path(d) / "other.jsonl").write_text(json.dumps(intent(1, "read_file", {}, 1)))
+            self.assertEqual(len(collect([d])), 1)
+
+    def test_a_missing_path_is_an_error_not_a_traceback(self):
+        err = io.StringIO()
+        from contextlib import redirect_stderr
+
+        with redirect_stderr(err):
+            self.assertEqual(main(["/nonexistent/ledger-stats-test"]), 2)
+        self.assertIn("no such file or directory", err.getvalue())
 
 
 class Cli(unittest.TestCase):

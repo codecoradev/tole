@@ -70,7 +70,9 @@ Three decisions wait for data that only real sessions hold, so this read-only
 script measures them from session JSONL (any directory or file, recursively;
 counts only, no content is printed):
 
-- `edit` (#1356): per model, how many `edit_file` calls failed (stale anchor,
+- `edit` (#1356): grouped by the session's model override (`fact/model`; a
+  session that never set one is `default (no override)`, because the ledger does
+  not record the default model), how many `edit_file` calls failed (stale anchor,
   `old_text` not found, ambiguous, other), how many were retried on the same
   path, and how much of the edit text is the old text the model had to retype
   (an estimate, characters / 4).

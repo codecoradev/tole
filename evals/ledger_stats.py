@@ -23,6 +23,11 @@ record object or an array of them (batched appends); both are read. Bad lines
 are skipped. Counts only: no prompt, command or file content is printed.
 
 What the numbers are, and are not:
+  * "Model" is the session's `fact/model` register at the time of the call (an
+    override, see config/session_settings.rs): a session that never set one
+    reports `default (no override)`, and the ledger does not record which model
+    that default was. Group by it only when sessions set their model.
+  * A file counts as a session only when it starts with a `header` record.
   * A failed tool call is an `error` entry whose parentId is the intent. A
     `run_command` that ran but exited non-zero is a `tool_result` with
     output.status != 0.
@@ -46,6 +51,7 @@ import sys
 from pathlib import Path
 
 EDIT_TOOLS = ("edit_file", "write_file")
+NO_OVERRIDE = "default (no override)"
 DEFAULT_BUILD_RE = (
     r"(^|[\s;&|(])("
     r"cargo\s+(check|build|clippy|test|nextest)"
@@ -97,18 +103,25 @@ def scan_session(path: Path) -> dict:
     compactions = []
     usage_by_entry = {}
     usage_rows = 0
-    model = None
+    model = None  # the fact/model override in force right now
+    has_header = False
     prev_ts = None
     first_ts = last_ts = None
     for r in iter_records(path):
         kind = r.get("kind")
+        if kind == "header":
+            has_header = True
+            continue
         if kind == "usage":
             usage_rows += 1
             usage_by_entry[r.get("entryId")] = r.get("usage")
             continue
         if kind == "register":
             if r.get("namespace") == "fact" and r.get("key") == "model":
-                model = r.get("value") if isinstance(r.get("value"), str) else model
+                if r.get("op") == "delete":
+                    model = None
+                elif isinstance(r.get("value"), str):
+                    model = r["value"]
             continue
         if kind != "entry":
             continue
@@ -117,7 +130,13 @@ def scan_session(path: Path) -> dict:
         ts = r.get("timestamp") if isinstance(r.get("timestamp"), (int, float)) else None
         if t == "intent" and p.get("tool"):
             calls.append(
-                {"id": r.get("id"), "tool": p["tool"], "input": p.get("input") or {}, "ts": ts}
+                {
+                    "id": r.get("id"),
+                    "tool": p["tool"],
+                    "input": p.get("input") or {},
+                    "ts": ts,
+                    "model": model or NO_OVERRIDE,
+                }
             )
         elif t == "error" and r.get("parentId"):
             outcome[r["parentId"]] = {"failed": True, "error": str(p.get("error", ""))}
@@ -148,9 +167,10 @@ def scan_session(path: Path) -> dict:
         c["summary_prompt_tokens"], c["summary_completion_tokens"] = _usage_tokens(
             usage_by_entry.get(c["id"])
         )
+    if not has_header:
+        return None  # not a session ledger
     return {
         "path": str(path),
-        "model": model or "unknown",
         "calls": calls,
         "outcome": outcome,
         "compactions": compactions,
@@ -162,8 +182,10 @@ def scan_session(path: Path) -> dict:
 def collect(paths):
     files = []
     for p in map(Path, paths):
+        if not p.exists():
+            raise FileNotFoundError(f"no such file or directory: {p}")
         files += sorted(p.rglob("*.jsonl")) if p.is_dir() else [p]
-    return [scan_session(f) for f in files]
+    return [s for s in map(scan_session, files) if s is not None]
 
 
 def _classify_edit_error(msg: str) -> str:
@@ -176,20 +198,23 @@ def _classify_edit_error(msg: str) -> str:
 def edit_report(sessions) -> dict:
     """Per model: edit_file calls, failures by reason, retries, old-text share."""
     per = {}
-    for s in sessions:
-        m = per.setdefault(
-            s["model"],
-            {
-                "sessions": 0, "calls": 0, "failed": 0, "retries": 0,
-                "old_text_chars": 0, "new_text_chars": 0,
-                **{n: 0 for n, _ in EDIT_REASONS}, "other": 0,
-            },
-        )
-        m["sessions"] += 1
+    for idx, s in enumerate(sessions):
         prev_failed_path = None
         for c in s["calls"]:
             if c["tool"] != "edit_file":
                 continue
+            m = per.setdefault(
+                c["model"],
+                {
+                    "sessions": 0, "calls": 0, "failed": 0, "retries": 0,
+                    "old_text_chars": 0, "new_text_chars": 0,
+                    **{n: 0 for n, _ in EDIT_REASONS}, "other": 0,
+                    "_seen": set(),
+                },
+            )
+            if idx not in m["_seen"]:
+                m["_seen"].add(idx)
+                m["sessions"] += 1
             m["calls"] += 1
             old = c["input"].get("old_text")
             new = c["input"].get("new_text")
@@ -206,6 +231,7 @@ def edit_report(sessions) -> dict:
             else:
                 prev_failed_path = None
     for m in per.values():
+        m.pop("_seen", None)
         total = m["old_text_chars"] + m["new_text_chars"]
         m["failure_share"] = m["failed"] / m["calls"] if m["calls"] else None
         m["old_text_share_chars"] = m["old_text_chars"] / total if total else None
@@ -295,13 +321,11 @@ def _pct(x):
 
 
 def _print_edit(per):
-    print("== edit_file (issue #1356)")
+    print("== edit_file (issue #1356), grouped by the model override in force")
     if not per:
-        print("  no sessions")
+        print("  no edit_file calls")
     for model, m in sorted(per.items()):
         print(f"  model {model}: {m['sessions']} session(s), {m['calls']} edit_file call(s)")
-        if not m["calls"]:
-            continue
         print(
             f"    failed {m['failed']} ({_pct(m['failure_share'])}): "
             f"stale_anchor {m['stale_anchor']}, old_text_not_found {m['not_found']}, "
@@ -351,7 +375,11 @@ def main(argv=None) -> int:
     ap.add_argument("--build-re", default=DEFAULT_BUILD_RE)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
-    sessions = collect(a.paths)
+    try:
+        sessions = collect(a.paths)
+    except FileNotFoundError as e:
+        print(f"ledger_stats: {e}", file=sys.stderr)
+        return 2
     out = {"sessions": len(sessions)}
     if a.only in (None, "edit"):
         out["edit"] = edit_report(sessions)
