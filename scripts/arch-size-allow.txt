@@ -23,7 +23,13 @@
 #   - an entry within its cap fails (remove it).
 # Never add an entry: split the file or the crate. Cap: 500 lines per file,
 # 50,000 per crate src/. Format: `file <path> <lines>` or `crate <name> <lines>`.
-crate tole-cli 81437
+# 2026-11-30: an owner-approved ONE-TIME raise (owner chat, 2026-11-30): the
+# `crate tole-cli` total, for the Windows named pipe transport of #1051:
+# 81318 -> 82023 (+705; new serve_support/windows_pipe module plus the seam
+# arms). The same wave's #1350 removes 1876 lines from the crate, so the wave
+# net is -1171; the exact-match rule counts per merge commit, not per wave.
+# For this feature only; later work must offset its lines or wait for the owner.
+crate tole-cli 82023
 crate tole-core 62813
 file crates/tole-cli/src/approvals.rs 1304
 file crates/tole-cli/src/config/apply.rs 1539
