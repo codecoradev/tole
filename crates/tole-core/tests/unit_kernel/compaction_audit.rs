@@ -10,9 +10,9 @@
 //! | omp defect | tole | where |
 //! |---|---|---|
 //! | turns dropped after a reset (`/clear`) | `/new` starts a new session, nothing carries over; the only way to carry a compacted history is a fork, tested here | `a_fork_*` |
-//! | tool results counted twice when sizing | the trigger reads the provider's reported prompt tokens, or the durable context-overflow flag (`overflow_pending`); neither reads the entries | `the_trigger_*` |
+//! | tool results counted twice when sizing | the trigger reads the provider's reported prompt tokens, or the durable context-overflow flag (`overflow_pending`); neither sizes the entries (they read them only for structure: where a turn starts) | `the_trigger_*` |
 //! | remote compaction with reused history and images | no remote compaction; images ride along verbatim in the summary input and the kept tail | `images_*` |
-//! | counters that outlive the session | compaction and usage state is derived from the ledger by functions that take `&dyn Storage`, so there is no counter beside it; a reopened ledger gives the same answers | `compaction_state_*` |
+//! | counters that outlive the session | compaction and usage state is derived from the ledger by functions that take `&dyn Storage`, so there is no token counter beside it (a live session caches only the model's context window); a reopened ledger gives the same answers | `compaction_state_*` |
 
 use serde_json::json;
 use serde_json::Value;
