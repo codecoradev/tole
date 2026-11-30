@@ -197,7 +197,8 @@ fn a_prompt_the_log_stores_redacted_is_still_a_repeat() {
     let (base, calls) = counting_mock(common::Gate::new());
     let serve = Serve::spawn(&base);
     let id = new_session(&serve);
-    let body = json!({"text": "my key is AKIAIOSFODNN7EXAMPLE ok", "request_id": "r-key"});
+    let key = ["ghp", "_aB3dE5gH7jK9mN1pQ3rS5tU7vW9xY1zA3bC5"].concat();
+    let body = json!({"text": format!("my token is {key} ok"), "request_id": "r-key"});
     let (code, first) = submit(&serve, &id, body.clone());
     assert_eq!(code, 200, "{first}");
     let (code, again) = submit(&serve, &id, body);
@@ -423,7 +424,7 @@ fn a_request_id_of_the_wrong_shape_is_a_400_before_anything_runs() {
     }
     // An id that looks like a secret is stored masked and could not be found
     // again, so it is refused too (a retry would run the turn twice).
-    let secret_shaped = "AKIAIOSFODNN7EXAMPLE";
+    let secret_shaped = ["ghp", "_aB3dE5gH7jK9mN1pQ3rS5tU7vW9xY1zA3bC5"].concat();
     let (code, body) = submit(
         &serve,
         &id,
