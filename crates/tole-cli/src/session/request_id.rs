@@ -6,6 +6,10 @@ use serde_json::{json, Value};
 use tole_core::entry::Entry;
 use tole_core::turn::transcript::submitted;
 
+fn process_secrets() -> tole_core::secrets::SecretSet {
+    crate::provider_chain::process_secrets(&crate::config_apply::real_env)
+}
+
 /// Longest request id, in bytes; its characters are `A-Za-z0-9._:-`.
 pub const MAX_LEN: usize = 128;
 const PREFIX: &str = "request id: ";
@@ -20,9 +24,20 @@ pub fn from_body(req: &Value) -> Result<Option<&str>, String> {
     };
     match req.get("request_id") {
         None | Some(Value::Null) => Ok(None),
-        Some(v) => v.as_str().filter(ok).map(Some).ok_or_else(|| {
-            format!("request_id must be 1 to {MAX_LEN} characters of A-Za-z0-9._:-")
-        }),
+        Some(v) => v
+            .as_str()
+            .filter(ok)
+            // The log stores the id redacted. An id the redaction would change
+            // (it looks like a key or a token) could never be found again, so
+            // a retry would run the turn twice: refuse it.
+            .filter(|s| process_secrets().redact(s) == *s)
+            .map(Some)
+            .ok_or_else(|| {
+                format!(
+                    "request_id must be 1 to {MAX_LEN} characters of A-Za-z0-9._:-, \
+                     and must not look like a secret"
+                )
+            }),
     }
 }
 
@@ -39,6 +54,9 @@ pub fn replay(
 ) -> Option<Result<(String, String), String>> {
     let sub = submitted(entries, id)?;
     let entry = sub.entry.id.as_str();
+    // The log holds the prompt as stored: redacted.
+    let prompt = process_secrets().redact(prompt);
+    let prompt = prompt.as_ref();
     let conflict = |reason: &str| Err(format!("{PREFIX}{reason}: {entry}"));
     Some(match sub.answer {
         _ if !sub.is_prompt(prompt) => conflict("different_prompt"),

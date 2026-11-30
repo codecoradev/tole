@@ -94,9 +94,12 @@ pub fn submitted<'a>(entries: &'a [Entry], id: &str) -> Option<Submitted<'a>> {
     let start = entries
         .iter()
         .position(|e| opens_turn(e) && e.payload[REQUEST_ID] == id)?;
+    // Entries a host appends around a turn without being part of it (a session
+    // notice, a compaction) do not make a settled turn look unanswered.
     let last = entries[start + 1..]
         .iter()
         .take_while(|e| !opens_turn(e))
+        .filter(|e| e.kind.as_str() != "compaction" && !e.payload["notice"].is_string())
         .last();
     let answer = last
         .filter(|e| e.kind.as_str() == EntryType::MESSAGE && e.payload["role"] == "assistant")

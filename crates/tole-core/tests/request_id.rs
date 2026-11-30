@@ -147,3 +147,32 @@ fn the_recall_block_of_a_first_prompt_is_not_a_different_text() {
         "a prefix that is not the recall block"
     );
 }
+
+#[test]
+fn a_notice_or_compaction_after_the_answer_does_not_make_the_turn_unanswered() {
+    use tole_core::entry::{EntryType, NewEntry};
+    use tole_core::storage::Commit;
+    let dir = TestDir::new("tole-reqid-trailing");
+    let mut s = session(&dir);
+    say(
+        &mut s,
+        "hello",
+        Some("r-1"),
+        &CancelToken::default(),
+        "hi there",
+    );
+    // What a host appends around a settled turn: a session notice (an MCP server
+    // that did not start) and, later, a compaction entry.
+    s.commit(Commit::new().entry(NewEntry::root(
+        EntryType::new(EntryType::ERROR),
+        json!({"notice": "mcp_server_not_started", "server": "x", "error": "boom"}),
+    )))
+    .unwrap();
+    s.commit(Commit::new().entry(NewEntry::root(
+        EntryType::new("compaction"),
+        json!({"summary": "s"}),
+    )))
+    .unwrap();
+    let found = submitted(s.entries(), "r-1").unwrap();
+    assert_eq!(found.answer, Some("hi there"));
+}

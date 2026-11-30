@@ -191,6 +191,23 @@ fn a_repeat_after_the_turn_settled_gets_the_first_answer_and_no_model_call() {
 }
 
 #[test]
+fn a_prompt_the_log_stores_redacted_is_still_a_repeat() {
+    // The log holds the prompt after redaction (a key-shaped string is masked),
+    // so a repeat is compared with the redacted text, not refused as another one.
+    let (base, calls) = counting_mock(common::Gate::new());
+    let serve = Serve::spawn(&base);
+    let id = new_session(&serve);
+    let body = json!({"text": "my key is AKIAIOSFODNN7EXAMPLE ok", "request_id": "r-key"});
+    let (code, first) = submit(&serve, &id, body.clone());
+    assert_eq!(code, 200, "{first}");
+    let (code, again) = submit(&serve, &id, body);
+    assert_eq!(code, 200, "{again}");
+    assert_eq!(again["duplicate"], true, "{again}");
+    assert_eq!(again["text"], first["text"]);
+    assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
 fn a_repeat_while_the_turn_runs_is_a_409_naming_the_original_entry() {
     let gate = common::Gate::new();
     let (base, calls) = counting_mock(Arc::clone(&gate));
@@ -404,6 +421,15 @@ fn a_request_id_of_the_wrong_shape_is_a_400_before_anything_runs() {
             "{body}"
         );
     }
+    // An id that looks like a secret is stored masked and could not be found
+    // again, so it is refused too (a retry would run the turn twice).
+    let secret_shaped = "AKIAIOSFODNN7EXAMPLE";
+    let (code, body) = submit(
+        &serve,
+        &id,
+        json!({"text": "hi", "request_id": secret_shaped}),
+    );
+    assert_eq!(code, 400, "{body}");
     assert_eq!(calls.load(Ordering::SeqCst), 0);
     assert!(entries(&serve, &id)
         .iter()

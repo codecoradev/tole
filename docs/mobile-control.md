@@ -588,7 +588,8 @@ curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser
 
 - **The id** is a string of 1 to 128 characters from `A-Za-z0-9._:-`, chosen by the client (a UUID will do),
   one per submission. Any other value, a number or an empty string included, is `400 {"error": ...}` and
-  nothing runs. `null` is the same as no field.
+  nothing runs. `null` is the same as no field. An id that looks like a secret (a key or token shape, which
+  the log would store masked) is `400` too, since it could not be found again.
 - **Where it lives.** The server writes it on the user entry of the turn in the session log
   (`payload.request_id`; `GET /sessions/{id}/entries` shows it). The log answers a repeat, so it holds after a
   restart of the server (reopen the session with `POST /sessions {"resume"}`); nothing is kept in memory. A log
@@ -603,8 +604,9 @@ curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser
   approval) is `409` with `"reason": "no_answer"` and the `entry`: the id is spent and nothing is asked again.
   Read the log and resolve it (an approval, a resume), or send the prompt again under a NEW id.
 - **The same id with another `text`** is `409` with `"reason": "different_prompt"` and the `entry`; nothing
-  runs. The text is compared as sent: on a session's first prompt the host may append recalled memory, and that
-  block is not part of the comparison.
+  runs. The text is compared as the log stores it (after redaction, so a prompt with a key in it still matches
+  its own repeat): on a session's first prompt the host may append recalled memory, and that block is not part
+  of the comparison.
 - **The scope of an id** is one session's log: the same id in another session is a new submission, and a fork
   starts with the ids of the history it copied. The images of a prompt are not part of the comparison.
 - **No field** keeps every behavior above this section as it was: no `duplicate`, no `entry`, nothing recorded.

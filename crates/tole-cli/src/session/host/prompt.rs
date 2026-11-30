@@ -151,7 +151,8 @@ fn busy_repeat(
     prompt: &str,
     request_id: Option<&str>,
 ) -> Option<Result<(String, String), String>> {
+    let request_id = request_id?;
     let path = lock_sessions(sessions).get(session_id)?.path.clone();
     let log = JsonlStorage::open_read_only(&path).ok()?;
-    replay(log.entries(), request_id?, prompt, true)
+    replay(log.entries(), request_id, prompt, true)
 }
