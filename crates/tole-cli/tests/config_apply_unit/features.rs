@@ -394,7 +394,10 @@ fn mission_turn_cap_trips_is_config_or_default() {
     let st = Settings::resolve(&Flags::default(), &Config::default(), &env_of(&[]));
     assert_eq!(
         (st.turn_cap_trips.value, st.turn_cap_trips.source),
-        (tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS, Source::Default)
+        (
+            tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS,
+            Source::Default
+        )
     );
     let c = cfg("[mission]\nturn_cap_trips = 5\n");
     let st = Settings::resolve(&Flags::default(), &c, &env_of(&[]));

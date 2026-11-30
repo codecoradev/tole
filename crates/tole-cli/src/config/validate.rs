@@ -202,6 +202,16 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
                 "mission.turn_cap_trips must be at least 1, got 0".to_string(),
             ));
         }
+        // The mission loop stores the trip count as u32; a value that does not
+        // fit would truncate (a multiple of 2^32 becomes 0 after validation).
+        if let Some(v) = c.turn_cap_trips {
+            if v > u32::MAX as u64 {
+                return Err(range(format!(
+                    "mission.turn_cap_trips must be at most {} (u32), got {v}",
+                    u32::MAX
+                )));
+            }
+        }
     }
     if let Some(c) = &cfg.curator {
         for (key, v) in [

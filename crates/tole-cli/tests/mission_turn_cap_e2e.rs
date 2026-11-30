@@ -1,7 +1,7 @@
 //! #1239: a turn that ends at the per-turn model-step cap (`MAX_STEPS`, 32) is
 //! not the end of a `tole mission`. The REAL binary against a counting mock:
 //! the mission continues while its own budgets allow, stops after
-//! `TURN_CAP_TRIPS` such turns in a row with a status that names the per-turn
+//! `turn_cap_trips` such turns in a row with a status that names the per-turn
 //! cap, and a mission budget still ends it first.
 
 mod common;
@@ -222,7 +222,7 @@ fn a_first_turn_at_the_step_cap_is_followed_by_a_completing_turn() {
 }
 
 /// AC2 + AC4: a model that never finishes a turn is stopped after
-/// `TURN_CAP_TRIPS` capped turns in a row, with a status that names the cap
+/// `turn_cap_trips` capped turns in a row, with a status that names the cap
 /// (not a mission budget), and the session stays a normal durable one.
 #[test]
 fn consecutive_capped_turns_stop_with_a_status_naming_the_turn_cap() {
@@ -471,4 +471,42 @@ fn a_turn_cap_trips_of_zero_is_refused() {
     let err = String::from_utf8_lossy(&o.stderr);
     assert!(!o.status.success(), "{}", err);
     assert!(err.contains("mission.turn_cap_trips"), "{}", err);
+}
+
+/// A value above u32::MAX is refused at validation (the loop stores the trip
+/// count as u32; 2^32 would truncate to 0 after validation otherwise).
+#[test]
+fn a_turn_cap_trips_above_u32_is_refused() {
+    let dir = TestDir::new("tole-mission-cap-trips-u32");
+    let mut cmd = common::hermetic_command(
+        env!("CARGO_BIN_EXE_tole"),
+        &dir.join("home"),
+        &[
+            ("TOLE_BASE_URL", "http://127.0.0.1:1/v1"),
+            ("TOLE_MODEL", "mock-model"),
+            ("TOLE_API_KEY", "sk-test"),
+        ],
+    );
+    let cfg = dir.join("home").join("tole");
+    std::fs::create_dir_all(&cfg).unwrap();
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    std::fs::write(
+        cfg.join("config.toml"),
+        format!("[mission]\nturn_cap_trips = {}\n", u64::from(u32::MAX) + 1),
+    )
+    .unwrap();
+    cmd.args([
+        "mission",
+        "-s",
+        dir.join("sessions").to_str().unwrap(),
+        "--yes",
+    ])
+    .arg("write the change")
+    .current_dir(&work)
+    .stdin(Stdio::null());
+    let o = cmd.output().expect("run tole");
+    let err = String::from_utf8_lossy(&o.stderr);
+    assert!(!o.status.success(), "{}", err);
+    assert!(err.contains("at most"), "{}", err);
 }
