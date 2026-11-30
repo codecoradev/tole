@@ -362,6 +362,18 @@ pub(super) fn cancel(state: &State, id: &str) -> (u16, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The two same-named defaults must never drift: the CLI face resolves
+    /// `[mission] turn_cap_trips` from the config constant (#1239), the serve
+    /// face's `MissionSettings::default()` from the one above.
+    #[test]
+    fn the_turn_cap_default_is_the_same_on_every_face() {
+        assert_eq!(
+            u64::from(DEFAULT_TURN_CAP_TRIPS),
+            tole_cli::config_apply::DEFAULT_TURN_CAP_TRIPS
+        );
+    }
+
     use tole_core::cancel::CancelToken;
 
     #[test]
