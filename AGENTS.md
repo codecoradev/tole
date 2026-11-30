@@ -325,6 +325,9 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/src/serve/token.rs`: termios echo guard of the token prompt
 - `crates/tole-cli/src/serve_support/shutdown.rs`: `sigaction` handler installation
 - `crates/tole-cli/src/serve_support/transport.rs`: serve socket (euid, `flock`, token descriptor)
+- `crates/tole-cli/src/serve_support/token_fd.rs`: the `--token-fd` reader moved out of transport.rs (fcntl validity, isatty, poll)
+- `crates/tole-cli/src/serve_support/windows_pipe/ffi.rs`: Windows named-pipe, event and overlapped-IO FFI (kernel32 wrappers)
+- `crates/tole-cli/src/serve_support/windows_pipe/conn.rs`: `unsafe impl Send` of the pipe connection (one kernel-handle owner moved to one request thread)
 - `crates/tole-cli/src/session/assemble.rs`: test; `mkfifo`
 - `crates/tole-cli/src/webhook_out/store_tests.rs`: test; `mkfifo`
 - `crates/tole-cli/tests/common/test_dir.rs`: test helper; `fcntl` write lease
