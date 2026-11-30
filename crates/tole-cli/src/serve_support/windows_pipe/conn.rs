@@ -32,7 +32,19 @@ fn overlapped_io<T>(
     if let Some(t) = arm(&mut ov)? {
         return Ok(t);
     }
-    match ffi::wait_for_event(event, deadline)? {
+    let signalled = match ffi::wait_for_event(event, deadline) {
+        Ok(signalled) => signalled,
+        Err(e) => {
+            // The wait itself failed: the operation is still armed, so cancel
+            // and drain it before propagating — the same cleanup as the
+            // deadline arm below, for the same invariant (no operation ever
+            // outlives this call; Drop never cancels into a live one).
+            ffi::cancel_io(handle, Some(&ov));
+            ffi::drain_cancelled(handle, &ov);
+            return Err(e);
+        }
+    };
+    match signalled {
         true => Ok(finish(ffi::complete_result(handle, &ov)?)),
         false => {
             ffi::cancel_io(handle, Some(&ov));
