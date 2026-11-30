@@ -27,7 +27,11 @@ What the numbers are, and are not:
     override, see config/session_settings.rs): a session that never set one
     reports `default (no override)`, and the ledger does not record which model
     that default was. Group by it only when sessions set their model.
-  * A file counts as a session only when it starts with a `header` record.
+  * A file counts as a session only when its first record is a `header`.
+  * A fork (`forkedFrom` in its header) holds a copy of its parent's entries up
+    to the fork point; those copied entries are skipped, so a parent's edits and
+    compactions are not counted twice. A fork also does not copy registers or
+    usage rows, so its model override reads as `default (no override)`.
   * A failed tool call is an `error` entry whose parentId is the intent. A
     `run_command` that ran but exited non-zero is a `tool_result` with
     output.status != 0.
@@ -36,16 +40,22 @@ What the numbers are, and are not:
   * The compaction gap is an UPPER BOUND of the summary call: the time between
     the entry before the compaction entry and the compaction entry. When the
     compaction ran between two turns of a chat, the gap includes the owner's
-    idle time. In a mission there is no idle time.
+    idle time. An unattended mission that never waits for an approval has
+    none; one that was stopped and resumed, or that waited, can.
   * A "cycle" starts at a failed build/check command and ends at the next
     edit_file/write_file call; a successful build in between ends the search
-    without a cycle. The default build/check pattern is a heuristic for
-    common tools; pass --build-re for yours.
+    without a cycle. `run_command` has no shell, so the program is argv[0]: the
+    pattern is searched in the first four argv words joined by spaces (so
+    `echo cargo test` and `git commit -m "make it"` are not builds). The
+    default pattern is a heuristic for common tools; pass --build-re for yours.
+  * Records of an unexpected shape (valid JSON, wrong field types) are skipped,
+    never fatal.
 """
 
 import argparse
 import json
 import re
+import shlex
 import statistics
 import sys
 from pathlib import Path
@@ -53,7 +63,7 @@ from pathlib import Path
 EDIT_TOOLS = ("edit_file", "write_file")
 NO_OVERRIDE = "default (no override)"
 DEFAULT_BUILD_RE = (
-    r"(^|[\s;&|(])("
+    r"^("
     r"cargo\s+(check|build|clippy|test|nextest)"
     r"|go\s+(build|vet|test)"
     r"|tsc"
@@ -65,6 +75,7 @@ DEFAULT_BUILD_RE = (
     r"|dotnet\s+(build|test)"
     r")(\s|$)"
 )
+HEAD_WORDS = 4
 EDIT_REASONS = (
     ("stale_anchor", "stale anchor"),
     ("not_found", "old_text not found"),
@@ -96,25 +107,42 @@ def _usage_tokens(usage):
     return p, c
 
 
-def scan_session(path: Path) -> dict:
-    """One pass over one session: tool calls, their outcomes, compactions."""
-    calls = []  # {"id","tool","input","ts"}
+def _str(x):
+    return x if isinstance(x, str) else None
+
+
+def _dict(x):
+    return x if isinstance(x, dict) else {}
+
+
+def scan_session(path: Path):
+    """One pass over one session: tool calls, their outcomes, compactions.
+    None when the file is not a session ledger (its first record is no header)."""
+    calls = []  # {"id","tool","input","ts","model"}
     outcome = {}  # intent id -> {"failed": bool, "error": str|None}
     compactions = []
     usage_by_entry = {}
     usage_rows = 0
     model = None  # the fact/model override in force right now
-    has_header = False
     prev_ts = None
     first_ts = last_ts = None
+    skip_until = None  # a fork: entries up to this id are the parent's
+    first = True
     for r in iter_records(path):
         kind = r.get("kind")
+        if first:
+            first = False
+            if kind != "header":
+                return None
+            skip_until = _str(_dict(r.get("forkedFrom")).get("entry"))
+            continue
         if kind == "header":
-            has_header = True
             continue
         if kind == "usage":
             usage_rows += 1
-            usage_by_entry[r.get("entryId")] = r.get("usage")
+            eid = _str(r.get("entryId"))
+            if eid is not None:
+                usage_by_entry[eid] = r.get("usage")
             continue
         if kind == "register":
             if r.get("namespace") == "fact" and r.get("key") == "model":
@@ -125,30 +153,36 @@ def scan_session(path: Path) -> dict:
             continue
         if kind != "entry":
             continue
+        if skip_until is not None:
+            if r.get("id") == skip_until:
+                skip_until = None
+            continue  # copied from the parent session
         t = r.get("type")
-        p = r.get("payload") or {}
+        p = _dict(r.get("payload"))
+        rid = _str(r.get("id"))
+        parent = _str(r.get("parentId"))
         ts = r.get("timestamp") if isinstance(r.get("timestamp"), (int, float)) else None
-        if t == "intent" and p.get("tool"):
+        if t == "intent" and _str(p.get("tool")):
             calls.append(
                 {
-                    "id": r.get("id"),
+                    "id": rid,
                     "tool": p["tool"],
-                    "input": p.get("input") or {},
+                    "input": _dict(p.get("input")),
                     "ts": ts,
                     "model": model or NO_OVERRIDE,
                 }
             )
-        elif t == "error" and r.get("parentId"):
-            outcome[r["parentId"]] = {"failed": True, "error": str(p.get("error", ""))}
-        elif t == "tool_result" and r.get("parentId"):
+        elif t == "error" and parent:
+            outcome[parent] = {"failed": True, "error": str(p.get("error", ""))}
+        elif t == "tool_result" and parent:
             out = p.get("output")
             status = out.get("status") if isinstance(out, dict) else None
             failed = p.get("ok") is False or (isinstance(status, int) and status != 0)
-            outcome[r["parentId"]] = {"failed": failed, "error": None}
+            outcome[parent] = {"failed": failed, "error": None}
         elif t == "compaction":
             compactions.append(
                 {
-                    "id": r.get("id"),
+                    "id": rid,
                     "ts": ts,
                     "prev_ts": prev_ts,
                     "prompt_tokens_before": p.get("prompt_tokens_before"),
@@ -167,8 +201,6 @@ def scan_session(path: Path) -> dict:
         c["summary_prompt_tokens"], c["summary_completion_tokens"] = _usage_tokens(
             usage_by_entry.get(c["id"])
         )
-    if not has_header:
-        return None  # not a session ledger
     return {
         "path": str(path),
         "calls": calls,
@@ -185,7 +217,7 @@ def collect(paths):
         if not p.exists():
             raise FileNotFoundError(f"no such file or directory: {p}")
         files += sorted(p.rglob("*.jsonl")) if p.is_dir() else [p]
-    return [s for s in map(scan_session, files) if s is not None]
+    return [s for s in (scan_session(f) for f in files if f.is_file()) if s is not None]
 
 
 def _classify_edit_error(msg: str) -> str:
@@ -256,11 +288,25 @@ def compaction_report(sessions) -> dict:
         "gap_ms_total": gap_sum,
         "wall_ms_of_those_sessions": wall,
         "gap_share_of_wall": gap_sum / wall if wall else None,
-        "model_calls_before_first_compaction_median": statistics.median(before) if before else None,
+        "usage_rows_before_first_compaction_median": statistics.median(before) if before else None,
         "summary_completion_tokens_total": sum(
             c["summary_completion_tokens"] or 0 for s in with_c for c in s["compactions"]
         ),
+        "compactions_without_summary_usage": sum(
+            1 for s in with_c for c in s["compactions"] if c["summary_completion_tokens"] is None
+        ),
     }
+
+
+def _head(command) -> str:
+    """The program and its first words, as run_command would split them."""
+    if not isinstance(command, str):
+        return ""
+    try:
+        words = shlex.split(command)
+    except ValueError:
+        words = command.split()
+    return " ".join(words[:HEAD_WORDS])
 
 
 def cycles_report(sessions, build_re) -> dict:
@@ -273,8 +319,8 @@ def cycles_report(sessions, build_re) -> dict:
         i = 0
         while i < len(calls):
             c = calls[i]
-            cmd = c["input"].get("command") if c["tool"] == "run_command" else None
-            if not (isinstance(cmd, str) and rx.search(cmd)):
+            head = _head(c["input"].get("command")) if c["tool"] == "run_command" else ""
+            if not (head and rx.search(head)):
                 i += 1
                 continue
             builds += 1
@@ -287,13 +333,13 @@ def cycles_report(sessions, build_re) -> dict:
             end = None
             while j < len(calls):
                 d = calls[j]
-                dcmd = d["input"].get("command") if d["tool"] == "run_command" else None
+                dhead = _head(d["input"].get("command")) if d["tool"] == "run_command" else ""
                 if d["tool"] in EDIT_TOOLS:
                     end = j
                     break
                 if (
-                    isinstance(dcmd, str)
-                    and rx.search(dcmd)
+                    dhead
+                    and rx.search(dhead)
                     and not s["outcome"].get(d["id"], {}).get("failed")
                 ):
                     break  # a successful build before any edit: no cycle
@@ -350,8 +396,9 @@ def _print_compaction(c):
             f"max {c['gap_ms_max']} ms; {_pct(c['gap_share_of_wall'])} of the wall time of those sessions"
         )
         print(
-            f"  model calls before the first compaction (median): "
-            f"{c['model_calls_before_first_compaction_median']}"
+            f"  usage rows before the first compaction (median, only calls that reported "
+            f"usage): {c['usage_rows_before_first_compaction_median']}; "
+            f"{c['compactions_without_summary_usage']} compaction(s) without a usage row for the summary call"
         )
 
 
@@ -375,6 +422,11 @@ def main(argv=None) -> int:
     ap.add_argument("--build-re", default=DEFAULT_BUILD_RE)
     ap.add_argument("--json", action="store_true")
     a = ap.parse_args(argv)
+    try:
+        re.compile(a.build_re)
+    except re.error as e:
+        print(f"ledger_stats: invalid --build-re: {e}", file=sys.stderr)
+        return 2
     try:
         sessions = collect(a.paths)
     except FileNotFoundError as e:

@@ -138,7 +138,8 @@ class Compaction(unittest.TestCase):
             self.assertEqual(c["gap_ms_total"], 3000)
             self.assertAlmostEqual(c["gap_share_of_wall"], 3000 / 4000)
             self.assertEqual(c["summary_completion_tokens_total"], 900)
-            self.assertEqual(c["model_calls_before_first_compaction_median"], 1)
+            self.assertEqual(c["usage_rows_before_first_compaction_median"], 1)
+            self.assertEqual(c["compactions_without_summary_usage"], 0)
 
     def test_none_when_nothing_compacted(self):
         with tempfile.TemporaryDirectory() as d:
@@ -174,6 +175,27 @@ class Cycles(unittest.TestCase):
             self.assertAlmostEqual(c["share_of_tool_calls"], 3 / 7)
             self.assertEqual(c["calls_per_cycle_median"], 3)
 
+    def test_the_program_is_argv0_so_echo_and_commit_messages_are_not_builds(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                self.cmd(1, "echo cargo test", 1), result(1, 2, status=1),
+                self.cmd(2, 'git commit -m "make it so"', 3), result(2, 4, status=1),
+                edit(3, "a", "x", "y", 5), result(3, 6),
+            ]
+            write_session(d, "s", recs)
+            c = cycles_report(collect([d]), DEFAULT_BUILD_RE)
+            self.assertEqual((c["build_or_check_calls"], c["cycles"]), (0, 0))
+
+    def test_a_cycle_can_end_in_write_file(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                self.cmd(1, "make", 1), result(1, 2, status=2),
+                intent(2, "write_file", {"path": "a", "content": "z"}, 3), result(2, 4),
+            ]
+            write_session(d, "s", recs)
+            c = cycles_report(collect([d]), DEFAULT_BUILD_RE)
+            self.assertEqual((c["cycles"], c["calls_in_cycles"]), (1, 2))
+
     def test_build_error_entry_counts_as_failed_and_custom_pattern(self):
         with tempfile.TemporaryDirectory() as d:
             recs = [
@@ -186,11 +208,74 @@ class Cycles(unittest.TestCase):
             self.assertEqual(cycles_report(s, r"gradlew")["cycles"], 1)
 
 
+class Shapes(unittest.TestCase):
+    def test_wrong_shaped_records_are_skipped_not_fatal(self):
+        bad = [
+            {"kind": "entry", "type": "intent", "id": "i1", "payload": "a string"},
+            {"kind": "entry", "type": "intent", "id": ["list"], "payload": {"tool": "edit_file", "input": ["x"]}},
+            {"kind": "entry", "type": "error", "parentId": ["list"], "payload": {"error": 5}},
+            {"kind": "entry", "type": "tool_result", "parentId": {"a": 1}, "payload": None},
+            {"kind": "usage", "entryId": ["l"], "usage": "u"},
+            {"kind": "register", "namespace": "fact", "key": "model", "value": 5},
+            {"kind": "entry", "type": "compaction", "id": "c", "timestamp": "late", "payload": []},
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", bad)
+            sessions = collect([d])
+            self.assertEqual(len(sessions), 1)
+            edit_report(sessions)
+            compaction_report(sessions)
+            cycles_report(sessions, DEFAULT_BUILD_RE)
+
+    def test_a_directory_named_like_a_ledger_is_ignored(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / "x.jsonl").mkdir()
+            write_session(d, "real", [intent(1, "read_file", {}, 1)])
+            self.assertEqual(len(collect([d])), 1)
+
+    def test_an_invalid_build_pattern_is_an_error_not_a_traceback(self):
+        from contextlib import redirect_stderr
+
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as d, redirect_stderr(err):
+            self.assertEqual(main([d, "--build-re", "("]), 2)
+        self.assertIn("invalid --build-re", err.getvalue())
+
+
+class Forks(unittest.TestCase):
+    def test_a_fork_does_not_count_its_parents_entries_twice(self):
+        parent = [model("m1"), edit(1, "a", "x", "y", 1), result(1, 2),
+                  {"kind": "entry", "id": "fp", "type": "message", "timestamp": 3,
+                   "payload": {"role": "assistant", "text": "done"}}]
+        fork = [
+            # copied lineage (same ids and timestamps), up to the fork point `fp`
+            edit(1, "a", "x", "y", 1), result(1, 2),
+            {"kind": "entry", "id": "fp", "type": "message", "timestamp": 3,
+             "payload": {"role": "assistant", "text": "done"}},
+            # the fork's own work
+            edit(2, "b", "x", "y", 10), result(2, 11),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "parent", parent)
+            lines = [json.dumps({"kind": "header", "id": "fork",
+                                 "forkedFrom": {"session": "parent", "entry": "fp"}})]
+            lines += [json.dumps(r) for r in fork]
+            (Path(d) / "fork.jsonl").write_text("\n".join(lines))
+            sessions = collect([d])
+            self.assertEqual(len(sessions), 2)
+            total = sum(len([c for c in s["calls"] if c["tool"] == "edit_file"]) for s in sessions)
+            self.assertEqual(total, 2)  # parent 1 + fork's own 1, not 3
+
+
 class Inputs(unittest.TestCase):
-    def test_a_file_without_a_header_is_not_a_session(self):
+    def test_a_file_without_a_header_first_is_not_a_session(self):
         with tempfile.TemporaryDirectory() as d:
             write_session(d, "real", [intent(1, "read_file", {}, 1)])
             (Path(d) / "other.jsonl").write_text(json.dumps(intent(1, "read_file", {}, 1)))
+            # a header that is not the first record does not make a session
+            (Path(d) / "late.jsonl").write_text(
+                json.dumps(intent(1, "read_file", {}, 1)) + "\n" + json.dumps({"kind": "header"})
+            )
             self.assertEqual(len(collect([d])), 1)
 
     def test_a_missing_path_is_an_error_not_a_traceback(self):
@@ -213,6 +298,24 @@ class Cli(unittest.TestCase):
             self.assertEqual(out["sessions"], 1)
             self.assertEqual(out["edit"]["m"]["calls"], 1)
             self.assertNotIn("compaction", out)
+
+    def test_text_output_with_data_runs_every_printer(self):
+        with tempfile.TemporaryDirectory() as d:
+            comp = lambda n, ts: {"kind": "entry", "id": f"compaction-{n}", "type": "compaction",
+                                  "timestamp": ts, "payload": {"prompt_tokens_before": 9}}
+            recs = [
+                model("m1"), edit(1, "a", "xx", "yy", 1), error(1, "edit_file: old_text not found in a", 2),
+                intent(2, "run_command", {"command": "cargo check"}, 3), result(2, 4, status=101),
+                edit(3, "a", "xx", "yy", 5), result(3, 6),
+                comp(1, 2000), comp(2, 4000),  # two compactions in one session
+            ]
+            write_session(d, "s", recs)
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                self.assertEqual(main([d]), 0)
+            text = buf.getvalue()
+            for needle in ("model m1", "old_text_not_found 1", "2 compaction(s)", "1 cycle(s)"):
+                self.assertIn(needle, text)
 
     def test_empty_directory_and_text_output(self):
         with tempfile.TemporaryDirectory() as d:
