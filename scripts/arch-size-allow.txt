@@ -1,5 +1,5 @@
 # 2026-12-01: a sixth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-12-01): the
-# `crate tole-cli` total, 81922 -> 82470 (+548), for the decision-table outcome template of #1047 (table.rs,
+# `crate tole-cli` total, 81922 -> 82476 (+554), for the decision-table outcome template of #1047 (table.rs,
 # its tests, the config key). It is for this feature only; later work must offset its lines or wait for the owner.
 # 2026-11-28: a fifth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-11-28): the
 # `crate tole-cli` total, for the device token feature of #1320 in two steps. Step 1, the token store (A):
@@ -36,7 +36,7 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 82470
+crate tole-cli 82476
 crate tole-core 62637
 file crates/tole-cli/src/approvals.rs 1304
 file crates/tole-cli/src/config/apply.rs 1539

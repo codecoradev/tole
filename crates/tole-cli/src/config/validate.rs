@@ -166,7 +166,13 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
         .as_ref()
         .and_then(|d| d.outcome_template.as_deref())
     {
-        crate::discuss::OutcomeTemplate::parse(t).map_err(|e| range(format!("discussions.{e}")))?;
+        // The allowed values are `discuss::OutcomeTemplate::parse`'s; config is
+        // a lower level than discuss and may not import it.
+        if !matches!(t, "prose" | "decision-table") {
+            return Err(range(format!(
+                "discussions.outcome_template must be \"prose\" or \"decision-table\", got {t:?}"
+            )));
+        }
     }
     if let Some(n) = cfg.provider.as_ref().and_then(|p| p.request_timeout_secs) {
         if !crate::config_apply::chat_timeout_in_range(n) {
