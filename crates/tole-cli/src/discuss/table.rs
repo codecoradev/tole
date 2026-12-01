@@ -15,8 +15,14 @@
 //!   evidence for a criterion it called met, `unchecked` otherwise. The digest
 //!   itself carries no confidence, so none is invented.
 
+use std::path::Path;
+
 use tole_core::discussion::{Digest, Gate, Item, RoundSummary};
-use tole_core::discussion_log::State;
+use tole_core::discussion_log::{DiscussionLog, State};
+use tole_core::secrets::SecretSet;
+
+use super::{finish, Env};
+use crate::discussion_host::Outcome;
 
 /// Longest cell, in characters.
 const CELL_CHARS: usize = 300;
@@ -187,6 +193,60 @@ fn cell(s: &str) -> String {
     } else {
         one.to_string()
     }
+}
+
+/// [`finish`], then the decision table when `[discussions] outcome_template`
+/// asks for it (#1047). Read from the ledger the run just wrote; a ledger
+/// that cannot be read leaves the prose as it is.
+pub(super) fn finish_in(out: &Outcome, id: &str, env: &Env<'_>) -> String {
+    let text = finish(out, &env.secrets);
+    templated(
+        text,
+        env.dir,
+        id,
+        OutcomeTemplate::of(env.cfg),
+        &env.secrets,
+    )
+}
+
+pub(super) fn templated(
+    text: String,
+    dir: &Path,
+    id: &str,
+    template: OutcomeTemplate,
+    secrets: &SecretSet,
+) -> String {
+    if template == OutcomeTemplate::Prose {
+        return text;
+    }
+    match DiscussionLog::at(dir, id).and_then(|l| l.state()) {
+        Ok(st) => secrets
+            .redact(&with_template(text, &st, template))
+            .into_owned(),
+        Err(_) => text,
+    }
+}
+
+/// [`show`] with the owner's outcome template: for one discussion in the
+/// text view, `DecisionTable` adds the table of a finished one (#1047). The
+/// JSON view and the list are the same under every template.
+pub fn show_with(
+    dir: &Path,
+    id: Option<&str>,
+    as_json: bool,
+    secrets: &SecretSet,
+    template: OutcomeTemplate,
+) -> Result<String, String> {
+    if let Some(id) = id {
+        if !tole_core::discussion::id_ok(id) {
+            return Err(format!("invalid discussion id {id:?}"));
+        }
+    }
+    let text = crate::audit_discussion::discussions(dir, id, as_json, secrets)?;
+    Ok(match id {
+        Some(id) if !as_json => templated(text, dir, id, template, secrets),
+        _ => text,
+    })
 }
 
 #[cfg(test)]
