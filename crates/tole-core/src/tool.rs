@@ -107,6 +107,10 @@ pub struct ToolRegistry {
     /// Records the untrusted tools a session ran (#592): web and MCP output
     /// taints a skill draft. `None` = nothing is recorded.
     taint: Option<crate::skill_draft::TaintTracker>,
+    /// The current session's entries for `search_history` (#1354): the turn
+    /// loop keeps them current with [`Self::sync_history`]. `None` when the
+    /// tool is not registered.
+    history: Option<std::sync::Arc<crate::tools::history::SessionHistory>>,
     /// MCP servers whose tools this registry's admission check accepted
     /// (#680). Only these may offer resources and prompts to this session.
     /// Per registry, so sessions with different plugin locks in one process
@@ -133,6 +137,7 @@ impl ToolRegistry {
             #[cfg(feature = "shell-tools")]
             hooks: None,
             taint: None,
+            history: None,
             mcp_admitted: Default::default(),
             holds: Vec::new(),
         }
@@ -183,6 +188,27 @@ impl ToolRegistry {
                 .iter()
                 .filter_map(|e| e.payload.get("tool")?.as_str()),
         );
+    }
+
+    /// Hands `search_history` its copy of the session's entries (#1354):
+    /// `tools::history::register` calls it with the copy the tool reads.
+    pub(crate) fn set_history(
+        &mut self,
+        history: std::sync::Arc<crate::tools::history::SessionHistory>,
+    ) {
+        self.history = Some(history);
+    }
+
+    /// Brings `search_history`'s copy of the entries to those of the
+    /// `session` being run (#1354). The turn loop calls it with the storage
+    /// it drives before every step, so the tool reads the session in
+    /// progress and a registry reused for another session never answers
+    /// from the previous one's entries; a host that drives tools another
+    /// way calls it itself. Nothing to do when the tool is not registered.
+    pub fn sync_history(&self, session: &str, entries: &[crate::entry::Entry]) {
+        if let Some(h) = &self.history {
+            h.sync(session, entries);
+        }
     }
 
     /// Attach opt-in tool-boundary hooks (issue #110). Default OFF.

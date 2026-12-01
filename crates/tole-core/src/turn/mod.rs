@@ -623,10 +623,10 @@ fn drive(
         // Soft-interrupt safe point (#377): the previous tool has settled
         // and the next provider call has not started.
         deliver_interrupts(s, cancel)?;
-        // No clone: complete() borrows the storage slice. (The old
-        // to_vec() allocated the whole transcript every provider step.)
-        // After a compaction (#440) the provider sees the summary plus the
-        // kept tail instead; without one this borrows the slice as before.
+        registry.sync_history(s.session_id(), s.entries());
+        // No clone: complete() borrows the storage slice (the old to_vec()
+        // allocated the whole transcript every step). After a compaction
+        // (#440) the provider sees the summary plus the kept tail instead.
         let next = match p.complete_with_cancel(&crate::compaction::view(s.entries()), cancel) {
             Ok(o) => o,
             Err(ProviderError(msg)) => {

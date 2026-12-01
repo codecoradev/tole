@@ -865,6 +865,32 @@ one ordinary compaction pass (same atomic, between-turns, fenced-summary path) a
 clears it. Classification reads only HTTP 400/413/422 error text, so a tool output
 or model text can neither set nor suppress the flag.
 
+**Recovering what the summary dropped: `search_history` (#1354).** The
+entries a compaction hid stay in the ledger, and the model can look them up
+again: `search_history` is a `ReadOnly` tool (no prompt, no allow entry)
+over the current session's own entries that finds a case-sensitive text
+fragment and answers with the entry id, `seq`, kind and a bounded excerpt
+around each match, oldest first, under a byte cap on the whole result.
+What it can recover is exactly what the provider was shown per entry:
+message text, a tool call's input, a tool output, a tool error and an
+earlier compaction summary. What it cannot: another session's ledger (the
+tool reads a copy the turn loop brings to the storage it drives before
+every step, so a registry reused for another session answers from that one
+and never from the previous one's entries); anything the ledger never held
+(a known secret is redacted before an entry is written, and a sensitive
+read is found as redacted as it was returned); entries the wire drops
+(turn-level errors, notices, bookkeeping), which are not searched; and the
+full text of a hit beyond its excerpt. The result is a tool result like any
+other: it settles through the same commit redaction and reaches the wire
+inside the untrusted-content fence, so an old user message or tool output a
+search finds is data to the model, never an instruction (a forged fence
+marker in it is neutralized); the tool's own earlier calls and results are
+skipped, so a hit is always an entry of the ledger itself, never one of the
+tool's results.
+Residual risk: an instruction that already steered the model can be found
+and followed again, as it could through the summary or the model's own
+earlier answers.
+
 ### Global session index (#439)
 
 `$CODECORA_HOME/tole/sessions-index.jsonl` maps session ids to session files

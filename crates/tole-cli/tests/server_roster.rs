@@ -80,6 +80,9 @@ fn server_sessions_use_the_shared_roster() {
     let (p, _ws2) = open("plan", true);
     assert!(p.registry.get("read_file").is_some());
     assert!(p.registry.get("todo_read").is_some());
+    // #1354: a server session searches its own ledger, plan mode or not.
+    assert!(p.registry.get("search_history").is_some());
+    assert!(s.registry.get("search_history").is_some());
     for name in [
         "write_file",
         "run_command",

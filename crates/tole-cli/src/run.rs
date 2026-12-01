@@ -88,6 +88,8 @@ pub(crate) fn run_command(
     }
     // Task-list tools (issue #198): a fresh session starts with an empty list.
     tool_roster::register_todo(&mut registry, storage.entries(), host.plan_mode)?;
+    // History search (#1354) over this session's entries, compaction or not.
+    tole_core::tools::history::register(&mut registry, &storage).map_err(anyhow::Error::msg)?;
     // Model routing (#586): once, before the provider reads `fact/model`.
     host.route(
         &mut storage,
@@ -239,6 +241,8 @@ pub(crate) fn resume_command(
     // transcript so a resumed session keeps its plan; todo_write is
     // absent under --plan-mode.
     tool_roster::register_todo(&mut registry, storage.entries(), host.plan_mode)?;
+    // History search (#1354) over the replayed session's entries.
+    tole_core::tools::history::register(&mut registry, &storage).map_err(anyhow::Error::msg)?;
     // Plan mode (issue #109): the guarantee is ABSENCE on the wire, not
     // approval — filtered tools never appear in specs().
     if host.plan_mode {
