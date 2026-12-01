@@ -7,12 +7,11 @@ mod test_dir;
 use serde_json::json;
 use test_dir::TestDir;
 use tole_core::cancel::CancelToken;
-use tole_core::memory::{format_recall_block, MemoryConfig, RecallHit};
 use tole_core::mock::MockProvider;
 use tole_core::provider::ProviderOutput;
 use tole_core::storage::{JsonlStorage, Storage};
 use tole_core::tool::ToolRegistry;
-use tole_core::turn::transcript::{submitted, RECALL_BLOCK_START, REQUEST_ID};
+use tole_core::turn::transcript::{submitted, REQUEST_ID};
 use tole_core::turn::{run_turn, run_user_turn, TurnOutcome, UserTurn};
 
 fn session(dir: &TestDir) -> JsonlStorage {
@@ -114,8 +113,11 @@ fn a_turn_that_ended_without_an_answer_has_none() {
     assert_eq!(found.answer, None);
 }
 
+#[cfg(feature = "shell-tools")]
 #[test]
 fn the_recall_block_of_a_first_prompt_is_not_a_different_text() {
+    use tole_core::memory::{format_recall_block, MemoryConfig, RecallHit};
+    use tole_core::turn::transcript::RECALL_BLOCK_START;
     // The marker the transcript strips is the one the memory loop writes.
     let cfg = MemoryConfig {
         bin: "uteke".into(),
