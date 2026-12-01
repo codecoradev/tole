@@ -286,6 +286,11 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
             "discussions.request_timeout_secs",
             d.request_timeout_secs.map(|n| n.to_string()),
         );
+        scalar(
+            &mut out,
+            "discussions.outcome_template",
+            d.outcome_template.clone(),
+        );
     }
     if let Some(p) = &cfg.provider {
         scalar(

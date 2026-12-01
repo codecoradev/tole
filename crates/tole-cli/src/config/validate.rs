@@ -161,6 +161,19 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
             )));
         }
     }
+    if let Some(t) = cfg
+        .discussions
+        .as_ref()
+        .and_then(|d| d.outcome_template.as_deref())
+    {
+        // The allowed values are `discuss::OutcomeTemplate::parse`'s; config is
+        // a lower level than discuss and may not import it.
+        if !matches!(t, "prose" | "decision-table") {
+            return Err(range(format!(
+                "discussions.outcome_template must be \"prose\" or \"decision-table\", got {t:?}"
+            )));
+        }
+    }
     if let Some(n) = cfg.provider.as_ref().and_then(|p| p.request_timeout_secs) {
         if !crate::config_apply::chat_timeout_in_range(n) {
             return Err(range(format!(

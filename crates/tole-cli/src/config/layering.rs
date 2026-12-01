@@ -205,6 +205,13 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         from_user.insert("discussions.request_timeout_secs");
     }
     if user
+        .discussions
+        .as_ref()
+        .is_some_and(|d| d.outcome_template.is_some())
+    {
+        from_user.insert("discussions.outcome_template");
+    }
+    if user
         .provider
         .as_ref()
         .is_some_and(|p| p.request_timeout_secs.is_some())

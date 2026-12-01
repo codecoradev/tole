@@ -18,6 +18,7 @@ pub mod files;
 pub mod helper_tools;
 pub mod host;
 pub mod owner;
+pub mod table;
 pub mod tool;
 
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ use tole_core::advisor::Budget;
 use tole_core::discussion::{self, Background, Contract, Gate};
 use tole_core::discussion_log::{describe, DiscussionLog};
 use tole_core::secrets::SecretSet;
+
+pub use table::{show_with, OutcomeTemplate};
 
 use crate::config::Config;
 use crate::discussion_host::{Driver, Factory, Outcome};
@@ -382,7 +385,7 @@ pub fn start(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
         driver, id, plan, ..
     } = begin(args, env)?;
     let out = driver.run().map_err(|e| resumable(&id, &env.secrets, &e))?;
-    Ok(format!("{plan}\n\n{}", finish(&out, &env.secrets)))
+    Ok(format!("{plan}\n\n{}", table::finish_in(&out, &id, env)))
 }
 
 /// The driver that continues discussion `id` where its ledger stands.
@@ -433,7 +436,7 @@ pub fn resume(id: &str, env: &Env<'_>) -> Result<String, String> {
         .driver
         .run()
         .map_err(|e| resumable(id, &env.secrets, &e))?;
-    Ok(finish(&out, &env.secrets))
+    Ok(table::finish_in(&out, id, env))
 }
 
 fn resumable(id: &str, secrets: &SecretSet, e: &str) -> String {
@@ -475,12 +478,7 @@ pub fn show(
     as_json: bool,
     secrets: &SecretSet,
 ) -> Result<String, String> {
-    if let Some(id) = id {
-        if !discussion::id_ok(id) {
-            return Err(format!("invalid discussion id {id:?}"));
-        }
-    }
-    crate::audit_discussion::discussions(dir, id, as_json, secrets)
+    show_with(dir, id, as_json, secrets, OutcomeTemplate::Prose)
 }
 
 #[cfg(test)]
