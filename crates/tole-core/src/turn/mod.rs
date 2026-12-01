@@ -34,6 +34,41 @@ use std::time::{Duration, Instant};
 /// Hard ceiling on provider steps in one turn (loop-guard).
 pub const MAX_STEPS: usize = 32;
 
+// The per-turn step cap a HOST may clamp (`issue #1239`, AC3): a mission
+// whose remaining `--max-steps` budget is below [`MAX_STEPS`] sets it here,
+// so the turn ends at the budget instead of overshooting it. `None` (the
+// default) runs the turn at the full [`MAX_STEPS`]. Thread-local because a
+// turn is single-threaded (E3); every host that clamps holds the returned
+// guard for exactly one turn, and dropping it restores the default.
+thread_local! {
+    static TURN_STEP_CAP: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Restores the default per-turn cap when dropped (see [`clamp_turn_steps`]).
+#[derive(Debug)]
+pub struct TurnStepGuard;
+
+impl Drop for TurnStepGuard {
+    fn drop(&mut self) {
+        TURN_STEP_CAP.with(|c| c.set(None));
+    }
+}
+
+/// Clamps THIS thread's next turn to `cap` provider steps, when `cap` is a
+/// real clamp (`0 < cap < MAX_STEPS`); any other value leaves the default
+/// [`MAX_STEPS`] in force. The clamp holds until the returned guard drops.
+pub fn clamp_turn_steps(cap: usize) -> TurnStepGuard {
+    if 0 < cap && cap < MAX_STEPS {
+        TURN_STEP_CAP.with(|c| c.set(Some(cap)));
+    }
+    TurnStepGuard
+}
+
+/// The per-turn step cap in force on this thread (host clamp or default).
+fn turn_step_cap() -> usize {
+    TURN_STEP_CAP.with(|c| c.get()).unwrap_or(MAX_STEPS)
+}
+
 /// Consecutive identical tool calls (same tool + same input) before the
 /// loop guard trips (E10). Identical calls are never progress — they are
 /// the cheapest failure mode to detect deterministically.
@@ -561,7 +596,8 @@ fn drive(
     // combined budget is hard-capped at the sum.
     let mut steps = 0usize;
     let mut poll_steps = 0usize;
-    while steps < MAX_STEPS {
+    let step_cap = turn_step_cap();
+    while steps < step_cap {
         steps += 1;
         if poll_steps >= POLL_LOOP_TRIP_AFTER {
             append_turn_error(
@@ -1059,7 +1095,10 @@ fn drive(
             }
         }
     }
-    append_turn_error(s, "budget exhausted", &format!("{MAX_STEPS} steps"))?;
+    // The cap in force (host clamp, #1239 AC3) is named in the durable
+    // record, so the session shows the real limit, not always 32.
+    let cap = turn_step_cap();
+    append_turn_error(s, "budget exhausted", &format!("{cap} steps"))?;
     // #84 consistency: budget exhaustion is terminal for THIS turn —
     // settle to Final so `resume <id> "prompt"` works next (leaving
     // pc=Planning wedges headless flows exactly like provider failures).
@@ -1222,5 +1261,7 @@ pub(crate) fn is_transient_provider_error(msg: &str) -> bool {
     TRANSIENT.iter().any(|k| lead.contains(k))
 }
 
+#[cfg(test)]
+mod clamp_unit_tests;
 #[cfg(test)]
 mod transient_tests;

@@ -3,6 +3,9 @@
 //! the mission continues while its own budgets allow, stops after
 //! `turn_cap_trips` such turns in a row with a status that names the per-turn
 //! cap, and a mission budget still ends it first.
+//! Before each turn the cap is clamped to the steps the mission has left
+//! under `--max-steps`, so a turn ends at that budget instead of running a
+//! whole cap past it.
 
 mod common;
 use common::TestDir;
@@ -230,14 +233,46 @@ fn consecutive_capped_turns_stop_with_a_status_naming_the_turn_cap() {
     assert!(r.err.contains("32-step cap (3/3)"), "{}", r.err);
 }
 
-/// AC3: a mission step budget below the per-turn cap still ends the mission
-/// (as the budget, not as the cap), after the one turn that spent it.
+/// AC3: a mission step budget below the per-turn cap clamps the turn, so the
+/// mission ends as the budget (not as the cap) after the one turn that spent
+/// exactly that many steps, not a step more.
 #[test]
 fn a_mission_step_budget_below_the_turn_cap_still_ends_the_mission() {
     let r = run_mission("budget", usize::MAX, false, 10);
     assert_ne!(r.code, 0, "{}", r.out);
     assert_eq!(r.status(), "exhausted_steps", "{}\n{}", r.out, r.err);
     assert_eq!(r.count("turns:"), 1, "{}", r.out);
+    assert_eq!(r.count("steps:"), 10, "{}", r.out);
+    assert!(r.err.contains("10-step cap (1/3)"), "{}", r.err);
+    assert!(r.err.contains("step budget exhausted (10/10)"), "{}", r.err);
+}
+
+/// AC3: with a 40-step budget a mission that needs two turns completes: the
+/// first turn ends at the full cap (32), the second runs clamped to the 8
+/// steps left and finishes within them.
+#[test]
+fn a_two_turn_mission_completes_under_a_budget_above_the_cap() {
+    // The mock finishes on request 35: 32 in the first turn, 4 in the second.
+    let r = run_mission("clamp", TURN_CAP + 3, false, 40);
+    assert_eq!(r.code, 0, "{}\n{}", r.out, r.err);
+    assert_eq!(r.status(), "complete", "{}\n{}", r.out, r.err);
+    assert_eq!(r.count("turns:"), 2, "{}", r.out);
+    assert_eq!(r.count("steps:"), 36, "{}", r.out);
+    assert!(r.err.contains("32-step cap (1/3)"), "{}", r.err);
+}
+
+/// AC3: the clamp is per turn, from the steps left. With a 40-step budget a
+/// model that never finishes spends 32 steps in the first turn and only the
+/// 8 left in the second (not another 32), and the mission ends as the budget.
+#[test]
+fn a_later_turn_is_clamped_to_the_steps_the_mission_has_left() {
+    let r = run_mission("clamp-left", usize::MAX, false, 40);
+    assert_ne!(r.code, 0, "{}", r.out);
+    assert_eq!(r.status(), "exhausted_steps", "{}\n{}", r.out, r.err);
+    assert_eq!(r.count("turns:"), 2, "{}", r.out);
+    assert_eq!(r.count("steps:"), 40, "{}", r.out);
+    assert!(r.err.contains("32-step cap (1/3)"), "{}", r.err);
+    assert!(r.err.contains("8-step cap (2/3)"), "{}", r.err);
 }
 
 /// The mission budgets win over the cap count: with `--max-steps 96` the third
