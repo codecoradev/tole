@@ -86,6 +86,8 @@ pub(crate) fn tui_command(
         }
     };
     tool_roster::register_todo(&mut registry, storage.entries(), host.plan_mode)?;
+    // History search (#1354) over the TUI session's entries, compaction or not.
+    tole_core::tools::history::register(&mut registry, &storage).map_err(anyhow::Error::msg)?;
     // Model routing (#586): a fresh session is routed once, quietly (the
     // decision is in its `fact/route` register).
     if resume.is_none() {

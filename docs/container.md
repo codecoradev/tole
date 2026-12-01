@@ -110,12 +110,14 @@ lists both).
   | `/workspace` (`--workspace`) | the folder serve is jailed to and the tools work in; a client's `cwd` must be inside it |
 
   The ledgers are kept outside the workspace so the model's file tools cannot
-  reach them (they are jailed to `/workspace`). Commands the model runs are not
-  confined that way, see "What the container does not add". Files are created
-  `0600` and directories `0700`: the entrypoint sets `umask 077` and tole
-  inherits it, so files the model's tools create in `/workspace` get the same
-  modes. That matters on a bind-mounted workspace a person on the host also
-  edits; use a named volume or change the `umask` line in the entrypoint.
+  reach them (they are jailed to `/workspace`); the model reads its own
+  session's earlier entries, a compaction's dropped details included, only
+  through `search_history` (#1354), never the files. Commands the model runs
+  are not confined that way, see "What the container does not add". Files are
+  created `0600` and directories `0700`: the entrypoint sets `umask 077` and
+  tole inherits it, so files the model's tools create in `/workspace` get the
+  same modes. That matters on a bind-mounted workspace a person on the host
+  also edits; use a named volume or change the `umask` line in the entrypoint.
 - **Health.** `HEALTHCHECK` runs `healthcheck.sh` (bash `/dev/tcp`, no curl in
   the image): `GET /ready` on the container's loopback must answer `200`: the
   state directories (`/data/codecora`, `/data/sessions`) take a write, and with

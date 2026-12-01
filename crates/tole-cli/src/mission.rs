@@ -391,9 +391,10 @@ pub fn run_mission_outcome(
             (storage, session_id, Some(cfg.goal.clone()))
         }
     };
-    // Task-list tools (#198), hydrated from the transcript on resume (a
-    // mission refuses --plan-mode, so todo_write is always present).
+    // Task-list tools (#198), hydrated from the transcript on resume (a mission
+    // refuses --plan-mode, so todo_write is always present); history search (#1354).
     tole_cli::tool_roster::register_todo(&mut registry, storage.entries(), false)?;
+    tole_core::tools::history::register(&mut registry, &storage).map_err(anyhow::Error::msg)?;
     // A fresh mission is routed once; a resumed one keeps its model.
     if cfg.resume_id.is_none() {
         route(&mut storage, &registry)?;
@@ -578,9 +579,8 @@ pub fn run_mission_outcome(
                         std::time::Duration::from_secs(cfg.verify_timeout_secs),
                     ) {
                         Verify::Refused(why) => {
-                            // Fail closed: no ground truth, so no completion
-                            // and no turn spent on a problem the model
-                            // cannot fix. The session stays resumable.
+                            // Fail closed: no ground truth, so no completion and no turn spent
+                            // on a problem the model cannot fix. The session stays resumable.
                             eprintln!("mission: verify refused: {why}");
                             status = "verify_refused";
                             break;

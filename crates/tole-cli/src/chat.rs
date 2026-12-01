@@ -119,6 +119,8 @@ pub(crate) fn chat_command(
     {
         use tole_core::storage::Storage;
         tool_roster::register_todo(&mut registry, storage.entries(), host.plan_mode)?;
+        // History search (#1354) over this chat's entries, compaction or not.
+        tole_core::tools::history::register(&mut registry, &storage).map_err(anyhow::Error::msg)?;
     }
     // Model routing (#586): a fresh chat is routed once; a resumed one
     // keeps its model.

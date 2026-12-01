@@ -588,8 +588,7 @@ fn open_session_inner(
             agents_worktree: false,
             // The owner's profiles and `[delegation]` limits (#994), never a request's.
             delegation: Some(crate::session::owner_delegation::require()?),
-            // The owner's servers, read at startup (#946): never from the
-            // request or its overrides.
+            // The owner's servers, read at startup (#946): never from the request or its overrides.
             mcp_specs: owner_mcp,
         },
     )
@@ -678,11 +677,12 @@ fn open_session_inner(
         record_mcp_notices(&mut storage, &notices)?;
         storage
     };
-    // Task-list tools (issue #198): registered after the storage open —
-    // the state is seeded from the replayed transcript, so crash-resume
-    // restores the last list; todo_write is absent under --plan-mode.
+    // Task-list tools (issue #198), seeded from the replayed transcript so
+    // crash-resume restores the last list (todo_write is absent under
+    // --plan-mode); then history search (#1354) over this session's entries.
     crate::tool_roster::register_todo(&mut reg, storage.entries(), plan_mode)
         .map_err(|e| e.to_string())?;
+    tole_core::tools::history::register(&mut reg, &storage).map_err(|e| e.to_string())?;
 
     let state = SessionState {
         status: StdArc::default(),

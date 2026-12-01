@@ -53,6 +53,7 @@ the issue lands, and the test then fails until it is.
 | `skill_propose` | yes | no | yes | no | policy | A skill draft needs a session as its provenance (#592). `tole mcp` has none, and an unattended run does not draft skills for the owner to find later. |
 | `todo_read` | yes | no | yes | yes | policy | The task list is a session record (#198). `tole mcp` serves files and commands, not a session. |
 | `todo_write` | yes | no | yes | yes | policy | The write half of `todo_read`; same reason. |
+| `search_history` | yes | no | yes | yes | policy | A read-only search over the current session's own entries, the ones before the last compaction included (#1354), needs a session to search. `tole mcp` serves files and commands, not a session. |
 <!-- parity:end -->
 
 ## ACP and the TUI are local hosts
