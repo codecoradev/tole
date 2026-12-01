@@ -137,12 +137,26 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
     }
 }
 
+/// A `DirBuilder` that creates directories owner-only on unix (`0700`);
+/// default semantics elsewhere (a Windows directory ACL is per-parent, there
+/// is no mode argument).
+fn dir_builder_owner_only() -> fs::DirBuilder {
+    #[cfg(unix)]
+    {
+        let mut b = fs::DirBuilder::new();
+        std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+        b
+    }
+    #[cfg(not(unix))]
+    {
+        fs::DirBuilder::new()
+    }
+}
+
 /// Create the archive directory, owner-only on unix, one level (its parent
 /// exists), and make its entry durable.
 pub fn create_dest(dir: &Path) -> io::Result<()> {
-    let mut b = fs::DirBuilder::new();
-    #[cfg(unix)]
-    std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
+    let b = dir_builder_owner_only();
     b.create(dir)?;
     if fs::symlink_metadata(dir)?.file_type().is_symlink() {
         return Err(io::Error::other("the new directory is a symbolic link"));
