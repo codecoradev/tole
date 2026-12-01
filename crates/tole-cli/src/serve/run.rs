@@ -64,7 +64,9 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
     let (listener, shown) = match &cfg.socket {
         Some(path) => (
             transport::bind_socket(path).map_err(|e| anyhow::anyhow!("{e}"))?,
-            format!("unix:{}", path.display()),
+            // The pipe name is a hash of the path (never the path itself), so
+            // the banner shows the argument, like the Unix one does.
+            format!("local:{}", path.display()),
         ),
         None => {
             let addr = format!("{}:{}", cfg.bind, cfg.port);
