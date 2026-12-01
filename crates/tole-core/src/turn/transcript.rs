@@ -99,7 +99,7 @@ pub fn submitted<'a>(entries: &'a [Entry], id: &str) -> Option<Submitted<'a>> {
     let last = entries[start + 1..]
         .iter()
         .take_while(|e| !opens_turn(e))
-        .filter(|e| e.kind.as_str() != "compaction" && !e.payload["notice"].is_string())
+        .filter(|e| e.kind.as_str() != super::compaction::KIND && !e.payload["notice"].is_string())
         .last();
     let answer = last
         .filter(|e| e.kind.as_str() == EntryType::MESSAGE && e.payload["role"] == "assistant")
