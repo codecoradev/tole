@@ -123,8 +123,7 @@ pub fn resolve_dest(to: &Path, sessions: &Path) -> Result<Dest, String> {
     Ok(Dest { dir, exists })
 }
 
-/// Make the data and the directory entries of `dir` durable (unix only: other
-/// platforms have no directory fsync and the call succeeds without one).
+/// Make the data and directory entries of `dir` durable (unix-only dirs).
 pub fn sync_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
@@ -140,6 +139,7 @@ pub fn sync_dir(dir: &Path) -> io::Result<()> {
 /// Create the archive directory, owner-only on unix, one level (its parent
 /// exists), and make its entry durable.
 pub fn create_dest(dir: &Path) -> io::Result<()> {
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut b = fs::DirBuilder::new();
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut b, 0o700);
