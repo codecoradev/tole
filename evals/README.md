@@ -94,6 +94,38 @@ calls, 0 compactions, 0 build or check commands. That sample comes from scripted
 Tier 2 missions, so it says nothing about the three questions; the numbers
 belong to the ledgers of real missions.
 
+#### Compaction measurement report (#1357, 2026-12-01)
+
+Question: does a synchronous compaction block a turn long enough to justify a
+design note for background compaction? Method: `python3 evals/ledger_stats.py
+<dir> --only compaction` over every session directory reachable from the
+development machine (the script is read-only and prints counts only).
+
+| source | sessions | reached a compaction |
+|---|---|---|
+| `<home>/development/project-latest/.tole/sessions` | 1 | 0 |
+| `cosy/.tole/sessions` | 4 | 0 |
+| `tole/.tole/sessions` (ACP runs) | 2 | 0 |
+| `evals/traces` (scripted Tier 2 missions) | 8 | 0 |
+| operations box, 7 directories (owner run, see the #1357 comment) | 43 | 0 |
+
+The 414 `srv-*` sessions under `crates/tole-cli/.tole` are artifacts of the
+serve tests, not real use, and are excluded; they also hold 0 compactions.
+
+Not measurable: the gap in front of the summary call, the summary call's tokens
+and how often a "request too long" error triggered compaction as a retry. All of
+them need at least one compaction entry, and there is none in about 58 real or
+scripted sessions. Those numbers are not estimated here.
+
+Conclusion: no session in the sample has crossed `--compact-at 0.8`, so a
+background variant would optimise a path no session has taken; missions end
+before they compact. Recommendation: do not write the design note now. Re-run
+the script when long chat sessions or long missions exist (any session with a
+compaction entry); if the gap is a visible share of a session, write the note
+with the guarantees listed in #1357 (one atomic commit, a crash before the
+commit leaves the session as it was, the summary call's usage row counted).
+The owner records the final decision on the issue.
+
 ### Tier 2.5 — offline trace replay (`evals/replay/`, issue #107)
 
 The Dream-RSI replay-evaluation pattern (arXiv:2609.14858) applied to
