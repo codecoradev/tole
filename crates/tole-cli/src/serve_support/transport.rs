@@ -17,7 +17,9 @@
 //! an inherited file descriptor ([`read_token_fd`]) or a `0600` file
 //! ([`check_private_token_file`]), never in the arguments or the environment.
 //!
-//! Windows: a named pipe is not implemented yet ([`bind_socket`] says so).
+//! Windows: `--socket` binds a named pipe behind the same seam (the OS-user
+//! boundary, `PIPE_REJECT_REMOTE_CLIENTS`, a first-instance second-start
+//! check); see the `windows_pipe` module next to this file.
 #![allow(unsafe_code)] // SAFETY: socket, flock and descriptor FFI of the serve transport; each block states its invariant.
 
 use std::io::{self, Read, Write};
@@ -30,6 +32,8 @@ pub enum Conn {
     Tcp(TcpStream),
     #[cfg(unix)]
     Unix(std::os::unix::net::UnixStream),
+    #[cfg(windows)]
+    Pipe(super::windows_pipe::NamedPipeConn),
 }
 
 impl Conn {
@@ -38,6 +42,8 @@ impl Conn {
             Conn::Tcp(s) => s.set_read_timeout(d),
             #[cfg(unix)]
             Conn::Unix(s) => s.set_read_timeout(d),
+            #[cfg(windows)]
+            Conn::Pipe(s) => s.set_read_timeout(d),
         }
     }
 
@@ -46,6 +52,8 @@ impl Conn {
             Conn::Tcp(s) => s.set_write_timeout(d),
             #[cfg(unix)]
             Conn::Unix(s) => s.set_write_timeout(d),
+            #[cfg(windows)]
+            Conn::Pipe(s) => s.set_write_timeout(d),
         }
     }
 
@@ -55,6 +63,8 @@ impl Conn {
             Conn::Tcp(_) => false,
             #[cfg(unix)]
             Conn::Unix(_) => true,
+            #[cfg(windows)]
+            Conn::Pipe(_) => true,
         }
     }
 
@@ -67,6 +77,11 @@ impl Conn {
             Conn::Tcp(s) => s.peer_addr().ok().map(|a| a.ip()),
             #[cfg(unix)]
             Conn::Unix(_) => Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
+            #[cfg(windows)]
+            // A named-pipe peer is a process of this machine; the kernel
+            // refused the remote ones (`PIPE_REJECT_REMOTE_CLIENTS`), so it
+            // counts as loopback like a socket peer.
+            Conn::Pipe(_) => Some(IpAddr::V4(std::net::Ipv4Addr::LOCALHOST)),
         }
     }
 }
@@ -83,6 +98,8 @@ impl Read for &Conn {
             Conn::Tcp(s) => (&*s).read(buf),
             #[cfg(unix)]
             Conn::Unix(s) => (&*s).read(buf),
+            #[cfg(windows)]
+            Conn::Pipe(s) => s.read(buf),
         }
     }
 }
@@ -103,6 +120,8 @@ impl Write for &Conn {
             Conn::Tcp(s) => (&*s).write(buf),
             #[cfg(unix)]
             Conn::Unix(s) => (&*s).write(buf),
+            #[cfg(windows)]
+            Conn::Pipe(s) => s.write(buf),
         }
     }
 
@@ -111,6 +130,8 @@ impl Write for &Conn {
             Conn::Tcp(s) => (&*s).flush(),
             #[cfg(unix)]
             Conn::Unix(s) => (&*s).flush(),
+            #[cfg(windows)]
+            Conn::Pipe(s) => s.flush(),
         }
     }
 }
@@ -120,6 +141,8 @@ pub enum Listener {
     Tcp(TcpListener),
     #[cfg(unix)]
     Unix(UnixSocket),
+    #[cfg(windows)]
+    Pipe(super::windows_pipe::NamedPipeListener),
 }
 
 impl Listener {
@@ -129,6 +152,16 @@ impl Listener {
     /// call on, and the accepted connection is made blocking again (some systems
     /// let it inherit the flag).
     pub fn accept_within(&self, wait: Duration) -> io::Result<Option<Conn>> {
+        // The pipe listener waits inside its own API (an overlapped connect
+        // on one pipe instance), not behind poll.
+        #[cfg(windows)]
+        if let Listener::Pipe(p) = self {
+            return if p.wait_connect(wait)? {
+                p.complete().map(Conn::Pipe).map(Some)
+            } else {
+                Ok(None)
+            };
+        }
         self.set_nonblocking()?;
         if !self.readable_within(wait)? {
             return Ok(None);
@@ -143,6 +176,9 @@ impl Listener {
                 s.set_nonblocking(false)?;
                 Ok(Conn::Unix(s))
             }),
+            #[cfg(windows)]
+            // Handled by the early return above; the compiler cannot see it.
+            Listener::Pipe(_) => unreachable!("the pipe listener was handled by the early return"),
         };
         match conn {
             Ok(c) => Ok(Some(c)),
@@ -157,6 +193,9 @@ impl Listener {
             Listener::Tcp(l) => l.set_nonblocking(true),
             #[cfg(unix)]
             Listener::Unix(u) => u.listener.set_nonblocking(true),
+            #[cfg(windows)]
+            // The pipe listener polls with its own event; nothing to set.
+            Listener::Pipe(_) => Ok(()),
         }
     }
 
@@ -406,12 +445,20 @@ pub fn bind_socket(socket: &Path) -> Result<Listener, String> {
     }))
 }
 
-/// Windows: a named pipe is the planned transport and is not built yet.
-#[cfg(not(unix))]
+/// Windows: bind the named pipe for `socket`; the boundary (default security
+/// descriptor, `PIPE_REJECT_REMOTE_CLIENTS`, the first-instance second-start
+/// refusal) lives in the `windows_pipe` module.
+#[cfg(windows)]
+pub fn bind_socket(socket: &Path) -> Result<Listener, String> {
+    super::windows_pipe::bind_socket(socket).map(Listener::Pipe)
+}
+
+/// No local socket on this platform at all.
+#[cfg(not(any(unix, windows)))]
 pub fn bind_socket(socket: &Path) -> Result<Listener, String> {
     Err(format!(
-        "--socket {}: local sockets are only available on Unix (macOS, Linux); a Windows named \
-         pipe is not implemented yet (#1043 follow-up). Use the loopback TCP listener",
+        "--socket {}: local sockets are only available on Unix (macOS, Linux) and Windows; \
+         use the loopback TCP listener",
         socket.display()
     ))
 }
@@ -495,91 +542,17 @@ pub fn check_private_token_file(_path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// How long `--token-fd` waits for the writer to finish and close its end.
+/// The `--token-fd` reader: now in the `token_fd` module (a pure move when
+/// this file grew past its size entry, #1051); re-exported here so every
+/// caller of the transport keeps its path.
 #[cfg(unix)]
-const TOKEN_FD_WAIT: Duration = Duration::from_secs(5);
-
-/// The bearer token from an inherited file descriptor (`--token-fd`): read to
-/// the end (at most `cap` bytes), then closed. The parent writes the token into
-/// a pipe and passes the read end, so the token is in neither the arguments nor
-/// the environment of this process. A parent that leaves the write end open
-/// gets an error after a few seconds, not a hang. Errors never carry the token.
-#[cfg(unix)]
-pub fn read_token_fd(fd: i32, cap: u64) -> Result<String, String> {
-    read_token_fd_within(fd, cap, TOKEN_FD_WAIT)
-}
-
-#[cfg(unix)]
-fn read_token_fd_within(fd: i32, cap: u64, wait: Duration) -> Result<String, String> {
-    use std::os::fd::FromRawFd;
-    if fd < 0 || fd == 1 || fd == 2 {
-        return Err(format!("--token-fd {fd}: not a usable descriptor"));
-    }
-    if unsafe { libc::fcntl(fd, libc::F_GETFD) } == -1 {
-        return Err(format!("--token-fd {fd}: not an open file descriptor"));
-    }
-    if unsafe { libc::isatty(fd) } == 1 {
-        return Err(format!(
-            "--token-fd {fd}: is a terminal; pass a pipe or file with the token"
-        ));
-    }
-    // Ownership of the descriptor moves here: it is closed when `f` drops.
-    let mut f = unsafe { std::fs::File::from_raw_fd(fd) };
-    let deadline = std::time::Instant::now() + wait;
-    let mut buf = Vec::new();
-    let mut chunk = [0u8; 1024];
-    loop {
-        let left = deadline.saturating_duration_since(std::time::Instant::now());
-        let mut p = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let ms = left.as_millis().min(i32::MAX as u128) as i32;
-        let r = unsafe { libc::poll(&mut p, 1, ms) };
-        if r < 0 {
-            if io::Error::last_os_error().kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(format!(
-                "--token-fd {fd}: cannot be read: {}",
-                io::Error::last_os_error()
-            ));
-        }
-        if r == 0 {
-            return Err(format!(
-                "--token-fd {fd}: no end of input within {} s (does the launcher close its \
-                 write end after writing the token?)",
-                wait.as_secs().max(1)
-            ));
-        }
-        // Readable (data, or end of input): this read does not block.
-        let n = f
-            .read(&mut chunk)
-            .map_err(|e| format!("--token-fd {fd}: cannot be read: {e}"))?;
-        if n == 0 {
-            break;
-        }
-        buf.extend_from_slice(&chunk[..n]);
-        if buf.len() as u64 > cap {
-            return Err(format!("--token-fd {fd}: larger than {} KiB", cap / 1024));
-        }
-    }
-    let text =
-        String::from_utf8(buf).map_err(|_| format!("--token-fd {fd}: the token is not UTF-8"))?;
-    let token = text.trim();
-    if token.is_empty() {
-        return Err(format!("--token-fd {fd}: is empty"));
-    }
-    Ok(token.to_string())
-}
+pub use crate::serve_support::token_fd::read_token_fd;
 
 #[cfg(not(unix))]
-pub fn read_token_fd(fd: i32, _cap: u64) -> Result<String, String> {
-    Err(format!(
-        "--token-fd {fd}: inherited descriptors are only supported on Unix; use --token-file"
-    ))
-}
+pub use crate::serve_support::token_fd::read_token_fd;
+
+#[cfg(all(test, unix))]
+use crate::serve_support::token_fd::read_token_fd_within;
 
 /// `GET /health` on an open socket stream: the parsed answer of a serve, or
 /// `None` when the peer does not answer like one. Used to name the version of

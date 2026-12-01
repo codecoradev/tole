@@ -689,8 +689,15 @@ It is for a client on the same machine, the desktop, and it answers exactly what
 answers: the same routes, the same bearer token (or Basic) check, the same per-peer auth-failure
 limiter (every socket peer shares one bucket) and the same event stream. Only the listener
 differs. `--socket` replaces `--bind` and `--port` (giving both is an error) and serves the REST
-transport only (`--transport mcp` stays on TCP). A Windows named pipe is not implemented yet:
-`--socket` there says so and exits; use the loopback TCP listener until it lands.
+transport only (`--transport mcp` stays on TCP).
+
+On Windows the same `--socket` binds a named pipe (the argument names it through a hash, so
+paths never appear in the pipe namespace): the same routes, token check, limiter and event stream
+behind the same listener seam, with the Windows boundary below. A pipe peer counts as loopback
+like a socket peer. `--token-fd` stays Unix-only (inherited descriptors have no Windows
+equivalent here); a Windows launcher hands the token with `--token-file`, which serve checks
+with the plain rules there (a regular file, no link or FIFO, at most 4 KiB — the owner-only
+`0600` requirement with `--socket` is the Unix rule).
 
 ```bash
 # A launcher makes a fresh token per start and hands it over a pipe (here: stdin is the pipe).
@@ -706,12 +713,20 @@ curl --unix-socket "$XDG_RUNTIME_DIR/tole/serve.sock" http://localhost/health
   set to `0600`. A stop by SIGTERM or SIGINT drains and then removes the socket file (only the
   file this serve bound; also when the grace runs out or a second signal arrives, see
   [Shutdown](#shutdown-on-sigterm-and-sigint-1014)). A serve that is killed (SIGKILL, a crash)
-  leaves the file behind, and the next start removes it, as below.
+  leaves the file behind, and the next start removes it, as below. On Windows there is no
+  directory around a pipe: the pipe itself carries the boundary, see its row in
+  [the threat model](threat-model.md) (`PIPE_REJECT_REMOTE_CLIENTS`, the default security
+  descriptor of the creating user, the first-instance second-start refusal).
 - **One serve per socket path.** A start takes an exclusive `flock` on `<socket>.lock` in the
   same private directory and holds it for the life of the process (the kernel drops it when
   the process ends, however it ends; the lock file itself stays). A second start on the same
   path is refused with "already runs on it or is starting", naming the version when the
-  running serve answers `/health`. Two starts at once cannot delete each other's socket.
+  running serve answers `/health`. Two starts at once cannot delete each other's socket. On
+  Windows the first pipe instance is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`: the kernel
+  refuses the create while any instance of the name exists and releases the name when the last
+  handle closes, however the process ends — a killed serve leaves no pipe file behind, and the
+  refused second start gets the same "already runs on it or is starting" wording (without the
+  `/health` version, which the refusal path does not probe).
 - **Stale sockets.** Under that lock, an existing socket is removed only when nothing answers
   on it (`connection refused`). A socket that answers is never taken over, so a second desktop
   window or a CLI client attaches to the running serve (`GET /health`, below) instead of
