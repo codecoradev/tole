@@ -87,6 +87,10 @@ pub struct DiscussionsConfig {
     /// Seconds one discussion provider call may take in total (connect,
     /// send and read of the whole reply), 1 to 3600 (default 120).
     pub request_timeout_secs: Option<u64>,
+    /// How the owner-facing outcome of a finished discussion is shown (#1047):
+    /// `prose` (default) or `decision-table`. A local rendering of the
+    /// recorded digest; it never makes a model call.
+    pub outcome_template: Option<String>,
 }
 
 /// The `[provider]` table (#1236). USER LAYER ONLY, like [`DiscussionsConfig`]:

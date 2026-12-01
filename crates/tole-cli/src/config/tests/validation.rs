@@ -423,3 +423,35 @@ fn secrets_bind_names_to_tools_and_a_project_can_only_narrow_them() {
     );
     assert!(lines.contains("can only narrow"), "{lines}");
 }
+
+#[test]
+fn discussions_outcome_template_names_its_values_and_is_user_layer_only() {
+    let t = |v: &str| {
+        parse(
+            &format!("[discussions]\noutcome_template = \"{v}\"\n"),
+            &p(),
+        )
+    };
+    for ok in ["prose", "decision-table"] {
+        assert_eq!(
+            t(ok)
+                .unwrap()
+                .discussions
+                .unwrap()
+                .outcome_template
+                .as_deref(),
+            Some(ok)
+        );
+    }
+    let e = t("grid").unwrap_err();
+    assert!(
+        e.message.contains("discussions.outcome_template")
+            && e.message.contains("\"prose\"")
+            && e.message.contains("\"decision-table\""),
+        "{e}"
+    );
+    let project = t("decision-table").unwrap();
+    assert_eq!(layered(&project, &Config::default()).discussions, None);
+    let user = t("prose").unwrap();
+    assert_eq!(layered(&project, &user).discussions, user.discussions);
+}

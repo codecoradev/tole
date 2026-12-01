@@ -18,6 +18,7 @@ pub mod files;
 pub mod helper_tools;
 pub mod host;
 pub mod owner;
+pub mod table;
 pub mod tool;
 
 use std::path::{Path, PathBuf};
@@ -27,6 +28,8 @@ use tole_core::advisor::Budget;
 use tole_core::discussion::{self, Background, Contract, Gate};
 use tole_core::discussion_log::{describe, DiscussionLog};
 use tole_core::secrets::SecretSet;
+
+pub use table::OutcomeTemplate;
 
 use crate::config::Config;
 use crate::discussion_host::{Driver, Factory, Outcome};
@@ -382,7 +385,7 @@ pub fn start(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
         driver, id, plan, ..
     } = begin(args, env)?;
     let out = driver.run().map_err(|e| resumable(&id, &env.secrets, &e))?;
-    Ok(format!("{plan}\n\n{}", finish(&out, &env.secrets)))
+    Ok(format!("{plan}\n\n{}", finish_in(&out, &id, env)))
 }
 
 /// The driver that continues discussion `id` where its ledger stands.
@@ -433,7 +436,39 @@ pub fn resume(id: &str, env: &Env<'_>) -> Result<String, String> {
         .driver
         .run()
         .map_err(|e| resumable(id, &env.secrets, &e))?;
-    Ok(finish(&out, &env.secrets))
+    Ok(finish_in(&out, id, env))
+}
+
+/// [`finish`], then the decision table when `[discussions] outcome_template`
+/// asks for it (#1047). Read from the ledger the run just wrote; a ledger
+/// that cannot be read leaves the prose as it is.
+fn finish_in(out: &Outcome, id: &str, env: &Env<'_>) -> String {
+    let text = finish(out, &env.secrets);
+    templated(
+        text,
+        env.dir,
+        id,
+        OutcomeTemplate::of(env.cfg),
+        &env.secrets,
+    )
+}
+
+fn templated(
+    text: String,
+    dir: &Path,
+    id: &str,
+    template: OutcomeTemplate,
+    secrets: &SecretSet,
+) -> String {
+    if template == OutcomeTemplate::Prose {
+        return text;
+    }
+    match DiscussionLog::at(dir, id).and_then(|l| l.state()) {
+        Ok(st) => secrets
+            .redact(&table::with_template(text, &st, template))
+            .into_owned(),
+        Err(_) => text,
+    }
 }
 
 fn resumable(id: &str, secrets: &SecretSet, e: &str) -> String {
@@ -475,12 +510,29 @@ pub fn show(
     as_json: bool,
     secrets: &SecretSet,
 ) -> Result<String, String> {
+    show_with(dir, id, as_json, secrets, OutcomeTemplate::Prose)
+}
+
+/// [`show`] with the owner's outcome template: for one discussion in the
+/// text view, `DecisionTable` adds the table of a finished one (#1047). The
+/// JSON view and the list are the same under every template.
+pub fn show_with(
+    dir: &Path,
+    id: Option<&str>,
+    as_json: bool,
+    secrets: &SecretSet,
+    template: OutcomeTemplate,
+) -> Result<String, String> {
     if let Some(id) = id {
         if !discussion::id_ok(id) {
             return Err(format!("invalid discussion id {id:?}"));
         }
     }
-    crate::audit_discussion::discussions(dir, id, as_json, secrets)
+    let text = crate::audit_discussion::discussions(dir, id, as_json, secrets)?;
+    Ok(match id {
+        Some(id) if !as_json => templated(text, dir, id, template, secrets),
+        _ => text,
+    })
 }
 
 #[cfg(test)]

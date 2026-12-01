@@ -70,7 +70,9 @@ pub(crate) fn discuss_command(
             discuss::show(&dir, None, json, &secrets).map_err(anyhow::Error::msg)?
         }
         DiscussAction::Show { id, json } => {
-            discuss::show(&dir, Some(&id), json, &secrets).map_err(anyhow::Error::msg)?
+            let template = cfg.map(discuss::OutcomeTemplate::of).unwrap_or_default();
+            discuss::show_with(&dir, Some(&id), json, &secrets, template)
+                .map_err(anyhow::Error::msg)?
         }
         action => {
             // Starting or resuming spends the owner's budget and writes a

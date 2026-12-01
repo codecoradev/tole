@@ -964,6 +964,52 @@ discussion", and the prompt shows the first call); and a tool of a configured
 server that does not start or does not list that tool is simply absent from the
 helper's registry, which the driver cannot see.
 
+### Decision-table outcome (#1047)
+
+`[discussions] outcome_template` (user config only, like the rest of
+`[discussions]`) is `"prose"` (default, unchanged) or `"decision-table"`; any
+other value is a load error naming both. With the table, `tole discuss start`,
+`resume` and `show <id>` print the host's text followed by a table of the LAST
+round's digest, only for a discussion the gate closed with REPORT.
+
+The rendering is local: no provider call, no new ledger event, and old logs
+render the same way. Columns are item, value, source and confidence:
+
+- **item** is `decision`, `claim`, `disagreement: <topic>` (one row for every
+  position, so a dissent stays visible), `action` or `open question`.
+- **source** is the ledger entry the digest line cites (the ledger already
+  refuses a digest that cites an unknown entry), the first URL in that
+  contribution when there is one, and who said it. A line with no known entry,
+  and every open question (the digest gives it none), reads `(no source)`.
+- **confidence** is `checked` when the claim-checker cited that entry as
+  evidence for a criterion it called met, else `unchecked`. The digest has no
+  confidence of its own and none is invented.
+
+A last round that was passed on as written has no digest; the outcome then says
+so instead of showing an empty table. Cells are one line, `|` is escaped and a
+cell is cut at 300 characters; the whole text goes through the secret redaction.
+
+Before (`prose`):
+
+```
+Outcome: report. Rounds: 1. Tokens used: 1200.
+```
+
+After (`decision-table`), the same text and then:
+
+```
+Decision table (round 1):
+
+| item | value | source | confidence |
+|---|---|---|---|
+| decision | use postgres | e3, https://example.org/pg (by coder) | checked |
+| disagreement: hosting | self-host | e4 (by ops) | unchecked |
+| open question | which version? | (no source) | unchecked |
+```
+
+Not in this change: mission summaries (a mission has no digest to read) and the
+`serve` routes, which keep returning the structured digest.
+
 ## 12. Non-goals
 
 Chat channels; a public skill marketplace; hosted cloud; heartbeat/"proactive"

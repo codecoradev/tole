@@ -161,6 +161,13 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
             )));
         }
     }
+    if let Some(t) = cfg
+        .discussions
+        .as_ref()
+        .and_then(|d| d.outcome_template.as_deref())
+    {
+        crate::discuss::OutcomeTemplate::parse(t).map_err(|e| range(format!("discussions.{e}")))?;
+    }
     if let Some(n) = cfg.provider.as_ref().and_then(|p| p.request_timeout_secs) {
         if !crate::config_apply::chat_timeout_in_range(n) {
             return Err(range(format!(
