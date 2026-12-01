@@ -221,14 +221,18 @@ A turn that hits the per-turn step cap does not end the mission: it gets a
 turn in a row ends it as `exhausted_turn_cap`. A turn that ends in a final
 answer resets that count (`cap_trips = 0` in `mission.rs`); the count also
 starts again on `--resume`. The count is the `[mission] turn_cap_trips`
-config key (default 3, minimum 1, at most u32). A mission budget is checked
-between turns, not inside one, so a turn
-that starts under `--max-steps` runs to its own end. The overshoot is bounded by
-one turn: at most 32 model steps, plus the polls of a model waiting on a job (a
-turn allows 120 of them, which count as steps in the mission's total). The
-mission then ends as `exhausted_steps` at the next check, unless that turn ends
-the mission itself first: a final answer with `MISSION_COMPLETE` (`complete`), the
-poll budget or the loop guard (`stopped`).
+config key (default 3, minimum 1, at most u32). The step budget is enforced
+inside the turn: before each turn, the per-turn step cap is clamped to the
+steps the mission has left (`--max-steps` minus the steps already used, at
+most 32), so a turn that starts under `--max-steps` ends at that budget
+instead of running a whole cap past it (the 120 polls of a model waiting on a
+job are inside that cap too; they count as steps in the mission's total). The
+token and time budgets are checked between turns, not inside one, so a turn
+that starts under them runs to its own end: the overshoot is bounded by one
+turn. The mission then ends as `exhausted_tokens` or `exhausted_time` at the
+next check, unless that turn ends the mission itself first: a final answer
+with `MISSION_COMPLETE` (`complete`), the poll budget or the loop guard
+(`stopped`).
 Every status reached inside the loop (`error` included) writes a summary to the
 session; a failure before the loop (provider config, creating or opening the
 session) returns an error and writes none. A stopped or exhausted mission can

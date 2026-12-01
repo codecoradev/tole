@@ -520,6 +520,17 @@ pub fn run_mission_outcome(
         }
         // Context compaction (#440) between turns; its tokens count too.
         compactor.before_turn(&mut storage, &mut *provider);
+        // The per-turn step cap (#1239, AC3) is the step budget the mission
+        // has left, measured after compaction (its summary call is a
+        // provider step): the turn ends at the budget instead of running a
+        // whole cap past it. A budget the compaction spent ends the mission
+        // at the checkpoint above.
+        let turn_left = cfg.max_steps.saturating_sub(steps_used(&storage));
+        if turn_left == 0 {
+            continue;
+        }
+        let cap = turn_left.min(tole_core::turn::MAX_STEPS as u64) as usize;
+        let _turn_cap_guard = tole_core::turn::clamp_turn_steps(cap);
         let first_images = if turns == 0 {
             cfg.images.as_slice()
         } else {
@@ -625,9 +636,9 @@ pub fn run_mission_outcome(
                 }
             }
             TurnOutcome::BudgetExhausted if !poll_budget_spent(&storage) => {
-                // The per-turn step cap (#1239); the budgets are checked above.
+                // The per-turn step cap in force (#1239); the budgets are
+                // checked above.
                 cap_trips += 1;
-                let cap = tole_core::turn::MAX_STEPS;
                 eprintln!(
                     "mission: turn hit the {cap}-step cap ({cap_trips}/{})",
                     cfg.turn_cap_trips
