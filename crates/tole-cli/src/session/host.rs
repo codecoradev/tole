@@ -19,6 +19,9 @@ use tole_core::storage::Storage;
 use crate::session::problem::{describe_outcome, Face};
 use crate::webhook_out::turn::{TurnCode, TurnEnd};
 
+mod prompt;
+pub use prompt::run_session_turn_with_end;
+
 #[derive(Clone)]
 pub struct SessionState {
     /// Per-session storage lock: a turn holds THIS (not the session-map
@@ -867,6 +870,8 @@ pub struct TurnResult {
     pub turn_end: Option<TurnEnd>,
     /// The typed problem of a non-final outcome, redacted for the wire.
     pub problem: Option<tole_core::problem::WireProblem>,
+    /// `Some(entry id)` when this is the stored answer to a repeated request id (#1355).
+    pub replayed: Option<String>,
 }
 
 /// A turn that returned an error; `message` is what the HTTP face reports.
@@ -909,92 +914,10 @@ pub fn run_session_turn_detailed(
     observer: Option<StdArc<dyn tole_core::turn::TurnObserver>>,
     approvals: Option<&crate::approvals::ApprovalQueue>,
 ) -> Result<TurnResult, String> {
-    run_session_turn_with_end(sessions, session_id, prompt, images, observer, approvals)
-        .map_err(|e| e.message)
-}
-
-/// [`run_session_turn_detailed`] with the typed end of a failed turn (#962),
-/// for the one face that announces turn ends (`tole serve`).
-pub fn run_session_turn_with_end(
-    sessions: SharedSessions,
-    session_id: &str,
-    prompt: &str,
-    images: &[tole_core::image::ImageRef],
-    observer: Option<StdArc<dyn tole_core::turn::TurnObserver>>,
-    approvals: Option<&crate::approvals::ApprovalQueue>,
-) -> Result<TurnResult, TurnError> {
-    // Brief map lock: claim the session for this turn. The MAP lock is
-    // released here — a running turn holds only its OWN storage lock, so
-    // the transport loop stays live (CodeCora deadlock finding).
-    let (state, _busy_guard) = lock_sessions(&sessions)
-        .claim_turn(session_id)
-        .map_err(TurnError::before_turn)?;
-    let queue_mark = approvals.map(|q| q.mark());
-    let settle = state
-        .settles
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
-    let refresher = state.clone();
-    let SessionState {
-        storage,
-        registry,
-        memory,
-        system_prompt,
-        first_prompt_done,
-        cancel,
-        model,
-        profile,
-        ..
-    } = state;
-
-    // Memory loop, pre-turn (first prompt of a fresh session only). An
-    // image-only prompt (#559) has no text to recall on.
-    let effective = if *first_prompt_done.lock().expect("fpd lock") || prompt.trim().is_empty() {
-        prompt.to_string()
-    } else {
-        crate::turn_runner::with_recalled_memory(memory.as_ref(), prompt)
-    };
-
-    // Lock the storage for the rest of the turn. The provider is built
-    // fresh every turn (issue #176): a `fact/model` register override —
-    // set durably by `tole acp`'s session/set_config_option — wins over
-    // the env default. serve sessions have no setter today, so this is
-    // a no-op there.
-    let mut storage = storage.lock().unwrap_or_else(|p| p.into_inner());
-    crate::session::interrupted::refuse(&*storage).map_err(TurnError::before_turn)?;
-    // Model routing (#586, #945): once, at the first prompt of a NEW session.
-    if !*first_prompt_done.lock().expect("fpd lock") && model.is_none() {
-        route_first_prompt(&mut *storage, profile.as_deref(), prompt, &registry)
-            .map_err(|e| TurnError::failed(e, TurnCode::Internal, &*storage, settle))?;
-    }
-    // Live-token sinks (issue #196 phase 3): when an observer is wired
-    // (ACP, serve with an open event stream), streamed reasoning/content
-    // deltas flow to it DURING the provider call; the decisive output
-    // semantics are unchanged. The same configuration applies to a reserve
-    // provider (#209). The turn itself is the shared runner (#525).
-    let plan = crate::turn_runner::TurnPlan {
-        cfg: session_provider_config(model.as_deref())
-            .map_err(|e| TurnError::failed(e, TurnCode::Provider, &*storage, settle))?,
-        registry: &registry,
-        system_prompt: system_prompt.as_deref(),
-        cancel: &cancel,
-        observer: observer.as_ref(),
-        resolve_parked: false,
-        compaction: None,
-    };
-    let outcome =
-        crate::turn_runner::run_turn_on_with_images(&mut *storage, &plan, &effective, images)
-            .map_err(|e| run_error(e, &*storage, settle))?;
-
-    #[cfg(feature = "shell-tools")]
-    if let tole_core::turn::TurnOutcome::Final { text, wrote } = &outcome {
-        crate::turn_runner::remember(memory.as_ref(), session_id, prompt, text, *wrote);
-    }
-    *first_prompt_done.lock().expect("fpd lock") = true;
-    // The turn is over: the footer's last-known values are these (#573).
-    refresher.refresh_status(&*storage);
-
-    finish(&outcome, &*storage, settle, queue_mark)
+    run_session_turn_with_end(
+        sessions, session_id, prompt, images, observer, approvals, None,
+    )
+    .map_err(|e| e.message)
 }
 
 /// Approvals-only recovery over the serve face (issue #200): no new
@@ -1099,6 +1022,7 @@ fn finish(
         queue_mark,
         turn_end,
         problem: crate::session::problem::wire(outcome, &storage.egress_secrets()),
+        replayed: None,
     })
 }
 

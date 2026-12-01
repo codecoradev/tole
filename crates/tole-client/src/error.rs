@@ -139,8 +139,10 @@ impl Error {
     /// the request was sent, or an idle stream), a malformed answer, a bad
     /// setting, a policy refusal, and any other status. Never use this to
     /// replay a POST (a prompt, an approval decision, a cancel): once its bytes
-    /// were sent the server may have acted. This client never retries a call
-    /// on its own; only the event stream, a GET, reconnects.
+    /// were sent the server may have acted. The one POST that may be replayed is
+    /// a prompt that carries a `PromptRequest::request_id` (#1355): the server
+    /// answers a repeat from its log and never runs a second turn. This client
+    /// never retries a call on its own; only the event stream, a GET, reconnects.
     pub fn is_transient(&self) -> bool {
         use std::io::ErrorKind::*;
         match self {

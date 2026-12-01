@@ -19,6 +19,12 @@ pub const STOP_GATE_FEEDBACK: &str = "stop_gate_feedback";
 pub const DENIAL_NOTE: &str = "denial_note";
 /// Payload flag on an interrupt injected mid-turn.
 pub const INTERRUPT: &str = "interrupt";
+/// Payload key of the client request id on the user message that opened a
+/// turn (#1355). Logs written before it have none; replay ignores unknown keys.
+pub const REQUEST_ID: &str = "request_id";
+/// How the memory loop's recall block starts when it follows the client's own
+/// words on a first prompt (`format_recall_block`).
+pub const RECALL_BLOCK_START: &str = "\n\n---\n[recalled memory";
 /// Usage-row key holding the request-size breakdown (#211).
 pub const WIRE_KEY: &str = "tole_wire";
 /// Usage-row key holding the provider route / failover record (#209).
@@ -61,6 +67,47 @@ pub fn turn_starts(entries: &[Entry]) -> Vec<usize> {
 /// Number of user turns in the transcript.
 pub fn turn_count(entries: &[Entry]) -> usize {
     entries.iter().filter(|e| opens_turn(e)).count()
+}
+
+/// The turn a client request id opened (#1355).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Submitted<'a> {
+    /// The user message that carries the id.
+    pub entry: &'a Entry,
+    /// The turn's final answer; `None` while the turn runs and when it ended
+    /// without one (an error, a cancel, an approval it waits for).
+    pub answer: Option<&'a str>,
+}
+
+impl Submitted<'_> {
+    /// True when `prompt` is the text the client sent: the entry holds it, and
+    /// on a first prompt the recall block the memory loop appended to it.
+    pub fn is_prompt(&self, prompt: &str) -> bool {
+        let text = self.entry.payload["text"].as_str().unwrap_or_default();
+        text.strip_prefix(prompt)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(RECALL_BLOCK_START))
+    }
+}
+
+/// The turn the request id `id` opened, if this transcript has one.
+pub fn submitted<'a>(entries: &'a [Entry], id: &str) -> Option<Submitted<'a>> {
+    let start = entries
+        .iter()
+        .position(|e| opens_turn(e) && e.payload[REQUEST_ID] == id)?;
+    // Entries a host appends around a turn without being part of it (a session
+    // notice, a compaction) do not make a settled turn look unanswered.
+    let last = entries[start + 1..]
+        .iter()
+        .take_while(|e| !opens_turn(e))
+        .filter(|e| e.kind.as_str() != super::compaction::KIND && !e.payload["notice"].is_string())
+        .last();
+    let answer = last
+        .filter(|e| e.kind.as_str() == EntryType::MESSAGE && e.payload["role"] == "assistant")
+        .and_then(|e| e.payload["text"].as_str());
+    Some(Submitted {
+        entry: &entries[start],
+        answer,
+    })
 }
 
 /// Index of the entry that opened the current (last) turn, if any.

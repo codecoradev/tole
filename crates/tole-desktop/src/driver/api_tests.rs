@@ -105,6 +105,7 @@ fn every_call_of_the_task_driver_reaches_its_route_and_is_decoded() {
         &PromptRequest {
             text: "hi".into(),
             images: vec![],
+            request_id: None,
         },
     );
     assert_eq!(reply.expect("prompt").stop_reason, "end_turn");

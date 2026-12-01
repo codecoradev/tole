@@ -38,6 +38,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Read the transcript | `GET /sessions/{id}/entries?after=<seq>&limit=<n>` (#524) | one page of the session's log, see [Transcript read](#transcript-read-524); works while a turn runs |
 | Upload an image | `POST /sessions/{id}/images` (raw body, #558) | returns `{id, mime, bytes, fnv1a64}`; see [Images](#images-558) |
 | Prompt with images | `POST /sessions/{id}/prompt` `{text, images: [<id>]}` (#558) | the turn records the references, never the blob |
+| Prompt a retry cannot repeat | `POST /sessions/{id}/prompt` `{text, request_id}` (#1355) | `request_id` is optional (1 to 128 characters of `A-Za-z0-9._:-`, else `400`) and is recorded on the turn's user entry in the log. The same id again for the same session answers the original answer with `200` and `"duplicate":true`, runs no turn and calls no model; while that turn still runs, or when it ended without an answer, it is `409` with a `reason` and the `entry` of the original; with another `text`, `409`. See [Prompt request id](#prompt-request-id-1355) |
 | Read an image | `GET /sessions/{id}/images/{fnv1a64}` (#558) | only images recorded in that session's log |
 | Cost report | `GET /sessions/{id}/status` | the `mission` register: turns, steps, tokens, wall time, per-risk-tier tool calls |
 | Fork a session | `POST /sessions/{id}/fork` `{"at"?: <seq>}` (#947) | `200 {"id", "forkedFrom", "at", "seq"}`: a NEW session file in the same sessions directory, the lineage up to the settled entry whose `seq` (as `GET …/entries` shows it) is `at`, default the last settled one; same `JsonlStorage::fork` as the TUI `/fork` and `tole branch`, and the source is never touched. The fork is not made live: `POST /sessions {"resume": "<id>"}` opens it. `404` unknown session, `409` while a turn runs, `400` for a bad `at`, an unknown seq or an entry that is not a settled final assistant message |
@@ -573,6 +574,47 @@ curl -H "Authorization: Bearer $TOKEN" -o shot.png \
   removing a session does not remove its uploads; they keep counting against the quotas until
   removed by hand from the directory above. A cleanup is a follow-up.
 
+## Prompt request id (#1355)
+
+A client that loses the connection during `POST /sessions/{id}/prompt` (a phone, a gateway, a proxy) cannot
+tell whether the prompt was accepted: the answer comes only when the turn ends. A blind retry then asks the
+model twice, spends the tokens twice and can repeat a Write. An optional `request_id` makes the submission
+safe to repeat:
+
+```bash
+curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser","request_id":"7f3c-1"}' \
+  http://127.0.0.1:7801/sessions/$ID/prompt
+```
+
+- **The id** is a string of 1 to 128 characters from `A-Za-z0-9._:-`, chosen by the client (a UUID will do),
+  one per submission. Any other value, a number or an empty string included, is `400 {"error": ...}` and
+  nothing runs. `null` is the same as no field. An id that looks like a secret (a key or token shape, which
+  the log would store masked) is `400` too, since it could not be found again.
+- **Where it lives.** The server writes it on the user entry of the turn in the session log
+  (`payload.request_id`; `GET /sessions/{id}/entries` shows it). The log answers a repeat, so it holds after a
+  restart of the server (reopen the session with `POST /sessions {"resume"}`); nothing is kept in memory. A log
+  written before the field has none and replays as before.
+- **A repeat of a turn that ended with an answer** is `200` with the original `stopReason` (`end_turn`) and
+  `text`, plus `"duplicate": true` and `"entry"` (the id of the user entry that carried the id). No turn runs,
+  no model is called and nothing is appended to the log.
+- **A repeat while that turn still runs** is `409 {"error", "reason": "running", "entry"}`, `entry` being the
+  original user entry: wait (`busy` in `GET /sessions/{id}/status`, or the event stream), then send the same id
+  again for the answer. A new prompt under another id while a turn runs is the plain `409` of a busy session.
+- **A repeat of a turn that ended without an answer** (a provider failure, a cancel, a stop that waits for an
+  approval) is `409` with `"reason": "no_answer"` and the `entry`: the id is spent and nothing is asked again.
+  Read the log and resolve it (an approval, a resume), or send the prompt again under a NEW id.
+- **The same id with another `text`** is `409` with `"reason": "different_prompt"` and the `entry`; nothing
+  runs. The text is compared as the log stores it (after redaction, so a prompt with a key in it still matches
+  its own repeat): on a session's first prompt the host may append recalled memory, and that block is not part
+  of the comparison.
+- **The scope of an id** is one session's log: the same id in another session is a new submission, and a fork
+  starts with the ids of the history it copied. The images of a prompt are not part of the comparison.
+- **No field** keeps every behavior above this section as it was: no `duplicate`, no `entry`, nothing recorded.
+- `GET /info` lists the feature `prompt.request_id`. A server without it ignores the field, so a client that
+  retries a prompt by itself checks `features` first (`Info::has("prompt.request_id")`). `tole-client` sends the
+  id with `PromptRequest::with_request_id`, and its reply carries `duplicate` and `entry`; the client still
+  never retries a call on its own.
+
 ## Auth model
 
 The serve credential, the token or the Basic password, **is approval authority**
@@ -821,7 +863,7 @@ Authenticated like every route but `/health` and `/ready` (a missing or wrong cr
 client check the server it reached before it relies on a route or a field:
 
 ```json
-{"version":"0.12.0","protocolVersion":1,"features":["approvals","compact","cron","delegation.approvals","detach","discussions","discussions.events","effort","entries","events.sse","fork","hooks","images","interrupt","mcp","missions","models","profiles","resume","session.name","sessions.index","skills","tools","tree"],"scope":"full"}
+{"version":"0.12.0","protocolVersion":1,"features":["approvals","compact","cron","delegation.approvals","detach","discussions","discussions.events","effort","entries","events.sse","fork","hooks","images","interrupt","mcp","missions","models","profiles","prompt.request_id","resume","session.name","sessions.index","skills","tools","tree"],"scope":"full"}
 ```
 
 - `version` is the `tole` binary's version, and `protocolVersion` the number `GET /health` reports
@@ -829,7 +871,7 @@ client check the server it reached before it relies on a route or a field:
   use either route.
 - `features` is a sorted list of stable names, one per route group of this document (`entries`,
   `events.sse`, `resume`, `images`, `approvals`, `delegation.approvals`, `fork`, `compact`,
-  `missions`, `models`, `sessions.index`, `profiles`, ...). A name is never renamed or removed
+  `missions`, `models`, `sessions.index`, `profiles`, `prompt.request_id`, ...). A name is never renamed or removed
   without a protocol bump; a newer server may list more, and a client ignores the ones it does
   not know. Two names depend on the process: `mcp` (this binary can list connected MCP servers,
   `GET /tools`) and `auth.basic` (the server also accepts HTTP Basic, `--auth basic`).
