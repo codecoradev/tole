@@ -100,6 +100,7 @@ fn hidden(c: char) -> bool {
 /// Cf, Co, Zl, Zp and the approximated Cn, by code point.
 fn is_format_or_empty(u: u32) -> bool {
     matches!(u, 0x600..=0x605 | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x2028..=0x2029)
+        || matches!(u, 0x34F | 0x17B4..=0x17B5 | 0x180B..=0x180D | 0x180F | 0x2065 | 0xFFF0..=0xFFF8)
         || matches!(u, 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3)
         || matches!(u, 0x1D173..=0x1D17A | 0xE000..=0xF8FF | 0xFDD0..=0xFDEF | 0xFFF9..=0xFFFB)
         || matches!(u, 0x40000..=0xDFFFF | 0xE0080..=0xE00FF | 0xE01F0..=0x10FFFF)
@@ -126,15 +127,21 @@ fn text_ok(label: &str, s: &str, max: usize) -> Result<(), String> {
     Ok(())
 }
 
-/// Whether `room` is this profile's own memory room: `profile-<name>` or that
-/// with a `-suffix`, in the room charset.
+/// Whether `room` is exactly this profile's own default room, `profile-<name>`.
+/// No suffix form: profile names may hold `-`, so `profile-a-b` would be the
+/// default room of another profile `a-b`.
 pub fn own_room(name: &str, room: &str) -> bool {
-    let own = format!("profile-{name}");
-    (room == own || room.starts_with(&format!("{own}-")))
-        && room.len() <= 64
-        && room
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+    room == format!("profile-{name}")
+}
+
+/// `s` made safe to print in an error: hidden, control and newline characters
+/// become `?`, and it is cut to 80 characters (a pack is untrusted).
+fn safe(s: &str) -> String {
+    let cut = s
+        .chars()
+        .take(80)
+        .map(|c| if hidden(c) || c == '\n' { '?' } else { c });
+    cut.collect()
 }
 
 /// A pack key (`pack list` prints only keys that pass).
@@ -200,8 +207,8 @@ impl Pack {
         if let Some(room) = self.profile.memory_room.as_deref() {
             if !own_room(name, room) {
                 return Err(format!(
-                    "profile.memory_room must be `profile-{name}` or start with `profile-{name}-` \
-                     (a pack may not read another profile's or a repository's memory), got {room:?}"
+                    "profile.memory_room must be exactly `profile-{name}` (a pack may not read \
+                     another profile's or a repository's memory), got {room:?}"
                 ));
             }
         }
@@ -239,7 +246,8 @@ impl Pack {
         let max = tole_core::skills::MAX_SKILL_CHARS;
         text_ok(&format!("{at}.body"), &s.body, max)?;
         // The frontmatter must name this skill: the loader refuses a mismatch.
-        tole_core::skills::parse_skill(&s.body, &s.name).map_err(|e| format!("{at}.body: {e}"))?;
+        tole_core::skills::parse_skill(&s.body, &s.name)
+            .map_err(|e| format!("{at}.body: {}", safe(&e)))?;
         Ok(())
     }
 
@@ -251,10 +259,11 @@ impl Pack {
         if self.job[..i].iter().any(|o| o.key == j.key) {
             return Err(format!("{at}: job key `{}` is used twice", j.key));
         }
-        tole_core::cron::Schedule::parse(&j.schedule).map_err(|e| format!("{at}.schedule: {e}"))?;
+        tole_core::cron::Schedule::parse(&j.schedule)
+            .map_err(|e| format!("{at}.schedule: {}", safe(&e.to_string())))?;
         if let Some(z) = &j.timezone {
             tole_core::tz::resolve(&*crate::cron::store::zones(), z)
-                .map_err(|e| format!("{at}.timezone: {e}"))?;
+                .map_err(|e| format!("{at}.timezone: {}", safe(&e.to_string())))?;
         }
         text_ok(&format!("{at}.prompt"), &j.prompt, MAX_PROMPT)?;
         for (k, v) in [
@@ -281,7 +290,8 @@ impl Pack {
         for s in &j.skills {
             if !self.skill.iter().any(|d| &d.name == s) {
                 return Err(format!(
-                    "{at}.skills: `{s}` is not declared by a [[skill]] of this pack"
+                    "{at}.skills: `{}` is not declared by a [[skill]] of this pack",
+                    safe(s)
                 ));
             }
         }

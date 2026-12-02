@@ -101,3 +101,28 @@ fn a_symlinked_config_is_not_followed() {
     assert!(e.to_string().contains("the user config"), "{e}");
     assert_eq!(std::fs::read_to_string(&p).unwrap(), OLD);
 }
+
+#[test]
+fn a_failed_write_is_an_error_that_leaves_no_file_and_no_temp_file() {
+    use std::io::Write;
+    use tole_cli::pack::{create_new, create_new_with};
+    let d = TestDir::new("tole-pack-unit");
+    let p = d.join("sub/SKILL.md");
+    // The writer gets part of the bytes in and then fails, like a full disk.
+    let full = |f: &mut std::fs::File, _: &str| {
+        f.write_all(b"partial")?;
+        Err(std::io::Error::other("disk full"))
+    };
+    let e = create_new_with(&p, "text", &full).unwrap_err();
+    assert!(format!("{e:#}").contains("disk full"), "{e:#}");
+    assert!(!p.exists(), "a partial file was left at the final name");
+    let left: Vec<_> = std::fs::read_dir(d.join("sub"))
+        .unwrap()
+        .flatten()
+        .collect();
+    assert!(left.is_empty(), "a temporary file was left: {left:?}");
+    // Only a name that exists is `Ok(false)`, and it is left as it was.
+    assert!(create_new(&p, "first").unwrap());
+    assert!(!create_new(&p, "second").unwrap());
+    assert_eq!(std::fs::read_to_string(&p).unwrap(), "first");
+}

@@ -69,22 +69,61 @@ fn hidden_characters_are_refused_in_every_text_field_and_plain_unicode_is_not() 
 }
 
 #[test]
-fn a_memory_room_must_be_the_profiles_own() {
+fn invisible_code_points_the_first_lists_missed_are_refused_too() {
+    let e = Env::new();
+    // Unassigned U+2065, the specials U+FFF0..FFF8, the Mongolian variation
+    // selectors and free vowel separators, the combining grapheme joiner and the
+    // Khmer inherent vowels.
+    for ch in [
+        "\\u2065", "\\uFFF0", "\\uFFF8", "\\u180B", "\\u180C", "\\u180D", "\\u180F", "\\u034F",
+        "\\u17B4", "\\u17B5",
+    ] {
+        let f = e.pack_file("h.toml", &put("persona", ch));
+        let out = e.fails(&["pack", "apply", f.to_str().unwrap(), "--dry-run"], &[]);
+        assert!(out.contains("hidden character"), "{ch}: {out}");
+    }
+}
+
+#[test]
+fn validation_errors_never_echo_a_control_or_hidden_character() {
+    let e = Env::new();
+    let bad = ["\\u001b[31m", "\\r", "\\u202E"];
+    for b in bad {
+        let cases = [
+            with("schedule = \"@daily\"", &format!("schedule = \"{b}x\"")),
+            with("timezone = \"UTC\"", &format!("timezone = \"{b}Zone\"")),
+            with("skills = [\"demo-skill\"]", &format!("skills = [\"{b}x\"]")),
+        ];
+        for pack in cases {
+            let f = e.pack_file("e.toml", &pack);
+            let out = e.fails(&["pack", "apply", f.to_str().unwrap(), "--dry-run"], &[]);
+            assert!(out.contains("job["), "an error about the job: {out}");
+            for c in ['\u{1b}', '\r', '\u{202e}'] {
+                assert!(!out.contains(c), "{b} echoed raw: {out:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_memory_room_is_exactly_the_profiles_default_room() {
     let e = Env::new();
     for room in [
         "repo-myproject",
         "profile-other",
         "profile-demox",
+        "profile-demo-x",
         "demo",
         "profile-",
     ] {
-        let pack = with("profile-demo-room", room);
-        refused(&e, &pack, "may not read another profile's");
+        refused(&e, &with("profile-demo", room), "exactly `profile-demo`");
     }
-    for room in ["profile-demo", "profile-demo-x.1_y"] {
-        let f = e.pack_file("ok.toml", &with("profile-demo-room", room));
-        e.ok(&["pack", "apply", f.to_str().unwrap(), "--dry-run"]);
-    }
+    // Profile names may hold `-`: the room `profile-a-b` is the default room of
+    // a profile `a-b`, so profile `a` must not name it.
+    let a = with("[profile]\n", "[profile]\nname = \"a\"\n").replace("profile-demo", "profile-a-b");
+    refused(&e, &a, "exactly `profile-a`");
+    let f = e.pack_file("ok.toml", PACK);
+    e.ok(&["pack", "apply", f.to_str().unwrap(), "--dry-run"]);
 }
 
 fn persona_of(e: &Env) -> String {
@@ -117,6 +156,9 @@ fn an_existing_profile_with_allow_grants_skills_or_models_is_refused() {
         "[profiles.demo]\nsystem_prompt_file = {}\nmemory_room = \"repo-x\"\n",
         persona_of(&e)
     );
+    e.write_config(&cfg);
+    refused(&e, PACK, "not its own");
+    let cfg = cfg.replace("repo-x", "profile-demo-x");
     e.write_config(&cfg);
     refused(&e, PACK, "not its own");
 }

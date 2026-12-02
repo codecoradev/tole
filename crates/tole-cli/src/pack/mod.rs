@@ -39,7 +39,7 @@ mod show;
 pub use apply::execute;
 pub use cmd::{cli, PackAction};
 pub use config_edit::{add_profile, prepared, read_user_config};
-pub use files::{read_pack, replace_config};
+pub use files::{create_new, create_new_with, read_pack, replace_config, Fill};
 pub use plan::{applied, plan, Env, Plan, State};
 pub use schema::{JobSpec, Pack, ProfileSpec, SkillSpec, FORMAT, MAX_PACK_BYTES};
 pub use seeds::{find as example, Example, EXAMPLES};

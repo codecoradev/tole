@@ -201,5 +201,5 @@ pub fn seat(
 }
 
 #[cfg(test)]
-#[path = "helper_tools_tests.rs"]
+#[path = "../../tests/unit/helper_tools_tests.rs"]
 mod tests;

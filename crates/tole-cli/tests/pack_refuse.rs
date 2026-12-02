@@ -170,7 +170,7 @@ fn a_hand_written_profile_of_the_same_name_is_refused() {
     let other = e.pack_file(
         "o.toml",
         &with("[profile]\n", "[profile]\nname = \"demo2\"\n")
-            .replace("profile-demo-room", "profile-demo2"),
+            .replace("profile-demo", "profile-demo2"),
     );
     let out = e.apply(&other);
     assert!(out.contains("created profile demo2"), "{out}");
@@ -235,7 +235,7 @@ fn a_config_that_would_pass_64_kib_is_refused_before_anything_is_written() {
 fn a_profile_name_that_looks_like_a_secret_is_refused_by_the_config_guard() {
     let e = Env::new();
     let pack = with("key = \"demo\"", "key = \"token-watch\"")
-        .replace("profile-demo-room", "profile-token-watch");
+        .replace("profile-demo", "profile-token-watch");
     let out = refused(&e, &pack, "forbidden key");
     assert!(out.contains("token-watch"), "{out}");
 }
