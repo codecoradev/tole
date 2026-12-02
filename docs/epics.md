@@ -258,7 +258,7 @@ Everything below is merged; CHANGELOG entries carry the detail.
   - Collaboration (epics #583, #589): profiles, delegation with budget carve and `tole audit`, the advisor, model routing, skills (approved-hash loading, `skill_propose`, the curator) and multi-round discussion with `tole discuss` and the `discuss` tools. `agent_start` and `agent_poll` are deprecated aliases of `delegate` and `delegate_poll`.
   - Also: built-in `web_search` and `web_fetch` with the nginjen backend (#625), the Streamable HTTP MCP client (#530), the review gate before `git commit` (#534), `tole setup cora` (#535), the serve face for graphical clients (#524, #558), images on every turn (#559, #560) and the TUI polish of #463.
 - **0.12.0 (released 2026-11-20; everything since 0.11.0):**
-  - Epic #941 (one assembly for every face; every step done, the epic issue still open and only needs closing): steps 1 to 6 done (#942 to #948): server sessions get the default prompt, approved skills and routing (#945) and the owner's MCP client servers behind the plugin lock (#946), and the face-parity table and test are in (`docs/faces.md`); #994 done (owner decision of 2026-11-29): server sessions get `delegate` and `discuss` through the shared assembly, so no parity row points at a closed issue.
+  - Epic #941 (one assembly for every face; closed 2026-12-02 with every step done): steps 1 to 6 done (#942 to #948): server sessions get the default prompt, approved skills and routing (#945) and the owner's MCP client servers behind the plugin lock (#946), and the face-parity table and test are in (`docs/faces.md`); #994 done (owner decision of 2026-11-29): server sessions get `delegate` and `discuss` through the shared assembly, so no parity row points at a closed issue.
   - Gateway (epic #910): the `turn_finished` outbound webhook event (#962, opt-in) joins the signed delivery of #911; the first decision of an approval is the only one that acts (BREAKING, `POST /approvals/{id}/decision`).
   - BREAKING: `verify` and `turnend` are sandboxed by default (#748), and the uteke home moves under `CODECORA_HOME`; each has an opt-out in `CHANGELOG.md` under `0.12.0`.
   - Plugins, #600 slice 1 (parts 1 to 6, merged): `plugin list` and `diff` show source, tier, secrets and sandbox state and start nothing the lock would refuse; `revoke` is owner-only and a hand-edited lock cannot revive a revoke; the description scanner; the one-shot probe for unapproved servers; `tole plugin add` with trust tiers (`first-party`, `third-party-verified`, `third-party-unverified`); `tole doctor` warnings for unpinned launchers, unsandboxed third-party servers and broad grants.
@@ -424,7 +424,7 @@ states re-checked one by one.
 
 | Area | Open issues |
 |------|-------------|
-| Secrets and plugins (epic #594) | every phase is built and closed: #595, #596, #598, #599, #600, #601, and #597 (the shared uteke-privacy shape detector, closed 2026-11-17 once uteke published the crate) — only the epic issue itself is open, with a stale body; #875 (retrieval by meaning) and #878 (skills registry fetch) stay parked |
+| Secrets and plugins (epic #594, closed 2026-12-02) | every phase is built and closed: #595, #596, #598, #599, #600, #601, and #597 (the shared uteke-privacy shape detector, closed 2026-11-17 once uteke published the crate); #875 (retrieval by meaning) stays parked |
 | Security follow-ups | none open (#813 decided 2026-11-15 and closed) |
 | Collaboration (epic #583) | epic closed (2026-11) |
 | Serve for graphical clients | none open (#571 to #575 closed) |
@@ -434,7 +434,7 @@ states re-checked one by one.
 | Tests and CI | none open: #781, #812, #806 (develop ruleset requires up-to-date branches, closed 2026-11-25), #669, #670, #705 and #566 are all closed |
 | Docs and process | #807 closed; this page is current as of its stamp |
 | Session store retention (#1020) | Decided (owner, 2026-11-28) and built: the size report (#1339) and `tole sessions archive` are on develop. Not built and not decided: an index pointer or a `resume` that finds an archived session (decision 4), compression, images, a size or id selection, a warning threshold |
-| One assembly for every face (epic #941) | Steps 1 to 6 done (#942 to #948, #994, #945/#971, #946); step 7 #949 (desktop over the same serve API) closed 2026-11 — its remaining substance moved into the desktop track above; the epic issue itself is open and only needs closing, like #583 was |
+| One assembly for every face (epic #941, closed 2026-12-02) | Steps 1 to 6 done (#942 to #948, #994, #945/#971, #946); step 7 #949 (desktop over the same serve API) closed 2026-11 — its remaining substance lives in the desktop track above |
 | Perf budget gate (#921) | open: the release perf budget job exists; the install and first-run timing (bench deliverable B) is not recorded |
 | Sandbox (#748) | the command sandbox ships; cgroup limits stay evaluated-and-deferred (2026-11-19: not cheap) |
 | Plans awaiting an owner decision | #1353 (RFC: concepts from the pi/omp ecosystem), #902 (discussion engines plan), #741 (import-hermes; open question: redact or verbatim), #742 (serve auth: OIDC and scopes beyond the shipped Basic) |
