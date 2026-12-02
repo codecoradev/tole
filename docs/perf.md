@@ -297,6 +297,11 @@ nginjen-lite and its `scraper` HTML stack
 A slim build turns it off with `--no-default-features --features
 shell-tools,mcp,mcp-http,tui`.
 
+Container image (#1015): the nightly index of `ghcr.io/codecoradev/tole` measured
+through the registry API on 2026-12-02 — 68.8 MB (amd64) and 68.4 MB (arm64)
+compressed layer bytes; a local arm64 build of the committed `Dockerfile` the
+same day was 216 MB unpacked.
+
 Re-measured on 2026-11-19 at 70cffd7 with the exact release command (`cargo
 build --release -p tole-cli`, profile `strip = true`, thin LTO, 1 codegen
 unit), on one machine (x86_64 Linux, 4 cores): 23,776,128 bytes stripped

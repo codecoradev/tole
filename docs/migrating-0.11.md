@@ -251,7 +251,7 @@ matter only if you ran builds from `develop`.
   (#534). The default is `block`; set `--review-gate off|warn`,
   `TOLE_REVIEW_GATE` or `review_gate` in the config to change it.
 - `agent_start` and `agent_poll` are now aliases of `delegate` and
-  `delegate_poll` in the CLI faces and will be removed in the next release.
+  `delegate_poll` in the CLI faces and will be removed in a future release (the aliases still exist on `develop`).
 - Built-in `web_search` and `web_fetch` (default `web-builtin` feature) work
   without a backend; a configured `TOLE_WEB_*` backend still wins, then nginjen
   (`NGINJEN_BASE_URL` and `NGINJEN_API_KEY`).

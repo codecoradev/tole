@@ -31,10 +31,11 @@ the same rows in section 4.
 | D6 remote TLS | `https://` required for a non-loopback server, unless the owner marks that server as a trusted private network. |
 
 Local first. A remote server (a VPS) is prepared but not the focus: the desktop
-can save remote server entries now; a container image and a compose example
-with a TLS proxy and an unbuffered event stream is #1044 (later; the recipe is
-[container.md](container.md), not yet run end to end). `tole-client` can connect
-to the proxy over `https://` (#1071); the desktop does not use it yet. TLS stays out
+can save remote server entries now; the container image, the compose example
+with a TLS proxy and the unbuffered event stream are #1044 (the recipe is
+[container.md](container.md), run end to end on one Docker host on 2026-11-28
+and published nightly from `develop`). `tole-client` connects to the proxy over
+`https://` (the HTTPS transport, #1071); the desktop does not use it yet. TLS stays out
 of tole itself (D5 still open for confirmation, but the plan assumes (a)).
 
 Still open: D5 (confirmation), D7, **D8**, D9 (the design has no model picker
@@ -149,7 +150,8 @@ the npm supply-chain rows. Rune views are Rust calling the model directly.
 **The GPUI renderer is frozen, not deleted.** `crates/tole-desktop/src/ui` and
 the offscreen render harness stay behind the off-by-default `gpui` feature until
 the Rune parity gate passes and the owner says go. No new GPUI views: fixes
-only. Pages not built yet (#1032 to #1037) are written **model first**
+only. The pages still to build (#1035 to #1037; the approvals, automations and
+skills/tools pages of #1032 to #1034 are in, as model and view) are written **model first**
 (toolkit-neutral, in `tole-desktop-model` and the drivers) and get their Rune
 view when the gates pass.
 
@@ -264,12 +266,12 @@ S14 to S16), which need these further routes, tracked in #1042:
 
 | Screen | Needs | Readiness |
 |---|---|---|
-| Discussions (list, report, start, continue, stop) | discussion routes and events; the `discuss` tools are also absent from server sessions today (faces.md row) | not built (CLI-only today) |
-| Automations (list, toggle, history) | cron routes | partial: `GET /cron/runs` only |
-| Helpers (profiles), read | profile list with display fields | not built |
-| Skills and connected tools, states | read-only state lists | not built |
+| Discussions (list, report, start, continue, stop) | discussion routes and events | exists (`/discussions`, estimate, events; the `discuss` tools joined server sessions in 0.12.0, #994) |
+| Automations (list, toggle, history) | cron routes | exists (`GET /cron/jobs`, `GET /cron/runs`, pause and resume, #1033) |
+| Helpers (profiles), read | profile list with display fields | exists (`GET /profiles`, `profile` on session create and resume, #740) |
+| Skills and connected tools, states | read-only state lists | exists (`GET /skills`, `GET /tools`, #946) |
 | Settings, helpers, trust | local-only owner actions | by design not a route |
-| Approval wording | action summary on the approval row (#1041) | not built |
+| Approval wording | action summary on the approval row (#1041) | exists (`tole_core::action_summary`, in `GET /approvals` and the stop reason) |
 
 | Screen or component | Calls | Readiness |
 |---|---|---|
@@ -296,8 +298,8 @@ S14 to S16), which need these further routes, tracked in #1042:
 `tole serve` binds `127.0.0.1` by default (`--bind` overrides), listens on a
 TCP port (default 7801 in the docs examples), and refuses to start without a
 credential: a bearer token from `--token-file`, `--token` or `TOLE_SERVE_TOKEN`
-(`serve_token`), or Basic (`--auth basic`). There is no Unix-socket listener in
-`serve.rs`. The token is **supplied by the owner**; the code does not generate
+(`serve_token`), or Basic (`--auth basic`). The Unix-socket listener is in
+since #1043 (`tole serve --socket`, 2026-11-20). The token is **supplied by the owner**; the code does not generate
 one. The live-session map and the approvals queue are in memory; the session
 JSONL files are what survive a restart. A session lives under the workspace it
 was created in, and `POST /sessions` takes a `cwd` that must canonicalize
