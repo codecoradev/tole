@@ -374,7 +374,7 @@ pub fn doctor_lines_with(
 }
 
 #[cfg(test)]
-#[path = "tests.rs"]
+#[path = "../../tests/unit/webhook_out_tests.rs"]
 mod tests;
 
 /// Query values and path segments of `url` that are long enough to be a
