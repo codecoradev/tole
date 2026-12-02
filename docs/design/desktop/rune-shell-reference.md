@@ -46,10 +46,12 @@ Five regions, left to right and top to bottom. [site, shot]
 |    |  row row row        |                                          |
 |    | group header   dir  |                                          |
 |    |  row                |                                          |
-|    |                     |  composer                                |
+|rings|                    |  composer                                |
+|help |                    |                                          |
+|me   |                    |                                          |
 +----+---------------------+------------------------------------------+
-| bottom of the rail: status rings, counters, store, help, settings, me |
 ```
+(rail bottom group: status rings, counters, store, help, settings, avatar)
 
 Facts. [site] The rail is 52 px wide (36 px buttons at an 8 px margin, 6 px
 between buttons). The sidebar is 280 px wide, starts at x = 52, and has a
@@ -84,10 +86,11 @@ A flexible gap follows, then the bottom group:
 
 8. A stack of small round ring indicators, one per connected account or
    provider, each a ring around a logo, and a "+N more accounts" overflow
-   button [site: label "4 more accounts. Open usage"; shot: "+2"]. The ring is
-   a usage gauge (it fills as the allowance is used) and opens the usage page.
+   button [site: label "4 more accounts. Open usage"; shot: "+2"]. The rings
+   look like partial gauges [shot]; the overflow button's label says it opens
+   usage [site]; what a ring itself does was not observed.
 9. A credits counter: an icon with a pill below it carrying the number
-   [site, shot]; opens usage.
+   [site, shot]; its label says "Credits", where it leads was not observed.
 10. Marketplace (a store icon).
 11. Help.
 12. Settings.
@@ -149,13 +152,13 @@ sections).
 ### 4.1 Header block [site, shot]
 
 - A search field (magnifier icon, placeholder "Search"), full width minus the
-  buttons, ~32 px high. A funnel button (28 px) at its right end opens a filter.
-  A round, high-contrast "+" button (32 px) at the far right opens a menu to
-  create an agent, a channel or a folder [site: "New agent, channel or folder"].
+  buttons, ~32 px high. A funnel button (28 px) at its right end is labelled "Filter chats" [site]; its menu was not observed.
+  A round, high-contrast "+" button (32 px) at the far right is labelled
+  "New agent, channel or folder" [site]; the menu was not observed.
 - Below: a tab strip with **All** and **Unread**, the selected one underlined,
   the Unread tab carrying the number of unread items [shot: "3"]. At the far
-  right a small tune (sliders) button, "Edit tabs" [site], which lets the user
-  change which tabs exist.
+  right a small tune (sliders) button, labelled "Edit tabs" [site]; its panel was not
+  observed (inferred: it edits which tabs exist).
 - The top of the sidebar column also holds, in the title bar: back, forward
   and "collapse sidebar" [site]. Collapsing hides the sidebar entirely and
   leaves the rail; the tab strip then shifts left and the tab shows an avatar
@@ -164,8 +167,8 @@ sections).
 ### 4.2 Unread section [shot]
 
 When the Unread tab has items, a small caption "Unread" with the count sits
-above a flat list of those rows, ahead of the groups, each row repeated under
-its group below. The caption is dim, ~11 px, no folder icon. The site preview
+above a flat list of those rows, ahead of the groups. Whether a row is
+also listed under its group is not shown (the shot has none repeated). The caption is dim, ~11 px, no folder icon. The site preview
 showed no unread rows (nothing observed there).
 
 ### 4.3 Groups [site, shot]
@@ -196,8 +199,8 @@ Three zones, left to right:
      The time sits at the right end of line 1, dim, tabular numbers ("8:07 AM"
      style, local clock; older items read as a day or a date).
    - Line 2: a one-line preview of the last message, dim, truncated with an
-     ellipsis. An unread row's preview is brighter than a read row's [shot:
-     compare the unread rows with the read ones].
+     ellipsis. No difference between unread and read preview text could be
+     verified in the screenshot.
 3. No trailing control; per-row actions live in a context menu [not observed].
 
 States.
@@ -207,7 +210,7 @@ States.
 | Idle | transparent background | site |
 | Hover | background a step lighter than the panel (about rgb 36 on a 20-ish panel) | site |
 | Selected | filled, a little lighter than hover; the whole row, with the avatar the same as idle | shot (selected row "Team lead"); not observed on the site by click |
-| Unread | numeric badge on the avatar, brighter preview text; listed again in the Unread section and counted in the tab | shot |
+| Unread | numeric badge on the avatar; listed in the Unread section and counted in the tab | shot |
 | Focused (keyboard) | not observed | none |
 
 Row accessible name on the site is "name, role. preview", a single sentence;
@@ -227,7 +230,8 @@ known is never worded as an empty one:
   Model: `Load::Failed(String)` with the words from the string table.
 - **Empty, All tab**: one line and the "New task" action. Only for a list that
   was read completely (`Load::Ready` and nothing left out), as
-  `AutomationsView` and the approvals `Standing::known()` already require.
+  `AutomationsStanding::known()` (load is ready, nothing left out) and the
+  approvals `Standing::known()` (a real count) already require.
 - **Empty, Unread tab**: "Nothing unread".
 - **Preview, not connected**: the folders show as sample data with the
   existing caption (`ShellState::sample_data()`); rows that need a serve are
@@ -246,7 +250,7 @@ nouns.
 | "+" menu: new folder | "Add folder" | `Action::AddFolder { name, path }`, `Action::RemoveFolder(FolderId)` |
 | "+" menu: new agent | "New task" | `Action::NewTask`; enabled only when `Home::can_start` |
 | Row | Task row | none yet for the list (see the gap below); the open task: `task::TaskState`; its name on a tab: `task::title`, `MAX_TITLE_CHARS` |
-| Role chip | Status chip (Working, Needs you, Done, Paused) | `task::Phase` through `task::status_row` -> `StatusRow.phase`; tone via `task::phase_tone` and `tokens::Tone` |
+| Role chip | Status chip (Working, Needs you, Done), Paused only for a standing automation (`Switch`) | `task::Phase` through `task::status_row` -> `StatusRow.phase`; tone via `task::phase_tone` and `tokens::Tone` |
 | Time | Last activity, relative ("2m", "1d") | to come with the session index (`GET /sessions/index`, in docs/desktop-design.md) |
 | Preview line | Last line of the task | `task::Transcript` / `task::Item` |
 | Unread badge on the avatar | "Needs you" count on the row | `Phase::WaitingApproval` plus the approvals queue (`ApprovalsState`) |
@@ -269,7 +273,7 @@ body, as boards S5, S6, S7, S8, S14, S15, S9 to S16 draw them. Their sidebar
 area (below the header) shows a short list of that page's items when it helps
 (for example the waiting approvals, grouped by task folder), fed by
 `ApprovalsState` and its `ApprovalCard`, `AutomationsState` and
-`AutomationRow`, `SkillsPageState` and `SkillsView` (tabs `Tab`,
+`AutomationRow`, `SkillsPageState` and `SkillsView` (tabs `skills::Tab`,
 `ToolRow`, `ReviewItem`). Whether those pages also fill the sidebar or leave it
 on the task list is **an open decision**; the proposal is to leave it on the
 task list, so the folder tree is always one click away, as the tab-and-rail
@@ -278,7 +282,7 @@ frame of the site does for its own pages.
 ## 5. Top bar
 
 [site, shot] A strip over the body: back and forward arrows at left; a tab for
-the open conversation (avatar, name, role, and a close control on hover); a
+the open conversation (avatar, name, role; a close control was not observed); a
 "+" after the last tab; at right a model selector (a provider glyph, the
 model name, a dim "High" effort word, a chevron), a pin button, and a toggle
 for a right-hand panel. The tab bar and window controls share one row.
@@ -288,7 +292,7 @@ backend), each with the task name (`task::title`, cut at
 `MAX_TITLE_CHARS`) and the phase dot. A model selector at top right is **not**
 proposed: tole's board S2 puts the helper and the "Care: ask me first" level
 in the composer, and settings own the provider (S9, S10, S16). The breadcrumb
-that S2 draws ("Tole / New task") stays as the header of a page that is not a
+that S2 draws ("Tole / <folder or section>") stays as the header of a page that is not a
 task (`ShellState::breadcrumb()`). The connection indicator moves from the
 sidebar footer to the rail's bottom ring (section 3.2), so the top right is
 free for the sidebar toggle only.
