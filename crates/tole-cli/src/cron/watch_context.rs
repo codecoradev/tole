@@ -46,6 +46,8 @@ pub fn load(cron_dir: &Path, job: &Job, fp: &str) -> Option<Snap> {
 }
 
 /// Keeps `seen` as the last look. Best effort (the ledger is the baseline).
+/// The file holds names from the watched folder: it is made new (never through
+/// a planted symlink or file), private (0600), synced, then renamed.
 pub fn store(cron_dir: &Path, job: &Job, seen: &Observed) {
     let path = snap_path(cron_dir, job);
     let snap = Snap {
@@ -58,13 +60,47 @@ pub fn store(cron_dir: &Path, job: &Job, seen: &Observed) {
     };
     let tmp = path.with_extension("tmp");
     let _ = std::fs::create_dir_all(cron_dir.join("watch"));
-    if std::fs::write(&tmp, body).is_ok() {
-        let _ = std::fs::rename(&tmp, &path);
+    let _ = std::fs::remove_file(&tmp);
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut o, 0o600);
+    let written = o.open(&tmp).and_then(|mut f| {
+        std::io::Write::write_all(&mut f, &body)?;
+        f.sync_all()
+    });
+    if written.is_ok() && std::fs::rename(&tmp, &path).is_ok() {
+        return;
     }
+    let _ = std::fs::remove_file(&tmp);
 }
 
+/// Deletes the snapshot of a removed job.
+pub fn forget(cron_dir: &Path, job: &Job) {
+    let _ = std::fs::remove_file(snap_path(cron_dir, job));
+}
+
+/// Unicode format characters (Cf): bidi controls, zero-width characters, tag
+/// characters. They hide or reorder text and are not shown.
+fn is_format(c: char) -> bool {
+    matches!(c,
+        '\u{AD}' | '\u{600}'..='\u{605}' | '\u{61C}' | '\u{6DD}' | '\u{70F}'
+        | '\u{890}'..='\u{891}' | '\u{8E2}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+        | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206F}'
+        | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{110BD}' | '\u{110CD}'
+        | '\u{13430}'..='\u{1343F}' | '\u{1BCA0}'..='\u{1BCA3}'
+        | '\u{1D173}'..='\u{1D17A}' | '\u{E0001}' | '\u{E0020}'..='\u{E007F}')
+}
+
+/// A name from the watched folder (whoever can write there chose it) as it is
+/// shown: no control (Cc, newline and tab included) or format (Cf) character,
+/// the fence markers broken up, capped.
 fn clean(name: &str) -> String {
-    hook_filter::neutralize(name)
+    let shown: String = name
+        .chars()
+        .filter(|c| !c.is_control() && !is_format(*c))
+        .collect();
+    hook_filter::neutralize(&shown)
         .chars()
         .take(MAX_NAME_CHARS)
         .collect()

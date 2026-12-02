@@ -87,3 +87,43 @@ fn the_flags_save_show_and_keep_a_watch() {
         text(&o)
     );
 }
+
+#[test]
+fn the_notify_flag_alone_is_true_and_takes_no_positional_argument() {
+    let (home, cron, work) = (
+        TestDir::new("tole-watchcli2-home"),
+        TestDir::new("tole-watchcli2-cron"),
+        TestDir::new("tole-watchcli2-work"),
+    );
+    let run = |args: &[&str]| tole(&home, &cron, &work, args);
+    let o = run(&[
+        "create",
+        "@every 5m",
+        "--script",
+        "true",
+        "--id",
+        "j",
+        "--watch",
+        "file:f",
+    ]);
+    assert!(o.status.success(), "{}", text(&o));
+    let notify = || {
+        let ledger = std::fs::read_to_string(cron.join("jobs.jsonl")).unwrap();
+        let last = ledger
+            .lines()
+            .rev()
+            .find(|l| l.contains("\"kind\":\"job\""));
+        last.unwrap().contains("\"notify_on_no_change\":true")
+    };
+    // The JOB after the flag is the job, not the flag's value.
+    for (args, on) in [
+        (vec!["edit", "--notify-on-no-change", "j"], true),
+        (vec!["edit", "--notify-on-no-change=false", "j"], false),
+        (vec!["edit", "j", "--notify-on-no-change"], true),
+        (vec!["edit", "j", "--notify-on-no-change=false"], false),
+    ] {
+        let o = run(&args);
+        assert!(o.status.success(), "{args:?}: {}", text(&o));
+        assert_eq!(notify(), on, "{args:?}");
+    }
+}

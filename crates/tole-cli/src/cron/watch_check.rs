@@ -1,7 +1,8 @@
 //! The check of a watch job (#1392): what is looked at, and how it is turned
 //! into a fingerprint. Nothing here keeps content: a file is hashed, a folder
 //! is a sorted listing of names, sizes and times that is hashed, a command's
-//! stdout is hashed.
+//! raw stdout is hashed (over the 1 MiB cap the check fails, like a file over
+//! its cap).
 //!
 //! A `file` or `folder` target is a path RELATIVE to the job's workdir and is
 //! resolved inside it, by the rule of the `file:` delivery target
@@ -26,6 +27,10 @@ use super::{field, script};
 pub const FILE_CAP: u64 = 16 << 20;
 /// Most entries a `folder` watch lists; over it the check fails.
 pub const MAX_ENTRIES: usize = 5000;
+/// Top-level entries of a watched folder that are not listed: an agent run
+/// writes its session under `<workdir>/.tole`, and a watch of `.` would fire
+/// itself.
+const SKIPPED: [&str; 2] = [".tole", ".git"];
 
 /// What one check saw.
 #[derive(Debug, Clone, Default)]
@@ -63,10 +68,17 @@ pub fn observe(
                     format!("the command exited with code {:?}", out.exit_code)
                 }));
             }
+            // A change past the cap would be invisible: a failed check.
+            if out.raw.len > script::MAX_OUTPUT {
+                return Err(format!(
+                    "output over the {} MiB cap",
+                    script::MAX_OUTPUT >> 20
+                ));
+            }
             Ok(Observed {
                 key: key(&spec.target),
-                fp: sha256_hex(out.stdout.as_bytes()),
-                size: out.stdout.len() as u64,
+                fp: out.raw.sha256,
+                size: out.raw.len as u64,
                 ..Observed::default()
             })
         }
@@ -103,6 +115,18 @@ pub fn plain_relative(target: &str) -> bool {
         && Path::new(target)
             .components()
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
+}
+
+/// True when the relative path `inner` is `outer` or lies under it (`.` holds
+/// every path).
+pub fn within(outer: &str, inner: &str) -> bool {
+    fn parts(p: &str) -> Vec<Component<'_>> {
+        Path::new(p)
+            .components()
+            .filter(|c| matches!(c, Component::Normal(_)))
+            .collect()
+    }
+    parts(inner).starts_with(&parts(outer))
 }
 
 /// The target inside the job's workdir, canonical, never a symlink.
@@ -154,17 +178,47 @@ fn resolve(job: &Job, spec: &Spec) -> Result<PathBuf, String> {
     }
 }
 
+/// The map key of a file name: the name itself when it is UTF-8, else `\0`
+/// and its bytes escaped (a name has no NUL, so the two never collide, and
+/// `a\xff` and `a\xfe` stay two entries).
+fn name_key(n: &std::ffi::OsStr) -> String {
+    if let Some(s) = n.to_str() {
+        return s.to_string();
+    }
+    #[cfg(unix)]
+    let raw = std::os::unix::ffi::OsStrExt::as_bytes(n).to_vec();
+    #[cfg(not(unix))]
+    let raw = n.to_string_lossy().into_owned().into_bytes();
+    format!("\0{}", raw.escape_ascii())
+}
+
 /// Every entry under `root`, by relative name, from `lstat` only: a symlink
-/// is listed as a link and never followed. More than [`MAX_ENTRIES`] fails.
+/// is listed as a link and never followed. A directory or entry that cannot be
+/// read is listed as `unreadable` (the target itself must be readable). A
+/// top-level [`SKIPPED`] entry is left out. More than [`MAX_ENTRIES`] fails.
 fn walk(root: &Path) -> Result<BTreeMap<String, String>, String> {
     let mut out = BTreeMap::new();
     let mut stack = vec![(root.to_path_buf(), String::new())];
     while let Some((dir, prefix)) = stack.pop() {
-        for entry in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
+        let read = match std::fs::read_dir(&dir) {
+            Ok(r) => r,
+            Err(_) if !prefix.is_empty() => {
+                out.insert(prefix.trim_end_matches('/').into(), "d:unreadable".into());
+                continue;
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        for entry in read {
             let entry = entry.map_err(|e| e.to_string())?;
+            let name = format!("{prefix}{}", name_key(&entry.file_name()));
+            if prefix.is_empty() && SKIPPED.iter().any(|s| *s == name) {
+                continue;
+            }
             // `DirEntry::metadata` does not follow a symlink.
-            let md = entry.metadata().map_err(|e| e.to_string())?;
-            let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
+            let Ok(md) = entry.metadata() else {
+                out.insert(name, "unreadable".into());
+                continue;
+            };
             let ft = md.file_type();
             let (kind, size) = match () {
                 () if ft.is_dir() => ('d', 0),

@@ -28,6 +28,16 @@ pub struct ScriptOutput {
     /// The sandbox refused the run (or its launcher failed): the script did
     /// not run, or did not end, and the status is `error` whatever happened.
     pub refused: bool,
+    /// Length and SHA-256 of the raw stdout, before the lossy text above and
+    /// the cut at [`MAX_OUTPUT`] (a `command` watch fingerprints these).
+    pub raw: Raw,
+}
+
+/// The raw stdout of a run: its length (over [`MAX_OUTPUT`] it was cut) and hash.
+#[derive(Debug, Clone, Default)]
+pub struct Raw {
+    pub len: usize,
+    pub sha256: String,
 }
 
 fn failed(start: Instant, status: RunStatus, error: String) -> ScriptOutput {
@@ -39,6 +49,7 @@ fn failed(start: Instant, status: RunStatus, error: String) -> ScriptOutput {
         error: Some(error),
         sandboxed: false,
         refused: false,
+        raw: Raw::default(),
     }
 }
 
@@ -85,6 +96,10 @@ pub fn run_argv(job: &Job, argv: &[String], cron_dir: &Path, cancel: &CancelToke
             if let Some(why) = prepared.launcher_failure(&out) {
                 return refuse(why, start);
             }
+            let raw = Raw {
+                len: out.stdout.len(),
+                sha256: tole_core::discussion::sha256_hex(&out.stdout),
+            };
             let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
             if stdout.len() > MAX_OUTPUT {
                 let mut cut = MAX_OUTPUT;
@@ -106,6 +121,7 @@ pub fn run_argv(job: &Job, argv: &[String], cron_dir: &Path, cancel: &CancelToke
                 error: None,
                 sandboxed,
                 refused: false,
+                raw,
             }
         }
         Err(e) if e == tole_core::subprocess::CANCELLED => failed(start, RunStatus::Cancelled, e),
@@ -130,5 +146,6 @@ fn refuse(why: String, start: Instant) -> ScriptOutput {
         error: Some(why),
         sandboxed: false,
         refused: true,
+        raw: Raw::default(),
     }
 }

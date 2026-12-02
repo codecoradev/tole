@@ -134,3 +134,47 @@ fn only_a_change_calls_the_model_and_it_is_told_metadata_read_only() {
     assert!(calls[1]["tools"].to_string().contains("write_file"));
     assert!(!calls[1]["messages"].to_string().contains("UNTRUSTED"));
 }
+
+#[test]
+fn names_are_shown_without_format_characters_and_the_run_does_not_see_itself() {
+    provider();
+    let (cron, work) = (
+        TestDir::new("tole-watchagent2-cron"),
+        TestDir::new("tole-watchagent2-work"),
+    );
+    std::fs::write(work.join("a.txt"), "a").unwrap();
+    let spec = CreateSpec {
+        id: Some("w".into()),
+        schedule: "@every 5m".into(),
+        prompt: Some("ZWAGENT review the new files".into()),
+        workdir: work.to_path_buf(),
+        // The workdir itself: the run's own session lands in `.tole` below it.
+        watch: Some(Spec::parse("folder:.").unwrap()),
+        ..CreateSpec::default()
+    };
+    cron::create(&cron, spec, T).unwrap();
+    let mine = || -> Vec<Value> {
+        let all = seen().lock().unwrap();
+        all.iter()
+            .filter(|b| b.to_string().contains("ZWAGENT"))
+            .cloned()
+            .collect()
+    };
+    let tick = |n: i64| cron::tick(&cron, T + n * 300, &OPTS).unwrap();
+    tick(1);
+    // Bidi override, zero-width space, a newline and a tab in a name.
+    std::fs::write(work.join("x\u{202E}y\u{200B}z\nq\tr.txt"), "b").unwrap();
+    assert_eq!(tick(2).ran[0].1, RunStatus::Ok);
+    let calls = mine();
+    assert_eq!(calls.len(), 1);
+    let text = calls[0]["messages"].to_string();
+    assert!(text.contains("xyzqr.txt"), "{text}");
+    assert!(
+        !text.contains('\u{202E}') && !text.contains('\u{200B}'),
+        "{text}"
+    );
+    assert!(work.join(".tole").exists(), "the run wrote its session");
+    // The session it wrote is not a change.
+    assert_eq!(tick(3).ran.len(), 1);
+    assert_eq!(mine().len(), 1, "the run must not trigger itself");
+}

@@ -10,7 +10,7 @@
 //!
 //! The fingerprint of the last settled check is in the ledger, in the `done`
 //! of the run: `usage.watch = {changed, baseline, key, fp}` ([`prior`]). It
-//! counts only if its fire was claimed at or after the job version's `at`, so
+//! counts only if its fire was claimed after the job version's `at`, so
 //! an `edit`, a `resume` or a pause (which reset `at`) re-baseline and never
 //! cause a surprise run. The first look is a baseline and never fires. A
 //! crash mid-run leaves an `interrupted` done with no fingerprint, so the next
@@ -20,7 +20,7 @@
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{json, Value};
+use serde_json::{json, Map, Value};
 use tole_core::cancel::CancelToken;
 use tole_core::ledger::{Job, LedgerState, RunStatus};
 
@@ -101,15 +101,32 @@ pub struct WatchArgs {
     pub watch: Option<String>,
     /// A check that found no change settles a visible line instead of
     /// staying silent [`--notify-on-no-change=false` turns it off].
-    #[arg(long, value_name = "BOOL", num_args = 0..=1, default_missing_value = "true")]
+    #[arg(long, value_name = "BOOL", num_args = 0..=1, require_equals = true, default_missing_value = "true")]
     pub notify_on_no_change: Option<bool>,
 }
 
 impl WatchArgs {
+    /// The watch of `old` after an `edit` applies these flags to it.
+    pub fn edited(&self, old: &Job) -> anyhow::Result<Option<Spec>> {
+        let cur = of(old).map_err(|e| anyhow::anyhow!("{e}; remove and re-create the job"))?;
+        self.apply(cur, super::trust::by_owner(old))
+            .map_err(|e| anyhow::anyhow!("--watch: {e}"))
+    }
+
+    /// The watch of a job a human creates with these flags.
+    pub fn created(&self) -> anyhow::Result<Option<Spec>> {
+        self.apply(None, true)
+            .map_err(|e| anyhow::anyhow!("--watch: {e}"))
+    }
+
     /// The watch a job has after these flags are applied to `current`.
-    pub fn apply(&self, current: Option<Spec>) -> Result<Option<Spec>, String> {
+    /// `owner`: the job was saved by its owner (only such a job may watch).
+    pub fn apply(&self, current: Option<Spec>, owner: bool) -> Result<Option<Spec>, String> {
         let notify = self.notify_on_no_change;
         match (&self.watch, current) {
+            (Some(_), _) if !owner => Err("only a job saved by its owner may watch; remove it \
+                 and re-create it with `tole cron create --watch`"
+                .into()),
             (Some(s), cur) => {
                 let mut new = Spec::parse(s)?;
                 new.notify_on_no_change =
@@ -138,7 +155,8 @@ pub fn of(job: &Job) -> Result<Option<Spec>, String> {
 }
 
 /// The rules of a watch job, checked on save and again before every check.
-fn validate(spec: &Spec, schedule: &str) -> Result<(), String> {
+/// `extra` is the job's fields (its mode and `deliver` list).
+fn validate(spec: &Spec, schedule: &str, extra: &Map<String, Value>) -> Result<(), String> {
     match tole_core::cron::Schedule::parse(schedule) {
         Ok(tole_core::cron::Schedule::Every(p))
             if (MIN_INTERVAL_SECS..=MAX_INTERVAL_SECS).contains(&p) => {}
@@ -162,25 +180,50 @@ fn validate(spec: &Spec, schedule: &str) -> Result<(), String> {
             spec.target
         ));
     }
+    // A job whose own output lands in what it watches would fire itself every
+    // interval: its `file:` deliveries, and the session an agent run writes
+    // under `.tole`.
+    let delivered = extra
+        .get("deliver")
+        .and_then(|v| serde_json::from_value::<Vec<String>>(v.clone()).ok())
+        .unwrap_or_default();
+    for p in delivered.iter().filter_map(|d| d.strip_prefix("file:")) {
+        if check::within(&spec.target, p) {
+            return Err(format!(
+                "{}: the job's own `file:{p}` delivery writes inside the watched path, so \
+                 every run would trigger the next; deliver somewhere else",
+                spec.target
+            ));
+        }
+    }
+    if extra.get("mode").and_then(Value::as_str) != Some("script")
+        && check::within(".tole", &spec.target)
+    {
+        return Err(format!(
+            "{}: an agent run writes its session under .tole, so it would trigger itself",
+            spec.target
+        ));
+    }
     Ok(())
 }
 
-/// Saves `watch` into a new job's fields (`create`, `edit`).
+/// Saves `watch` into a new job's fields (`create`, `edit`); `extra` already
+/// holds the job's mode and deliveries.
 pub fn save(
     watch: Option<&Spec>,
     schedule: &str,
-    extra: &mut serde_json::Map<String, Value>,
+    extra: &mut Map<String, Value>,
 ) -> Result<(), String> {
     if let Some(w) = watch {
-        validate(w, schedule)?;
+        validate(w, schedule, extra)?;
         extra.insert("watch".into(), json!(w));
     }
     Ok(())
 }
 
 /// The last settled look at what `job` watches: `(key, fp)` of the newest
-/// `done` that carries one and whose fire was claimed at or after the job
-/// version's `at`.
+/// `done` that carries one and whose fire was claimed after the job version's
+/// `at` (a fire claimed in the second of an edit predates it).
 pub fn prior(state: &LedgerState, job: &Job) -> Option<(String, String)> {
     state
         .dones()
@@ -189,7 +232,7 @@ pub fn prior(state: &LedgerState, job: &Job) -> Option<(String, String)> {
             let w = d.usage.as_ref()?.get("watch")?;
             let (key, fp) = (w.get("key")?.as_str()?, w.get("fp")?.as_str()?);
             let claimed = state.fire(&d.fire_id)?.claimed_at;
-            (claimed >= job.at).then(|| ((d.at, claimed), key.to_string(), fp.to_string()))
+            (claimed > job.at).then(|| ((d.at, claimed), key.to_string(), fp.to_string()))
         })
         .max_by_key(|(when, _, _)| *when)
         .map(|(_, key, fp)| (key, fp))
@@ -291,7 +334,7 @@ pub fn gate(
         )
     };
     let spec = w.spec.as_ref().map_err(|e| failed(e.clone()))?;
-    validate(spec, &job.schedule).map_err(&failed)?;
+    validate(spec, &job.schedule, &job.extra).map_err(&failed)?;
     let seen = check::observe(job, spec, cron_dir, cancel).map_err(&failed)?;
     let record = |changed: bool, baseline: bool| json!({"changed": changed, "baseline": baseline, "key": seen.key, "fp": seen.fp});
     let quiet = |baseline: bool, line: &str| {

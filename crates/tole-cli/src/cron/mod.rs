@@ -488,8 +488,6 @@ fn build_job(spec: CreateSpec, id: String, now: i64) -> anyhow::Result<Job> {
         );
     }
     let mut extra = Map::new();
-    watch::save(spec.watch.as_ref(), &spec.schedule, &mut extra)
-        .map_err(|e| anyhow!("--watch: {e}"))?;
     match &spec.script {
         Some(line) => {
             let argv = tole_core::run_command::RunCommandTool::split_argv(line)
@@ -547,6 +545,8 @@ fn build_job(spec: CreateSpec, id: String, now: i64) -> anyhow::Result<Job> {
     if !spec.deliver.is_empty() {
         extra.insert("deliver".into(), json!(spec.deliver));
     }
+    watch::save(spec.watch.as_ref(), &spec.schedule, &mut extra)
+        .map_err(|e| anyhow!("--watch: {e}"))?;
     extra.insert(
         "name".into(),
         spec.name.unwrap_or_else(|| id.clone()).into(),
@@ -644,12 +644,8 @@ fn spec_of(job: &Job) -> CreateSpec {
 pub fn edit(dir: &Path, key: &str, change: EditSpec, now: i64) -> anyhow::Result<Job> {
     store::with_lock(dir, |l| {
         let old = resolve(l.state(), key)?;
-        watch::of(&old).map_err(|e| anyhow!("{e}; remove and re-create the job"))?;
         let mut spec = spec_of(&old);
-        spec.watch = change
-            .watch
-            .apply(spec.watch.take())
-            .map_err(|e| anyhow!("--watch: {e}"))?;
+        spec.watch = change.watch.edited(&old)?;
         if change.script.is_some() && spec.script.is_none() {
             bail!(
                 "`{}` is an agent job; --script would change its mode (remove and re-create it)",
@@ -815,6 +811,9 @@ pub fn update(
         change(&mut job);
         job.at = now;
         l.put_job(job.clone())?;
+        if job.removed {
+            watch_context::forget(dir, &job);
+        }
         Ok(job)
     })
 }
@@ -1049,7 +1048,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
                     profile_skill_hashes: None,
                     paused,
                     timezone,
-                    watch: watch.apply(None).map_err(|e| anyhow!("--watch: {e}"))?,
+                    watch: watch.created()?,
                 },
                 t,
             )?;
