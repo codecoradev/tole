@@ -35,7 +35,7 @@ SIGTERM drain and `--shutdown-grace` (#1014), `GET /ready` (#1017), `GET /info`
 (#1024), the per-device tokens (`tole serve token`, #1320), the session size report
 of `tole sessions` and `tole doctor`, and `tole sessions archive` (#1020). With
 `v0.12.0`, SIGTERM does not drain (the stop and upgrade steps below do not apply),
-there is no `/ready`, and no device token. So, **until the next release is tagged,
+there is no `/ready`, and no device token. So, **until the next release is tagged after `v0.12.0`,
 build `develop`**; use a release archive once it has these.
 
 A build needs a C toolchain and a Rust toolchain; the repository's `Dockerfile` builds

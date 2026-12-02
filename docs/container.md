@@ -23,12 +23,14 @@ model provider. The committed `Dockerfile` was **built there on 2026-11-29 for
 `linux/amd64` with two differences the sandbox forced** (no `apt-get` step: the
 Debian package mirror is denied by its network policy, so the image used for the
 tests has no `git` and no CA bundle; and the proxy's CA given to `cargo`, see "Re-run
-on 2026-11-29"), and it has not been built for arm64. "What was
-and was not verified" lists exactly what was exercised. A workflow
+on 2026-11-29"), and, on 2026-12-02, built again from the `develop` head on a local arm64 host
+with no forced difference (216 MB unpacked, `scripts/container/smoke.sh` green).
+"What was and was not verified" lists exactly what was exercised. The workflow
 (`.github/workflows/container.yml`, #1015) builds and publishes the image to
-GHCR as `ghcr.io/codecoradev/tole` in two channels, see "Channels and tags"; it
-has not run yet, and the package needs the one-time owner steps there before a
-VPS can pull it.
+GHCR as `ghcr.io/codecoradev/tole` in two channels (see "Channels and tags"): it
+runs daily and is green through publish (2026-12-01 run), the package is public
+(an anonymous pull of the nightly index, both platforms, verified 2026-12-02),
+so a VPS can pull it as it is.
 
 ## Quick start
 
@@ -642,9 +644,10 @@ Decided by the owner (2026-11-28) and implemented by `container.yml`:
 7. **Sandbox in the image** (bubblewrap, a seccomp profile): decided by #1016, not
    here.
 
-Still open on #1015: a headless build for the image and the image and binary
-sizes in `docs/perf.md` (they need a built image), and a retention rule for the
+Still open on #1015: a retention rule for the
 daily `nightly-YYYYMMDD` tags (they accumulate; a cleanup job is a follow-up).
+The image and binary sizes are recorded in `docs/perf.md` (2026-12-02), and the
+image is built on headless CI runners on both platforms by the nightly.
 
 ## What was and was not verified
 
@@ -741,7 +744,8 @@ rest of that `RUN`, the user and the directories, is kept).
 - **The runtime stage:** `COPY --from=build`, `COPY --chmod=0755` of the two
   scripts, `WORKDIR`, `USER 10001:10001`, `HEALTHCHECK` and `ENTRYPOINT` all
   built; the image is **149 MB without `git` and `ca-certificates`** (the real
-  one is larger by what they add, not measured).
+  one is larger by what they add; the real arm64 build of 2026-12-02 measured
+  216 MB unpacked, `docs/perf.md`).
 - **`scripts/container/smoke.sh tole-serve:sandbox 0.12.0`** exits 0 on that image:
   `tole --version` reports `tole 0.12.0`, the image runs as uid 10001, and `tole
   serve` started the way the compose recipe starts it reaches `healthy` through
@@ -750,16 +754,17 @@ rest of that `RUN`, the user and the directories, is kept).
 - The binary of that image was also run outside Docker, which is what
   [vps-without-docker.md](vps-without-docker.md) rests on.
 
-**Not run:** the `apt-get install ca-certificates git` step of the `Dockerfile`
-(and so the size and content of the real image); a build on arm64; the Caddy certificate path with a
+**Not run, in that sandbox build:** the `apt-get install ca-certificates git` step of the
+`Dockerfile` (the 2026-12-02 local build ran the full `Dockerfile`, no forced
+difference, and its sizes are recorded in `docs/perf.md`); the Caddy certificate path with a
 **public name** (Let's Encrypt: only `localhost` and its local CA were run, with
 `--insecure` in the probe); the nginx recipe on a host rather than in the
 compose network; the stack with a real model provider; a stop during a running
-turn (graceful drain in a container); `tole serve --transport mcp` or
+turn (graceful drain in a container) on that host; `tole serve --transport mcp` or
 `--auth basic` in the image; the desktop's remote entry; Podman; any
 bubblewrap run (#1016); an external client from another machine; a published
-image, and everything in `container.yml` and the scripts it calls that needs a
-Docker daemon or GitHub (see "Verified for `container.yml`" below).
+image pulled by a second machine over the registry (the nightly publishes one;
+nothing consumed it from a VPS yet).
 
 ## Not in this change (follow-ups)
 
@@ -768,8 +773,6 @@ Docker daemon or GitHub (see "Verified for `container.yml`" below).
   the last 30 days) is not built.
 - **Signature, SBOM, provenance attestation** of the published image: owner
   decision, not built.
-- **A headless build for the image** and the image and binary sizes in
-  `docs/perf.md` (#1015).
 - **The desktop's remote entry connects.** `tole-client` has an HTTPS transport
   since #1071 (`threat-model.md`, "HTTPS to a remote serve"), so it can connect to
   the proxy of this recipe. What is left is the desktop using it for a remote
@@ -791,8 +794,8 @@ Docker daemon or GitHub (see "Verified for `container.yml`" below).
 
 ## Verified for `container.yml`
 
-Written without a Docker daemon and without GitHub Actions, so **the workflow has
-not run once**. What was checked, by reading and by running what can run here:
+**Pre-run review (2026-11-28), written without a Docker daemon and without
+GitHub Actions.** What was checked, by reading and by running what can run here:
 
 - The workflow parses as YAML (PyYAML), every `run:` block passes `bash -n`, and
   every `${{ }}` expression was read against the contexts GitHub allows at that
@@ -806,23 +809,23 @@ not run once**. What was checked, by reading and by running what can run here:
   default variables and with `TOLE_IMAGE` and `TOLE_IMAGE_TAG` set to a GHCR
   image.
 
-**Not verified:** any run of the workflow; the action versions (`docker/*@v3`/`@v6`
-floating majors, like the other workflows; Dependabot bumps them); `docker build`
-of the Dockerfile on either platform; `smoke.sh` against a real image (the
-`healthy` wait of up to 120 s with a stand-in provider URL is untested, and a
-wrong assumption there fails every nightly until fixed); `docker buildx imagetools
+**Since, on the runners:** the workflow runs (the nightly schedule fired on
+2026-11-29, 2026-11-30 and 2026-12-01, all green through publish on both
+platforms, the smoke green on the pushed image, the package linked and public
+with the anonymous pull verified on 2026-12-02) — so the pre-run questions
+about a first run, `docker build` on both platforms, `smoke.sh` against a real
+image, the GHCR linking and the visibility change are answered. So is the exact
+text a registry gives for a tag or a package that does not exist: the first
+publish (2026-11-29, green) matched the "not found" test, which looks for
+`MANIFEST_UNKNOWN`, `NAME_UNKNOWN`, `manifest unknown`, `name unknown`,
+`not found` and `404`. **Still not verified:** the action versions (`docker/*@v3`/`@v6`
+floating majors, like the other workflows; Dependabot bumps them); `docker buildx imagetools
 create --annotation` and the `jq` index check; the `ubuntu-24.04-arm` build
-time of the Rust stage (the earlier amd64 build took 4 min 55 s at 3 jobs); that
-GHCR links the package and takes the visibility change as described; the
+time of the Rust stage (the earlier amd64 build took 4 min 55 s at 3 jobs); the
 `gh api` query of the nightly's CI gate and the concurrency expression (read, run
 only through a `jq` stand-in for the gate); `docker pull` of a digest on the
 arm64 runner; the re-run paths (anchor reuse, a develop head that moved), which
-need a registry; that GitHub keeps a cancelled pending release run re-runnable; the exact text a
-registry gives for a tag or a package that does not exist (the "not found" test
-looks for `MANIFEST_UNKNOWN`, `NAME_UNKNOWN`, `manifest unknown`, `name unknown`,
-`not found` and `404`: if GHCR answers differently for a package that does not
-exist yet, the first publish fails closed with "cannot tell whether ... exists"
-and the pattern needs one more string); `docker image inspect` reading the revision
+need a registry; that GitHub keeps a cancelled pending release run re-runnable; `docker image inspect` reading the revision
 label of a pulled index on the runner; the write order of `imagetools create` for
 several `-t` flags; the `docker compose images -q` and `RepoDigests` command in
 "Rolling back"; the "release tags without an image" warning (it reads trees and
