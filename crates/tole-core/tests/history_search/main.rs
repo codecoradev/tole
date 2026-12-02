@@ -334,9 +334,10 @@ fn only_what_the_model_was_shown_is_a_hit() {
     assert!(hits(&out)[0].get("tool").is_none() && hits(&out)[0].get("role").is_none());
 }
 
-/// The result settles through the same commit redaction as any tool result:
-/// a secret the log learned only after an entry was written does not reach
-/// the search's own settlement, nor the next request.
+/// A secret the log learned only after an entry was written does not reach
+/// the search's settled result, nor the next request. The tool redacts its own
+/// excerpts (hardening.rs pins that on the tool's output); this pins the end
+/// to end result in the ledger and the wire body.
 #[test]
 fn the_result_is_redacted_like_any_tool_result() {
     let (mut s, _dir) = storage("redact");
