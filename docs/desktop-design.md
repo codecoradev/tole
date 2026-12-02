@@ -2,7 +2,8 @@
 
 **Status: DESIGN. The owner un-parked the desktop on 2026-11-20 and answered
 D1 to D4 and D6 (section 0); D5 and D7 to D11 are still open. On 2026-11-25
-the owner chose React on GPUIX as the renderer (section 0.1).** Step 7 of epic
+the owner chose React on GPUIX as the renderer (section 0.1), and on
+2026-11-27 replaced that with native Rune (section 0.2).** Step 7 of epic
 #941. In the [decision table](#4-decisions-open-for-the-owner) the
 "recommended default" column is a proposal, not a record, except where section
 0 says the owner decided otherwise.
@@ -57,6 +58,9 @@ of [faces.md](faces.md) (#1070), which also records the desktop and mobile
 faces and a file panel that reads the folder directly.
 
 ## 0.1 Owner decision of 2026-11-25: the renderer (epic #1241)
+
+*Status: superseded by section 0.2 (2026-11-27). The text below is kept as
+the record and is not rewritten.*
 
 The desktop renderer becomes a **React front end on the stock `@gpuix/native`
 addon** (GPUI underneath: Metal, Direct3D, Vulkan), styled with Tailwind, with
@@ -115,6 +119,51 @@ support for Linux ARM64 and macOS Intel [accept]; the GPUIX pin and upgrade
 policy [exact pin, an upgrade is its own PR, never inside a feature PR]; where
 the app lives [`apps/desktop`, and the `tole-desktop` crate becomes the
 headless core].
+
+## 0.2 Owner decision of 2026-11-27: native Rune
+
+The desktop goes **full native Rune**
+([github.com/anomalyco/rune](https://github.com/anomalyco/rune): a GPU-rendered
+Rust UI framework with its own renderer, text and layout, and a headless mode
+that renders to PNG and dumps the element tree). This replaces the 2026-11-10
+decision as far as the toolkit goes (GPUI) and the 2026-11-25 decision (React
+on GPUIX, epic #1241). Epic #1241 and its children #1240 to #1248 are closed as
+superseded; nothing of the React tree was built beyond the M0 validation spike.
+
+**What stays, unchanged:**
+- `tole serve` is the backend and the desktop is a thin client of the same API
+  as every other face (D2); the local transport (D1), the per-launch credential
+  (D4), `https://` for a remote (D6) and the supervisor that starts serve as a
+  child (D3) are as in section 0.
+- The headless Rust parts: `tole-desktop-model`, `tole-client` and, in the
+  `tole-desktop` crate, `adapter`, `driver`, `backend`, `supervisor` and `app`
+  (about 49k of the 58.6k desktop lines and about 990 tests do not touch the
+  toolkit). The toolkit swap replaces the views and the binary only.
+- Everything in `tole-core`, `tole-cli`, `tole-tui` and `serve`.
+
+**What is dropped** (it only existed for React on GPUIX): the JavaScript runtime
+in the bundle (Bun), the sidecar and its JSON-lines protocol (#1242), the
+TypeScript app scaffold (#1243), the TypeScript Tailwind compiler (#1244) and
+the npm supply-chain rows. Rune views are Rust calling the model directly.
+
+**The GPUI renderer is frozen, not deleted.** `crates/tole-desktop/src/ui` and
+the offscreen render harness stay behind the off-by-default `gpui` feature until
+the Rune parity gate passes and the owner says go. No new GPUI views: fixes
+only. Pages not built yet (#1032 to #1037) are written **model first**
+(toolkit-neutral, in `tole-desktop-model` and the drivers) and get their Rune
+view when the gates pass.
+
+**Open items, not decided by this note:**
+- Rune is a git dependency, and `deny.toml` denies git sources. Any exception
+  is an owner decision (the plan's default: a separate Rune workspace with its
+  own `deny.toml` that lists exact git URLs and revisions, and the main
+  `deny.toml` unchanged). Until then no Rune dependency enters this workspace.
+- The gates for the transcript and the composer, and the threat-model rows (git
+  supply chain of Rune, a native GPU renderer, model text drawn by the
+  framework, the per-launch credential in a Rune process), are written before
+  the first Rune view.
+- The shell layout reference (a left rail and a sidebar, taken from the owner's
+  reference) is in a separate design note, not in this record.
 
 ## 1. One API, two transports
 
