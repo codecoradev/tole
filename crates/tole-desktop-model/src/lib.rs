@@ -20,6 +20,7 @@
 //!   draws, one image each.
 //! - [`TaskRow`], [`TaskGroup`]: the task list of the sidebar, grouped by
 //!   folder, fed from the session index.
+//! - [`ViewPrefs`]: sidebar width, collapsed groups and last section (desktop-only).
 //! - [`tokens`]: colours, sizes and fonts (one semantic module).
 //! - [`strings`]: every word the window shows.
 
@@ -35,6 +36,7 @@ mod home;
 pub mod markdown;
 pub mod markdown_cache;
 mod plain;
+mod prefs;
 mod section;
 mod serve_state;
 mod shell;
@@ -67,6 +69,10 @@ pub use focus::FocusTarget;
 pub use header::Indicator;
 pub use home::{Home, HomeFolder};
 pub use plain::{printable, Load};
+pub use prefs::{
+    clamp_sidebar_width, PrefsAction, ViewPrefs, BODY_MIN_WIDTH, SIDEBAR_DEFAULT_WIDTH,
+    SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,
+};
 pub use section::Section;
 pub use serve_state::{OwnerAction, ServeFailure, ServeState};
 pub use shell::{Action, Connection, ConnectionStatus, Folder, FolderId, ShellState, Target};
