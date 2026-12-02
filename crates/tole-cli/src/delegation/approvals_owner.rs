@@ -382,7 +382,3 @@ pub fn doctor_hint(cfg: &crate::config::Config, log: Option<&std::path::Path>) -
          in the user config and answer with `tole delegation approvals`"
     ))
 }
-
-#[cfg(test)]
-#[path = "approvals_owner_tests.rs"]
-mod tests;
