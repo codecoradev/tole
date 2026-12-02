@@ -1,0 +1,363 @@
+# Desktop shell reference: rail, sidebar and top bar (Rune)
+
+Status: design reference, no code. Toolkit-neutral on purpose: the desktop is
+native Rune (owner decision, 2026-12-02; React/GPUIX is dropped), and this
+page says what the shell is, not which widget draws it.
+
+Scope: the far-left icon rail, the left sidebar, the top tab bar and the
+bottom area. The page bodies (task, approvals, automations, skills and tools,
+discussions, settings) are the boards S3 to S16 in [README.md](README.md) and
+are not redefined here.
+
+## 1. Sources and how to read this page
+
+Every statement below carries one of three tags.
+
+- **[site]** observed on the public openbot.run, on 2026-12-02, in the
+  interactive application preview the home page embeds (`/app-preview`, an
+  iframe, no sign-in; sample data). Measurements are CSS pixels of a
+  1366 x 662 window, read from the page.
+- **[shot]** read from the owner's screenshot (an application window with the
+  same layout, 898 x 557 px). Where the screenshot and the preview agree the
+  statement is tagged **[site, shot]**.
+- **[tole]** a proposal for tole, or a fact about tole's own model and boards.
+  Nothing tagged [tole] is a claim about openbot.
+
+What could not be seen: the marketing pages were read only for the preview; the
+real application behind the sign-in was not opened, nothing was signed in, no
+form was sent. In the preview the "Unread" tab did not take a click (a span
+over it took the pointer), so the filtered list, the unread badge on a row, a
+selected row, the "+" menu, the filter menu, the "Edit tabs" panel, the search
+overlay and the account/credit popovers were **not** observed on the site. The
+unread badge, the unread section and the selected-row look come from the
+screenshot only. Texts, avatars, colours of openbot are not copied; names such
+as "Atlas" are not used here.
+
+## 2. Overall frame
+
+Five regions, left to right and top to bottom. [site, shot]
+
+```
++----+---------------------+------------------------------------------+
+|rail| sidebar             | tab bar: nav, tabs, "+", model, panel btn |
+|    | search  filter  (+) +------------------------------------------+
+|    | All | Unread  tune  |                                          |
+|    | group header   dir  |   page body (conversation, in openbot)    |
+|    |  row row row        |                                          |
+|    | group header   dir  |                                          |
+|    |  row                |                                          |
+|rings|                    |  composer                                |
+|help |                    |                                          |
+|me   |                    |                                          |
++----+---------------------+------------------------------------------+
+```
+(rail bottom group: status rings, counters, store, help, settings, avatar)
+
+Facts. [site] The rail is 52 px wide (36 px buttons at an 8 px margin, 6 px
+between buttons). The sidebar is 280 px wide, starts at x = 52, and has a
+16 px resize handle on its right edge. The sidebar and the page body are
+rounded panels on a darker frame; the sidebar background is transparent over
+the panel colour. The window title bar holds back and forward arrows and a
+"collapse sidebar" button at the top of the sidebar column, then the tab strip
+over the body, then the model selector and a side-panel toggle at top right.
+[shot] The same, with the traffic-light window controls at top left.
+
+[tole] The window controls follow the platform (traffic lights on macOS, the
+native caption buttons elsewhere); the shell never draws its own. The rail is
+fixed at 52 px, the sidebar resizable between a minimum of 220 and a maximum of
+360 px, default 280 (proposal; the site's limits were not measured).
+
+## 3. The rail
+
+### 3.1 Observed items and order [site, shot]
+
+Top group (page switchers, one selected at a time), 36 px square buttons with
+12 px corner radius, an icon only, a tooltip with the name on hover:
+
+1. Agents (selected in both: filled background, a step lighter than the panel)
+2. Workflows
+3. Threads
+4. Usage
+5. Library
+6. CRM
+7. More (an ellipsis; opens the rest)
+
+A flexible gap follows, then the bottom group:
+
+8. A stack of small round ring indicators, one per connected account or
+   provider, each a ring around a logo, and a "+N more accounts" overflow
+   button [site: label "4 more accounts. Open usage"; shot: "+2"]. The rings
+   look like partial gauges [shot]; the overflow button's label says it opens
+   usage [site]; what a ring itself does was not observed.
+9. A credits counter: an icon with a pill below it carrying the number
+   [site, shot]; its label says "Credits", where it leads was not observed.
+10. Marketplace (a store icon).
+11. Help.
+12. Settings.
+13. The workspace or server menu: a round avatar button at the very bottom
+    [site: "Open server menu for ... team"].
+
+Active state [site]: the selected page button has a filled rounded square;
+hover on any button fills it with a slightly lighter tone (about two steps
+above the panel colour) and shows a tooltip with the accessible name; every
+rail button has an accessible name equal to its tooltip.
+
+### 3.2 Proposal for tole [tole]
+
+The rail replaces the six text rows at the top of today's sidebar (board S2:
+New task, Search, Approvals, Automations, Discussions, Skills and tools), which
+are the `Section` enum of `tole-desktop-model`. Icon-only rows are a loss for a
+non-technical owner (the Simple edition promises plain words), so the rail
+keeps a text label on hover **and** the tooltip, and the section name always
+heads the page. Order follows `Section::ALL` so keyboard order and model agree:
+
+| Rail position | Section (`Section`) | Page (board) | Badge source |
+|---|---|---|---|
+| 1 | Tasks (`NewTask`, the home and the folder tree) | S2, S3, S4 | none |
+| 2 | Search (`Search`) | not drawn yet | none |
+| 3 | Approvals (`Approvals`) | S5 | `ShellState::badge_text(Section::Approvals)` |
+| 4 | Automations (`Automations`) | S6 | `badge_text(Section::Automations)` |
+| 5 | Discussions (`Discussions`) | S14, S15 | `badge_text(Section::Discussions)` |
+| 6 | Skills and tools (`SkillsAndTools`) | S7, S8 | `badge_text(Section::SkillsAndTools)` |
+
+Notes.
+
+- No "More" ellipsis: six sections fit. A seventh would be a decision for the
+  owner, not an automatic overflow.
+- Badges sit on the icon's top-right corner as a small pill (as the site does
+  for its counters). They keep the model's rules: only a count above zero is
+  drawn; a list that is not known draws the unknown mark (`BADGE_UNKNOWN`),
+  never a zero (`ShellState::badge`, `badge_unknown`, `badge_text`). A row that
+  `Section::asks_owner` (Approvals, Discussions) uses the attention tone
+  (`Tone::Attention`); the others the neutral tone.
+- Bottom group: help and settings keep their place (settings is S9, S10, S16;
+  help is the existing "?" of the S2 footer). The site's account rings, credit
+  counter and marketplace have no tole equivalent today; the proposal is to
+  show **one** connection ring only: where tole is connected and how far, from
+  `ShellState::connection_indicator()` (`Indicator { target, status, tone }`,
+  fed by `Connection::resolve(&Connections, &ServeState)`). Its colour is
+  `ConnectionStatus::tone()`: neutral for a preview, attention while
+  connecting, good when connected, bad when unreachable. A remote server never
+  shows good (`Target::clamp`). No usage gauge, credit counter or store until
+  tole has a source for them; do not draw a number that no model feeds.
+- The avatar at the bottom is the connection menu: `Connections` (this
+  computer, saved remotes) and `ServeState` actions (`OwnerAction`).
+
+## 4. The sidebar
+
+Content depends on the selected rail page. The reference page is the openbot
+"Agents" page; tole's counterpart is the Tasks page (section 4.6 maps the other
+sections).
+
+### 4.1 Header block [site, shot]
+
+- A search field (magnifier icon, placeholder "Search"), full width minus the
+  buttons, ~32 px high. A funnel button (28 px) at its right end is labelled "Filter chats" [site]; its menu was not observed.
+  A round, high-contrast "+" button (32 px) at the far right is labelled
+  "New agent, channel or folder" [site]; the menu was not observed.
+- Below: a tab strip with **All** and **Unread**, the selected one underlined,
+  the Unread tab carrying the number of unread items [shot: "3"]. At the far
+  right a small tune (sliders) button, labelled "Edit tabs" [site]; its panel was not
+  observed (inferred: it edits which tabs exist).
+- The top of the sidebar column also holds, in the title bar: back, forward
+  and "collapse sidebar" [site]. Collapsing hides the sidebar entirely and
+  leaves the rail; the tab strip then shifts left and the tab shows an avatar
+  [site, observed by pressing it].
+
+### 4.2 Unread section [shot]
+
+When the Unread tab has items, a small caption "Unread" with the count sits
+above a flat list of those rows, ahead of the groups. Whether a row is
+also listed under its group is not shown (the shot has none repeated). The caption is dim, ~11 px, no folder icon. The site preview
+showed no unread rows (nothing observed there).
+
+### 4.3 Groups [site, shot]
+
+- A group header is a full-width, 32 px high button: the name (semibold,
+  small) at left, a folder icon at right [shot, site]. It is exposed as a
+  button, which implies collapse and expand [site]. A click on one header in
+  the preview did not visibly remove its row within 0.5 s, so the collapse
+  behaviour itself is **not confirmed**; the task asks for collapsible groups,
+  so tole specifies it (section 4.6) as a proposal.
+- Groups follow one fixed order; the order of rows inside a group was not
+  established (the preview's times are not sorted).
+- A first group may mix a channel (shown as a cluster of three small avatars)
+  with single agents [site, shot].
+
+### 4.4 Row anatomy [site, shot]
+
+Row: 272 px wide, 62 px high, 8 px padding and 8 px gap, 8 px corner radius.
+Three zones, left to right:
+
+1. **Avatar**, 40 x 40: a rounded, distinct illustrated shape for an agent; a
+   cluster of up to three small avatars for a channel. [shot] An unread badge
+   overlays the avatar's bottom-right corner: a small dark pill with a purple
+   ring and the number "1".
+2. **Text block** (two lines).
+   - Line 1: the name (semibold) followed by a **role chip**: a small rounded
+     rectangle with a muted background and dim text (role such as "Team lead").
+     The time sits at the right end of line 1, dim, tabular numbers ("8:07 AM"
+     style, local clock; older items read as a day or a date).
+   - Line 2: a one-line preview of the last message, dim, truncated with an
+     ellipsis. No difference between unread and read preview text could be
+     verified in the screenshot.
+3. No trailing control; per-row actions live in a context menu [not observed].
+
+States.
+
+| State | Look | Source |
+|---|---|---|
+| Idle | transparent background | site |
+| Hover | background a step lighter than the panel (about rgb 36 on a 20-ish panel) | site |
+| Selected | filled, a little lighter than hover; the whole row, with the avatar the same as idle | shot (selected row "Team lead"); not observed on the site by click |
+| Unread | numeric badge on the avatar; listed in the Unread section and counted in the tab | shot |
+| Focused (keyboard) | not observed | none |
+
+Row accessible name on the site is "name, role. preview", a single sentence;
+the preview and the time are inside the button, so a screen reader reads one
+line per row. [site]
+
+### 4.5 Empty, loading and error states
+
+Not observed on the site (the preview is always populated). The following is a
+proposal [tole], using the model's existing distinctions so a state that is not
+known is never worded as an empty one:
+
+- **Loading**: skeleton rows (avatar block plus two bars), no counts, no
+  "nothing here". Model: the page's `Load::Loading` (`plain::Load`).
+- **Failed**: the last rows stay with a quiet line "Could not refresh" and a
+  retry link; the headers keep their last counts but are marked stale.
+  Model: `Load::Failed(String)` with the words from the string table.
+- **Empty, All tab**: one line and the "New task" action. Only for a list that
+  was read completely (`Load::Ready` and nothing left out), as
+  `AutomationsStanding::known()` (load is ready, nothing left out) and the
+  approvals `Standing::known()` (a real count) already require.
+- **Empty, Unread tab**: "Nothing unread".
+- **Preview, not connected**: the folders show as sample data with the
+  existing caption (`ShellState::sample_data()`); rows that need a serve are
+  disabled and the status ring is neutral.
+
+### 4.6 Mapping onto tole
+
+Tasks page (the home, board S2). The sidebar keeps the grouping S2 already
+draws: a group is a working **folder**; a row is a **task**; the quick chats
+form a final group. This is the openbot group-and-rows structure with tole's
+nouns.
+
+| openbot element | tole element | Model type that feeds it |
+|---|---|---|
+| Group header with folder icon | Folder header (name, task count, expand state) | `Folder { id: FolderId, name, path, sample }` in `ShellState::folders`; selection `ShellState::selected_folder`; `selected()` |
+| "+" menu: new folder | "Add folder" | `Action::AddFolder { name, path }`, `Action::RemoveFolder(FolderId)` |
+| "+" menu: new agent | "New task" | `Action::NewTask`; enabled only when `Home::can_start` |
+| Row | Task row | none yet for the list (see the gap below); the open task: `task::TaskState`; its name on a tab: `task::title`, `MAX_TITLE_CHARS` |
+| Role chip | Status chip (Working, Needs you, Done), Paused only for a standing automation (`Switch`) | `task::Phase` through `task::status_row` -> `StatusRow.phase`; tone via `task::phase_tone` and `tokens::Tone` |
+| Time | Last activity, relative ("2m", "1d") | to come with the session index (`GET /sessions/index`, in docs/desktop-design.md) |
+| Preview line | Last line of the task | `task::Transcript` / `task::Item` |
+| Unread badge on the avatar | "Needs you" count on the row | `Phase::WaitingApproval` plus the approvals queue (`ApprovalsState`) |
+| Unread tab count | "Needs you" tab count | `ShellState::badge(Section::Approvals)` plus `discussions_need_you` |
+| Search + filter | Search and filter by folder, status | `Section::Search`; not built |
+| All / Unread tabs | All / Needs you | a view filter over the same rows; not built |
+| Collapse sidebar | Hide the sidebar | `Action::ToggleSidebar`; `sidebar_visible()`, `sidebar_toggle_label()` |
+| Tab strip (open conversations) | Open tasks, at most three, in the order opened | `task::Tabs` (`shown`, `show`, `leave`, `watch`, `sync`) |
+
+Gap, stated plainly: `tole-desktop-model` has no type for "a task row of the
+sidebar" (its name, folder, last activity, preview, phase). Folders carry only
+a name and path. The row view type is a new model type to add before the
+sidebar list can be built; it should be fed from the session index
+(docs/desktop-design.md, the `/sessions/index` route) and stay free of any
+toolkit, like the rest of the crate.
+
+Other sections. Approvals, Automations, Skills and tools, Discussions and
+Settings are **pages**, not lists in the sidebar: the rail opens each in the
+body, as boards S5, S6, S7, S8, S14, S15, S9 to S16 draw them. Their sidebar
+area (below the header) shows a short list of that page's items when it helps
+(for example the waiting approvals, grouped by task folder), fed by
+`ApprovalsState` and its `ApprovalCard`, `AutomationsState` and
+`AutomationRow`, `SkillsPageState` and `SkillsView` (tabs `skills::Tab`,
+`ToolRow`, `ReviewItem`). Whether those pages also fill the sidebar or leave it
+on the task list is **an open decision**; the proposal is to leave it on the
+task list, so the folder tree is always one click away, as the tab-and-rail
+frame of the site does for its own pages.
+
+## 5. Top bar
+
+[site, shot] A strip over the body: back and forward arrows at left; a tab for
+the open conversation (avatar, name, role; a close control was not observed); a
+"+" after the last tab; at right a model selector (a provider glyph, the
+model name, a dim "High" effort word, a chevron), a pin button, and a toggle
+for a right-hand panel. The tab bar and window controls share one row.
+
+[tole] Tabs are the open tasks, at most three (`task::Tabs`, set by the
+backend), each with the task name (`task::title`, cut at
+`MAX_TITLE_CHARS`) and the phase dot. A model selector at top right is **not**
+proposed: tole's board S2 puts the helper and the "Care: ask me first" level
+in the composer, and settings own the provider (S9, S10, S16). The breadcrumb
+that S2 draws ("Tole / <folder or section>") stays as the header of a page that is not a
+task (`ShellState::breadcrumb()`). The connection indicator moves from the
+sidebar footer to the rail's bottom ring (section 3.2), so the top right is
+free for the sidebar toggle only.
+
+## 6. Bottom area
+
+[site, shot] In the sidebar column there is none; the status area is the
+bottom of the rail (section 3.1 items 8 to 13): usage rings, a credits pill,
+store, help, settings, avatar.
+
+[tole] S2's sidebar footer ("OpenAI . connected", help, settings) moves to
+the bottom of the rail. The text "connected" stays as the ring's tooltip and
+accessible name so colour is never the only signal
+(`Indicator.status`, from `strings::status_label`). A settings gear opens S9.
+
+## 7. Keyboard and focus order
+
+The site's order was not tested by key. [tole] Proposal, built on the existing
+`FocusTarget` order (`ShellState::tab_order`), which today reads: sidebar
+toggle, the sections in `Section::ALL` order, the folders in list order, then
+the page's own controls.
+
+1. Tab order: the sidebar toggle; the rail sections in `Section::ALL` order;
+   the rail's bottom group (connection ring, help, settings); the sidebar
+   search field, filter, "+", the All and Needs-you tabs; each folder header
+   then its task rows in order; then the page body. A collapsed folder's rows
+   and a hidden sidebar (`sidebar_visible() == false`) are not stops, matching
+   what `tab_order` does for a hidden sidebar. This extends `FocusTarget`
+   with new variants for the rail's bottom group and the sidebar controls and
+   task rows; the model change comes with the sidebar list.
+2. Arrow keys: up and down move between rows inside the list (roving focus; one
+   Tab stop for the list), left and right collapse and expand a folder header,
+   Enter opens the row, Space toggles a header.
+3. Shortcuts: new task (the S2 board already shows the chord next to "New
+   task"), search, toggle the sidebar, previous and next section
+   (`Section::prev`, `Section::next`, which wrap). Exact chords belong to the
+   shortcut table of the desktop, not to this page.
+4. Every control has an accessible name that says what a press does, as
+   `sidebar_toggle_label` already does; a row's name is one sentence: name,
+   status, preview, time, in that order, as the site's rows read.
+
+## 8. Spacing and tokens (as observed)
+
+[site] 8 px page margin of the rail; 36 px buttons, 12 px radius; 6 px between
+buttons; sidebar 280 px, rows 62 px high, group headers 32 px, 8 px padding and
+gap, 8 px row radius, 16 px resize handle; the search field and the "+" button
+are 32 px high. The type is a single sans family, 16 px base, names semibold,
+previews and times dim, role chip text smaller than the name.
+
+[tole] Do not copy these numbers into code. They are a sanity check for the
+proportions; the real sizes and colours come from `tole-desktop-model::tokens`
+(`Palette`, `Rgb`, `Tone`) and its string table, as the existing guardrails
+require (the literals check of `scripts/desktop-check.sh` warns on a number or
+word written into the view layer).
+
+## 9. Decisions this page leaves open
+
+1. Icon rail with labels on hover versus text rows (section 3.2). The Simple
+   edition argues for words; the frame of the reference argues for icons.
+2. Whether Approvals, Automations, Skills and tools and Discussions replace the
+   sidebar list when selected, or only the body (section 4.6).
+3. A new model type for the task row, and the session index that feeds it
+   (section 4.6). Without it the sidebar shows only folders.
+4. Whether a model selector appears at the top right (section 5).
+5. A seventh rail item, and what an overflow would hold (section 3.2).
+6. Resizing the sidebar and remembering its width and the collapsed groups.
+
+Nothing here changes `docs/desktop-design.md`, the epics or any code.
