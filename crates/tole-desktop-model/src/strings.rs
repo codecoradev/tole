@@ -82,6 +82,27 @@ pub const SIDEBAR_SHOW: &str = "Show the sidebar";
 /// The relative time of a row less than a minute old ("2m", "1d" follow).
 pub const RELATIVE_NOW: &str = "now";
 
+/// The label of a sidebar tab.
+pub fn sidebar_tab_label(tab: crate::SidebarTab) -> &'static str {
+    match tab {
+        crate::SidebarTab::All => "All",
+        crate::SidebarTab::NeedsYou => "Needs you",
+    }
+}
+
+/// The label of a status filter.
+pub fn status_filter_label(status: crate::StatusFilter) -> &'static str {
+    match status {
+        crate::StatusFilter::Working => "Working",
+        crate::StatusFilter::NeedsYou => "Needs you",
+        crate::StatusFilter::Done => "Done",
+    }
+}
+
+/// The list when a search or filter leaves nothing, and when there is no task.
+pub const SIDEBAR_NO_MATCH: &str = "No task matches";
+pub const SIDEBAR_NO_TASKS: &str = "No tasks yet";
+
 /// Beside the approvals row while the list is not known (never a zero).
 pub const BADGE_UNKNOWN: &str = "?";
 
