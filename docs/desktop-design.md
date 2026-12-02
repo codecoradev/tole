@@ -154,10 +154,11 @@ only. Pages not built yet (#1032 to #1037) are written **model first**
 view when the gates pass.
 
 **Open items, not decided by this note:**
-- Rune is a git dependency, and `deny.toml` denies git sources. Any exception
-  is an owner decision (the plan's default: a separate Rune workspace with its
-  own `deny.toml` that lists exact git URLs and revisions, and the main
-  `deny.toml` unchanged). Until then no Rune dependency enters this workspace.
+- Rune is a git dependency. On 2026-12-02 the owner decided that a git source is
+  allowed: `deny.toml` lists `https://github.com/anomalyco/rune` in `allow-git`
+  and `unknown-git` stays `deny` for every other URL. The exact commit is pinned
+  with `rev` in the manifest that uses it. Where the Rune crates live (a second
+  workspace or this one) is decided with the first Rune issue.
 - The gates for the transcript and the composer, and the threat-model rows (git
   supply chain of Rune, a native GPU renderer, model text drawn by the
   framework, the per-launch credential in a Rune process), are written before
