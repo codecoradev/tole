@@ -282,6 +282,58 @@ reports no window never compacts on its own: set `TOLE_CONTEXT_WINDOW`
 (README, `TOLE_CONTEXT_WINDOW`). Compaction follows the context window, not the
 budget; nothing compacts because a ceiling is near.
 
+## 4. Plan first, then run
+
+A mission that picks a wrong approach spends its whole budget before anyone can
+say no, and `tole mission` has no plan phase of its own: it refuses
+`--plan-mode` ("missions mutate by definition"). The pattern that works today
+needs no new flag. The plan is an ordinary read-only session, and the approval
+is you starting the mission (the reasoning and the options that were rejected
+are in [mission-plan-phase-design.md](mission-plan-phase-design.md), #1358):
+
+```bash
+cd /path/to/worktree
+
+# 1. A read-only plan. `tole run` prints `session: <id>` first (and `name: ...`
+#    with --name): delete those lines, the rest is the plan.
+tole run --plan-mode \
+  "Plan how to <goal>. Reply with the plan only, as a numbered list." > plan.md
+
+# 2. Read and edit plan.md. This review is the approval, and it is not optional.
+
+# 3. The mission, with the plan file in the workspace as its input.
+tole mission --workspace . --trust workspace \
+  --allow todo_write --allow 'job_*' --allow run_command --allow git \
+  --verify ./check.sh --max-steps 120 \
+  "Execute the plan in plan.md" < /dev/null
+```
+
+- **The approval is your own command.** Nothing in the second step runs
+  without you starting it, so there is no approval for an allow pattern,
+  `--yes` or a trust preset to answer by accident. Edit the plan before step 3:
+  the model follows the file, not the text it first produced.
+- **Keep the goal one line and the plan in the file.** The goal is pinned in the
+  system prompt of every request (see the recipe above); `plan.md` is read by
+  the model like any other workspace file. Keep `plan.md` out of the commit
+  (for instance in `.git/info/exclude`) if you do not want it in the history.
+- **Pass `--plan-mode` on the command line of step 1, not in a config file.** A
+  mission refuses a `plan_mode` that arrives from the config (README,
+  "Configuration (project and user files)"), so a user or project config that sets it would stop step 3.
+- **`./check.sh` must be reachable under the verify sandbox**, so keep it in the
+  workspace; another directory ends in exit 127 (section 1, "The recipe").
+- **What the plan phase can and cannot do.** It has every `ReadOnly` tool,
+  including web fetch and search where those are configured, so a page it read
+  can steer the text that then reaches the mission: this is why reading and
+  editing `plan.md` is part of the pattern. It has no `run_command`, so it
+  cannot try a build or a test while planning.
+- **Budgets are separate.** The plan session is outside the mission's budget;
+  the mission has its own (section 3).
+
+A single-command variant (a plan-only mission run that a later `--resume`
+executes) was considered and is not built: it needs a plan-aware `todo_write`,
+a new status and an answer for serve, which has no route that continues a
+mission. See the design note, section 3.
+
 ## See also
 
 - [approving-delegated-work.md](approving-delegated-work.md): a child that
@@ -289,6 +341,8 @@ budget; nothing compacts because a ceiling is near.
   being denied when `[delegation] approvals` is on.
 - [crash-resume.md](crash-resume.md): what a kill leaves in a mission session
   and what recovers it (`tole resume <id>` first, then `tole mission --resume`).
+- [mission-plan-phase-design.md](mission-plan-phase-design.md): why a plan
+  phase is a pattern and not a flag (#1358).
 
 ## What is not here
 
