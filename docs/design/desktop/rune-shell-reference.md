@@ -260,7 +260,12 @@ nouns.
 | Collapse sidebar | Hide the sidebar | `Action::ToggleSidebar`; `sidebar_visible()`, `sidebar_toggle_label()` |
 | Tab strip (open conversations) | Open tasks, at most three, in the order opened | `task::Tabs` (`shown`, `show`, `leave`, `watch`, `sync`) |
 
-Gap, stated plainly: `tole-desktop-model` has no type for "a task row of the
+Gap, closed by #1374: `tole-desktop-model` now has `TaskRow`, `TaskGroup` and
+`ShellState::task_groups` (module `sidebar`). `GET /sessions/index` carries the
+name, folder, `lastActivity`, `live`/`busy` and counts, but no preview line and
+no waiting-for-OK flag, so the preview is an `Option` the driver fills from a
+transcript line and "Needs you" comes from the approvals queue. Before it, the gap
+read: `tole-desktop-model` had no type for "a task row of the
 sidebar" (its name, folder, last activity, preview, phase). Folders carry only
 a name and path. The row view type is a new model type to add before the
 sidebar list can be built; it should be fed from the session index

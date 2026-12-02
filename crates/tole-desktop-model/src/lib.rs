@@ -18,6 +18,8 @@
 //! - [`FocusTarget`]: the keyboard focus order of the shell.
 //! - [`shell_captures`]: the screens and states the offscreen render harness
 //!   draws, one image each.
+//! - [`TaskRow`], [`TaskGroup`]: the task list of the sidebar, grouped by
+//!   folder, fed from the session index.
 //! - [`tokens`]: colours, sizes and fonts (one semantic module).
 //! - [`strings`]: every word the window shows.
 
@@ -38,6 +40,7 @@ mod serve_state;
 mod shell;
 #[cfg(test)]
 mod shell_badge_tests;
+mod sidebar;
 mod skills;
 pub mod strings;
 pub mod task;
@@ -67,6 +70,10 @@ pub use plain::{printable, Load};
 pub use section::Section;
 pub use serve_state::{OwnerAction, ServeFailure, ServeState};
 pub use shell::{Action, Connection, ConnectionStatus, Folder, FolderId, ShellState, Target};
+pub use sidebar::{
+    group_rows, needs_you, relative_time, RawTaskRow, TaskGroup, TaskGroupKey, TaskRow,
+    MAX_PREVIEW_CHARS,
+};
 pub use skills::{skills_scenes, trust_tone, Body as SkillsBody, SkillsPane, SkillsScene};
 pub use skills::{
     ApprovedSkill, ArchivedSkill, Badge, BlockedReason, BlockedSkill, RawArchived, RawDraft,
