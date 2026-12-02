@@ -875,18 +875,33 @@ What it can recover is exactly what the provider was shown per entry:
 message text, a tool call's input, a tool output, a tool error and an
 earlier compaction summary. What it cannot: another session's ledger (the
 tool reads a copy the turn loop brings to the storage it drives before
-every step, so a registry reused for another session answers from that one
-and never from the previous one's entries); anything the ledger never held
-(a known secret is redacted before an entry is written, and a sensitive
-read is found as redacted as it was returned); entries the wire drops
+every step, and by `resume_turn` before it replays an interrupted call, so a
+registry reused for another session answers from that one and never from the
+previous one's entries); a secret (the tool redacts with the session's egress
+set itself, because the ledger can hold entries written before a secret was
+known or before redaction existed: the query is matched ONLY on the redacted
+text and the excerpt is cut from it, so a search is no oracle for a secret's
+value and no cut leaves a prefix of one; it searches what `SecretSet::redact_value`
+shows the provider, so a field masked only by its name, such as `password` or
+`api_key` (#597), is hidden too); a sensitive read, which is found as
+redacted as it was returned; a `read_file_raw` result or error (a verbatim
+read the owner approved for one call: it is not searched at all, so it cannot
+be replayed without a new approval; its call, the path, is); entries the wire drops
 (turn-level errors, notices, bookkeeping), which are not searched; and the
-full text of a hit beyond its excerpt. The result is a tool result like any
+full text of a hit beyond its excerpt. An excerpt is one safe line (control
+and bidi characters, the line separator and the zero-width space show as
+`\u{..}` escapes, the approval prompts' rule). The result is a tool result like any
 other: it settles through the same commit redaction and reaches the wire
 inside the untrusted-content fence, so an old user message or tool output a
 search finds is data to the model, never an instruction (a forged fence
 marker in it is neutralized); the tool's own earlier calls and results are
 skipped, so a hit is always an entry of the ledger itself, never one of the
 tool's results.
+One limit: the MCP server route with a `session_id` (`mcp_server`) runs the
+tool with no turn, so nothing syncs first and the session answers from its last
+sync (the start of its last step): without the entries committed since and with
+the secrets known then. It never reads another session, since each session
+resolves to its own registry and copy.
 Residual risk: an instruction that already steered the model can be found
 and followed again, as it could through the summary or the model's own
 earlier answers.

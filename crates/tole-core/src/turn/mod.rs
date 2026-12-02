@@ -318,6 +318,7 @@ pub fn resume_turn_with_observer(
     cancel: &CancelToken,
     observer: Option<&dyn TurnObserver>,
 ) -> Result<TurnOutcome, StorageError> {
+    registry.sync_history(s.session_id(), s.entries(), &s.egress_secrets());
     match resume(s)? {
         Resume::Clean => {
             let pc_now = s.state().pc;
@@ -382,8 +383,7 @@ pub fn resume_turn_with_observer(
             settle_err(s, &handle, &reason)?;
         }
     }
-    // `resume_turn` passes a never-cancelled token; serve passes the
-    // session's (#318). The observer is the caller's (none for recovery).
+    // The caller's token (#318) and observer (none for recovery).
     drive(s, p, registry, cancel, observer)
 }
 
@@ -623,7 +623,7 @@ fn drive(
         // Soft-interrupt safe point (#377): the previous tool has settled
         // and the next provider call has not started.
         deliver_interrupts(s, cancel)?;
-        registry.sync_history(s.session_id(), s.entries());
+        registry.sync_history(s.session_id(), s.entries(), &s.egress_secrets());
         // No clone: complete() borrows the storage slice (the old to_vec()
         // allocated the whole transcript every step). After a compaction
         // (#440) the provider sees the summary plus the kept tail instead.

@@ -9,6 +9,8 @@
 
 use crate::action_summary::ActionSummary;
 use crate::approval::{Approver, ToolRequest, Verdict};
+use crate::entry::Entry;
+use crate::secrets::SecretSet;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -199,15 +201,18 @@ impl ToolRegistry {
         self.history = Some(history);
     }
 
-    /// Brings `search_history`'s copy of the entries to those of the
-    /// `session` being run (#1354). The turn loop calls it with the storage
-    /// it drives before every step, so the tool reads the session in
-    /// progress and a registry reused for another session never answers
-    /// from the previous one's entries; a host that drives tools another
-    /// way calls it itself. Nothing to do when the tool is not registered.
-    pub fn sync_history(&self, session: &str, entries: &[crate::entry::Entry]) {
+    /// Brings `search_history`'s copy to the entries of the `session` being
+    /// run and to the `secrets` it redacts its egress with (#1354): the tool
+    /// matches and cuts only redacted text. The turn loop calls it before
+    /// every step and `resume_turn` before it replays an interrupted call, so
+    /// a registry reused for another session never answers from the previous
+    /// one's entries; a host that drives tools another way calls it itself.
+    /// The MCP route with a `session_id` runs no turn: the session's own
+    /// registry answers from its last sync, never another session's. A no-op
+    /// when the tool is not registered.
+    pub fn sync_history(&self, session: &str, entries: &[Entry], secrets: &SecretSet) {
         if let Some(h) = &self.history {
-            h.sync(session, entries);
+            h.sync(session, entries, secrets);
         }
     }
 

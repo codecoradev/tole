@@ -197,6 +197,8 @@ fn after_a_compaction_the_tool_finds_a_detail_only_the_summary_dropped() {
     assert!(json!(p.seen[1]).to_string().contains("flurbo_metrics"));
 }
 
+mod hardening;
+
 /// What a hit carries and how the result is bounded, through the tool directly.
 mod hits;
 
@@ -244,7 +246,7 @@ fn another_sessions_entries_are_never_searched() {
         "user",
         "alpha of a twin ledger under the same id",
     );
-    reg.sync_history("a", twin.entries());
+    reg.sync_history("a", twin.entries(), &SecretSet::default());
     let found = search(&reg, json!({ "query": "alpha" })).to_string();
     assert!(
         found.contains("twin") && !found.contains("belongs"),
@@ -292,7 +294,11 @@ fn only_what_the_model_was_shown_is_a_hit() {
     let reg = registry(&s, "unused");
     let out = search(&reg, json!({ "query": "needle" }));
     assert_eq!(ids(&out), [user.id.as_str(), redacted.id.as_str()]);
-    assert_eq!(hits(&out)[1]["excerpt"], "DB_PASSWORD=needle=«redacted»\n");
+    // One safe line: the newline shows as an escape.
+    assert_eq!(
+        hits(&out)[1]["excerpt"],
+        "DB_PASSWORD=needle=«redacted»\\u{a}"
+    );
     assert_eq!(hits(&out)[1]["tool"], "read_file");
     // An error settlement of a tool call is shown, so it is searched.
     let intent = commit(
@@ -328,9 +334,10 @@ fn only_what_the_model_was_shown_is_a_hit() {
     assert!(hits(&out)[0].get("tool").is_none() && hits(&out)[0].get("role").is_none());
 }
 
-/// The result settles through the same commit redaction as any tool result:
-/// a secret the log learned only after an entry was written does not reach
-/// the search's own settlement, nor the next request.
+/// A secret the log learned only after an entry was written does not reach
+/// the search's settled result, nor the next request. The tool redacts its own
+/// excerpts (hardening.rs pins that on the tool's output); this pins the end
+/// to end result in the ledger and the wire body.
 #[test]
 fn the_result_is_redacted_like_any_tool_result() {
     let (mut s, _dir) = storage("redact");
@@ -340,7 +347,7 @@ fn the_result_is_redacted_like_any_tool_result() {
     s.set_secrets(set.clone());
     let reg = registry(&s, "unused");
     let script = vec![
-        call(NAME, json!({ "query": "hunter2" })),
+        call(NAME, json!({ "query": "the password is" })),
         final_text("found it"),
     ];
     run_turn(
@@ -420,7 +427,7 @@ fn it_is_read_only_survives_plan_mode_and_registers_once_per_registry() {
     // A second registration is refused and leaves the first in place.
     assert!(history::register(&mut reg, &s).is_err());
     msg(&mut s, "user", "needle after the refusal");
-    reg.sync_history(s.session_id(), s.entries());
+    reg.sync_history(s.session_id(), s.entries(), &SecretSet::default());
     assert_eq!(hits(&search(&reg, json!({ "query": "needle" }))).len(), 1);
 }
 
@@ -450,7 +457,7 @@ fn the_copy_is_seeded_at_registration_and_follows_the_turn() {
     // A registry without the tool syncs nothing and still runs.
     let mut bare = ToolRegistry::new();
     bare.register(Box::new(Detail("x"))).unwrap();
-    bare.sync_history(s.session_id(), s.entries());
+    bare.sync_history(s.session_id(), s.entries(), &SecretSet::default());
     run_turn(
         &mut s,
         &mut Recorder::new(vec![final_text("ok")]),
