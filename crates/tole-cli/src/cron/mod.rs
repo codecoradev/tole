@@ -16,12 +16,16 @@
 //! before it runs. Agent jobs take `--skill` and `--profile` ([`setup`]).
 //! A tick runs at most `cron.max_concurrent` (user config, default 4) at
 //! once.
+//! A job saved with `--watch KIND:TARGET` runs its body only when a check of
+//! the target found a change ([`watch`]).
 //!
 //! The cron dir is `$TOLE_CRON_DIR`, else `<codecora home>/tole/cron`.
 
 pub mod agent;
 pub mod deliver;
+pub mod host;
 pub mod launch;
+pub mod script;
 pub mod setup;
 pub mod status;
 pub use crate::ledger_file as store;
@@ -29,6 +33,9 @@ pub mod tick;
 pub mod tool;
 pub mod trust;
 pub mod view;
+pub mod watch;
+mod watch_check;
+mod watch_context;
 pub mod webhook;
 
 use std::path::{Path, PathBuf};
@@ -39,6 +46,7 @@ use serde_json::{json, Map, Value};
 use tole_core::cron::{civil_from_days, Schedule};
 use tole_core::ledger::{CatchUp, Job, RunStatus};
 
+pub use host::{has_parked_run, resume_after_approval, serve_ticker};
 pub use tick::{tick, TickOptions, TickReport};
 
 /// Default per-run timeout of a script job, in seconds.
@@ -118,6 +126,8 @@ pub enum CronAction {
         /// gap; one that happens twice runs once, the first time.
         #[arg(long)]
         timezone: Option<String>,
+        #[command(flatten)]
+        watch: watch::WatchArgs,
     },
     /// Change a job; only the given fields change (lists are replaced).
     /// The mode stays: a script job keeps --script, an agent job its prompt.
@@ -154,6 +164,8 @@ pub enum CronAction {
         /// Time zone of the schedule (`UTC`, `+07:00`, `Asia/Jakarta`).
         #[arg(long)]
         timezone: Option<String>,
+        #[command(flatten)]
+        watch: watch::WatchArgs,
     },
     /// List jobs with their next run (local time and UTC) and last outcome.
     List,
@@ -223,6 +235,8 @@ pub struct CreateSpec {
     pub paused: bool,
     /// `None`: `cron.timezone`, else no zone (plain UTC, as before #580).
     pub timezone: Option<String>,
+    /// Run only when this changed (#1392).
+    pub watch: Option<watch::Spec>,
 }
 
 /// What `edit` changes (`None` / empty = keep).
@@ -245,6 +259,7 @@ pub struct EditSpec {
     pub skills: Vec<String>,
     pub profile: Option<String>,
     pub timezone: Option<String>,
+    pub watch: watch::WatchArgs,
 }
 
 /// The cron dir: `$TOLE_CRON_DIR`, else `<codecora home>/tole/cron`.
@@ -473,6 +488,8 @@ fn build_job(spec: CreateSpec, id: String, now: i64) -> anyhow::Result<Job> {
         );
     }
     let mut extra = Map::new();
+    watch::save(spec.watch.as_ref(), &spec.schedule, &mut extra)
+        .map_err(|e| anyhow!("--watch: {e}"))?;
     match &spec.script {
         Some(line) => {
             let argv = tole_core::run_command::RunCommandTool::split_argv(line)
@@ -618,6 +635,7 @@ fn spec_of(job: &Job) -> CreateSpec {
         ),
         paused: job.paused,
         timezone: job.timezone.clone(),
+        watch: watch::of(job).ok().flatten(),
     }
 }
 
@@ -626,7 +644,12 @@ fn spec_of(job: &Job) -> CreateSpec {
 pub fn edit(dir: &Path, key: &str, change: EditSpec, now: i64) -> anyhow::Result<Job> {
     store::with_lock(dir, |l| {
         let old = resolve(l.state(), key)?;
+        watch::of(&old).map_err(|e| anyhow!("{e}; remove and re-create the job"))?;
         let mut spec = spec_of(&old);
+        spec.watch = change
+            .watch
+            .apply(spec.watch.take())
+            .map_err(|e| anyhow!("--watch: {e}"))?;
         if change.script.is_some() && spec.script.is_none() {
             bail!(
                 "`{}` is an agent job; --script would change its mode (remove and re-create it)",
@@ -817,6 +840,8 @@ pub struct JobRow {
     /// The owner stands behind it ([`view::reviewed`]); false for an agent's
     /// job nobody has enabled yet.
     pub reviewed: bool,
+    /// `kind:target` of a watch job (#1392).
+    pub watch: Option<String>,
 }
 
 pub fn list(dir: &Path) -> anyhow::Result<Vec<JobRow>> {
@@ -846,6 +871,7 @@ pub fn list(dir: &Path) -> anyhow::Result<Vec<JobRow>> {
                 blocked: s.blocked().filter(|b| b.job_id == job.id).count(),
                 created_by: field(job, "created_by").unwrap_or("unknown").to_string(),
                 reviewed: view::reviewed(job),
+                watch: watch::of(job).ok().flatten().map(|w| w.label()),
             }
         })
         .collect())
@@ -993,6 +1019,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
             deliver,
             paused,
             timezone,
+            watch,
         } => {
             let workdir = match workdir {
                 Some(w) => w,
@@ -1022,6 +1049,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
                     profile_skill_hashes: None,
                     paused,
                     timezone,
+                    watch: watch.apply(None).map_err(|e| anyhow!("--watch: {e}"))?,
                 },
                 t,
             )?;
@@ -1041,10 +1069,11 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
             }
             for r in rows {
                 println!(
-                    "{}  {}  [{}] {} ({}) {}  next: {}  last: {}  missed: {}  blocked: {}",
+                    "{}  {}  [{}{}] {} ({}) {}  next: {}  last: {}  missed: {}  blocked: {}",
                     r.id,
                     r.name,
                     r.mode,
+                    r.watch.map_or_else(String::new, |w| format!(" watch {w}")),
                     r.schedule,
                     r.timezone,
                     r.state,
@@ -1076,7 +1105,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
                     r.fire_id,
                     r.job_id,
                     fmt_utc(r.scheduled_for),
-                    status_word(r.status, "running"),
+                    watch::status_word(r.status, r.usage.as_ref()),
                     r.delivery.unwrap_or_else(|| "-".into())
                 );
             }
@@ -1098,6 +1127,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
             max_tokens,
             deliver,
             timezone,
+            watch,
         } => {
             let change = EditSpec {
                 schedule,
@@ -1117,6 +1147,7 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
                 skills: skill,
                 profile,
                 timezone,
+                watch,
             };
             let j = edit(&dir, &job, change, t)?;
             let l = store::open_read(&dir)?;
@@ -1168,73 +1199,4 @@ pub fn cli(action: CronAction, globals: JobGlobals) -> anyhow::Result<()> {
         }
     }
     Ok(())
-}
-
-/// The `tole serve --cron` ticker: one pass per minute, just after the
-/// minute boundary (cron occurrences are minute-aligned; jobs saved by
-/// another process are seen at the next pass). Each pass runs on its own
-/// thread, so a long run never delays the next minute's jobs (a job whose
-/// run is still going is not due again). Agent runs park non-allowlisted
-/// Writes in `approvals`. Returns once `stop` is set (#1014): no new pass
-/// starts, and a pass already running is not waited for (the ledger recovers a
-/// run it cut short, as after a crash). A failed pass is logged.
-pub fn serve_ticker(
-    dir: &Path,
-    approvals: std::sync::Arc<crate::approvals::ApprovalQueue>,
-    stop: &std::sync::atomic::AtomicBool,
-) {
-    while !stop.load(std::sync::atomic::Ordering::Relaxed) {
-        let opts = TickOptions {
-            max_concurrent: max_concurrent(None),
-            approvals: Some(std::sync::Arc::clone(&approvals)),
-            daily_token_cap: daily_token_cap(),
-            webhooks: webhooks(),
-        };
-        let dir = dir.to_path_buf();
-        std::thread::spawn(move || pass(&dir, &opts));
-        let wait = 60 - now().rem_euclid(60) + 1;
-        crate::serve_support::shutdown::sleep_unless(
-            stop,
-            std::time::Duration::from_secs(wait as u64),
-        );
-    }
-}
-
-/// True when an unresumed cron run is parked on `session_id`'s approval: the
-/// one case where an Allow for a session `tole serve` does not host resumes
-/// anything. Reads the ledger under its lock; an `Err` means "could not
-/// tell" and must not be taken as "no".
-pub fn has_parked_run(session_id: &str) -> anyhow::Result<bool> {
-    tick::has_parked(&default_dir()?, session_id)
-}
-
-/// `/approvals` allow on a cron run's session (#581, serve route): resumes
-/// the parked run with the same options as the in-process ticker.
-pub fn resume_after_approval(
-    approvals: std::sync::Arc<crate::approvals::ApprovalQueue>,
-    session_id: &str,
-) -> anyhow::Result<Option<(String, RunStatus)>> {
-    let opts = TickOptions {
-        max_concurrent: 1,
-        approvals: Some(approvals),
-        daily_token_cap: daily_token_cap(),
-        webhooks: webhooks(),
-    };
-    tick::resume_parked(&default_dir()?, session_id, now(), &opts)
-}
-
-fn pass(dir: &Path, opts: &TickOptions) {
-    match tick(dir, now(), opts) {
-        Ok(r) if !r.ran.is_empty() || r.recovered > 0 || r.blocked > 0 || r.missed > 0 => {
-            eprintln!(
-                "tole serve: cron tick ran {}, recovered {}, missed {}, blocked {}",
-                r.ran.len(),
-                r.recovered,
-                r.missed,
-                r.blocked
-            );
-        }
-        Ok(_) => {}
-        Err(e) => eprintln!("tole serve: cron tick failed: {e:#}"),
-    }
 }
