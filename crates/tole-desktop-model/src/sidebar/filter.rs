@@ -88,7 +88,14 @@ impl SidebarFilter {
         let before = self.clone();
         match action {
             FilterAction::SetTab(tab) => self.tab = tab,
-            FilterAction::SetSearch(text) => self.search = printable(&text, MAX_SEARCH_CHARS),
+            FilterAction::SetSearch(text) => {
+                // Cleaned, then cut with no ellipsis: a mark would become part
+                // of the last word and match nothing.
+                self.search = printable(&text, usize::MAX)
+                    .chars()
+                    .take(MAX_SEARCH_CHARS)
+                    .collect();
+            }
             FilterAction::SetFolder(folder) => self.folder = folder,
             FilterAction::SetStatus(status) => self.status = status,
             FilterAction::ClearFilters => {

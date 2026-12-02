@@ -191,6 +191,8 @@ fn the_search_text_is_cleaned_and_cut() {
     )));
     assert!(f.search().chars().count() <= MAX_SEARCH_CHARS);
     assert!(f.search().starts_with("a b"));
+    assert!(!f.search().contains('\u{2026}'), "a cut adds no ellipsis");
+    assert_eq!(f.search().chars().count(), MAX_SEARCH_CHARS);
 }
 
 #[test]
