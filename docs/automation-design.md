@@ -200,6 +200,16 @@ and process spawning live in `tole-cli`.
     deliveries (also with `--notify-on-no-change`), and an agent job's watch of
     `.tole` or inside it. Not detectable, so documented: a script body that
     writes into its own watched folder, and a `command:` delivery that does.
+    The save-time comparison of paths is textual, so it also misses a
+    symlinked directory inside the workdir that leads back into the watched
+    folder (`file:` delivery follows such a directory through its parent
+    check), a hard link, and a case-insensitive filesystem (`folder:Inbox`
+    with `file:inbox/log.txt`); each of them lets the job fire itself every
+    interval. For a script job nothing refuses a watched folder that holds the
+    cron dir (the ledger's own appends would then trigger it every interval);
+    `trust::check` blocks that layout for agent jobs only. A `cron remove`
+    while a check is in flight can leave one orphan snapshot
+    (`<cron dir>/watch/<hash>.json`, names only), which nothing deletes.
   - **A tick that finds nothing new still settles.** It keeps the normal
     `fire`, settles `ok` with output `[SILENT]` (or, with
     `notify_on_no_change`, a visible `no change: <target>` / `baseline:

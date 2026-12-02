@@ -255,9 +255,17 @@ fn an_unreadable_subdirectory_is_an_entry_not_a_failed_check() {
     std::fs::write(locked.join("x"), "x").unwrap();
     std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
     let restore = || std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o755));
+    // Puts the mode back even when an assertion fails, so the test directory
+    // can be removed afterwards.
+    struct Restore<'a, F: Fn() -> std::io::Result<()>>(&'a F);
+    impl<F: Fn() -> std::io::Result<()>> Drop for Restore<'_, F> {
+        fn drop(&mut self) {
+            let _ = (self.0)();
+        }
+    }
+    let _restore = Restore(&restore);
     if std::fs::read_dir(&locked).is_ok() {
         // Running as root: nothing is unreadable.
-        restore().unwrap();
         eprintln!("skipped: the directory stays readable for this user");
         return;
     }
