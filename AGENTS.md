@@ -40,9 +40,10 @@ continuity, infra facts.
   (`adapter`, `driver`, `backend`, `supervisor`, `app`) and
   `tole-desktop-model` as the core. None of it is built yet: `ui` and the
   `gpui` feature are frozen (fixes only) until the Rune parity gate and the
-  owner's go; new pages are written model first. The Rune workspace is not
-  part of this one: the main `deny.toml` keeps `unknown-git = "deny"`. This
-  section and sections 3 and 6 change in the PRs that make them stale.
+  owner's go; new pages are written model first. Rune would live in a
+  separate workspace (plan default, owner decision open); no Rune dependency
+  enters this workspace and the main `deny.toml` keeps `unknown-git = "deny"`.
+  This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.
 - `evals/` — agentic regression harness (Tier 1 CI contracts, Tier 2 live
