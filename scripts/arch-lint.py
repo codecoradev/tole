@@ -112,8 +112,11 @@ CORA_TOP = {"llm", "focus", "rules", "ignore", "review", "rules_engine", "hook",
 CORA_MAX_BYTES = 1 << 20
 CORA_HINT = "read CONTRIBUTING.md, section 'Cora Workflow', before changing this entry"
 _CORA_FILE = re.compile(r"crates/[\w-][\w.-]*/src/(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.rs")
-# the only globs that may leave the symbol index or the reviewed diff: tests, docs, lock files, target
-_CORA_GLOB = re.compile(r"(?:crates/(?:\*|[\w.-]+)/tests/|docs/|target/)[\w./*-]*|[\w*.-]*\.lock|CHANGELOG\.md")
+# the only globs that may leave the symbol index or the reviewed diff: tests, docs, lock files, target, and the
+# client schema the repo generates (`scripts/client-schema.sh`; its test fails on drift)
+_CORA_GLOB = re.compile(r"(?:crates/(?:\*|[\w.-]+)/tests/|docs/|target/)[\w./*-]*|crates/tole-client/schema/(?:\*\*|[\w.-]+\.json)|[\w*.-]*\.lock|CHANGELOG\.md")
+# unit-test files kept inside src/ may leave the symbol index only (`ignore.files`), never the reviewed diff
+_CORA_INDEX_GLOB = re.compile(r"crates/\*/src/\*\*/\*_tests\.rs")
 
 findings = []  # (severity, text)
 
@@ -408,7 +411,7 @@ def check_cora_config(data, report=error, path=CORA_CONFIG):
     """Whitelist the parsed document and return the files of its scoped `index-breaking-change` entries.
 
     The top level holds only the known keys; `ignore` and `review` hold only known keys; `ignore.files` and `review.exclude` only lock-file,
-    target, docs or crates/*/tests globs; a plain `ignore.rules` string (or the `rule` of another
+    target, docs, crates/*/tests or generated client schema globs (`ignore.files` alone also `crates/*/src/**/*_tests.rs`); a plain `ignore.rules` string (or the `rule` of another
     entry) only text that is no pattern and no part of the rule id or finding text; the rule itself
     only a `- rule: <name>` entry whose `files:` are exact crates/<name>/src/**/*.rs paths. No other
     string, key or value of the document may name it (`index-breaking`, `breaking-change`, any case,
@@ -435,8 +438,10 @@ def check_cora_config(data, report=error, path=CORA_CONFIG):
         for key in ("files", "exclude"):
             globs = block.get(key, [])
             for glob in globs if isinstance(globs, list) else [globs]:
-                if not (isinstance(glob, str) and _CORA_GLOB.fullmatch(glob) and ".." not in glob.split("/")):
-                    bad(f"{section}.{key}: {glob!r} is not a lock file, target, docs or crates/*/tests glob; anything else can hide source from the index or the review")
+                listed_ok = isinstance(glob, str) and ".." not in glob.split("/") and (
+                    _CORA_GLOB.fullmatch(glob) or (section == "ignore" and key == "files" and _CORA_INDEX_GLOB.fullmatch(glob)))
+                if not listed_ok:
+                    bad(f"{section}.{key}: {glob!r} is not a lock file, target, docs, crates/*/tests or generated client schema glob (or, for ignore.files only, crates/*/src/**/*_tests.rs); anything else can hide source from the index or the review")
         rules = block.get("rules", []) if section == "ignore" else []
         if not isinstance(rules, list):
             bad("ignore.rules is not a list")

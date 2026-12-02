@@ -749,12 +749,15 @@ class CoraConfig(unittest.TestCase):
             return {"ignore.files": CORA_OK.replace('    - "*.lock"\n', f'    - "*.lock"\n    - "{glob}"\n'),
                     "review.exclude": CORA_OK.replace('exclude: ["CHANGELOG.md"]', f'exclude: ["CHANGELOG.md", "{glob}"]')}
         for glob in ("crates/*/tests/**", "crates/tole-core/tests/**", "crates/*/tests/**/*.rs", "docs/**", "docs/*.md", "target/", "target/**",
-                     "*.lock", "Cargo.lock", "CHANGELOG.md"):
+                     "*.lock", "Cargo.lock", "CHANGELOG.md", "crates/tole-cli/tests/golden/**", "crates/tole-cli/tests/golden/**/*.json", "crates/tole-client/schema/**",
+                     "crates/tole-client/schema/tole-client.schema.json"):
             for where, text in with_glob(glob).items():
                 with self.subTest(where=where, ok=glob):
                     self.assertEqual(cora_cfg(text), (SCOPED, []))
         for glob in ("crates/tole-core/src/**", "*.rs", "crates/**", "**/src/**", "**", "*", "", "src/**", "crates/tole-cli/src/lib.rs", "crates/*/src/**",
-                     "crates/*/tests", "docs/../crates/**", "crates/*/tests/../src/**", "target/../src/**", "{crates,docs}/**", "docs/**\\n"):
+                     "crates/*/tests", "docs/../crates/**", "crates/*/tests/../src/**", "target/../src/**", "{crates,docs}/**", "docs/**\\n",
+                     "crates/tole-client/src/**", "crates/*/schema/**", "crates/tole-client/schema/../src/**", "crates/tole-client/schemas/**", "crates/tole-client/schema/**/*.rs", "crates/tole-client/schema/x.rs",
+                     "crates/*/src/**/*.rs", "crates/*/src/**/tests.rs", "crates/*/src/*_tests.rs", "crates/tole-core/src/**/*_tests.rs"):
             for where, text in with_glob(glob).items():
                 with self.subTest(where=where, bad=glob):
                     found = cora_cfg(text)[1]
@@ -765,6 +768,15 @@ class CoraConfig(unittest.TestCase):
                            "files is null": CORA_OK.replace('  files:\n    - "*.lock"', "  files: ~")}.items():
             with self.subTest(name):
                 self.assertTrue(cora_cfg(text)[1])
+
+    def test_unit_test_files_in_src_may_leave_the_index_but_never_the_review(self):
+        glob = "crates/*/src/**/*_tests.rs"
+        index = CORA_OK.replace('    - "*.lock"\n', f'    - "*.lock"\n    - "{glob}"\n')
+        review = CORA_OK.replace('exclude: ["CHANGELOG.md"]', f'exclude: ["CHANGELOG.md", "{glob}"]')
+        self.assertEqual(cora_cfg(index), (SCOPED, []))
+        found = cora_cfg(review)[1]
+        self.assertTrue(found)
+        self.assertIn("Cora Workflow", found[0])
 
     def test_unknown_ignore_and_review_keys_are_refused(self):
         for text in (CORA_OK.replace("  files:\n    - \"*.lock\"", "  paths: [crates/**]\n  files: []"),

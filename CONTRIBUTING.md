@@ -115,8 +115,9 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   recent PRs it took 12 to 14 minutes at +492/-22 and at +1366/-26 (Build and
   Test take 4 to 6), and the longest reviews ended with "Review could not
   complete" (empty result), which is not a pass and costs a rerun. Since cora
-  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`
-  and the lockfiles from the reviewed diff, and a diff above
+  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`,
+  the lockfiles, the serve golden `*.json` files and the generated client schema
+  from the reviewed diff, and a diff above
   `review.max_chunk_chars` is reviewed in chunks of whole files, so those
   files no longer count toward the size; a review that did not cover the whole
   diff now fails the job instead of passing. Keep the code part of a PR small
@@ -307,8 +308,9 @@ rules that encode intentional patterns — env-resolved credentials,
 argv-validated subprocess tools, known-value redaction at the egress sinks — plus ignore rules for
 known FP categories). The deterministic `index-breaking-change` check ("Symbol
 `X` is being removed but has N caller(s)") resolves Rust calls by bare name
-(#669): integration tests (`crates/*/tests/**`) are kept out of the symbol index
-(`ignore.files`), and the binary-only modules `crates/tole-cli/src/main.rs`,
+(#669): integration tests (`crates/*/tests/**`) and unit-test files kept in `src/`
+(`crates/*/src/**/*_tests.rs`, #1371) are kept out of the symbol index
+(`ignore.files`; their diff is still reviewed), and the binary-only modules `crates/tole-cli/src/main.rs`,
 `serve.rs` and `acp.rs` (not part of the library API, the compiler catches their
 callers) have a rule scoped to those three files in `ignore.rules`, so a refactor that
 moves items out of them is not reported as a removal. Do not add a file the
@@ -318,9 +320,14 @@ truth, not text matching. First, the parsed `.cora.yaml` (PyYAML, duplicate
 keys, merge keys, custom tags and files over 1 MiB refused) is held to
 whitelists: the top level holds only the known keys (`llm`, `focus`, `rules`,
 `ignore`, `review`, `rules_engine`, `hook`, `output`), `ignore` and `review` hold only known keys; `ignore.files` and
-`review.exclude` hold only lock-file, `target`, docs and `crates/*/tests`
-globs (so a glob over source files is refused, which would also drop them from
-the symbol index or the reviewed diff); a plain `ignore.rules` string (or the
+`review.exclude` hold only lock-file, `target`, docs, `crates/*/tests` and the generated
+client schema (`crates/tole-client/schema/`) globs, and `ignore.files` alone also
+`crates/*/src/**/*_tests.rs` (so a glob over source files is refused, which would also drop them from
+the symbol index or the reviewed diff). Files a command writes or that are copied from
+test output (the serve golden files under `crates/tole-cli/tests/golden/`, the client
+schema) are listed in `review.exclude` when they are created: the test that owns them is the
+check, not a model, and a PR that touches only such files has nothing for Cora to review
+(`scripts/cora-all-excluded.sh`); a plain `ignore.rules` string (or the
 `rule` of another entry) holds no glob or regex character and is no part of the
 rule id or of the finding text ("Symbol `X` is being removed but has N
 caller(s)") and none of their words (index, breaking, change, symbol, removed,

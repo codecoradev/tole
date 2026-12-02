@@ -83,6 +83,36 @@ printf 'ignore:\n  exclude:\n    - "src/**"\nreview:\n  exclude:\n    - "docs/**
 git add -A; git commit -q -m other-key
 expect "an exclude under another key is not review.exclude" 1
 
+# The serve golden files and the generated client schema (#1371 follow-up):
+# only the data files are excluded, never a source file that happens to sit in
+# the same directory (Cargo builds tests/<dir>/main.rs as a test target).
+golden_repo() {
+  new_repo; git switch -q develop
+  printf 'review:\n  exclude:\n    - "docs/**"\n    - "crates/tole-cli/tests/golden/**/*.json"\n    - "crates/tole-client/schema/tole-client.schema.json"\n' > .cora.yaml
+  mkdir -p crates/tole-cli/tests/golden/serve/routes crates/tole-client/schema
+  echo a > crates/tole-cli/tests/golden/serve/routes/info.json
+  echo a > crates/tole-cli/tests/golden/main.rs
+  echo a > crates/tole-client/schema/tole-client.schema.json
+  git add -A; git commit -q -m golden-config
+  git switch -q work; git rebase -q develop
+}
+
+golden_repo; echo b >> crates/tole-cli/tests/golden/serve/routes/info.json; echo b >> crates/tole-client/schema/tole-client.schema.json
+git add -A; git commit -q -m data-only
+expect "golden json and the generated schema only is all excluded" 0
+
+golden_repo; echo b >> crates/tole-cli/tests/golden/main.rs
+git add -A; git commit -q -m rs-in-golden
+expect "a source file inside the golden directory is reviewable" 1
+
+golden_repo; echo b >> crates/tole-cli/tests/golden/serve/routes/info.json; echo b >> src/lib.rs
+git add -A; git commit -q -m mixed-golden
+expect "golden data plus code is reviewable" 1
+
+golden_repo; echo b > crates/tole-cli/tests/golden/loose.json
+git add -A; git commit -q -m loose
+expect "a json directly in the golden directory fails closed" 1
+
 new_repo
 expect "no changed file means the review runs" 1
 
