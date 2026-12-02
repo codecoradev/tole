@@ -63,7 +63,7 @@ lives) / **gap** (tracked) / **N/A** (with rationale).
 | Approval text that misleads (a risky call worded as harmless, #1041) | **control + documented residual** | The wording of an approval is built by code next to the gate (`tole_core::action_summary`, `Tool::action_summary`, called by `ToolRegistry::decide`): `kind`, `effect`, `insideWorkspace` and the English sentence come from the tool and code, never from model-written wording or server metadata. `target` and `preview` carry strings the model sent (a path, a command, a profile or participant name, arguments, a file's new lines): they are data, sanitized to one line (control, bidi, soft hyphen, filler, braille-blank and tag characters become visible escapes) and redacted with the process secrets as one text BEFORE they are split and cut (model-sent names are redacted before the 96-character cut too), not validated, and delegation and discussion names are labelled "requested by the model". The `agent_start` and `delegate` summaries and their `describe` text are parsed by the same code `execute` runs (`requested_allow`, `task_text`, `budget_numbers`), so the shown allowlist, task and budget are the ones that run (an unusable `allow` shows the parent's inherited list); the `discuss` summary re-reads its own fields (participants, budget, rounds, question) and `discuss` refuses a malformed input, so for a call that runs it shows the input; a path a file tool would refuse is shown as refused, never as "creates a file", and a resolved path whose name is not UTF-8 is shown lossy and marked, never as refused. The summary never changes `Risk` (the tier stays the authority), a tool without a summary is the neutral "use the tool <name>" with its own description and raw input, and every MCP tool is "use the connected tool <server>.<name>" at `Write`. The TUI prompt shows the summary sentence and then the tool's whole `describe` text, uncut (`describe` of `agent_start`, `delegate` and `discuss` and a connected tool's arguments no longer cut the task, question or arguments), as it always did, so it shows no less than before (the child's allowlist, the resolved repo, the full command). The structured summary, which other clients show, is bounded: a cut keeps head and tail, names the omitted amount, says the whole text is in the row's `description` (redacted, never cut), and sets `targetTruncated` / `previewTruncated`; an allowlist or participant list is one line per entry with a `+N more entries` line, a command keeps the token quoting of `describe`, and an edit shows both the removed and the added lines under the cap. The ACP permission `title` is the summary as one sanitized, bounded line. The stdio prompt prints the summary sentence on a `does:` line before the `what:` text, and neutralizes every value it prints (tool name, description, input preview, sentence) as one line (controls, bidi and zero-width characters, fillers, the braille blank, U+034F, U+FE0F and the tag block become visible escapes); a prompt that cannot be written is Deny. Residual: delegated children's (`dap-`) approvals and webhook events carry no summary (`docs/faces.md`); a client that renders only the bounded summary of a very long command shows its head and tail, so it must show or link `description`; the preview is the model's own data and can be misleading text; a replacement is decided "as of the request": the serve queue holds an entry up to 15 minutes, so the file can change before an allow; homoglyphs are not detected. |
 | Guessing, sniffing or replaying the serve credential (`tole serve --auth basic`, #742) | **control (first slice) + documented residual** | One `Authenticator` decides every serve route (REST, event stream, uploads, `--transport mcp`; webhooks keep their signature gate). Basic checks one user against a salted PBKDF2-HMAC-SHA256 hash (at least 10000 iterations, 600000 by default; `tole serve-hash`) that comes from a file or the environment, never a flag and never plaintext, and is held as a role secret like the token; a wrong user, a wrong password and a malformed header get one identical `401` (hash always computed, constant-time compare), failures are limited per IP (`429` after 10 a minute), a credential over 512 bytes is not hashed, a verified header is cached 5 minutes by SHA-256 only, and no credential reaches a log or error. Plain HTTP is refused off loopback unless `--allow-insecure-basic`. Residual: Basic over plain HTTP on a trusted network is readable on the path (TLS terminates at a reverse proxy, which tole does not serve); one user and one password, no scopes (every credential is full authority, approvals included), no identity bound to a session, so a leaked password is a leaked approval authority until the hash is replaced and the server restarted; behind a proxy all clients share one IP in the limiter; an unauthenticated client can still ask for one PBKDF2 run per request up to the limit; the failure limiter is in memory (a restart resets it). OIDC is not built. |
 | Unattended approval resume (cron) | **control (#581)** | A parked cron Write runs only after an `/approvals` allow (serve bearer token): the run resumes once, through a `resume` ledger record the fold accepts only for an `awaiting_approval` run of the same job not resumed before (forged or repeated lines are ignored), and the one-shot approval covers exactly the approved call. Denied, expired or lost approvals never run it. A session with a pending approval is never evicted from serve's live map (#979), and an allow that finds neither a live session nor a parked run answers `409`, never `resuming: true`. An unanswered approval holds its session's slot for up to 15 minutes (`EXPIRY_SECS`), so 256 pending approvals make every new session answer `503` until they expire (a self-inflicted denial of service by an already trusted token holder; accepted). Residual: approvals live in serve's memory, so a restart drops them (the run stays `awaiting_approval`; re-run it). |
-| Agent self-grants power through cron (P8) | **control (#581)** | An agent creates a job only through `cron_create`, a Write tool registered for session faces at depth 0 outside plan mode (never in a cron run). The host sets `paused`, `created_by = agent`, `creator_allow` (the session's allow list) and the workdir; the input type refuses any other field by name. `allow` must be within the creator's and keeps its deny patterns; a `command:` delivery is refused. A job not saved through `tole cron create`, hand-written lines included, runs only after `tole cron resume` (`enabled_by = cli`), within `creator_allow`, and never as a script; otherwise it is `blocked`. The ledger fold fixes `created_by` and `creator_allow` to the line that created a live job. An agent run whose workdir holds the cron dir is `blocked`, so its file tools cannot write job lines. No config defines jobs. Residual: the ledger file is the trust root, so a process that can write it directly (the owner, or a command the owner allowlisted) can write a line claiming `created_by = cli`. |
+| Agent self-grants power through cron (P8) | **control (#581)** | An agent creates a job only through `cron_create`, a Write tool registered for session faces at depth 0 outside plan mode (never in a cron run). The host sets `paused`, `created_by = agent`, `creator_allow` (the session's allow list) and the workdir; the input type refuses any other field by name. `allow` must be within the creator's and keeps its deny patterns; a `command:` delivery is refused. A job not saved through `tole cron create`, hand-written lines included, runs only after `tole cron resume` (`enabled_by = cli`), within `creator_allow`, and never as a script; otherwise it is `blocked`. The ledger fold fixes `created_by` and `creator_allow` to the line that created a live job. An agent run whose workdir holds the cron dir is `blocked`, so its file tools cannot write job lines. No config defines jobs. A template pack (#1394) is the owner's tool, not a way around this: `tole pack apply` refuses under an agent session, saves every job paused with no `allow`, and a pack file has no key that could set `allow`, `created_by`, `enabled_by` or `paused` (see "Template packs"). Residual: the ledger file is the trust root, so a process that can write it directly (the owner, or a command the owner allowlisted) can write a line claiming `created_by = cli`. |
 | A cron change watch reads outside its workdir, runs a program for a non-owner, leaks what it watches or injects the model (#1392) | **control (#1392) + documented residual** | `tole cron create --watch` makes the check run before the job body. **Jail:** a `file` or `folder` target is a relative path resolved inside the job's workdir by the `file:` delivery rule (no `..`, not absolute, the parent canonicalized and re-checked against the canonical workdir, a symlink as the final component refused); a file is read with `O_NOFOLLOW`, regular files only, at most 16 MiB; a folder is walked with `lstat` and a symlink in it is listed, never followed, at most 5000 entries, a top-level `.tole` and `.git` are not listed, and an unreadable subdirectory is listed as such. **Self-trigger:** `create` and `edit` refuse a watch that contains one of the job's own `file:` deliveries (and an agent job's watch of `.tole`), so a job cannot trigger itself through its own output; a script body or `command:` delivery that writes into the watched folder is not detectable, nor is a symlinked directory or hard link leading back into the watched folder or a case-insensitive filesystem (the save-time overlap check is textual), nor, for a script job, a watched folder that holds the cron dir, and every change runs an agent body (up to `max_tokens`), so anyone who can touch a file in a watched folder can force a run per interval (`cron.daily_token_cap`, the job's `--max-tokens` and the interval bound it). **Owner-only:** a job with a `watch` whose `created_by` is not `cli` is `blocked` (`watch_untrusted`) before the check, so a hand-written ledger line or an agent's job cannot make tole run a `command` watch; `cron_create` refuses the field by name; `create`, `edit` and `resume` refuse under an agent session. **Command:** argv, no shell, through the same launcher as a script job (env scrub, `[sandbox.consumers] cron`, destructive argv refused, the job's timeout, stdout capped at 1 MiB); a non-zero exit is a failed check, never a change. **No content kept:** only a hash, flags and a size reach the ledger (the stdout of a `command` is hashed as raw bytes, and over 1 MiB is a failed check); the names of a watched folder are in the snapshot `<cron dir>/watch/<job>.json` (created 0600, never through a planted link, deleted when the job is removed); the `.env` of a workdir can be watched and leaves one hash. **Injection:** a watch-fired agent run is told the kind, the relative target and the names and counts (or size and hash prefix) of the change as the webhook's fenced JSON string (names stripped of control and Unicode format characters, neutralized and capped, redacted with the process secrets, up to 20 per kind), with `read_only: true` so it never has the Write tools; it reads content through its own jailed `read_file`, never from the prompt. Residual: a file name is text chosen by whoever can write the folder, in the model's context (fenced and capped, as for a webhook payload, but a weaker origin than an HMAC-authenticated payload); the SHA-256 of a low-entropy file can be guessed offline by anyone who reads the ledger (the owner's data dir; `GET /cron/runs` behind the serve token); a directory swapped for a symlink between the `lstat` and the `read_dir` of the walk lists names from outside the workdir (names, sizes and times only, hashed, and shown to an agent run as names), and one swapped between the canonicalize and the open of a `file` watch hashes a file outside the workdir (a hash and a size) - the same window the `file:` delivery has, and the attacker needs write access inside the workdir; a folder fingerprint is size and mtime only (`touch -r` hides a content edit, `touch` is a spurious change); more than 5000 entries blind a folder watch (repeated error runs); the check of a `command` watch can have side effects the owner wrote into it; an older binary ignores `watch` and runs the body every interval, and an older `tole cron edit` drops it (downgrade hazard); every tick of a watch job writes a ledger line and no retention exists yet; a `cron remove` during an in-flight check can leave one orphan snapshot (names only) |
 | Forged or replayed webhook (`POST /hooks/<route>`) | **control (#582 part 1)** | Every route needs an HMAC-SHA256 key (`hmac_key_env` or `hmac_key_file`; at least 16 bytes); a route without one stops `tole serve` at startup. Native deliveries (v2, #678) sign `v2\n<timestamp>\n<delivery id>\n<event>\n<body>` (`X-Tole-Signature: v2=<hex>`) and must be within ±300 s, so a capture can neither be replayed under a fresh id nor relabelled as another event; the v1 form (`sha256=` over `<timestamp>.<body>`), which signed neither, is refused. GitHub deliveries sign the body only (`X-Hub-Signature-256`), so their idempotency key is the signed body (`gh:` and its SHA-256), not the unsigned `X-GitHub-Delivery`: a capture re-sent under a new id is `duplicate`. The compare is constant-time, and a failed signature counts toward the source IP's failed-auth limit. Each key is recorded as `hook_seen` in the cron ledger; a repeat is answered `duplicate` and never fires, across restarts too. Unsigned routes (`insecure_loopback`) load only on a loopback bind and answer loopback clients only. **Accepted residual (owner decision 2026-11-12, narrowed by #678):** GitHub signs no timestamp, so a captured GitHub delivery replayed after the 7-day `hook_seen` retention verifies again and is accepted as new, and its unsigned `X-GitHub-Event` header can be changed then: a route's `events` list is not a security boundary for GitHub deliveries (a `filter` on the payload is, since the body is signed). Two distinct GitHub deliveries with byte-identical bodies count as one. Forging a new delivery still needs the route's key. For a route with `allow_writes`, prefer the native scheme (and TLS in front of `tole serve`, which speaks plain HTTP). Native deliveries are not affected: their 300 s window ends long before the retention does. |
 | Webhook flooding and oversized bodies | **control (#582 part 1)** | An unknown route (404) or a body over the route's `max_body_bytes` (413, at most 1 MiB) is answered before the body is read. Rate limiting has two parts. The per-route `rate_per_minute` counts accepted deliveries (`hook_seen` records in the ledger), so it survives a restart. Requests with a bad or missing signature are limited per source IP by the existing failed-auth limiter, which is in memory and starts empty after a restart. The fold keeps seen deliveries for 7 days, so memory stays bounded. **Accepted residual (owner decision 2026-11-12):** the ledger file `jobs.jsonl` is append-only and never rotated, so it grows by one line per accepted delivery, at most the route's rate per minute. No rotation or compaction is planned for now. |
@@ -1292,12 +1292,122 @@ is resolved once, as the path says; the host cannot tell a legitimate link
 such as `/tmp` from a planted one), and non-unix targets, which keep the
 path-based behavior.
 
+### Template packs (#1394)
+
+`tole pack apply FILE` reads a TOML file and, for the owner, writes a profile,
+skill files and cron jobs. The file is UNTRUSTED input (it may come from a
+repository, a download or a chat), and applying it is the owner's decision. What
+the design does about it:
+
+- **Parsing.** The file is read with the report-file rules (`read_plain_file`:
+  opened without following a symlink and without blocking on a FIFO, a regular
+  file, at most 64 KiB, UTF-8) and parsed into closed structs
+  (`deny_unknown_fields`). Keys, names and limits are checked against the same
+  rules as the CLI flags and the config loader, and an error message that echoes
+  pack text (a schedule, a time zone, a skill name) is cut and made terminal-safe. A parse error names a line and
+  the parser's message, cut and made terminal-safe, and quotes no excerpt of the
+  file; the message can still name a key or a value of that line.
+- **Hidden text.** The persona (a SYSTEM prompt), a skill body, a job prompt and
+  the title are refused, not stripped, when they hold a character the owner
+  cannot see in the plan but a model reads: any control character but newline
+  and tab, everything `skill_draft::is_hidden` knows (zero-width, bidi
+  overrides, the tag block, variation selectors, Mongolian free variation selectors, the combining
+  grapheme joiner, Khmer inherent vowels, the unassigned `U+2065`, the specials
+  `U+FFF0..FFF8`, Hangul and braille fillers, the soft hyphen), and the rest of the Unicode categories Cf (format), Co
+  (private use), Zl and Zp. Cn (unassigned) is approximated by the
+  noncharacters and the planes with no assigned characters, because there are
+  no Unicode tables in the tree. Refusing, not stripping, keeps the file on
+  disk equal to what the plan showed. A zero-width joiner is Cf, so an emoji
+  built with one (a family, a skin-tone sequence) and an emoji with the
+  variation selector `U+FE0F` are refused; a plain emoji, accents and CJK are
+  accepted. The refusal names the field and the code point.
+- **What a pack cannot say.** There is no key for `allow`, `grants`, a skill
+  file path, `workdir`, `script`, `created_by`, `enabled_by`, `paused`, a model
+  name, a hook or `watch`, and `deliver` is only `log` or `session` (no
+  `command:`, `file:` or `webhook:`). The profile table that is written has
+  `system_prompt_file` and, when the pack names one, `memory_room`; nothing
+  else. A profile without `allow` is read-only for a cron run, whatever the job
+  says (the effective Write set is the job's `allow` intersected with the
+  profile's, and both are empty). `model_tier` is printed, never written.
+- **Memory.** A pack's `memory_room` must be exactly the profile's own default
+  room, `profile-<name>`, and nothing else: no suffix form, because profile names
+  may hold `-` and `profile-a-b` is the default room of another profile `a-b`. Any
+  other room (another profile's, `repo-<dir>`) is refused: the profile's memory
+  loop would read a privileged profile's memory and write model-made memory into
+  it. An existing profile that names another room is not adopted.
+- **Owner only, plan then confirm.** `apply` refuses under an agent session
+  (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) before it reads the pack,
+  `--dry-run` included (it reads any path, and a parse message can quote that
+  file), so a session cannot apply one (the P8 row stays: an agent creates a job
+  only through `cron_create`). `pack list` writes nothing and stays open; it reads the built-in
+  examples, the cron ledger and the user config (to show which profile is applied). The plan shows the full persona, skill text
+  and every new job's schedule, prompt, workdir and limits, and `[y/N]` is
+  asked (`--yes` is the owner's explicit choice); the answer is read from stdin
+  even when it is not a terminal and EOF is a no, on purpose, so a script must
+  say `--yes`. Text that would not be written (an object that exists) is not
+  quoted, and an existing job's plan line says it keeps its own workdir, not
+  this run's `--workdir`. Extreme limits (`max_tokens` up to the maximum, a
+  `* * * * *` schedule) are accepted exactly as `cron create` accepts them and
+  are printed in the plan; no extra warning is made (`cron.daily_token_cap` is
+  the cap).
+- **Paused, unapproved, no allow.** A profile has no paused state (it is dormant
+  by construction), so the same caution is built from three facts: every job is
+  saved paused; every skill is written as text and never approved, and a job
+  names its skill by NAME, so the pin and approval gates of #591 apply
+  (`skill_not_approved` until the owner runs `tole skills approve NAME --hash
+  H`); and the profile's `skills` list, which would skip the approval gate, is
+  never written. A project skill of the same name in the workdir would be pinned
+  instead of the pack's text, so `apply` refuses it. **Enabling is not only a
+  terminal act:** `tole cron resume` enables a job, and so does a serve token
+  holder through `POST /cron/jobs/{id}/resume` (and the desktop Automations
+  page), because a job saved by the CLI (`created_by = cli`, which a pack job
+  is) is one the owner "stands behind" (`docs/mobile-control.md`, cron routes). A
+  paused pack job is therefore as safe as the profile's lack of `allow` and the
+  skill approval make it, not more; nothing in a pack depends on the pause
+  alone.
+- **Existing objects.** Nothing that exists is changed. A profile name that is a
+  hand-written profile is refused. A profile that is the pack's own by path is
+  adopted only when it is exactly the pack's shape: the persona path and at most
+  its own memory room. One with `allow`, `grants`, `skills` or `models` is
+  refused, because the pack's jobs run as that profile and the plan says the run
+  is read-only. A persona file with other content and no profile, and a job id
+  that is another job's, or the pack's name on a job the CLI did not save (an
+  agent can name a job through `cron_create`), are refused. `pack list` counts
+  and prints only jobs saved by the CLI with a well-formed key, and shows the
+  real error when the config cannot be read.
+- **User config edit.** The `[profiles.<name>]` table is appended by text, like
+  `tole sandbox set` and `tole hook add`: the file is read without following a
+  symlink, the text before and after must parse as `tole` loads the user config
+  (so the secret-like-key guard and the profile checks apply) and may differ by
+  the intended table only, and the result must stay within the 64 KiB `tole`
+  loads. All of this is checked before the first file is written. The write goes
+  through a uniquely named temporary file in the same directory (the old file's
+  mode, 0600 for a new one), a sync and a rename. A second writer between the
+  read and the rename can still lose its edit (the file has no lock), as with
+  the other config commands. A rename replaces the directory entry: a config
+  with more than one hard link diverges from its other names, and ACLs and
+  extended attributes of the old file are not carried over.
+- **Files and races.** The persona and skill files are created with mode 0600
+  (a persona is a system prompt; the umask does not widen it), by an exclusive
+  link or create, so nothing is overwritten. The apply is not transactional
+  (persona file, skill files, config table, jobs), so a partial apply is
+  completed by running it again. If a persona or skill file appears while the
+  owner reads the plan, it is accepted only when it holds exactly the pack's
+  text; otherwise the apply stops before a profile table points at a file the
+  owner did not approve.
+- **Residual.** The persona and the skill text are instructions the owner reads
+  in the plan and approves by confirming; a persuasive prompt is a prompt
+  injection of the owner, not a bypass of a gate. A pack that is approved and
+  enabled runs with the job's own limits (steps, minutes, tokens, and
+  `cron.daily_token_cap`) and reads files in its workdir; choose `--workdir`
+  accordingly.
+
 ### Owner-only records (#684)
 
 Some records mean "the owner did this": a cron job saved with
 `created_by = cli` or enabled with `enabled_by = cli`, a plugin approval,
 a skill approval, a project-config trust, the user config. They are
-written by the official CLI (`tole cron create|resume|edit`, `tole plugin
+written by the official CLI (`tole cron create|resume|edit`, `tole pack apply`, `tole plugin
 approve`, `tole skills approve`, `tole skills drafts promote`, `tole
 config trust`) and sit in the tole data dir (`$CODECORA_HOME/tole`).
 The rules that depend on them (an agent job runs only after a human

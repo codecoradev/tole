@@ -225,6 +225,7 @@ tole cron create "@every 15m" "Summarize what changed" --watch folder:inbox  # c
 tole hook add gh --key-env GH_HOOK_KEY --job triage --event push --template "commit: {head_commit.message}"  # webhook route in the USER config (never a project one); the key is named, never given or shown; allow_writes/filters are hand edits
 tole sandbox set github --profile strict  # bind an MCP server to a sandbox profile in the USER config (never a project one); also: list, show SERVER; profiles are defined by hand in [sandbox.profiles.NAME]
 tole route "Summarize open PRs" --kind cron --risk read_only  # dry run of [router] (#586): which tier and model a run would get, the configured model and its source (e.g. `from env TOLE_MODEL`), and why; no provider call
+tole pack apply --example daily-digest --workdir ~/notes  # template pack (#1394): shows the plan, asks, then creates what is missing: a profile (persona, no allow) in the USER config, its skills as unapproved text, and PAUSED cron jobs; run it again and it opens what exists, changes nothing; also: apply FILE [--dry-run] [--yes], list. Owner only (refuses under an agent session); enable with `tole cron resume ID`, approve a skill with `tole skills approve NAME --hash H`
 tole hook test gh --event push --payload push.json  # local dry run: sign, filter, print the fenced context; fires nothing (--fire --url http://127.0.0.1:PORT posts it to a loopback serve); also: list, remove ROUTE
 tole status [id]                            # pc / seq / turns / token + cache usage / request-size split; model, effort, context used/window, tokens, compactions (default: latest session)
 tole audit [goal] [--json]                  # this workspace's delegation tree, read-only, capped and redacted (default: list the goals)
@@ -244,13 +245,28 @@ tole setup cora                             # install or upgrade the cora binary
 
 Every subcommand has its own `--help`. The full list is `run`, `chat`, `resume`,
 `mission`, `sessions`, `branch`, `import-claude`, `status`, `doctor`, `audit`,
-`discuss`, `route`, `cron`, `hook`, `plugin`, `skills`, `curator`, `config`,
+`discuss`, `route`, `cron`, `hook`, `pack`, `plugin`, `skills`, `curator`, `config`,
 `approvals`, `serve`, `mcp`, `acp`, `setup` and `upgrade`. Less common flags worth
 knowing: `tole cron create --catch-up one --grace-minutes N` runs one late
 occurrence after downtime (default `skip`), `--paused` saves a job disabled,
 `tole cron tick --max-concurrent N`, `tole hook add --rate-per-minute N
 --max-body-bytes N`, `tole route --kind --job --risk --budget-left`, and
 `tole serve --port --bind --transport mcp --cron --token-file --shutdown-grace`.
+
+**Template packs (#1394).** A pack is one TOML file (at most 64 KiB) that holds a
+profile (persona text), optional skills (text) and agent cron jobs; `tole pack
+apply FILE` (or `--example daily-digest|release-checklist`, two built-in READ-ONLY
+examples; `tole pack list`) prints the whole plan, asks `[y/N]`, and creates only
+what is missing, so applying a pack twice is the same as once. A profile has no
+paused state, so the safe start is: every job is saved **paused** (`tole cron
+resume ID` enables it), every skill is written **unapproved** (a job that names it
+is `blocked` until `tole skills approve NAME --hash H`), and **no `allow`** is set
+anywhere (a run can only read). The pack file has no key for `allow`, `grants`, a
+skill path, a `workdir`, a script, a model name or `paused`; `model_tier` is only a
+printed hint. It writes the profile table into the USER config by text (comments
+kept) and refuses a name that is a hand-written profile, or an existing one with `allow`, `grants`, `skills` or `models`; text with hidden characters (zero-width, bidi, tag block, joiners) and a `memory_room` that is not the profile's own are refused too. `apply` (`--dry-run` included) refuses under an agent session; the confirmation is read from stdin and EOF is a no. Not yet: hooks, the cron
+`watch` field, directory packs, updating an existing object in place, a catalog.
+Design: [docs/automation-design.md](docs/automation-design.md), "Template packs".
 
 Sessions live in `.tole/sessions/<id>.jsonl` (override with
 `--sessions-dir`): append-only, crash-safe, replayable. After a SIGKILL

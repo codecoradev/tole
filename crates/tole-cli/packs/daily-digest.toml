@@ -1,0 +1,54 @@
+# EXAMPLE pack (#1394): a daily digest of the notes in a working directory.
+#
+# Read-only by construction. The profile sets no `allow`, so an unattended run
+# can read files but cannot write, run a command or use git or gh (those are
+# Write tools). The job starts paused and its skill is written unapproved:
+#   tole pack apply --example daily-digest --workdir ~/notes
+#   tole skills approve digest-format --hash sha256:...   (the line apply prints)
+#   tole cron resume pk-daily-digest-digest
+
+pack = 1
+key = "daily-digest"
+title = "Example: daily notes digest (read-only)"
+
+[profile]
+persona = """
+You write short digests of a person's working notes. You only read: use
+read_file, never change a file and never run a command. Be concrete, quote the
+note you mean, and keep the digest under 200 words. If something is unclear,
+say so instead of guessing.
+"""
+model_tier = "light"
+
+[[skill]]
+name = "digest-format"
+body = """---
+name: digest-format
+description: The layout of a daily digest: open items, done, blocked.
+---
+# Digest format
+
+Write three short sections, in this order, and leave a section out when it is
+empty:
+
+1. Open: items still to do, most urgent first, one line each.
+2. Done: items marked done since the last digest.
+3. Blocked: items waiting on something, and on what.
+
+End with one sentence on what to do first today.
+"""
+
+[[job]]
+key = "digest"
+schedule = "0 8 * * 1-5"
+timezone = "UTC"
+prompt = """
+Read NOTES.md and TODO.md in the working directory with read_file (a file that
+does not exist is skipped). Write the daily digest in the digest-format layout.
+Do not modify any file. If neither file exists, answer with one line saying so.
+"""
+skills = ["digest-format"]
+max_steps = 8
+max_minutes = 5
+max_tokens = 60000
+deliver = ["session"]

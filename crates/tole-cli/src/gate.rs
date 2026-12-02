@@ -7,7 +7,7 @@ use crate::{Cli, Command};
 
 /// `(unattended, starts no server)` of a subcommand, for the sandbox flags
 /// (#750): `serve`, `acp` and the MCP stdio server never have a human;
-/// `cron`, `hook` and `sandbox` start no MCP server.
+/// `cron`, `hook`, `pack` and `sandbox` start no MCP server.
 pub(crate) fn sandbox_flag_class(cmd: &Command) -> (bool, bool) {
     #[allow(unused_mut)]
     let mut class = (false, matches!(cmd, Command::Sandbox { .. }));
@@ -20,7 +20,10 @@ pub(crate) fn sandbox_flag_class(cmd: &Command) -> (bool, bool) {
     #[cfg(feature = "shell-tools")]
     {
         class.0 |= matches!(cmd, Command::Serve { .. } | Command::Acp { .. });
-        class.1 |= matches!(cmd, Command::Cron { .. } | Command::Hook { .. });
+        class.1 |= matches!(
+            cmd,
+            Command::Cron { .. } | Command::Hook { .. } | Command::Pack { .. }
+        );
     }
     #[cfg(all(feature = "mcp", feature = "shell-tools"))]
     {
@@ -85,7 +88,7 @@ pub(crate) fn gate_policy(cmd: &Command) -> GatePolicy {
             action: DiscussAction::List { .. } | DiscussAction::Show { .. },
         } => GatePolicy::Skip,
         #[cfg(feature = "shell-tools")]
-        Command::Cron { .. } | Command::Hook { .. } => GatePolicy::Skip,
+        Command::Cron { .. } | Command::Hook { .. } | Command::Pack { .. } => GatePolicy::Skip,
         // `serve token ...` only edits the token file; the server itself keeps `NoPrompt`.
         #[cfg(feature = "shell-tools")]
         Command::Serve {

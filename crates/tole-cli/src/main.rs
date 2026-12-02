@@ -42,8 +42,8 @@ use cli_actions::{ConfigAction, DelegationAction, DiscussAction};
 #[cfg(feature = "shell-tools")]
 use flags::refuse_unattended;
 use flags::{
-    check_server_face_flags, config_layer, from_config, pretool_from_config, refuse,
-    resolve_serve_url, with_trust,
+    check_server_face_flags, config_layer, from_config, parse_fraction, pretool_from_config,
+    refuse, resolve_serve_url, with_trust,
 };
 use gate::{config_flags, gate_policy, runs_cron_jobs, sandbox_flag_class, GatePolicy};
 use host_config::HostConfig;
@@ -790,6 +790,13 @@ enum Command {
         #[command(subcommand)]
         action: tole_cli::webhook_cmd::WebhookAction,
     },
+    /// Template packs (#1394): `apply` a TOML pack (a profile, skills, paused
+    /// cron jobs; owner only) or `list` the built-in examples.
+    #[cfg(feature = "shell-tools")]
+    Pack {
+        #[command(subcommand)]
+        action: tole_cli::pack::PackAction,
+    },
     /// Per-server sandbox profiles (#810): `list` the profiles and bindings,
     /// `show` the profile one server runs in, `set` binds a server to a
     /// profile. Writes the user config only; never starts a session.
@@ -864,18 +871,6 @@ fn main() {
 fn ctx_clean(e: &str) -> String {
     let set = tole_cli::provider_chain::process_secrets(&tole_cli::config_apply::real_env);
     tole_core::plugin_lock::terminal_safe(&set.redact(e))
-}
-
-/// What the command line supplied for the config-applied keys. ONE place,
-/// shared by startup and `tole config check`.
-/// `--compact-at`: a fraction in (0, 1].
-fn parse_fraction(s: &str) -> std::result::Result<f64, String> {
-    let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
-    if v > 0.0 && v <= 1.0 {
-        Ok(v)
-    } else {
-        Err(format!("must be greater than 0 and at most 1, got {v}"))
-    }
 }
 
 fn dispatch(cli: Cli) -> Result<()> {
@@ -1107,7 +1102,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     let profile = match &cli.profile {
         None => None,
         #[cfg(feature = "shell-tools")]
-        Some(_) if matches!(cli.command, Command::Cron { .. }) => None,
+        Some(_) if matches!(cli.command, Command::Cron { .. } | Command::Pack { .. }) => None,
         // `tole sandbox set --profile` names a sandbox profile (#810).
         Some(_) if matches!(cli.command, Command::Sandbox { .. }) => None,
         Some(name) => {
@@ -1516,6 +1511,8 @@ fn dispatch(cli: Cli) -> Result<()> {
         ),
         #[cfg(feature = "shell-tools")]
         Command::Hook { action } => tole_cli::hook_cli::cli(action),
+        #[cfg(feature = "shell-tools")]
+        Command::Pack { action } => tole_cli::pack::cli(action, cli.profile.as_deref()),
         Command::Webhook { action } => tole_cli::webhook_cmd::cli(action),
         #[cfg(feature = "shell-tools")]
         Command::ServeHash { iterations } => crate::serve::hash_command(iterations),

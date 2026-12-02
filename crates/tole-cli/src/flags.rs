@@ -6,6 +6,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 #[cfg(test)]
+#[path = "../tests/unit/flags_tests.rs"]
 mod tests;
 
 /// Flag-over-env trust list (the pre-config rule, #159), kept as a thin
@@ -202,4 +203,14 @@ pub(crate) fn check_server_face_flags(
         // `mission` is attended: it keeps the `--no-config` way out.
         refuse_for(&e.to_string(), cfg, face != "mission")
     })
+}
+
+/// `--compact-at`: a fraction in (0, 1].
+pub(crate) fn parse_fraction(s: &str) -> std::result::Result<f64, String> {
+    let v: f64 = s.parse().map_err(|_| format!("{s:?} is not a number"))?;
+    if v > 0.0 && v <= 1.0 {
+        Ok(v)
+    } else {
+        Err(format!("must be greater than 0 and at most 1, got {v}"))
+    }
 }

@@ -1186,6 +1186,72 @@ Decision table (round 1):
 Not in this change: mission summaries (a mission has no digest to read) and the
 `serve` routes, which keep returning the structured digest.
 
+### Template packs (#1394)
+
+A pack is one TOML file that bundles a profile, skills (text) and agent cron
+jobs, so a routine such as "a daily digest" is one command instead of a profile
+file, a config table, a skill and a `cron create` by hand. `tole pack apply FILE`
+(or `--example NAME`) prints the plan, asks, and creates what is missing;
+`tole pack list` shows the built-in examples and how much of each is applied.
+
+```toml
+pack = 1
+key = "daily-digest"             # [a-z0-9-], at most 24: the stable key
+title = "Example: daily notes digest (read-only)"
+[profile]
+name = "daily-digest"            # default: key; the usual profile name rules
+persona = "..."                  # text, written to <data dir>/profiles/<name>.md
+memory_room = "profile-daily-digest"   # optional
+model_tier = "light"             # a hint that is printed; no model is written
+[[skill]]                        # optional, text only
+name = "digest-format"
+body = "---\nname: digest-format\ndescription: ...\n---\n..."
+[[job]]
+key = "digest"                   # [a-z0-9_]; the id is pk-<pack key>-<job key>
+schedule = "0 8 * * 1-5"
+timezone = "UTC"
+prompt = "..."
+skills = ["digest-format"]       # by NAME, declared by this pack
+max_steps = 8
+max_minutes = 5
+max_tokens = 60000
+deliver = ["session"]            # only log or session
+```
+
+Decisions:
+
+- **Closed schema.** Unknown keys are errors. There is no `allow`, `grants`,
+  skill path, `workdir`, `script`, `created_by`, `enabled_by`, `paused`, model
+  name, hook or `watch`. The workdir is `--workdir` (default the current
+  directory) and must satisfy the rules `cron create` enforces.
+- **Honest "paused".** A profile has no paused state (it is dormant by
+  construction, see Profiles). What a pack does instead: every job is saved
+  paused (`created_by = cli` is stamped by `cron::create`; enabling is the
+  separate `tole cron resume ID`, which serve and the desktop can already do),
+  skills are written unapproved and are never in the profile's `skills` list, and
+  no `allow` is set anywhere, so a run can only read. A run of a job that names an
+  unapproved skill is `blocked` (`skill_not_approved`) with the approve command
+  in its detail.
+- **Hidden text and memory.** Text is refused when it holds a control or hidden character (zero-width, bidi, tag block, joiners, private use); a `memory_room` must be exactly the profile's own default room (`profile-<name>`).
+- **Idempotent by existence.** A profile is applied when `[profiles.<name>]` is in
+  the user config and its `system_prompt_file` is the pack's persona path; a job
+  when `pk-<key>-<job>` is a live job named `pack:<key>/<job>`. An existing
+  object is never modified (the plan says "differs, left as is"), a removed job
+  is created again, and a name taken by something else is refused. An existing profile is adopted only when it is exactly the pack's shape (no `allow`, `grants`, `skills` or `models`), and a job is the pack's only when the CLI saved it. Enabling a job is `tole cron resume` or the serve resume route (a `created_by = cli` job), so the pause is not the safety: the missing `allow` and the skill approval are.
+- **Not transactional.** Persona file, skill files, config table, jobs; every
+  object is checked before it is created, and a size or parse problem of the
+  config is found before the first write, so a re-run completes a partial apply.
+- **Examples are read-only.** `daily-digest` reads `NOTES.md` and `TODO.md` of the
+  workdir; `release-checklist` compares `RELEASING.md` with the changelog. With no
+  `allow` an unattended run cannot run `git` or `gh` (they are Write tools), so
+  they are about what a read-only run can do. The runbooks of the issue
+  (`release-train`, `discuss-research`, `daily-watch`) do not exist in the
+  repository and are not shipped.
+- **Not yet:** hooks and webhook routes, the cron `watch` field, directory packs,
+  updating an existing object in place, `tole pack enable`, a marketplace or
+  catalog, model names (a valid `[profiles.X.models]` needs explicit names and a
+  `default` tier), credential wiring.
+
 ## 12. Non-goals
 
 Chat channels; a public skill marketplace; hosted cloud; heartbeat/"proactive"

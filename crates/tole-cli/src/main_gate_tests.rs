@@ -60,6 +60,23 @@ fn only_cron_run_and_tick_load_the_user_config_among_the_skip_list() {
     assert_eq!(policy(&["cron", "tick"]), GatePolicy::Skip);
 }
 
+/// #1394: `tole pack` edits owner files only: no project config is demanded
+/// or loaded for it, it executes no job and starts no server.
+#[cfg(feature = "shell-tools")]
+#[test]
+fn pack_skips_the_project_config_gate_and_starts_no_server() {
+    let apply = &["pack", "apply", "--example", "x"][..];
+    for a in [&["pack", "list"][..], &["pack", "apply", "f.toml"], apply] {
+        assert_eq!(policy(a), GatePolicy::Skip, "{a:?}");
+        assert_eq!(
+            sandbox_flag_class(&parse(a).command),
+            (false, true),
+            "{a:?}"
+        );
+        assert!(!runs_cron_jobs(&parse(a).command), "{a:?}");
+    }
+}
+
 /// #1320: `tole serve token ...` only edits the token file, so it skips the
 /// project config; the server itself is still a protocol face that never asks.
 #[cfg(feature = "shell-tools")]

@@ -1052,5 +1052,5 @@ fn a_round_one_budget_escalation_says_why() {
     assert!(state(&dir).tokens_used <= 300);
 }
 
-#[path = "start_tools_tests.rs"]
+#[path = "../../tests/unit/start_tools_tests.rs"]
 mod tools;

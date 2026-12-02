@@ -250,5 +250,5 @@ pub fn show_with(
 }
 
 #[cfg(test)]
-#[path = "table_tests.rs"]
+#[path = "../../tests/unit/table_tests.rs"]
 mod tests;

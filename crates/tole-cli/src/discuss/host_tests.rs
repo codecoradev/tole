@@ -1304,5 +1304,5 @@ fn a_contract_with_helper_tools_is_refused_not_run_without_them() {
     assert!(kinds(&s).is_empty());
 }
 
-#[path = "host_tools_tests.rs"]
+#[path = "../../tests/unit/host_tools_tests.rs"]
 mod tools;

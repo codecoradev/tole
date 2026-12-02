@@ -566,5 +566,5 @@ fn a_consume_needs_the_childs_own_fingerprint_and_works_once() {
     assert_eq!(a.consume(&id, &fp, now), Verdict::Deny, "once");
 }
 
-#[path = "approver_scope_tests.rs"]
+#[path = "../../tests/unit/approver_scope_tests.rs"]
 mod scope;
