@@ -300,6 +300,8 @@ tole run --plan-mode \
   "Plan how to <goal>. Reply with the plan only, as a numbered list." > plan.md
 
 # 2. Read and edit plan.md. This review is the approval, and it is not optional.
+#    If step 1 exited nonzero (provider failure, budget, cancel) the plan is not
+#    finished: plan.md then holds only the `session:` line, so do not run step 3.
 
 # 3. The mission, with the plan file in the workspace as its input.
 tole mission --workspace . --trust workspace \
