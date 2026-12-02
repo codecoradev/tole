@@ -307,5 +307,5 @@ pub fn record_usage(
 }
 
 #[cfg(test)]
-#[path = "advisor_host_tests.rs"]
+#[path = "../tests/unit/advisor_host_tests.rs"]
 mod tests;
