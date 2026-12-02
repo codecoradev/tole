@@ -28,7 +28,9 @@ permissions:
 jobs:
   cora-review:
     name: Cora Review
-    if: github.event_name != 'merge_group'
+    # CORA_PAUSE: a repository variable (Settings > Secrets and variables > Actions > Variables). `true` skips this job, which a
+    # required check counts as a pass; unset or anything else reviews as before. A pull request into main is always reviewed.
+    if: ${{ github.event_name != 'merge_group' && (vars.CORA_PAUSE != 'true' || github.base_ref == 'main') }}
     runs-on: ubuntu-latest
     # PRs of 850+ lines need ~16 min of review; 10 min cancelled them
     # mid-review with no verdict.
