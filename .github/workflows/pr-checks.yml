@@ -146,7 +146,7 @@ jobs:
           # (the PR that adds it, or a PR into main before a release brings it
           # there) does the PR's own copy apply; any other failure to read the
           # base copy fails the check. Pull request text reaches the shell only
-          # through environment variables, never through a ${{ }} expression
+          # through environment variables, never through a workflow expression
           # inside this script. Text goes through the script's normalisation,
           # so markup and look-alike characters do not hide a line. Failure
           # wording stays neutral and names line numbers, never the text (it is
