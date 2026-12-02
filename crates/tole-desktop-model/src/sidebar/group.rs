@@ -7,7 +7,7 @@ use super::row::{RawTaskRow, TaskRow};
 use crate::{Folder, FolderId, ShellState};
 
 /// What a group is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TaskGroupKey {
     Folder(FolderId),
     /// Tasks that belong to no folder the owner added: the final group.

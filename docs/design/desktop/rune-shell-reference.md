@@ -255,8 +255,8 @@ nouns.
 | Preview line | Last line of the task | `task::Transcript` / `task::Item` |
 | Unread badge on the avatar | "Needs you" count on the row | `Phase::WaitingApproval` plus the approvals queue (`ApprovalsState`) |
 | Unread tab count | "Needs you" tab count | `ShellState::badge(Section::Approvals)` plus `discussions_need_you` |
-| Search + filter | Search and filter by folder, status | `Section::Search`; not built |
-| All / Unread tabs | All / Needs you | a view filter over the same rows; not built |
+| Search + filter | Search and filter by folder, status | `SidebarFilter` (`SetSearch`, `SetFolder`, `SetStatus`) and `SidebarView::build` (#1375); the Search page itself is not built |
+| All / Unread tabs | All / Needs you | `SidebarTab`, counts in `SidebarView` (#1375); unknown list draws `BADGE_UNKNOWN` |
 | Collapse sidebar | Hide the sidebar | `Action::ToggleSidebar`; `sidebar_visible()`, `sidebar_toggle_label()` |
 | Tab strip (open conversations) | Open tasks, at most three, in the order opened | `task::Tabs` (`shown`, `show`, `leave`, `watch`, `sync`) |
 
