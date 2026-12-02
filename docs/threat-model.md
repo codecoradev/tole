@@ -1303,15 +1303,17 @@ the design does about it:
   opened without following a symlink and without blocking on a FIFO, a regular
   file, at most 64 KiB, UTF-8) and parsed into closed structs
   (`deny_unknown_fields`). Keys, names and limits are checked against the same
-  rules as the CLI flags and the config loader. A parse error names a line and
+  rules as the CLI flags and the config loader, and an error message that echoes
+  pack text (a schedule, a time zone, a skill name) is cut and made terminal-safe. A parse error names a line and
   the parser's message, cut and made terminal-safe, and quotes no excerpt of the
   file; the message can still name a key or a value of that line.
 - **Hidden text.** The persona (a SYSTEM prompt), a skill body, a job prompt and
   the title are refused, not stripped, when they hold a character the owner
   cannot see in the plan but a model reads: any control character but newline
   and tab, everything `skill_draft::is_hidden` knows (zero-width, bidi
-  overrides, the tag block, variation selectors, Hangul and braille fillers,
-  the soft hyphen), and the rest of the Unicode categories Cf (format), Co
+  overrides, the tag block, variation selectors, Mongolian free variation selectors, the combining
+  grapheme joiner, Khmer inherent vowels, the unassigned `U+2065`, the specials
+  `U+FFF0..FFF8`, Hangul and braille fillers, the soft hyphen), and the rest of the Unicode categories Cf (format), Co
   (private use), Zl and Zp. Cn (unassigned) is approximated by the
   noncharacters and the planes with no assigned characters, because there are
   no Unicode tables in the tree. Refusing, not stripping, keeps the file on
@@ -1327,16 +1329,18 @@ the design does about it:
   else. A profile without `allow` is read-only for a cron run, whatever the job
   says (the effective Write set is the job's `allow` intersected with the
   profile's, and both are empty). `model_tier` is printed, never written.
-- **Memory.** A pack's `memory_room` must be the profile's own, `profile-<name>`
-  or `profile-<name>-<suffix>`. Another room (another profile's, `repo-<dir>`)
-  is refused: the profile's memory loop would read a privileged profile's
-  memory and write model-made memory into it.
+- **Memory.** A pack's `memory_room` must be exactly the profile's own default
+  room, `profile-<name>`, and nothing else: no suffix form, because profile names
+  may hold `-` and `profile-a-b` is the default room of another profile `a-b`. Any
+  other room (another profile's, `repo-<dir>`) is refused: the profile's memory
+  loop would read a privileged profile's memory and write model-made memory into
+  it. An existing profile that names another room is not adopted.
 - **Owner only, plan then confirm.** `apply` refuses under an agent session
   (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) before it reads the pack,
   `--dry-run` included (it reads any path, and a parse message can quote that
   file), so a session cannot apply one (the P8 row stays: an agent creates a job
-  only through `cron_create`). `pack list` reads only the built-in examples and
-  the cron ledger and stays open. The plan shows the full persona, skill text
+  only through `cron_create`). `pack list` writes nothing and stays open; it reads the built-in
+  examples, the cron ledger and the user config (to show which profile is applied). The plan shows the full persona, skill text
   and every new job's schedule, prompt, workdir and limits, and `[y/N]` is
   asked (`--yes` is the owner's explicit choice); the answer is read from stdin
   even when it is not a terminal and EOF is a no, on purpose, so a script must

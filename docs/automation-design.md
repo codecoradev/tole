@@ -1232,7 +1232,7 @@ Decisions:
   no `allow` is set anywhere, so a run can only read. A run of a job that names an
   unapproved skill is `blocked` (`skill_not_approved`) with the approve command
   in its detail.
-- **Hidden text and memory.** Text is refused when it holds a control or hidden character (zero-width, bidi, tag block, joiners, private use); a `memory_room` must be the profile's own (`profile-<name>[-suffix]`).
+- **Hidden text and memory.** Text is refused when it holds a control or hidden character (zero-width, bidi, tag block, joiners, private use); a `memory_room` must be exactly the profile's own default room (`profile-<name>`).
 - **Idempotent by existence.** A profile is applied when `[profiles.<name>]` is in
   the user config and its `system_prompt_file` is the pack's persona path; a job
   when `pk-<key>-<job>` is a live job named `pack:<key>/<job>`. An existing
