@@ -103,3 +103,5 @@ unknown-git = "deny"
 # Cargo.lock has no git entry until the first Rune crate is added.
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = ["https://github.com/anomalyco/rune"]
+# A git dependency must be pinned to a commit (`rev`), never a branch or a tag.
+required-git-spec = "rev"
