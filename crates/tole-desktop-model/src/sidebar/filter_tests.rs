@@ -233,3 +233,13 @@ fn a_stopping_turn_is_still_working_and_a_lost_task_matches_no_status() {
         assert!(!s.matches(Phase::Offline) && !s.matches(Phase::Closed));
     }
 }
+
+#[test]
+fn a_trailing_space_is_kept_so_a_bound_field_can_take_the_next_word() {
+    let mut f = SidebarFilter::default();
+    f.apply(FilterAction::SetSearch("foo ".into()));
+    assert_eq!(f.search(), "foo ");
+    f.apply(FilterAction::SetSearch("   ".into()));
+    assert_eq!(f.search(), "");
+    assert!(!f.is_narrowed());
+}

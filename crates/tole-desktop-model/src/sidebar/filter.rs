@@ -91,10 +91,19 @@ impl SidebarFilter {
             FilterAction::SetSearch(text) => {
                 // Cleaned, then cut with no ellipsis: a mark would become part
                 // of the last word and match nothing.
-                self.search = printable(&text, usize::MAX)
+                // A trailing space typed by the owner stays, so a field bound
+                // to `search()` can take the next word.
+                let mut clean: String = printable(&text, usize::MAX)
                     .chars()
                     .take(MAX_SEARCH_CHARS)
                     .collect();
+                if !clean.is_empty()
+                    && clean.chars().count() < MAX_SEARCH_CHARS
+                    && text.ends_with(char::is_whitespace)
+                {
+                    clean.push(' ');
+                }
+                self.search = clean;
             }
             FilterAction::SetFolder(folder) => self.folder = folder,
             FilterAction::SetStatus(status) => self.status = status,
