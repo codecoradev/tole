@@ -881,7 +881,9 @@ previous one's entries); a secret (the tool redacts with the session's egress
 set itself, because the ledger can hold entries written before a secret was
 known or before redaction existed: the query is matched ONLY on the redacted
 text and the excerpt is cut from it, so a search is no oracle for a secret's
-value and no cut leaves a prefix of one); a sensitive read, which is found as
+value and no cut leaves a prefix of one; it searches what `SecretSet::redact_value`
+shows the provider, so a field masked only by its name, such as `password` or
+`api_key` (#597), is hidden too); a sensitive read, which is found as
 redacted as it was returned; a `read_file_raw` result or error (a verbatim
 read the owner approved for one call: it is not searched at all, so it cannot
 be replayed without a new approval; its call, the path, is); entries the wire drops
@@ -895,6 +897,11 @@ search finds is data to the model, never an instruction (a forged fence
 marker in it is neutralized); the tool's own earlier calls and results are
 skipped, so a hit is always an entry of the ledger itself, never one of the
 tool's results.
+One limit: the MCP server route with a `session_id` (`mcp_server`) runs the
+tool with no turn, so nothing syncs first and the session answers from its last
+sync (the start of its last step): without the entries committed since and with
+the secrets known then. It never reads another session, since each session
+resolves to its own registry and copy.
 Residual risk: an instruction that already steered the model can be found
 and followed again, as it could through the summary or the model's own
 earlier answers.

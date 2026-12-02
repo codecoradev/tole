@@ -20,12 +20,12 @@
 //!   approved once) is not searched at all, so it cannot be replayed
 //!   without a new approval. The ledger holds entries written before a
 //!   secret was known (or before redaction existed, #596), so the tool
-//!   redacts with the session's egress set ([`Storage::egress_secrets`])
-//!   itself: the query is matched ONLY on the redacted text, and the excerpt
-//!   is cut from it, so a search is no oracle for a secret's value and no
-//!   cut leaves a prefix of one. An excerpt is one safe line (control and
-//!   bidi characters shown as `\u{..}`). The tool's own result still
-//!   settles through the commit redaction like any tool result.
+//!   redacts with the session's egress set ([`Storage::egress_secrets`]),
+//!   as the provider is shown an entry (`SecretSet::redact_value`, which
+//!   also masks a field by its name): the query is matched ONLY on the
+//!   redacted text and the excerpt is cut from it, so a search is no oracle
+//!   for a secret's value and no cut leaves a prefix of one. An excerpt is
+//!   one safe line (control and bidi characters shown as `\u{..}`).
 //! - On the wire the result is a tool result like any other, inside the
 //!   untrusted-content fence (`openai::fence_tool_result`): an old message
 //!   or output a search finds is data to the model, never an instruction.
@@ -73,7 +73,7 @@ struct Snapshot {
     session: String,
     /// Its entries in commit order, exactly as `Storage::entries` holds them.
     entries: Vec<Entry>,
-    /// The secrets the session redacts its egress with, as of the last sync.
+    /// The session's egress secrets as of the last sync.
     secrets: SecretSet,
 }
 
@@ -123,14 +123,16 @@ impl SessionHistory {
             if kind.is_some_and(|k| k != entry_kind) {
                 continue;
             }
-            let Some((leaf, at)) = find_in(value, query, &snap.secrets) else {
+            // As the provider is shown it, redacted once per entry (a field by its name too, #597).
+            let value = snap.secrets.redact_value(value);
+            let Some((leaf, at)) = find_in(&value, query) else {
                 continue;
             };
             let mut hit = json!({
                 "id": e.id,
                 "seq": e.seq,
                 "kind": entry_kind,
-                "excerpt": crate::sanitize::sanitize_one_line(&excerpt(&leaf, at)),
+                "excerpt": crate::sanitize::sanitize_one_line(&excerpt(leaf, at)),
             });
             if let Some((field, text)) = who {
                 hit[field] = json!(text);
@@ -194,19 +196,14 @@ fn shown<'a>(e: &'a Entry, tool_of: &HashMap<&'a str, &'a str>) -> Option<Shown<
     }
 }
 
-/// The first string leaf of `v` holding `query` AFTER redaction with
-/// `secrets` (arrays in order, objects by key): the redacted leaf and the
-/// byte offset of the match in it. Numbers, booleans and keys are not
-/// searched: a detail is text.
-fn find_in(v: &Value, query: &str, secrets: &SecretSet) -> Option<(String, usize)> {
+/// The first string leaf of the (already redacted) `v` holding `query`
+/// (arrays in order, objects by key) and the match's byte offset in it.
+/// Numbers, booleans and keys are not searched: a detail is text.
+fn find_in<'a>(v: &'a Value, query: &str) -> Option<(&'a str, usize)> {
     match v {
-        Value::String(s) => {
-            let text = secrets.redact(s);
-            let at = text.find(query)?;
-            Some((text.into_owned(), at))
-        }
-        Value::Array(items) => items.iter().find_map(|i| find_in(i, query, secrets)),
-        Value::Object(map) => map.values().find_map(|i| find_in(i, query, secrets)),
+        Value::String(s) => s.find(query).map(|at| (s.as_str(), at)),
+        Value::Array(items) => items.iter().find_map(|i| find_in(i, query)),
+        Value::Object(map) => map.values().find_map(|i| find_in(i, query)),
         _ => None,
     }
 }

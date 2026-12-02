@@ -199,3 +199,57 @@ fn a_replayed_call_on_a_reused_registry_reads_its_own_session() {
     assert!(text.contains("b: shared-token"), "{text}");
     assert!(!text.contains("a: shared-token"), "{text}");
 }
+
+/// An old entry as the ledger held it before redaction existed: not committed
+/// (a commit redacts), handed to the tool as it is.
+fn raw_entry(seq: u64, kind: &str, parent: Option<&str>, payload: Value) -> Entry {
+    Entry {
+        seq,
+        id: format!("raw_{seq}"),
+        parent_id: parent.map(str::to_string),
+        kind: EntryType::from_string(kind),
+        timestamp: 0,
+        payload,
+    }
+}
+
+/// A value hidden only by its FIELD NAME (`password`, `api_key`, #597) is
+/// hidden from the provider by `redact_value`, so the search must not match or
+/// show it either: no hit for the value, a prefix, or the assignment form.
+#[test]
+fn a_value_hidden_only_by_its_field_name_is_not_found() {
+    let (s, _dir) = storage("fields");
+    let pass = ["Hunter", "-Pass-", "Word1234"].concat();
+    let key = ["Zq9x", "-ApiKey-", "Mm77aa55"].concat();
+    let intent = raw_entry(
+        1,
+        "intent",
+        None,
+        json!({ "tool": "detail", "input": { "password": pass, "visible": "visible-note" } }),
+    );
+    let result = raw_entry(
+        2,
+        "tool_result",
+        Some("raw_1"),
+        json!({ "ok": true, "output": { "api_key": key, "visible": "visible-note" } }),
+    );
+    let reg = registry(&s, "unused");
+    reg.sync_history("fields", &[intent, result], &SecretSet::default());
+    for q in [
+        pass.clone(),
+        pass[..6].to_string(),
+        format!("password={pass}"),
+        key.clone(),
+        key[..6].to_string(),
+        format!("api_key={key}"),
+    ] {
+        let out = search(&reg, json!({ "query": q }));
+        assert!(hits(&out).is_empty(), "{q}: {out}");
+    }
+    // Control: the neighbouring field is a hit and its excerpt holds neither value.
+    let out = search(&reg, json!({ "query": "visible-note" }));
+    assert_eq!(hits(&out).len(), 2, "{out}");
+    for piece in [&pass[..6], &key[..6]] {
+        assert!(!mentions(&out, piece), "{piece}: {out}");
+    }
+}

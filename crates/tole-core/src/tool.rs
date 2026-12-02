@@ -207,6 +207,9 @@ impl ToolRegistry {
     /// interrupted call, so the tool reads the session in progress and a
     /// registry reused for another session never answers from the previous
     /// one's entries; a host that drives tools another way calls it itself.
+    /// The MCP route with a `session_id` runs a tool with no turn, so the
+    /// session's own registry answers from its last sync (no newer entries or
+    /// secrets), never from another session's.
     /// Nothing to do when the tool is not registered.
     pub fn sync_history(
         &self,

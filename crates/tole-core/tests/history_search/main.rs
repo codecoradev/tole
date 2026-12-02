@@ -197,8 +197,9 @@ fn after_a_compaction_the_tool_finds_a_detail_only_the_summary_dropped() {
     assert!(json!(p.seen[1]).to_string().contains("flurbo_metrics"));
 }
 
-/// What a hit carries and how the result is bounded, through the tool directly.
 mod hardening;
+
+/// What a hit carries and how the result is bounded, through the tool directly.
 mod hits;
 
 #[test]
