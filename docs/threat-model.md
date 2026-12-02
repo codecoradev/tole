@@ -1302,10 +1302,23 @@ the design does about it:
 - **Parsing.** The file is read with the report-file rules (`read_plain_file`:
   opened without following a symlink and without blocking on a FIFO, a regular
   file, at most 64 KiB, UTF-8) and parsed into closed structs
-  (`deny_unknown_fields`). A control character (an escape sequence) in any text
-  field is refused, so the plan the owner reads on the terminal cannot rewrite
-  the screen. Keys, names and limits are checked against the same rules as the
-  CLI flags and the config loader.
+  (`deny_unknown_fields`). Keys, names and limits are checked against the same
+  rules as the CLI flags and the config loader. A parse error names a line and
+  the parser's message, cut and made terminal-safe, and quotes no excerpt of the
+  file; the message can still name a key or a value of that line.
+- **Hidden text.** The persona (a SYSTEM prompt), a skill body, a job prompt and
+  the title are refused, not stripped, when they hold a character the owner
+  cannot see in the plan but a model reads: any control character but newline
+  and tab, everything `skill_draft::is_hidden` knows (zero-width, bidi
+  overrides, the tag block, variation selectors, Hangul and braille fillers,
+  the soft hyphen), and the rest of the Unicode categories Cf (format), Co
+  (private use), Zl and Zp. Cn (unassigned) is approximated by the
+  noncharacters and the planes with no assigned characters, because there are
+  no Unicode tables in the tree. Refusing, not stripping, keeps the file on
+  disk equal to what the plan showed. A zero-width joiner is Cf, so an emoji
+  built with one (a family, a skin-tone sequence) and an emoji with the
+  variation selector `U+FE0F` are refused; a plain emoji, accents and CJK are
+  accepted. The refusal names the field and the code point.
 - **What a pack cannot say.** There is no key for `allow`, `grants`, a skill
   file path, `workdir`, `script`, `created_by`, `enabled_by`, `paused`, a model
   name, a hook or `watch`, and `deliver` is only `log` or `session` (no
@@ -1314,21 +1327,50 @@ the design does about it:
   else. A profile without `allow` is read-only for a cron run, whatever the job
   says (the effective Write set is the job's `allow` intersected with the
   profile's, and both are empty). `model_tier` is printed, never written.
+- **Memory.** A pack's `memory_room` must be the profile's own, `profile-<name>`
+  or `profile-<name>-<suffix>`. Another room (another profile's, `repo-<dir>`)
+  is refused: the profile's memory loop would read a privileged profile's
+  memory and write model-made memory into it.
 - **Owner only, plan then confirm.** `apply` refuses under an agent session
-  (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) before it reads the pack, so
-  a session cannot apply one (the P8 row stays: an agent creates a job only
-  through `cron_create`). The plan shows the full persona, skill text and every
-  job's schedule, prompt and limits, and `[y/N]` is asked (`--yes` is the
-  owner's explicit choice). `--dry-run` and `list` write nothing.
+  (`TOLE_UNDER_SESSION` or `TOLE_AGENT_DEPTH`, #684) before it reads the pack,
+  `--dry-run` included (it reads any path, and a parse message can quote that
+  file), so a session cannot apply one (the P8 row stays: an agent creates a job
+  only through `cron_create`). `pack list` reads only the built-in examples and
+  the cron ledger and stays open. The plan shows the full persona, skill text
+  and every new job's schedule, prompt, workdir and limits, and `[y/N]` is
+  asked (`--yes` is the owner's explicit choice); the answer is read from stdin
+  even when it is not a terminal and EOF is a no, on purpose, so a script must
+  say `--yes`. Text that would not be written (an object that exists) is not
+  quoted, and an existing job's plan line says it keeps its own workdir, not
+  this run's `--workdir`. Extreme limits (`max_tokens` up to the maximum, a
+  `* * * * *` schedule) are accepted exactly as `cron create` accepts them and
+  are printed in the plan; no extra warning is made (`cron.daily_token_cap` is
+  the cap).
 - **Paused, unapproved, no allow.** A profile has no paused state (it is dormant
   by construction), so the same caution is built from three facts: every job is
-  saved paused and only `tole cron resume` (the owner, #684) enables it; every
-  skill is written as text and never approved, and a job names its skill by NAME,
-  so the pin and approval gates of #591 apply (`skill_not_approved` until the
-  owner runs `tole skills approve NAME --hash H`); and the profile's `skills`
-  list, which would skip the approval gate, is never written. A project skill of
-  the same name in the workdir would be pinned instead of the pack's text, so
-  `apply` refuses it.
+  saved paused; every skill is written as text and never approved, and a job
+  names its skill by NAME, so the pin and approval gates of #591 apply
+  (`skill_not_approved` until the owner runs `tole skills approve NAME --hash
+  H`); and the profile's `skills` list, which would skip the approval gate, is
+  never written. A project skill of the same name in the workdir would be pinned
+  instead of the pack's text, so `apply` refuses it. **Enabling is not only a
+  terminal act:** `tole cron resume` enables a job, and so does a serve token
+  holder through `POST /cron/jobs/{id}/resume` (and the desktop Automations
+  page), because a job saved by the CLI (`created_by = cli`, which a pack job
+  is) is one the owner "stands behind" (`docs/mobile-control.md`, cron routes). A
+  paused pack job is therefore as safe as the profile's lack of `allow` and the
+  skill approval make it, not more; nothing in a pack depends on the pause
+  alone.
+- **Existing objects.** Nothing that exists is changed. A profile name that is a
+  hand-written profile is refused. A profile that is the pack's own by path is
+  adopted only when it is exactly the pack's shape: the persona path and at most
+  its own memory room. One with `allow`, `grants`, `skills` or `models` is
+  refused, because the pack's jobs run as that profile and the plan says the run
+  is read-only. A persona file with other content and no profile, and a job id
+  that is another job's, or the pack's name on a job the CLI did not save (an
+  agent can name a job through `cron_create`), are refused. `pack list` counts
+  and prints only jobs saved by the CLI with a well-formed key, and shows the
+  real error when the config cannot be read.
 - **User config edit.** The `[profiles.<name>]` table is appended by text, like
   `tole sandbox set` and `tole hook add`: the file is read without following a
   symlink, the text before and after must parse as `tole` loads the user config
@@ -1338,15 +1380,17 @@ the design does about it:
   through a uniquely named temporary file in the same directory (the old file's
   mode, 0600 for a new one), a sync and a rename. A second writer between the
   read and the rename can still lose its edit (the file has no lock), as with
-  the other config commands.
-- **Idempotent, never in place.** An object that exists with the pack's mark is
-  opened, not changed (a profile whose `system_prompt_file` is the pack's path;
-  a live job named `pack:<key>/<job>`); a profile name that is a hand-written
-  profile, a persona file with other content and no profile, and a job id that
-  is another job's are refused. The apply is not transactional (persona file,
-  skill files, config table, jobs), so a partial apply is completed by running it
-  again. A pack cannot overwrite a skill or a persona file: they are created
-  with link-or-exclusive-create semantics.
+  the other config commands. A rename replaces the directory entry: a config
+  with more than one hard link diverges from its other names, and ACLs and
+  extended attributes of the old file are not carried over.
+- **Files and races.** The persona and skill files are created with mode 0600
+  (a persona is a system prompt; the umask does not widen it), by an exclusive
+  link or create, so nothing is overwritten. The apply is not transactional
+  (persona file, skill files, config table, jobs), so a partial apply is
+  completed by running it again. If a persona or skill file appears while the
+  owner reads the plan, it is accepted only when it holds exactly the pack's
+  text; otherwise the apply stops before a profile table points at a file the
+  owner did not approve.
 - **Residual.** The persona and the skill text are instructions the owner reads
   in the plan and approves by confirming; a persuasive prompt is a prompt
   injection of the owner, not a bypass of a gate. A pack that is approved and

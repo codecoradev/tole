@@ -264,7 +264,7 @@ is `blocked` until `tole skills approve NAME --hash H`), and **no `allow`** is s
 anywhere (a run can only read). The pack file has no key for `allow`, `grants`, a
 skill path, a `workdir`, a script, a model name or `paused`; `model_tier` is only a
 printed hint. It writes the profile table into the USER config by text (comments
-kept) and refuses a name that is a hand-written profile. Not yet: hooks, the cron
+kept) and refuses a name that is a hand-written profile, or an existing one with `allow`, `grants`, `skills` or `models`; text with hidden characters (zero-width, bidi, tag block, joiners) and a `memory_room` that is not the profile's own are refused too. `apply` (`--dry-run` included) refuses under an agent session; the confirmation is read from stdin and EOF is a no. Not yet: hooks, the cron
 `watch` field, directory packs, updating an existing object in place, a catalog.
 Design: [docs/automation-design.md](docs/automation-design.md), "Template packs".
 

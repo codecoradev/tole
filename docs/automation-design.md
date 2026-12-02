@@ -1232,11 +1232,12 @@ Decisions:
   no `allow` is set anywhere, so a run can only read. A run of a job that names an
   unapproved skill is `blocked` (`skill_not_approved`) with the approve command
   in its detail.
+- **Hidden text and memory.** Text is refused when it holds a control or hidden character (zero-width, bidi, tag block, joiners, private use); a `memory_room` must be the profile's own (`profile-<name>[-suffix]`).
 - **Idempotent by existence.** A profile is applied when `[profiles.<name>]` is in
   the user config and its `system_prompt_file` is the pack's persona path; a job
   when `pk-<key>-<job>` is a live job named `pack:<key>/<job>`. An existing
   object is never modified (the plan says "differs, left as is"), a removed job
-  is created again, and a name taken by something else is refused.
+  is created again, and a name taken by something else is refused. An existing profile is adopted only when it is exactly the pack's shape (no `allow`, `grants`, `skills` or `models`), and a job is the pack's only when the CLI saved it. Enabling a job is `tole cron resume` or the serve resume route (a `created_by = cli` job), so the pause is not the safety: the missing `allow` and the skill approval are.
 - **Not transactional.** Persona file, skill files, config table, jobs; every
   object is checked before it is created, and a size or parse problem of the
   config is found before the first write, so a re-run completes a partial apply.
