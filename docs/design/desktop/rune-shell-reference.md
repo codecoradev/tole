@@ -366,3 +366,79 @@ word written into the view layer).
 6. Resizing the sidebar and remembering its width and the collapsed groups.
 
 Nothing here changes `docs/desktop-design.md`, the epics or any code.
+
+## 10. External reference: the OpenBot demo (mapped 2026-12-02)
+
+On 2026-12-02 the interactive demo at openbot.run was also read through its
+accessibility tree, which exposed controls and texts that the visual pass of
+sections 2 to 8 could only infer; where the two reads differ, this appendix is
+the fuller record. The observations below are recorded findings of that
+mapping, reported as given; the paragraphs marked [tole] are proposals, as
+everywhere on this page.
+
+Structure. [site] The demo separates two left-hand regions that this page had
+treated as one column. The icon rail carries only the page destinations
+(Agents, Workflows, Threads, Usage, Library, CRM, More) and, at its bottom,
+per-provider usage badges, a credits counter, Marketplace, Help and Settings,
+and the server menu. The context sidebar beside it belongs to the active page:
+it lists that page's chats and holds the back, forward and collapse controls,
+the search field with a filter and a "new" button, the tab strip
+"All | Unread (3)" with counts and an "Edit tabs" button, and the chat list
+grouped under collapsible group headers that each carry a count and a group
+action button. A row reads: avatar, name, role chip, preview, time, unread
+badge, and a per-row "1 new reply" line.
+
+Conversation area. [site] The body header names the agent with its role chip, a
+model and effort picker ("Claude Opus 5.5 · High") and pinned messages. An "In
+this chat" list jumps to each of the user's own prompts, beside a
+Scroll-to-latest control. Messages are articles with reactions and replies.
+The transcript folds work into cards: a task card with a checklist and a
+progress count ("5/5 — 5 of 5 tasks done"), a subagents pill ("Ran 2 subagents
+· 2 done · 2s"), and a folded group of messages across agents ("4 messages
+with 3 agents"). Structured agent questions render as a form with options and
+Skip and Done actions; file chips offer Preview, Download and Open with a
+size; code blocks offer Preview and Code tabs.
+
+Composer. [site] The composer is a growing textbox with a context-fullness
+indicator ("Context 48% full"), voice buttons and a side-panel toggle.
+
+Right side panel. [site] The panel opens panes named Files, Threads and Agent
+settings; it supports adding panes (several at once) and maximising one. The
+Files pane shows a summary line ("0 files · chat 0 B"), a workspace tree,
+per-pane search, a sort control (Newest) and a file-type filter, and it states
+an explicit empty state.
+
+What tole adopts. [tole]
+
+- The rail and page split proposes an answer for row 2 of section 9
+  (whether a page replaces the list): the rail carries the page destinations
+  and the sidebar lists only the active section's items, so a page never
+  replaces the list; row 1 (icon rail versus text rows) stays open.
+- The "All | Unread" tabs with counts validate the shipped "All | Needs you"
+  tabs (#1375) and suggest a per-row "N new replies" line.
+- Group headers that carry a count and an action button serve #1030's missing
+  "sessions grouped by folder".
+- The row anatomy adds a folder or role chip and a relative time, both fields
+  that `TaskRow` already carries (#1374).
+- The model and effort picker in the task header proposes an answer for the
+  model-selector row of section 9 (row 4) — in the task header rather than at
+  the top right that section 5 declines; the serve routes exist (`GET /models`,
+  `POST /sessions/{id}/model`, `POST /sessions/{id}/effort`).
+- The "In this chat" jump list of the user's own prompts is derivable from the
+  session index for #1031.
+- The side panel is the reference for the panel slice #1031 still misses:
+  fixed tabs (Files, Changes, History, Usage), per-tab load states and empty
+  states, and per-tab search and sort. The free multi-pane layout is not
+  adopted for v1.
+- The subagents pill maps onto tole's fork and tree data
+  (`POST /sessions/{id}/fork`, `GET /sessions/{id}/tree`) for the task view.
+
+What tole does not adopt. [tole] The multi-persona chat metaphor stays out:
+channels, reactions and agents as chat partners belong to a shared inbox,
+while tole's sidebar is a single owner's task list. The free multi-pane panel
+layout stays out for v1, as does voice; the per-provider usage badges stay off
+the rail until a model feeds them (section 3.2).
+
+On 2026-12-02 the owner re-affirmed that GPUI work is stopped (frozen, fixes
+only) and that all UI work continues model-first toward Rune; this reference
+feeds #1377 and the #1031 panel slice.
