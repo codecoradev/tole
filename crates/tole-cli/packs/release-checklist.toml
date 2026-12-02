@@ -1,0 +1,37 @@
+# EXAMPLE pack (#1394): a weekly check of a release checklist.
+#
+# Read-only by construction: the profile sets no `allow`, so the run reads
+# files and reports; it cannot tag, push or edit. The job starts paused:
+#   tole pack apply --example release-checklist --workdir ~/code/myproject
+#   tole cron resume pk-release-checklist-weekly
+
+pack = 1
+key = "release-checklist"
+title = "Example: weekly release checklist check (read-only)"
+
+[profile]
+name = "release-checklist"
+persona = """
+You keep a release checklist honest. You only read: use read_file, never change
+a file and never run a command. Compare what the project says it will release
+with what its checklist requires, and report gaps as a short list. Say plainly
+when you cannot tell.
+"""
+memory_room = "profile-release-checklist"
+model_tier = "standard"
+
+[[job]]
+key = "weekly"
+schedule = "0 9 * * 5"
+timezone = "UTC"
+prompt = """
+Read RELEASING.md (the checklist) and the Unreleased section of CHANGELOG.md in
+the working directory with read_file. For each checklist item, say whether the
+changelog and the checklist text suggest it is done, still open, or unknown.
+List the open and unknown items first. Do not modify any file. If RELEASING.md
+does not exist, answer with one line saying so.
+"""
+max_steps = 8
+max_minutes = 5
+max_tokens = 60000
+deliver = ["log", "session"]
