@@ -79,6 +79,9 @@ pub const SIDEBAR_HIDE: &str = "Hide the sidebar";
 /// The name of the header button while the sidebar is hidden.
 pub const SIDEBAR_SHOW: &str = "Show the sidebar";
 
+/// The relative time of a row less than a minute old ("2m", "1d" follow).
+pub const RELATIVE_NOW: &str = "now";
+
 /// Beside the approvals row while the list is not known (never a zero).
 pub const BADGE_UNKNOWN: &str = "?";
 
