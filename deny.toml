@@ -96,6 +96,10 @@ deny = [
 [sources]
 unknown-registry = "deny"
 unknown-git = "deny"
-# crates.io only; no git dependencies (Cargo.lock has none).
+# crates.io, plus ONE named git source: Rune, the native desktop renderer
+# (owner decision 2026-12-02: a git source is allowed where the dependency is
+# not published to crates.io; the exact commit is pinned with `rev` in the
+# manifest of the crate that uses it, and every other git URL stays denied).
+# Cargo.lock has no git entry until the first Rune crate is added.
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-allow-git = []
+allow-git = ["https://github.com/anomalyco/rune"]

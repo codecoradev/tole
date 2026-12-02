@@ -40,10 +40,11 @@ continuity, infra facts.
   (`adapter`, `driver`, `backend`, `supervisor`, `app`) and
   `tole-desktop-model` as the core. None of it is built yet: `ui` and the
   `gpui` feature are frozen (fixes only) until the Rune parity gate and the
-  owner's go; new pages are written model first. Rune would live in a
-  separate workspace (plan default, owner decision open); no Rune dependency
-  enters this workspace and the main `deny.toml` keeps `unknown-git = "deny"`.
-  This section and sections 3 and 6 change in the PRs that make them stale.
+  owner's go; new pages are written model first. The git source
+  github.com/anomalyco/rune is allowed in `deny.toml` (owner decision
+  2026-12-02, exact `rev` pinned in the manifest; `unknown-git` stays `deny`
+  for every other URL); where the Rune crates live (a second workspace or this
+  one) is decided with the first Rune issue. This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.
 - `evals/` — agentic regression harness (Tier 1 CI contracts, Tier 2 live
@@ -300,8 +301,9 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   crates keep their own, stricter script.
 - Licence gate (rule D2, #1253): everything tole ships, desktop GPUI stack
   included, passes `deny.toml` (`cargo deny check licenses bans sources`): a
-  licence allowlist, `bans`, crates.io as the only source, no git
-  dependencies. A dependency under a licence outside the list is an OWNER
+  licence allowlist, `bans`, crates.io as the source, plus one named git
+  source, Rune (`allow-git`, owner decision 2026-12-02; any other git URL stays
+  denied and adding one is an OWNER decision). A dependency under a licence outside the list is an OWNER
   decision, never an agent's: do not widen `allow` or add an `exceptions` entry
   to make CI green. Name the crate and the licence in the PR, and give each
   non-permissive entry a comment (why, which crates). Advisories stay with
