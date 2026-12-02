@@ -200,14 +200,22 @@ impl ToolRegistry {
     }
 
     /// Brings `search_history`'s copy of the entries to those of the
-    /// `session` being run (#1354). The turn loop calls it with the storage
-    /// it drives before every step, so the tool reads the session in
-    /// progress and a registry reused for another session never answers
-    /// from the previous one's entries; a host that drives tools another
-    /// way calls it itself. Nothing to do when the tool is not registered.
-    pub fn sync_history(&self, session: &str, entries: &[crate::entry::Entry]) {
+    /// `session` being run (#1354), and hands it the `secrets` that session
+    /// redacts its egress with (`Storage::egress_secrets`): the tool matches
+    /// and cuts only redacted text. The turn loop calls it with the storage
+    /// it drives before every step, and `resume_turn` before it replays an
+    /// interrupted call, so the tool reads the session in progress and a
+    /// registry reused for another session never answers from the previous
+    /// one's entries; a host that drives tools another way calls it itself.
+    /// Nothing to do when the tool is not registered.
+    pub fn sync_history(
+        &self,
+        session: &str,
+        entries: &[crate::entry::Entry],
+        secrets: &crate::secrets::SecretSet,
+    ) {
         if let Some(h) = &self.history {
-            h.sync(session, entries);
+            h.sync(session, entries, secrets);
         }
     }
 

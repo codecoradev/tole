@@ -37,7 +37,7 @@
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
 crate tole-cli 82476
-crate tole-core 62637
+crate tole-core 61295
 file crates/tole-cli/src/approvals.rs 1304
 file crates/tole-cli/src/config/apply.rs 1539
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -109,7 +109,6 @@ file crates/tole-core/src/children/handoff.rs 659
 file crates/tole-core/src/children/memory.rs 682
 file crates/tole-core/src/children/sibling_watch.rs 675
 file crates/tole-core/src/delegation/approvals.rs 1038
-file crates/tole-core/src/delegation/approvals_tests.rs 1427
 file crates/tole-core/src/delegation/mod.rs 1301
 file crates/tole-core/src/delegation/resource_guard.rs 704
 file crates/tole-core/src/delegation/resource_guard_tests.rs 659

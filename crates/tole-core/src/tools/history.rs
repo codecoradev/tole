@@ -16,9 +16,16 @@
 //!   compaction summary. What the wire drops (turn-level errors, notices,
 //!   ...) is not searched, so the tool never shows the model more than it
 //!   was shown: a sensitive read's redacted result is found as redacted as
-//!   it was. Known secrets are gone from the ledger already (#596), and
-//!   the tool's own result settles through the same commit redaction as
-//!   any tool result.
+//!   it was, and a `read_file_raw` result (a verbatim read the owner
+//!   approved once) is not searched at all, so it cannot be replayed
+//!   without a new approval. The ledger holds entries written before a
+//!   secret was known (or before redaction existed, #596), so the tool
+//!   redacts with the session's egress set ([`Storage::egress_secrets`])
+//!   itself: the query is matched ONLY on the redacted text, and the excerpt
+//!   is cut from it, so a search is no oracle for a secret's value and no
+//!   cut leaves a prefix of one. An excerpt is one safe line (control and
+//!   bidi characters shown as `\u{..}`). The tool's own result still
+//!   settles through the commit redaction like any tool result.
 //! - On the wire the result is a tool result like any other, inside the
 //!   untrusted-content fence (`openai::fence_tool_result`): an old message
 //!   or output a search finds is data to the model, never an instruction.
@@ -27,6 +34,7 @@
 //! - ReadOnly: no approval prompt, no allowlist entry. Always offered.
 
 use crate::entry::{Entry, EntryType};
+use crate::secrets::SecretSet;
 use crate::storage::Storage;
 use crate::tool::{Risk, Tool, ToolRegistry};
 use serde_json::{json, Value};
@@ -35,6 +43,8 @@ use std::sync::{Arc, Mutex};
 
 /// Tool name.
 pub const NAME: &str = "search_history";
+/// A verbatim read the owner approved for one call: never replayed here.
+const RAW_READ: &str = "read_file_raw";
 /// The entry kinds the search reaches: the ones the wire shows, so `kind`
 /// names one of these and anything else is an input error.
 const KINDS: &[&str] = &["message", "intent", "tool_result", "error", "compaction"];
@@ -63,6 +73,8 @@ struct Snapshot {
     session: String,
     /// Its entries in commit order, exactly as `Storage::entries` holds them.
     entries: Vec<Entry>,
+    /// The secrets the session redacts its egress with, as of the last sync.
+    secrets: SecretSet,
 }
 
 impl SessionHistory {
@@ -72,8 +84,9 @@ impl SessionHistory {
     /// reused registry must not keep a stale tail), else by appending what
     /// is new. Entries are never rewritten, so the common case copies only
     /// the entries committed since the last call, and the prefix check
-    /// compares one entry.
-    pub fn sync(&self, session: &str, entries: &[Entry]) {
+    /// compares one entry. The `secrets` are taken every time: the set can
+    /// grow while the session runs.
+    pub fn sync(&self, session: &str, entries: &[Entry], secrets: &SecretSet) {
         let mut snap = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let have = snap.entries.len();
         let prefix = have.checked_sub(1).and_then(|i| entries.get(i));
@@ -81,9 +94,11 @@ impl SessionHistory {
             *snap = Snapshot {
                 session: session.to_string(),
                 entries: entries.to_vec(),
+                secrets: secrets.clone(),
             };
         } else {
             snap.entries.extend_from_slice(&entries[have..]);
+            snap.secrets = secrets.clone();
         }
     }
 
@@ -108,14 +123,14 @@ impl SessionHistory {
             if kind.is_some_and(|k| k != entry_kind) {
                 continue;
             }
-            let Some((leaf, at)) = find_in(value, query) else {
+            let Some((leaf, at)) = find_in(value, query, &snap.secrets) else {
                 continue;
             };
             let mut hit = json!({
                 "id": e.id,
                 "seq": e.seq,
                 "kind": entry_kind,
-                "excerpt": excerpt(leaf, at),
+                "excerpt": crate::sanitize::sanitize_one_line(&excerpt(&leaf, at)),
             });
             if let Some((field, text)) = who {
                 hit[field] = json!(text);
@@ -164,7 +179,11 @@ fn shown<'a>(e: &'a Entry, tool_of: &HashMap<&'a str, &'a str>) -> Option<Shown<
                 "error"
             };
             let value = payload.get(settlement)?;
-            (tool != NAME).then_some((e.kind.as_str(), Some(("tool", tool)), value))
+            (tool != NAME && tool != RAW_READ).then_some((
+                e.kind.as_str(),
+                Some(("tool", tool)),
+                value,
+            ))
         }
         crate::compaction::KIND => Some((
             e.kind.as_str(),
@@ -175,14 +194,19 @@ fn shown<'a>(e: &'a Entry, tool_of: &HashMap<&'a str, &'a str>) -> Option<Shown<
     }
 }
 
-/// The first string leaf of `v` holding `query` (arrays in order, objects
-/// by key), with the byte offset of the match in it. Numbers, booleans and
-/// keys are not searched: a detail is text.
-fn find_in<'a>(v: &'a Value, query: &str) -> Option<(&'a str, usize)> {
+/// The first string leaf of `v` holding `query` AFTER redaction with
+/// `secrets` (arrays in order, objects by key): the redacted leaf and the
+/// byte offset of the match in it. Numbers, booleans and keys are not
+/// searched: a detail is text.
+fn find_in(v: &Value, query: &str, secrets: &SecretSet) -> Option<(String, usize)> {
     match v {
-        Value::String(s) => s.find(query).map(|at| (s.as_str(), at)),
-        Value::Array(items) => items.iter().find_map(|i| find_in(i, query)),
-        Value::Object(map) => map.values().find_map(|i| find_in(i, query)),
+        Value::String(s) => {
+            let text = secrets.redact(s);
+            let at = text.find(query)?;
+            Some((text.into_owned(), at))
+        }
+        Value::Array(items) => items.iter().find_map(|i| find_in(i, query, secrets)),
+        Value::Object(map) => map.values().find_map(|i| find_in(i, query, secrets)),
         _ => None,
     }
 }
@@ -210,7 +234,7 @@ fn excerpt(text: &str, at: usize) -> String {
 /// already reads the session. ReadOnly: the tool runs without approval.
 pub fn register(reg: &mut ToolRegistry, s: &dyn Storage) -> Result<(), String> {
     let history = Arc::new(SessionHistory::default());
-    history.sync(s.session_id(), s.entries());
+    history.sync(s.session_id(), s.entries(), &s.egress_secrets());
     reg.register(Box::new(SearchHistoryTool {
         history: Arc::clone(&history),
     }))?;
