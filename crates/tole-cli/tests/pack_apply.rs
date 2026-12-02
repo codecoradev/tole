@@ -50,7 +50,7 @@ fn apply_creates_the_profile_the_skill_and_paused_jobs() {
     assert_eq!(
         table,
         format!(
-            "system_prompt_file = {:?}\nmemory_room = \"demo-room\"\n",
+            "system_prompt_file = {:?}\nmemory_room = \"profile-demo-room\"\n",
             persona.display().to_string()
         )
     );
@@ -143,7 +143,7 @@ fn the_config_keeps_its_comments_and_gains_exactly_the_table() {
     let expected = format!(
         "{old}\n\n# written by `tole pack apply` (pack demo): persona and memory room only; no \
          allow, grants or models\n[profiles.demo]\nsystem_prompt_file = {:?}\nmemory_room = \
-         \"demo-room\"\n",
+         \"profile-demo-room\"\n",
         persona.display().to_string()
     );
     assert_eq!(new, expected);

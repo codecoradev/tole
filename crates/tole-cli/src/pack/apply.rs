@@ -16,6 +16,23 @@ fn say(out: &mut dyn Write, line: String) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Creates `path` with `text`. A file that appeared there while the owner read
+/// the plan must hold exactly `text` (`Ok(false)`: it is the pack's), or the
+/// apply stops: nothing may point at a file the owner did not approve.
+fn write_or_verify(path: &std::path::Path, text: &str, what: &str) -> anyhow::Result<bool> {
+    if super::files::create_new(path, text)? {
+        return Ok(true);
+    }
+    match super::files::read_text(path, text.len() as u64 + 1)? {
+        Some(t) if t == text => Ok(false),
+        _ => anyhow::bail!(
+            "{what} {} appeared after the plan was shown and does not hold the pack's text; \
+             nothing more was written",
+            path.display()
+        ),
+    }
+}
+
 /// Applies `plan`, writing one line per object to `out` as it goes.
 pub fn execute(plan: &Plan, now: i64, out: &mut dyn Write) -> anyhow::Result<()> {
     let (pack, env) = (&plan.pack, &plan.env);
@@ -27,12 +44,12 @@ pub fn execute(plan: &Plan, now: i64, out: &mut dyn Write) -> anyhow::Result<()>
 
     let mut wrote_persona = false;
     if plan.persona == State::New {
-        wrote_persona = super::files::create_new(&persona_path, &pack.profile.persona)?;
+        wrote_persona = write_or_verify(&persona_path, &pack.profile.persona, "persona file")?;
     }
     for (s, st) in pack.skill.iter().zip(&plan.skills) {
         let path = env.skill_path(&s.name);
         let line = match st {
-            State::New if super::files::create_new(&path, &s.body)? => {
+            State::New if write_or_verify(&path, &s.body, "skill file")? => {
                 let hash = tole_core::skill_approval::read_package(None, &s.name)
                     .map_err(|e| anyhow!("skill {}: {e}", s.name))?
                     .hash;

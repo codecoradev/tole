@@ -37,27 +37,18 @@ pub fn create_new(path: &Path, text: &str) -> anyhow::Result<bool> {
         .ok_or_else(|| anyhow!("no parent for {}", path.display()))?;
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     let tmp = tmp_name(dir, path);
-    write_synced(&tmp, text, None)?;
+    write_synced(&tmp, text, Some(0o600))?;
     let linked = std::fs::hard_link(&tmp, path);
     let _ = std::fs::remove_file(&tmp);
     match linked {
         Ok(()) => Ok(true),
         Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => Ok(false),
-        // A file system without hard links: create-new open instead.
-        Err(_) => {
-            let mut f = match std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(path)
-            {
-                Ok(f) => f,
-                Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
-                Err(e) => return Err(anyhow!("writing {}: {e}", path.display())),
-            };
-            f.write_all(text.as_bytes())?;
-            f.sync_all()?;
-            Ok(true)
-        }
+        // A file system without hard links: an exclusive create (mode 0600) instead.
+        Err(_) => match write_synced(path, text, Some(0o600)) {
+            Ok(()) => Ok(true),
+            Err(_) if path.symlink_metadata().is_ok() => Ok(false),
+            Err(e) => Err(e),
+        },
     }
 }
 

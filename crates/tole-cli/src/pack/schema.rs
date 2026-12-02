@@ -84,8 +84,31 @@ fn key_ok(s: &str, max: usize, extra: u8) -> bool {
         && b[0].is_ascii_alphanumeric()
 }
 
+/// A character the owner cannot see in the plan but a model reads: a control
+/// character (newline and tab aside), everything `skills::draft::is_hidden`
+/// knows (zero-width, bidi, tag block, variation selectors, fillers, soft
+/// hyphen), the rest of the categories Cf (format: a zero-width joiner is one,
+/// so a joined emoji is refused), Co (private use), Zl and Zp, and an
+/// approximation of Cn (no Unicode tables, no new dependency): the
+/// noncharacters and the planes with no assigned characters.
+fn hidden(c: char) -> bool {
+    c != '\n'
+        && c != '\t'
+        && (c.is_control() || tole_core::skill_draft::is_hidden(c) || is_format_or_empty(c as u32))
+}
+
+/// Cf, Co, Zl, Zp and the approximated Cn, by code point.
+fn is_format_or_empty(u: u32) -> bool {
+    matches!(u, 0x600..=0x605 | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x2028..=0x2029)
+        || matches!(u, 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3)
+        || matches!(u, 0x1D173..=0x1D17A | 0xE000..=0xF8FF | 0xFDD0..=0xFDEF | 0xFFF9..=0xFFFB)
+        || matches!(u, 0x40000..=0xDFFFF | 0xE0080..=0xE00FF | 0xE01F0..=0x10FFFF)
+        || u & 0xFFFE == 0xFFFE
+}
+
 /// Text that is shown on a terminal and written to a file: not empty, capped,
-/// and no control character but newline and tab (a pack is untrusted).
+/// and with no [`hidden`] character. Refused, never stripped, so the file
+/// holds what the owner read.
 fn text_ok(label: &str, s: &str, max: usize) -> Result<(), String> {
     if s.trim().is_empty() {
         return Err(format!("{label} is empty"));
@@ -93,16 +116,46 @@ fn text_ok(label: &str, s: &str, max: usize) -> Result<(), String> {
     if s.len() > max {
         return Err(format!("{label} is larger than {} KiB", max / 1024));
     }
-    if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
-        return Err(format!("{label} holds a control character"));
+    if let Some(c) = s.chars().find(|&c| hidden(c)) {
+        return Err(format!(
+            "{label} holds a control or hidden character (U+{:04X}); a pack's text must be \
+             what the plan shows",
+            c as u32
+        ));
     }
     Ok(())
+}
+
+/// Whether `room` is this profile's own memory room: `profile-<name>` or that
+/// with a `-suffix`, in the room charset.
+pub fn own_room(name: &str, room: &str) -> bool {
+    let own = format!("profile-{name}");
+    (room == own || room.starts_with(&format!("{own}-")))
+        && room.len() <= 64
+        && room
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// A pack key (`pack list` prints only keys that pass).
+pub fn valid_key(s: &str) -> bool {
+    key_ok(s, MAX_KEY, b'-') && !s.ends_with('-')
 }
 
 impl Pack {
     /// Parses and validates pack text. Nothing is read from the machine here.
     pub fn parse(text: &str) -> Result<Pack, String> {
-        let pack: Pack = toml::from_str(text).map_err(|e| format!("not a valid pack: {e}"))?;
+        let pack: Pack = toml::from_str(text).map_err(|e| {
+            // The line and the message, no excerpt of the file. The message can
+            // still name a key or a value, so it is cut and made terminal-safe.
+            let line = e.span().map_or(1, |s| {
+                text[..s.start.min(text.len())].matches('\n').count() + 1
+            });
+            let msg: String = (e.message().chars().take(200))
+                .map(|c| if hidden(c) || c == '\n' { '?' } else { c })
+                .collect();
+            format!("not a valid pack (near line {line}): {msg}")
+        })?;
         pack.validate()?;
         Ok(pack)
     }
@@ -129,7 +182,7 @@ impl Pack {
                 self.pack
             ));
         }
-        if !key_ok(&self.key, MAX_KEY, b'-') || self.key.ends_with('-') {
+        if !valid_key(&self.key) {
             return Err(format!(
                 "key {:?} must be 1-{MAX_KEY} of a-z, 0-9 and `-`, not starting or ending with `-`",
                 self.key
@@ -144,14 +197,12 @@ impl Pack {
             return Err(format!("profile name {name:?} is not a valid profile name"));
         }
         text_ok("profile.persona", &self.profile.persona, MAX_PERSONA)?;
-        if let Some(room) = &self.profile.memory_room {
-            let ok = !room.starts_with('-')
-                && (1..=64).contains(&room.len())
-                && room
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'));
-            if !ok {
-                return Err("profile.memory_room must be 1-64 of [a-zA-Z0-9._-]".into());
+        if let Some(room) = self.profile.memory_room.as_deref() {
+            if !own_room(name, room) {
+                return Err(format!(
+                    "profile.memory_room must be `profile-{name}` or start with `profile-{name}-` \
+                     (a pack may not read another profile's or a repository's memory), got {room:?}"
+                ));
             }
         }
         if let Some(t) = self.profile.model_tier.as_deref() {

@@ -83,6 +83,10 @@ pub struct Plan {
     pub profile: State,
     pub skills: Vec<State>,
     pub jobs: Vec<State>,
+    /// What an existing profile holds (it is adopted, so the plan says so).
+    pub adopted: Option<String>,
+    /// The workdir an existing job keeps (`None` for a new job).
+    pub workdirs: Vec<Option<String>>,
 }
 
 impl Plan {
@@ -101,25 +105,59 @@ fn user_config(env: &Env) -> anyhow::Result<crate::config::Config> {
     crate::config::parse(&text, &env.config).map_err(|e| anyhow!("{e}"))
 }
 
-fn profile_state(pack: &Pack, env: &Env) -> anyhow::Result<State> {
+/// The profile's state and, for an existing one, what it holds. An existing
+/// profile is adopted only when it is exactly the pack's own shape: the pack's
+/// persona path and at most the profile's own memory room. One with `allow`,
+/// `grants`, `skills` or `models` has power a pack must not attach jobs to.
+fn profile_state(pack: &Pack, env: &Env) -> anyhow::Result<(State, Option<String>)> {
     let name = pack.profile_name();
     let cfg = user_config(env)?;
     let Some(p) = cfg.profiles.as_ref().and_then(|m| m.get(name)) else {
-        return Ok(State::New);
+        return Ok((State::New, None));
     };
-    let mine = persona_str(env, name)?;
+    let (mine, at) = (persona_str(env, name)?, env.config.display());
     if p.system_prompt_file.as_deref() != Some(mine.as_str()) {
         bail!(
-            "profile name `{name}` is taken by a hand-written profile in {} (its \
-             system_prompt_file is not {mine}); pick another [profile] name",
-            env.config.display()
+            "profile name `{name}` is taken by a hand-written profile in {at} (its \
+             system_prompt_file is not {mine}); pick another [profile] name"
         );
     }
-    Ok(if p.memory_room == pack.profile.memory_room {
+    let power: Vec<&str> = [
+        ("allow", p.allow.is_some()),
+        ("grants", p.grants.is_some()),
+        ("skills", p.skills.is_some()),
+        ("models", p.models.is_some()),
+    ]
+    .into_iter()
+    .filter_map(|(k, set)| set.then_some(k))
+    .collect();
+    if !power.is_empty() {
+        bail!(
+            "profile `{name}` in {at} has {} set: a pack's jobs run as that profile, so it is \
+             refused unless the profile is exactly the pack's own (persona file and its own \
+             memory room only); remove those keys or pick another [profile] name",
+            power.join(", ")
+        );
+    }
+    if let Some(r) = p
+        .memory_room
+        .as_deref()
+        .filter(|r| !super::schema::own_room(name, r))
+    {
+        bail!("profile `{name}` in {at} reads memory room {r:?}, not its own `profile-{name}`");
+    }
+    let room = p
+        .memory_room
+        .as_deref()
+        .unwrap_or("profile-<name> (default)");
+    let note =
+        format!("persona file {mine}, memory room {room}, no allow, grants, skills or models");
+    let state = if p.memory_room == pack.profile.memory_room {
         State::Existing
     } else {
         State::Differs("memory_room differs from the pack".into())
-    })
+    };
+    Ok((state, Some(note)))
 }
 
 fn persona_str(env: &Env, name: &str) -> anyhow::Result<String> {
@@ -168,29 +206,34 @@ fn skill_state(pack: &Pack, env: &Env, i: usize) -> anyhow::Result<State> {
     }
 }
 
-fn job_state(pack: &Pack, env: &Env, i: usize) -> anyhow::Result<State> {
+/// A job's state and, for an existing one, the workdir it keeps. A job is the
+/// pack's only when its name is the pack's AND the CLI saved it (an agent can
+/// name a job through `cron_create`).
+fn job_state(pack: &Pack, env: &Env, i: usize) -> anyhow::Result<(State, Option<String>)> {
     let j = &pack.job[i];
     let id = pack.job_id(j);
     let l = store::open_read(&env.cron)?;
     let Some(live) = l.state().job(&id).filter(|s| !s.job.removed) else {
-        return Ok(State::New);
+        return Ok((State::New, None));
     };
     let field = |k| crate::cron::field(&live.job, k);
-    if field("name") != Some(pack.job_name(j).as_str()) {
+    if field("name") != Some(pack.job_name(j).as_str()) || field("created_by") != Some("cli") {
         bail!(
-            "job id `{id}` exists and is not from this pack (its name is {:?}); remove it \
-             first or rename the pack key",
-            field("name").unwrap_or("")
+            "job id `{id}` exists and is not from this pack (not saved by the CLI under the \
+             pack's name); remove it first or rename the pack key"
         );
     }
+    // The zone is compared only when the pack sets one: `cron create` fills in
+    // the configured `[cron] timezone` otherwise.
     let same = live.job.schedule == j.schedule
-        && live.job.timezone == j.timezone
+        && (j.timezone.is_none() || live.job.timezone == j.timezone)
         && field("prompt") == Some(j.prompt.as_str());
-    Ok(if same {
+    let state = if same {
         State::Existing
     } else {
         State::Differs("schedule, time zone or prompt differs from the pack".into())
-    })
+    };
+    Ok((state, Some(field("workdir").unwrap_or("?").to_string())))
 }
 
 /// Reads the machine and decides every object's state. `Err` is a refusal:
@@ -202,7 +245,7 @@ pub fn plan(pack: Pack, env: Env) -> anyhow::Result<Plan> {
             env.workdir.display()
         );
     }
-    let profile = profile_state(&pack, &env)?;
+    let (profile, adopted) = profile_state(&pack, &env)?;
     if profile == State::New {
         // Refused here, before any file is written, when the table would not
         // load (secret-like name, over 64 KiB, a config written another way).
@@ -214,9 +257,11 @@ pub fn plan(pack: Pack, env: Env) -> anyhow::Result<Plan> {
     let skills = (0..pack.skill.len())
         .map(|i| skill_state(&pack, &env, i))
         .collect::<anyhow::Result<_>>()?;
-    let jobs = (0..pack.job.len())
+    let (jobs, workdirs) = (0..pack.job.len())
         .map(|i| job_state(&pack, &env, i))
-        .collect::<anyhow::Result<_>>()?;
+        .collect::<anyhow::Result<Vec<_>>>()?
+        .into_iter()
+        .unzip();
     Ok(Plan {
         pack,
         env,
@@ -224,18 +269,21 @@ pub fn plan(pack: Pack, env: Env) -> anyhow::Result<Plan> {
         profile,
         skills,
         jobs,
+        adopted,
+        workdirs,
     })
 }
 
-/// `tole pack list`: how much of `pack` is applied, never an error.
+/// `tole pack list`: how much of `pack` is applied. A profile that cannot be
+/// read or is refused shows its real reason (first line), never a guess.
 pub fn applied(pack: &Pack, env: &Env) -> String {
     let profile = match profile_state(pack, env) {
-        Ok(State::New) => "profile no".to_string(),
+        Ok((State::New, _)) => "profile no".to_string(),
         Ok(_) => "profile yes".to_string(),
-        Err(_) => "profile name taken by another".to_string(),
+        Err(e) => format!("profile: {}", e.to_string().lines().next().unwrap_or("")),
     };
     let jobs = (0..pack.job.len())
-        .filter(|&i| matches!(job_state(pack, env, i), Ok(s) if s != State::New))
+        .filter(|&i| matches!(job_state(pack, env, i), Ok((s, _)) if s != State::New))
         .count();
     format!("{profile}, jobs {jobs}/{}", pack.job.len())
 }

@@ -15,7 +15,7 @@ title = "Demo pack"
 
 [profile]
 persona = "You are the demo persona.\n"
-memory_room = "demo-room"
+memory_room = "profile-demo-room"
 model_tier = "light"
 
 [[skill]]

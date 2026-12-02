@@ -122,7 +122,7 @@ fn bad_keys_limits_and_text_are_refused() {
     refused(
         &e,
         &with("Say hello.", "Say \\u001b[31mhello."),
-        "control character",
+        "hidden character",
     );
     refused(&e, &with("key = \"two\"", "key = \"one\""), "used twice");
 }
@@ -169,7 +169,8 @@ fn a_hand_written_profile_of_the_same_name_is_refused() {
     // Another name for the profile works.
     let other = e.pack_file(
         "o.toml",
-        &with("[profile]\n", "[profile]\nname = \"demo2\"\n"),
+        &with("[profile]\n", "[profile]\nname = \"demo2\"\n")
+            .replace("profile-demo-room", "profile-demo2"),
     );
     let out = e.apply(&other);
     assert!(out.contains("created profile demo2"), "{out}");
@@ -233,13 +234,14 @@ fn a_config_that_would_pass_64_kib_is_refused_before_anything_is_written() {
 #[test]
 fn a_profile_name_that_looks_like_a_secret_is_refused_by_the_config_guard() {
     let e = Env::new();
-    let pack = with("key = \"demo\"", "key = \"token-watch\"");
+    let pack = with("key = \"demo\"", "key = \"token-watch\"")
+        .replace("profile-demo-room", "profile-token-watch");
     let out = refused(&e, &pack, "forbidden key");
     assert!(out.contains("token-watch"), "{out}");
 }
 
 #[test]
-fn apply_refuses_under_an_agent_session_but_the_read_only_forms_stay_open() {
+fn apply_even_as_a_dry_run_refuses_under_an_agent_session_but_list_stays_open() {
     let e = Env::new();
     let f = e.pack_file("p.toml", PACK);
     let p = f.to_str().unwrap();
@@ -259,11 +261,15 @@ fn apply_refuses_under_an_agent_session_but_the_read_only_forms_stay_open() {
         );
     }
     assert!(e.snapshot().is_empty());
-    let o = e.tole(
+    // A dry run reads any path and a parse message can quote it: refused too.
+    let out = e.fails(
         &["pack", "apply", p, "--dry-run"],
         &[("TOLE_UNDER_SESSION", "1")],
     );
-    assert!(o.status.success(), "{}", pack_common::text(&o));
+    assert!(
+        out.contains("refuses to run under an agent session"),
+        "{out}"
+    );
     let o = e.tole(&["pack", "list"], &[("TOLE_UNDER_SESSION", "1")]);
     assert!(o.status.success(), "{}", pack_common::text(&o));
     assert!(e.snapshot().is_empty());

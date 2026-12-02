@@ -53,11 +53,10 @@ pub fn cli(action: PackAction, profile: Option<&str>) -> anyhow::Result<()> {
             dry_run,
             yes,
         } => {
-            // First, before the pack is even read: an owner decision.
-            if !dry_run {
-                crate::owner_only::refuse_under_session("tole pack apply")
-                    .map_err(anyhow::Error::msg)?;
-            }
+            // First, before the pack is even read: an owner decision. A dry run
+            // too: it reads any path and a parse message can quote its text.
+            crate::owner_only::refuse_under_session("tole pack apply")
+                .map_err(anyhow::Error::msg)?;
             let text = match (&file, &example) {
                 (_, Some(n)) => super::seeds::find(n)?.text.to_string(),
                 (Some(f), None) => super::files::read_pack(f)?,
@@ -103,9 +102,15 @@ fn list() -> anyhow::Result<()> {
     let l = crate::cron::store::open_read(&env.cron)?;
     let mut others = std::collections::BTreeMap::<String, usize>::new();
     for j in l.state().jobs().filter(|j| !j.job.removed) {
+        // Only a job the CLI saved counts (an agent can set a name), and only a
+        // well-formed key is printed.
         let name = crate::cron::field(&j.job, "name").and_then(|n| n.strip_prefix("pack:"));
         let key = name.and_then(|n| n.split('/').next()).unwrap_or("");
-        if !key.is_empty() && !super::seeds::EXAMPLES.iter().any(|e| e.name == key) {
+        let by_cli = crate::cron::field(&j.job, "created_by") == Some("cli");
+        if by_cli
+            && super::schema::valid_key(key)
+            && !super::seeds::EXAMPLES.iter().any(|e| e.name == key)
+        {
             *others.entry(key.to_string()).or_default() += 1;
         }
     }

@@ -6,6 +6,7 @@ use anyhow::Result;
 use std::path::PathBuf;
 
 #[cfg(test)]
+#[path = "../tests/unit/flags_tests.rs"]
 mod tests;
 
 /// Flag-over-env trust list (the pre-config rule, #159), kept as a thin
