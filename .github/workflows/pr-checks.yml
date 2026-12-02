@@ -9,6 +9,14 @@ on:
   # there so the required check names still report. The PR run is unchanged.
   merge_group:
 
+# A newer push to a pull request replaces the older run of this workflow.
+# Every other event (push to develop/main, merge queue, schedule, manual) gets
+# a group of its own, so it is never cancelled and never replaces a pending
+# run: a develop run writes the caches and the post-merge status.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   branch-naming:
     name: Branch Naming

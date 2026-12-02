@@ -44,6 +44,14 @@ env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
 
+# A newer push to a pull request replaces the older run of this workflow.
+# Every other event (push to develop/main, merge queue, schedule, manual) gets
+# a group of its own, so it is never cancelled and never replaces a pending
+# run: a develop run writes the caches and the post-merge status.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   changes:
     name: Desktop changes
@@ -100,6 +108,7 @@ jobs:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: desktop-model
       # The guardrails read the resolved dependency graph with `cargo metadata
       # --offline`, which needs every crate downloaded (no compile).
@@ -131,6 +140,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: desktop-window-ubuntu-latest
       - name: Install Linux build packages
         run: |
@@ -159,6 +169,7 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: desktop-window-${{ matrix.os }}
       # Build only: no display on a runner, so the window is not opened here.
       - run: cargo clippy -p tole-desktop --features gpui --all-targets -- -D warnings
@@ -179,6 +190,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: desktop-render
           workspaces: target/desktop-render
       - name: Install Linux build packages and a software Vulkan driver

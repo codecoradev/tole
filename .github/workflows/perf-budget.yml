@@ -17,6 +17,14 @@ env:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the older run of this workflow.
+# Every other event (push to develop/main, merge queue, schedule, manual) gets
+# a group of its own, so it is never cancelled and never replaces a pending
+# run: a develop run writes the caches and the post-merge status.
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   budget:
     name: Perf budget (${{ matrix.arch }})
@@ -38,6 +46,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
         with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
           key: perf-budget
       - name: Harness unit tests (budget parser, comparator, ratchet)
         run: python3 -m unittest discover -s bench -p 'test_*.py' -v
