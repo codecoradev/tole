@@ -1,7 +1,10 @@
 # A plan phase for a mission (design note, #1358)
 
-Status: **proposal, for the owner's decision. No code is written or promised by
-this note.** It answers the five questions of #1358. Where it says "today", the
+Status: **decided, option C (owner, 2026-12-02): the pattern is documented in
+[mission-patterns.md](mission-patterns.md) section 4 and no code is written.**
+Option B stays described here as the way to a single command if it is ever
+wanted; nothing in this note promises it. The note answers the five questions of
+#1358. Where it says "today", the
 statement was read from `develop` (2026-11-30); where it says "proposal", it is
 a suggestion, not a fact.
 
