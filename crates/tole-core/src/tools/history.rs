@@ -16,16 +16,15 @@
 //!   compaction summary. What the wire drops (turn-level errors, notices,
 //!   ...) is not searched, so the tool never shows the model more than it
 //!   was shown: a sensitive read's redacted result is found as redacted as
-//!   it was, and a `read_file_raw` result (a verbatim read the owner
-//!   approved once) is not searched at all, so it cannot be replayed
-//!   without a new approval. The ledger holds entries written before a
-//!   secret was known (or before redaction existed, #596), so the tool
-//!   redacts with the session's egress set ([`Storage::egress_secrets`]),
-//!   as the provider is shown an entry (`SecretSet::redact_value`, which
-//!   also masks a field by its name): the query is matched ONLY on the
-//!   redacted text and the excerpt is cut from it, so a search is no oracle
-//!   for a secret's value and no cut leaves a prefix of one. An excerpt is
-//!   one safe line (control and bidi characters shown as `\u{..}`).
+//!   it was, and a `read_file_raw` result (a verbatim read approved for one
+//!   call) is not searched at all, so it cannot be replayed without a new
+//!   approval. The ledger can hold entries written before a secret was known
+//!   (or before redaction existed, #596), so the tool redacts with the
+//!   session's egress set as the provider is shown an entry
+//!   (`SecretSet::redact_value`, a field masked by its name too): the query is
+//!   matched ONLY on the redacted text and the excerpt is cut from it, so a
+//!   search is no oracle for a secret and no cut leaves a prefix of one. An
+//!   excerpt is one safe line (control and bidi characters shown as `\u{..}`).
 //! - On the wire the result is a tool result like any other, inside the
 //!   untrusted-content fence (`openai::fence_tool_result`): an old message
 //!   or output a search finds is data to the model, never an instruction.
@@ -43,7 +42,6 @@ use std::sync::{Arc, Mutex};
 
 /// Tool name.
 pub const NAME: &str = "search_history";
-/// A verbatim read the owner approved for one call: never replayed here.
 const RAW_READ: &str = "read_file_raw";
 /// The entry kinds the search reaches: the ones the wire shows, so `kind`
 /// names one of these and anything else is an input error.
@@ -73,7 +71,6 @@ struct Snapshot {
     session: String,
     /// Its entries in commit order, exactly as `Storage::entries` holds them.
     entries: Vec<Entry>,
-    /// The session's egress secrets as of the last sync.
     secrets: SecretSet,
 }
 
@@ -84,8 +81,7 @@ impl SessionHistory {
     /// reused registry must not keep a stale tail), else by appending what
     /// is new. Entries are never rewritten, so the common case copies only
     /// the entries committed since the last call, and the prefix check
-    /// compares one entry. The `secrets` are taken every time: the set can
-    /// grow while the session runs.
+    /// compares one entry. The `secrets` are taken every time (the set grows).
     pub fn sync(&self, session: &str, entries: &[Entry], secrets: &SecretSet) {
         let mut snap = self.state.lock().unwrap_or_else(|p| p.into_inner());
         let have = snap.entries.len();
@@ -123,7 +119,6 @@ impl SessionHistory {
             if kind.is_some_and(|k| k != entry_kind) {
                 continue;
             }
-            // As the provider is shown it, redacted once per entry (a field by its name too, #597).
             let value = snap.secrets.redact_value(value);
             let Some((leaf, at)) = find_in(&value, query) else {
                 continue;
@@ -181,11 +176,8 @@ fn shown<'a>(e: &'a Entry, tool_of: &HashMap<&'a str, &'a str>) -> Option<Shown<
                 "error"
             };
             let value = payload.get(settlement)?;
-            (tool != NAME && tool != RAW_READ).then_some((
-                e.kind.as_str(),
-                Some(("tool", tool)),
-                value,
-            ))
+            let shown = (e.kind.as_str(), Some(("tool", tool)), value);
+            (tool != NAME && tool != RAW_READ).then_some(shown)
         }
         crate::compaction::KIND => Some((
             e.kind.as_str(),
