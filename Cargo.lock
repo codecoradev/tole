@@ -7792,9 +7792,9 @@ dependencies = [
 
 [[package]]
 name = "uteke-privacy"
-version = "0.24.1"
+version = "0.24.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dd540a2e767ab9755b69ec7a3fe505d112725e7b163cf35db198c24ccce743cb"
+checksum = "d318e9aa3b566ca3f10fbc13bff32f1ed919344342e1c5f133cf6d576533310c"
 dependencies = [
  "regex",
 ]
