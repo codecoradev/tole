@@ -29,11 +29,9 @@ use tole_core::cancel::CancelToken;
 use tole_core::ledger::{Due, Fire, Job, Ledger, LedgerError, RunStatus};
 
 use super::deliver::{self, RunInfo};
-use super::{field, mode, store, DEFAULT_TIMEOUT_SECS};
+pub use super::script::{run_script, ScriptOutput};
+use super::{mode, store, watch};
 use crate::approvals::ApprovalQueue;
-
-/// Largest run output kept (bytes); the rest is cut with a marker.
-const MAX_OUTPUT: usize = 1 << 20;
 
 /// How often a running job looks for its cancel marker.
 const CANCEL_POLL: Duration = Duration::from_millis(250);
@@ -125,6 +123,8 @@ pub struct Claimed {
     resume: Option<String>,
     /// A webhook delivery that fired this run (#582).
     trigger: Option<Trigger>,
+    /// `tick` only: the change check that runs first (#1392).
+    watch: Option<watch::Watching>,
 }
 
 /// What a webhook delivery adds to the one run it fires (#582).
@@ -242,6 +242,7 @@ pub fn claim_one<S: tole_core::ledger::LedgerStore>(
         setup,
         resume: None,
         trigger: None,
+        watch: None,
     }))
 }
 
@@ -362,6 +363,7 @@ pub fn resume_parked(
             setup,
             resume: Some(session_id.to_string()),
             trigger: None,
+            watch: None,
         }))
     })?;
     let Some(c) = claimed else {
@@ -373,11 +375,11 @@ pub fn resume_parked(
 }
 
 /// One finished run, ready to settle.
-struct RunResult {
-    status: RunStatus,
-    session_id: Option<String>,
-    output: String,
-    usage: Value,
+pub struct RunResult {
+    pub status: RunStatus,
+    pub session_id: Option<String>,
+    pub output: String,
+    pub usage: Value,
 }
 
 fn execute(dir: &Path, c: &Claimed, opts: &TickOptions) -> RunResult {
@@ -397,7 +399,19 @@ fn execute(dir: &Path, c: &Claimed, opts: &TickOptions) -> RunResult {
         }
     });
     let started = Instant::now();
-    let mut r = if mode(&c.job) == "script" {
+    // The change check of a watch job runs first; only a change runs the body.
+    let gate = c
+        .watch
+        .as_ref()
+        .map(|w| watch::gate(&c.job, w, dir, &c.fire.fire_id, &cancel));
+    let (skipped, fired) = match gate {
+        Some(Err(r)) => (Some(r), None),
+        Some(Ok(f)) => (None, Some(f)),
+        None => (None, None),
+    };
+    let mut r = if let Some(r) = skipped {
+        r
+    } else if mode(&c.job) == "script" {
         let out = run_script(&c.job, dir, &cancel);
         RunResult {
             status: out.status,
@@ -420,7 +434,10 @@ fn execute(dir: &Path, c: &Claimed, opts: &TickOptions) -> RunResult {
             &cancel,
             c.max_tokens,
             c.resume.as_deref(),
-            c.trigger.as_ref(),
+            fired
+                .as_ref()
+                .and_then(|f| f.trigger.as_ref())
+                .or(c.trigger.as_ref()),
         );
         RunResult {
             status: run.status,
@@ -435,6 +452,9 @@ fn execute(dir: &Path, c: &Claimed, opts: &TickOptions) -> RunResult {
             output: run.text,
         }
     };
+    if let (Some(f), Some(u)) = (&fired, r.usage.as_object_mut()) {
+        u.insert("watch".into(), f.usage.clone());
+    }
     drop(stop_tx);
     let _ = watcher.join();
     if requested.load(Ordering::SeqCst) && r.status != RunStatus::Ok {
@@ -457,7 +477,10 @@ pub fn tick(dir: &Path, now: i64, opts: &TickOptions) -> anyhow::Result<TickRepo
                 continue;
             };
             match claim_one(l, &due, &job, now, &ctx, &mut report) {
-                Ok(Some(c)) => claimed.push(c),
+                Ok(Some(mut c)) => {
+                    c.watch = watch::watching(l.state(), &c.job);
+                    claimed.push(c);
+                }
                 Ok(None) => {}
                 // Another tick got there first: nothing to do here.
                 Err(LedgerError::AlreadyClaimed { .. } | LedgerError::LostRace { .. }) => {}
@@ -493,12 +516,17 @@ pub fn run_claimed(
         .map(|(c, mut r)| {
             r.output = secrets.redact(&r.output).into_owned();
             let path = output_path(dir, &c.fire.fire_id);
-            let written = std::fs::create_dir_all(dir.join("runs"))
-                .and_then(|()| std::fs::write(&path, &r.output));
+            // A watch tick that found nothing new leaves no output file (#1392).
+            let written = if watch::no_change(&r.usage) {
+                Ok(())
+            } else {
+                std::fs::create_dir_all(dir.join("runs"))
+                    .and_then(|()| std::fs::write(&path, &r.output))
+            };
             if let (Err(e), Some(u)) = (written, r.usage.as_object_mut()) {
                 u.insert("output_error".into(), e.to_string().into());
             }
-            r.usage = secrets.redact_value(&r.usage);
+            r.usage = watch::redact_usage(&secrets, &r.usage);
             (c, r)
         })
         .collect();
@@ -583,115 +611,6 @@ pub fn run_claimed(
     match first_err {
         Some(e) => Err(e),
         None => Ok(()),
-    }
-}
-
-/// The outcome of one script run.
-#[derive(Debug, Clone)]
-pub struct ScriptOutput {
-    pub status: RunStatus,
-    pub stdout: String,
-    pub exit_code: Option<i32>,
-    pub duration_ms: u128,
-    pub error: Option<String>,
-    /// The script ran inside the sandbox (`[sandbox.consumers] cron`).
-    pub sandboxed: bool,
-    /// The sandbox refused the run (or its launcher failed): the script did
-    /// not run, or did not end, and the status is `error` whatever happened.
-    pub refused: bool,
-}
-
-/// Runs a script job: argv (no shell), cwd = the job's workdir, the
-/// secret-shaped environment scrubbed, a hard timeout, killed when
-/// `cancel` is set. Zero tokens.
-pub fn run_script(job: &Job, cron_dir: &Path, cancel: &CancelToken) -> ScriptOutput {
-    let start = Instant::now();
-    let fail = |status: RunStatus, error: String| ScriptOutput {
-        status,
-        stdout: String::new(),
-        exit_code: None,
-        duration_ms: start.elapsed().as_millis(),
-        error: Some(error),
-        sandboxed: false,
-        refused: false,
-    };
-    let line = field(job, "script").unwrap_or_default();
-    let argv = match tole_core::run_command::RunCommandTool::split_argv(line) {
-        Ok(a) if !a.is_empty() => a,
-        Ok(_) => return fail(RunStatus::Error, "empty script".into()),
-        Err(e) => return fail(RunStatus::Error, e),
-    };
-    // Re-checked at run time: the log may have been edited by hand.
-    if let Err(e) = tole_core::subprocess::check_destructive_argv(&argv) {
-        return fail(RunStatus::Error, e);
-    }
-    let timeout = job
-        .extra
-        .get("timeout_secs")
-        .and_then(serde_json::Value::as_u64)
-        .unwrap_or(DEFAULT_TIMEOUT_SECS);
-    // The one launcher (#748 slice 3): plain, or in the sandbox when
-    // `[sandbox.consumers] cron` is on. A refusal is a failed run that says so.
-    let mut prepared = match super::launch::prepare(job, &argv, cron_dir) {
-        Ok(p) => p,
-        Err(why) => return refuse(why, start),
-    };
-    let sandboxed = prepared.sandboxed();
-    let ran = tole_core::subprocess::run_with_timeout_or_cancel(
-        &mut prepared.cmd,
-        Duration::from_secs(timeout),
-        cancel,
-    );
-    match ran {
-        Ok(out) => {
-            if let Some(why) = prepared.launcher_failure(&out) {
-                return refuse(why, start);
-            }
-            let mut stdout = String::from_utf8_lossy(&out.stdout).into_owned();
-            if stdout.len() > MAX_OUTPUT {
-                let mut cut = MAX_OUTPUT;
-                while !stdout.is_char_boundary(cut) {
-                    cut -= 1;
-                }
-                stdout.truncate(cut);
-                stdout.push_str("\n[output truncated]\n");
-            }
-            ScriptOutput {
-                status: if out.status.success() {
-                    RunStatus::Ok
-                } else {
-                    RunStatus::Error
-                },
-                stdout,
-                exit_code: out.status.code(),
-                duration_ms: start.elapsed().as_millis(),
-                error: None,
-                sandboxed,
-                refused: false,
-            }
-        }
-        Err(e) if e == tole_core::subprocess::CANCELLED => fail(RunStatus::Cancelled, e),
-        // The launcher could not even be started: nothing ran.
-        Err(e) if sandboxed && e.starts_with(tole_core::subprocess::SPAWN_FAILED) => {
-            refuse(prepared.spawn_failure(e), start)
-        }
-        Err(e) => fail(RunStatus::Error, e),
-    }
-}
-
-/// A script run that never ran because the sandbox refused it (or its
-/// launcher failed): an `error` run whose output and `usage.error` carry the
-/// reason, so `tole cron runs`, `GET /cron/runs` and the delivery targets show
-/// it. Never an `ok`.
-fn refuse(why: String, start: Instant) -> ScriptOutput {
-    ScriptOutput {
-        status: RunStatus::Error,
-        stdout: format!("{why}\n"),
-        exit_code: None,
-        duration_ms: start.elapsed().as_millis(),
-        error: Some(why),
-        sandboxed: false,
-        refused: true,
     }
 }
 

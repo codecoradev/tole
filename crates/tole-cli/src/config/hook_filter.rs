@@ -303,7 +303,7 @@ impl Template {
 
 /// Drops control characters (newline and tab stay) and breaks up the fence
 /// marker sequences.
-fn neutralize(s: &str) -> String {
+pub fn neutralize(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
         .collect::<String>()

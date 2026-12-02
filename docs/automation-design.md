@@ -57,9 +57,11 @@ state is a pure fold over it (same pattern as sessions). Entries:
 
 - `job` — `{id, name, schedule, prompt, mode: agent|script, allow[], model?,
   budget{steps,minutes,tokens}, workdir?, skills[], timezone?,
-  catch_up: skip|one, grace_minutes, deliver[], paused, created_by}`
+  catch_up: skip|one, grace_minutes, deliver[], paused, created_by,
+  watch?{kind, target, notify_on_no_change}}`
   (a later `job` with the same `id` supersedes; `paused`/`removed` are new
-  entries, never deletions).
+  entries, never deletions). `watch` is host-owned and written only by
+  `tole cron create|edit --watch` (change watch, section 4).
 - `fire` — `{fire_id, job_id, scheduled_for, claimed_at, lease{pid,start_time}}`
   appended **before** execution (the at-most-once claim; `fire_id` is the
   idempotency key everywhere downstream).
@@ -150,6 +152,172 @@ and process spawning live in `tole-cli`.
     both are user-config only. `tole cron list` shows each job's zone and
     its next run as local time and UTC.
   - **Not built:** `bundled`; the source is pluggable for it.
+- **Change watch (#1392).** `tole cron create --watch KIND:TARGET` makes a
+  job whose body runs only when something changed. KIND is `file`, `folder` or
+  `command`. A watch job is an ordinary job (no new record kind, no change of
+  the ledger format of `tole-core`): its `schedule` is `@every <dur>`, the
+  CHECK interval (at least 5 minutes, at most 1 day; a cron expression is
+  refused on save, and by `edit`), and its host-owned `extra.watch` is
+  `{kind, target, notify_on_no_change}`. The body is the job's script or its
+  agent prompt, unchanged.
+  - **The check runs first, on a due tick only.** `tole cron tick` and the
+    `tole serve --cron` ticker run the check before the script or the agent
+    session; `tole cron run` and a webhook fire stay UNCONDITIONAL (the owner
+    asked for that run) and take no baseline. The check is I/O, so it runs in
+    the execute phase, outside the ledger lock, with the same cancel marker
+    and `max_concurrent` bound as a run.
+  - **What is looked at, and what is kept.** Nothing keeps content. A `file`
+    is read with the same no-symlink, regular-file, size-capped read the
+    other host files use (16 MiB) and hashed (SHA-256). A `folder` is a
+    recursive listing from `lstat` (a symlink is listed, never followed), its
+    sorted relative names, sizes and modification times hashed (a name that is
+    not UTF-8 is listed by its escaped bytes, so two names that differ only
+    in invalid bytes stay two entries; a top-level `.tole` and `.git` of the
+    watched folder are not listed; a subdirectory or entry that cannot be read
+    is listed as `unreadable`, and becoming readable is a change), at most
+    5000 entries (more is a failed check). A `command` is argv (no shell) run
+    through the SAME launcher as a script job (`cron/launch.rs`: env scrub,
+    `[sandbox.consumers] cron`, `check_destructive_argv`, the job's
+    `timeout_secs`); its RAW stdout bytes are hashed, and stdout over
+    1 MiB is a failed check (`output over the 1 MiB cap`, like a file over its
+    cap), never a hash of a cut output. A `file` or
+    `folder` target is a relative path resolved INSIDE the job's `workdir`
+    by the rule of the `file:` delivery target: no `..`, not absolute, the
+    parent directory canonicalized and re-checked against the canonical
+    workdir, a final component that is a symlink refused.
+  - **The first look is a baseline and never fires.** It is taken at the first
+    due tick (one interval after the job was saved), so a change inside that
+    first interval is not seen. A watch on a target that does not exist yet
+    fails every interval (an `error` run each time) and takes no baseline:
+    "tell me when X appears" is not supported in v1 (create the watch once
+    X exists). A change that happens while the job is paused is dropped on
+    resume (resume re-baselines).
+  - **A watch must not see its own output.** A walk of a folder skips a
+    top-level `.tole` and `.git` entry, because an agent run writes its session
+    to `<workdir>/.tole/sessions/cron-*.jsonl`; a watch of `.` would fire
+    itself every interval. `create` and `edit` refuse, on save, a watch whose
+    path equals or contains the path of one of the job's own `file:`
+    deliveries (also with `--notify-on-no-change`), and an agent job's watch of
+    `.tole` or inside it. Not detectable, so documented: a script body that
+    writes into its own watched folder, and a `command:` delivery that does.
+    The save-time comparison of paths is textual, so it also misses a
+    symlinked directory inside the workdir that leads back into the watched
+    folder (`file:` delivery follows such a directory through its parent
+    check), a hard link, and a case-insensitive filesystem (`folder:Inbox`
+    with `file:inbox/log.txt`); each of them lets the job fire itself every
+    interval. For a script job nothing refuses a watched folder that holds the
+    cron dir (the ledger's own appends would then trigger it every interval);
+    `trust::check` blocks that layout for agent jobs only. A `cron remove`
+    while a check is in flight can leave one orphan snapshot
+    (`<cron dir>/watch/<hash>.json`, names only), which nothing deletes.
+  - **A tick that finds nothing new still settles.** It keeps the normal
+    `fire`, settles `ok` with output `[SILENT]` (or, with
+    `notify_on_no_change`, a visible `no change: <target>` / `baseline:
+    <target>` line), does not run the body and writes no `runs/<fire>.out`
+    file. A delivery of a silent run is recorded `skipped` as ever. There is
+    no new `RunStatus` (an older binary would read it as a corrupt ledger)
+    and no `blocked` record for it. `tole cron runs` and `tole cron list`
+    label it (`watch: no change`, `baseline`, `changed`, `check failed`; a
+    `watch <kind>:<target>` marker on the job); the serve JSON, the client
+    types and the schema are unchanged.
+  - **The fingerprint lives in the `done`, not in a new record.** The `done`
+    of every settled check carries `usage.watch = {changed, baseline, key,
+    fp}`: `fp` is the SHA-256, `key` a hash of the kind and the resolved
+    target, so a different target is a new baseline and never a change. The
+    last look is the `done` of this job with the greatest `at` that carries
+    `watch.fp` AND whose fire was claimed AFTER the job version's `at` (a fire
+    claimed in the very second of an edit predates it).
+    Why not `last_outcome`: a run cut short by a crash is settled
+    `interrupted` by recovery and carries no `usage`, so the latest outcome
+    cannot be the baseline. Why the `at` rule: `edit`, `pause`, `resume` and
+    the serve resume all write a new job version with `at = now`; every look
+    from before it is ignored, so the next tick is a fresh baseline and an
+    edit never causes a surprise run. A crash between the check and the
+    settle leaves an `interrupted` done with no `fp`, so the next tick
+    fires again (at-least-once for a change, the safe side). The `watch`
+    record is the one part of `usage` the redaction does not rewrite (a
+    shape detector masks a high-entropy value under a field named `key`,
+    which would turn every later check into a baseline); it holds a hash and
+    flags only.
+  - **A body that fails does not retry the same change.** The fingerprint is
+    recorded with the run, whatever its status, so a script that exits 1 or an
+    agent past its budget is not re-run every interval for one change
+    (that would spend tokens without bound). A body that ends `error` or
+    `cancelled` consumes the change too, including a transient provider
+    outage during an agent run: that change is not retried. Only a crash (an
+    `interrupted` done with no fingerprint) re-fires.
+  - **A failed check is an `error` run**: a missing file, a command that
+    exits non-zero or times out or prints more than 1 MiB, a target outside
+    the workdir, a folder over 5000 entries, a refused sandbox. The reason is the run's output, no body
+    runs, and `usage.watch` has no `fp`, so the baseline is unchanged: the
+    same state coming back is "no change", never a spurious fire.
+  - **What a watch-fired agent run is told.** Metadata only, through the
+    webhook mechanism: `Trigger.context`, the one fenced JSON string between
+    markers the text cannot produce, with `read_only: true` (a watch-fired
+    agent run never gets the Write tools, whatever its `--allow`). It names
+    the kind, the relative target and what changed: for a folder the counts
+    and (up to 20 each, 120 characters each) the names added, removed and
+    changed; for a file or a command its size and hash prefix and the
+    previous ones. The previous listing for that comparison is a small
+    snapshot in `<cron dir>/watch/<job>.json` (it holds the folder's names;
+    only a hash, flags and sizes reach the ledger), written when a baseline is
+    taken or a change is seen, as a new private file (0600, never through a
+    planted link, synced, renamed) and deleted when the job is removed; it
+    only improves the description (a snapshot that is not the ledger's
+    baseline is not used). The text is redacted with the process secrets and
+    neutralized like a webhook payload, and the names also lose control and
+    Unicode format characters (bidi, zero-width). A file name is chosen by
+    whoever can write the folder, a weaker origin than an HMAC-authenticated
+    webhook payload. File and command content is never pasted into the prompt: the
+    model reads a file through its own jailed `read_file`. A script-mode
+    watch job gets no context.
+  - **`tole cron edit` keeps the watch** (`--watch` replaces it,
+    `--notify-on-no-change[=false]` changes the flag; there is no way to
+    drop a watch: remove and re-create the job). An edit of a record that
+    is not a valid watch is refused, never silently dropped, and so is
+    `--watch` on a job whose `created_by` is not `cli` (it would only be
+    `blocked` at every tick).
+  - **Limits and costs.** No cap on the number of watch jobs beyond
+    `cron.max_concurrent` per tick. Every tick of a watch job is a `fire`,
+    a `done` and a `delivery` line (about 600 bytes, 288 ticks a day at 5
+    minutes); there is no retention of watch ticks yet, and finding the last
+    look scans the `done` records of the ledger under its lock. Every change
+    runs the body, and for an agent job that is a model run of up to
+    `max_tokens`: anyone who can create, touch or append to a file in a watched
+    folder can force one run per interval (about 288 a day at 5 minutes), and
+    a script body that writes into its own watched folder does the same to
+    itself (not detectable). The limits that exist: the job's `--max-tokens`,
+    `--max-steps` and `--max-minutes`, the check interval, and the user-config
+    `cron.daily_token_cap`, which settles an agent run past the cap `budget`
+    without calling the provider; set it when an agent job watches a folder
+    others can write.
+  - **What a fingerprint can miss, and what it can see twice.** A folder's
+    fingerprint is names, sizes and modification times only: a `touch` or
+    `cp -p` is a spurious change, and a content edit that keeps size and mtime
+    (`touch -r`, `rsync -t`, a coarse-mtime filesystem) is invisible. Content
+    hashing of a folder is not yet. Anyone who can write a watched folder can
+    also blind it with more than 5000 entries (the check fails; it shows as
+    repeated `error` runs, never as a change).
+  - **Residual windows.** A directory swapped for a symlink between the
+    canonicalize and the open (a `file` watch) or between the `lstat` and the
+    `read_dir` (a `folder` watch) makes the check read a path outside the
+    workdir (a hash and a size, or names); the attacker needs write access
+    inside the workdir. A quiet tick leaves no `runs/<fire>.out`, and the
+    webhook reconcile pass skips a run without an output file: with
+    `--notify-on-no-change` and a `webhook:` delivery, a crash between the
+    settle and the enqueue loses that one visible line, which is never re-sent
+    (a silent tick has nothing to send; the next tick is unaffected).
+  - **Downgrade hazard.** A binary from before this change sees an ordinary
+    `@every` job and ignores `watch`: it would run the body every interval.
+    Do not run an older `tole cron tick` or `tole serve --cron` against a
+    cron dir that has watch jobs. An older `tole cron edit` rebuilds the
+    job's fields from scratch and silently DROPS `watch`: the job stays a plain
+    `@every 5m` job after you upgrade again.
+  - **Not yet:** `{{today+Nd}}` templates in targets; targets outside the
+    workdir; a watch of a connected app tool; content hashing of folders
+    (only names, sizes and times); cron-expression intervals; a `watch`
+    field in `tole serve`, the desktop and `tole-client`; a `watch_seen`
+    ledger record; retention of watch ticks; removing a watch with `edit`.
 - **Cron parsing:** small in-tree parser for 5-field cron (+ `@every`),
   property-tested against a brute-force minute walker. Prefer this over a
   dependency; revisit only if the audit cost of ~200 LOC exceeds a vetted crate
@@ -260,6 +428,14 @@ and process spawning live in `tole-cli`.
   - **A run's jail must not hold the cron dir.** For every agent job, a run
     whose workdir holds the cron dir is `blocked` (`ledger_in_workdir`),
     because its file tools could write job records.
+  - **A watch is the owner's.** A job with a `watch` runs a check first (a
+    `command` watch runs a program the job names, a `file` or `folder` watch
+    reads the job's workdir) and gates the body on it, so a job whose
+    `created_by` is not `cli` is `blocked` (`watch_untrusted`), whatever its
+    mode and whoever enabled it. `cron_create` cannot set a watch (its input
+    refuses the field by name) and `create`, `edit` and `resume` refuse under
+    an agent session as before. A watch never reads outside the job's
+    workdir and never keeps content (section 4, "Change watch").
   - **The trust root.** The ledger file itself is the trust root: a
     process that can write `jobs.jsonl` directly (the owner, or a tool the
     owner allowlisted to run commands) can write a line claiming
