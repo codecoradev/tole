@@ -124,10 +124,12 @@ review:
     # fails the test; TOLE_UPDATE_GOLDEN=1 rewrites them on purpose), and the
     # client schema by `schema_matches_the_committed_file` (tole-client
     # src/schema.rs); both fail in CI when the file and the code disagree, so a
-    # hand edit cannot hide. A PR that touches
+    # hand edit of a data file cannot hide. Only `*.json` is listed for the
+    # golden directory: a source file there (Cargo builds tests/<dir>/main.rs as
+    # a test target) stays reviewed. A PR that touches
     # only such files then has nothing for Cora to review (see
     # scripts/cora-all-excluded.sh), and its code change is in a PR with code.
-    - "crates/tole-cli/tests/golden/**"
+    - "crates/tole-cli/tests/golden/**/*.json"
     - "crates/tole-client/schema/tole-client.schema.json"
 
 # Deterministic custom rules (no LLM; run by `cora review` and `cora scan`).

@@ -115,8 +115,9 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   recent PRs it took 12 to 14 minutes at +492/-22 and at +1366/-26 (Build and
   Test take 4 to 6), and the longest reviews ended with "Review could not
   complete" (empty result), which is not a pass and costs a rerun. Since cora
-  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`
-  and the lockfiles from the reviewed diff, and a diff above
+  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`,
+  the lockfiles, the serve golden `*.json` files and the generated client schema
+  from the reviewed diff, and a diff above
   `review.max_chunk_chars` is reviewed in chunks of whole files, so those
   files no longer count toward the size; a review that did not cover the whole
   diff now fails the job instead of passing. Keep the code part of a PR small

@@ -749,14 +749,14 @@ class CoraConfig(unittest.TestCase):
             return {"ignore.files": CORA_OK.replace('    - "*.lock"\n', f'    - "*.lock"\n    - "{glob}"\n'),
                     "review.exclude": CORA_OK.replace('exclude: ["CHANGELOG.md"]', f'exclude: ["CHANGELOG.md", "{glob}"]')}
         for glob in ("crates/*/tests/**", "crates/tole-core/tests/**", "crates/*/tests/**/*.rs", "docs/**", "docs/*.md", "target/", "target/**",
-                     "*.lock", "Cargo.lock", "CHANGELOG.md", "crates/tole-cli/tests/golden/**", "crates/tole-client/schema/**",
+                     "*.lock", "Cargo.lock", "CHANGELOG.md", "crates/tole-cli/tests/golden/**", "crates/tole-cli/tests/golden/**/*.json", "crates/tole-client/schema/**",
                      "crates/tole-client/schema/tole-client.schema.json"):
             for where, text in with_glob(glob).items():
                 with self.subTest(where=where, ok=glob):
                     self.assertEqual(cora_cfg(text), (SCOPED, []))
         for glob in ("crates/tole-core/src/**", "*.rs", "crates/**", "**/src/**", "**", "*", "", "src/**", "crates/tole-cli/src/lib.rs", "crates/*/src/**",
                      "crates/*/tests", "docs/../crates/**", "crates/*/tests/../src/**", "target/../src/**", "{crates,docs}/**", "docs/**\\n",
-                     "crates/tole-client/src/**", "crates/*/schema/**", "crates/tole-client/schema/../src/**", "crates/tole-client/schemas/**",
+                     "crates/tole-client/src/**", "crates/*/schema/**", "crates/tole-client/schema/../src/**", "crates/tole-client/schemas/**", "crates/tole-client/schema/**/*.rs", "crates/tole-client/schema/x.rs",
                      "crates/*/src/**/*.rs", "crates/*/src/**/tests.rs", "crates/*/src/*_tests.rs", "crates/tole-core/src/**/*_tests.rs"):
             for where, text in with_glob(glob).items():
                 with self.subTest(where=where, bad=glob):

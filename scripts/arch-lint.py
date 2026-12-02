@@ -114,7 +114,7 @@ CORA_HINT = "read CONTRIBUTING.md, section 'Cora Workflow', before changing this
 _CORA_FILE = re.compile(r"crates/[\w-][\w.-]*/src/(?:[\w-][\w.-]*/)*[\w-][\w.-]*\.rs")
 # the only globs that may leave the symbol index or the reviewed diff: tests, docs, lock files, target, and the
 # client schema the repo generates (`scripts/client-schema.sh`; its test fails on drift)
-_CORA_GLOB = re.compile(r"(?:crates/(?:\*|[\w.-]+)/tests/|docs/|target/|crates/tole-client/schema/)[\w./*-]*|[\w*.-]*\.lock|CHANGELOG\.md")
+_CORA_GLOB = re.compile(r"(?:crates/(?:\*|[\w.-]+)/tests/|docs/|target/)[\w./*-]*|crates/tole-client/schema/(?:\*\*|[\w.-]+\.json)|[\w*.-]*\.lock|CHANGELOG\.md")
 # unit-test files kept inside src/ may leave the symbol index only (`ignore.files`), never the reviewed diff
 _CORA_INDEX_GLOB = re.compile(r"crates/\*/src/\*\*/\*_tests\.rs")
 
@@ -438,9 +438,9 @@ def check_cora_config(data, report=error, path=CORA_CONFIG):
         for key in ("files", "exclude"):
             globs = block.get(key, [])
             for glob in globs if isinstance(globs, list) else [globs]:
-                allowed = isinstance(glob, str) and ".." not in glob.split("/") and (
+                listed_ok = isinstance(glob, str) and ".." not in glob.split("/") and (
                     _CORA_GLOB.fullmatch(glob) or (section == "ignore" and key == "files" and _CORA_INDEX_GLOB.fullmatch(glob)))
-                if not allowed:
+                if not listed_ok:
                     bad(f"{section}.{key}: {glob!r} is not a lock file, target, docs, crates/*/tests or generated client schema glob (or, for ignore.files only, crates/*/src/**/*_tests.rs); anything else can hide source from the index or the review")
         rules = block.get("rules", []) if section == "ignore" else []
         if not isinstance(rules, list):
