@@ -26,7 +26,7 @@ impl SidebarTab {
 /// The status filter: what a row's phase must be.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum StatusFilter {
-    /// `Working` or `Resuming`.
+    /// `Working`, `Resuming` or `Stopping`: a turn is still going.
     Working,
     /// Exactly `WaitingApproval`.
     NeedsYou,
@@ -43,7 +43,9 @@ impl StatusFilter {
 
     pub fn matches(self, phase: Phase) -> bool {
         match self {
-            StatusFilter::Working => matches!(phase, Phase::Working | Phase::Resuming),
+            StatusFilter::Working => {
+                matches!(phase, Phase::Working | Phase::Resuming | Phase::Stopping)
+            }
             StatusFilter::NeedsYou => phase == Phase::WaitingApproval,
             StatusFilter::Done => phase == Phase::Idle,
         }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::prefs::PrefsAction;
 use crate::skills::Badge;
+use crate::task::Phase;
 use crate::{Action, ShellState, ViewPrefs};
 
 fn raw(id: &str, folder: &str, title: &str, preview: Option<&str>) -> RawTaskRow {
@@ -220,4 +221,13 @@ fn the_keyboard_order_is_search_filter_tabs_then_groups_with_their_rows() {
         4 + 3 + 3,
         "a collapsed group's rows are no stops"
     );
+}
+
+#[test]
+fn a_stopping_turn_is_still_working_and_a_lost_task_matches_no_status() {
+    assert!(StatusFilter::Working.matches(Phase::Stopping));
+    assert!(StatusFilter::Working.matches(Phase::Resuming));
+    for s in StatusFilter::ALL {
+        assert!(!s.matches(Phase::Offline) && !s.matches(Phase::Closed));
+    }
 }
