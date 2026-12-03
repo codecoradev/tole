@@ -79,7 +79,7 @@ jobs:
             exit 0
           fi
           cat changed.txt
-          if grep -qE '^(desktop/|crates/tole-desktop-model/|Cargo\.toml$|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
+          if grep -qE '^(desktop/|crates/tole-desktop-model/|Cargo\.toml$|scripts/arch-|scripts/test_arch_|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -106,6 +106,12 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
           workspaces: desktop
+      # Crate kinds, toolkit placement and the size caps for `desktop/`
+      # (condition 6 of the F1.3 record): `cargo metadata --no-deps --offline`
+      # only, and it fails closed. It runs from the repository root.
+      - name: Desktop guard (crate kinds, toolkit placement, size caps)
+        working-directory: .
+        run: bash scripts/arch-check.sh desktop
       # Rune links the same window-system libraries the GPUI window job
       # installs (xkbcommon and friends).
       - name: Install Linux build packages
