@@ -14,8 +14,10 @@
 //! - [`tokens`]: the model's colours, sizes and type in Rune's terms.
 //! - [`model`]: [`ShellModel`], the values the shell is a function of, and
 //!   [`Host`], how a host state exposes it to the views' presses.
-//! - [`rail`], [`header`], [`pages`], [`frame`]: the icon rail, the header, the
-//!   shell's own page bodies and the frame that holds them.
+//! - [`rail`], [`sidebar`], [`header`], [`pages`], [`frame`]: the icon rail,
+//!   the task list, the header, the shell's own page bodies and the frame that
+//!   holds them; [`shell`] puts them side by side.
+//! - [`fixtures`]: sample task rows for a window with no serve.
 //! - [`focus`], [`keys`]: the shell's keyboard order and the key of every
 //!   element.
 //! - [`icons`]: the marks of the rail.
@@ -25,6 +27,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod fixtures;
 pub mod focus;
 pub mod frame;
 pub mod header;
@@ -34,6 +37,8 @@ pub mod model;
 pub mod notice;
 pub mod pages;
 pub mod rail;
+pub mod shell;
+pub mod sidebar;
 pub mod tokens;
 
 pub use model::{Host, ShellModel};

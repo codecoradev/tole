@@ -62,11 +62,10 @@ fn the_sidebar_toggle_is_a_button_named_by_the_model_and_a_press_flips_its_name(
 #[test]
 fn tab_visits_the_toggle_then_the_six_sections_in_the_models_order() {
     let mut rt = runtime(preview());
-    // The sidebar list is not part of this composition (tests/focus_order.rs
-    // walks the whole shell); the rest is the model's order, untouched.
+    // The first stops of the model's order; tests/focus_order.rs walks all of it.
     let expected: Vec<String> = focus::order(&rt.state.shell)
         .iter()
-        .filter(|s| !matches!(s, focus::Stop::Sidebar(_)))
+        .take(1 + Section::ALL.len())
         .filter_map(|s| focus::key(s, &rt.state.shell))
         .collect();
     assert_eq!(

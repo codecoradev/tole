@@ -55,6 +55,11 @@ pub fn disclosure(open: bool) -> &'static Icon {
     }
 }
 
+/// The mark of a group's "New task" action.
+pub fn plus() -> &'static Icon {
+    &PLUS
+}
+
 /// The mark in the search field.
 pub fn search() -> &'static Icon {
     &glyphs::SEARCH

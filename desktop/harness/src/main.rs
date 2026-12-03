@@ -35,10 +35,10 @@
 mod pin;
 
 use rune::tok;
-use rune::{col, el, row, text, AppSpec, Cx, El, TextEdit};
+use rune::{col, el, AppSpec, Cx, El, TextEdit};
 use rune_kit::{markdown::Markdown, Kit};
 use tole_desktop_model::ShellState;
-use tole_rune_ui::{frame, pages, rail, Host, ShellModel};
+use tole_rune_ui::{fixtures, pages, shell, Host, ShellModel};
 /// The model's cleaning rule, exercised locally for the hostile corpus
 /// (R6): what `tole_desktop_model::plain` does — hidden characters dropped,
 /// control characters to spaces, then cut with an ellipsis. The model's own
@@ -104,33 +104,10 @@ impl Default for State {
                 fg: rune::oklch(0.955, 0.003, 265.0),
                 accent: rune::oklch(0.62, 0.17, 255.0),
             }),
-            shell: ShellModel::new(ShellState::placeholder()),
+            shell: fixtures::sampled(ShellState::placeholder()),
         }
     }
 }
-
-/// One fixture folder: its name and its task rows' ids.
-struct FixtureGroup {
-    name: &'static str,
-    ids: &'static [&'static str],
-}
-
-/// The fixture groups, as the model's `group_rows` yields them: one per
-/// working folder, then the quick chats.
-const GROUPS: &[FixtureGroup] = &[
-    FixtureGroup {
-        name: "tole",
-        ids: &["tole-0", "tole-1"],
-    },
-    FixtureGroup {
-        name: "uteke",
-        ids: &["uteke-0", "uteke-1", "uteke-2"],
-    },
-    FixtureGroup {
-        name: "quick chats",
-        ids: &["quick-0", "quick-1"],
-    },
-];
 
 /// One transcript row: real Markdown shapes cycling — headings, lists, code,
 /// quotes, checklists, a diff — all drawn by `Markdown`.
@@ -151,49 +128,6 @@ fn row_markdown(i: usize) -> String {
             i.saturating_sub(1)
         ),
     }
-}
-
-/// The sidebar: the fixture groups with counts, the way the model's
-/// `TaskGroup::count` would report them.
-fn sidebar(_: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let groups = GROUPS.iter().map(|g| {
-        let rows = g.ids.iter().map(|id| {
-            el().key(format!("row-{id}"))
-                .role("button")
-                .label(format!("task {id}"))
-                .w_full()
-                .h(40.0)
-                .radius(8.0)
-                .px(8.0)
-                .child(
-                    text(format!("task {id}"))
-                        .font(rune::TextStyle::new(12.0, 400.0))
-                        .color(t.text),
-                )
-        });
-        col()
-            .key(format!("group-{}", g.name))
-            .role("group")
-            .label(format!("{}, {} tasks", g.name, g.ids.len()))
-            .w_full()
-            .gap(4.0)
-            .child(
-                text(format!("{} ({})", g.name, g.ids.len()))
-                    .font(rune::TextStyle::new(11.0, 500.0))
-                    .color(t.text_secondary),
-            )
-            .children(rows)
-    });
-    el().key("sidebar")
-        .role("navigation")
-        .label("Tasks")
-        .w(240.0)
-        .h_full()
-        .fill(t.bg)
-        .px(8.0)
-        .py(12.0)
-        .child(col().w_full().gap(16.0).children(groups))
 }
 
 /// The transcript: the fixture rows through `Markdown` (R6), in a scroll
@@ -248,13 +182,7 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(el().h(1.0).w_full().fill(t.separator))
             .child(composer(s, cx)),
     };
-    row()
-        .w_full()
-        .h_full()
-        .fill(t.bg)
-        .child(rail::rail::<State>(&s.shell))
-        .child(sidebar(s, cx))
-        .child(frame::page_with::<State>(&s.shell, body))
+    shell::with_body::<State>(&s.shell, body)
 }
 
 /// The model's own cleaning, exercised (R6): a hostile row is made safe and

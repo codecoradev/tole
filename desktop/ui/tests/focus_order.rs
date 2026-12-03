@@ -1,0 +1,189 @@
+//! The keyboard order of the whole shell: real Tab presses through a Rune
+//! runtime, compared with the order the model defines (`ShellState::tab_order`
+//! for the toggle, the sections and the page, `SidebarView::stops` for the
+//! list). The views add no stop of their own and drop none.
+
+mod common;
+
+use common::{press, runtime, tab, Tree};
+use tole_desktop_model::{
+    Action, ConnectionStatus, FocusTarget, Section, ShellState, SidebarStop, SidebarTab,
+    StatusFilter, TaskGroupKey,
+};
+use tole_rune_ui::fixtures::sampled;
+use tole_rune_ui::focus::{self, Stop};
+use tole_rune_ui::{keys, ShellModel};
+
+fn preview() -> ShellModel {
+    sampled(ShellState::placeholder())
+}
+
+fn connected() -> ShellModel {
+    let mut m = preview();
+    m.dispatch(Action::SetConnectionStatus(ConnectionStatus::Connected));
+    m
+}
+
+/// The keys Tab must visit, in the model's order.
+fn expected(m: &ShellModel) -> Vec<String> {
+    focus::order(m)
+        .iter()
+        .filter_map(|s| focus::key(s, m))
+        .collect()
+}
+
+/// Tabs through the whole shell and returns the focused key after each press.
+fn walk(m: ShellModel) -> (Vec<String>, Vec<String>) {
+    let want = expected(&m);
+    let mut rt = runtime(m);
+    let mut seen = Vec::new();
+    for _ in 0..want.len() {
+        tab(&mut rt, false);
+        seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
+    }
+    // One more press leaves the order: it wraps to the first stop or past the
+    // window, never to a stop the model does not list.
+    tab(&mut rt, false);
+    let after = Tree::of(&rt).focused_key();
+    assert!(
+        after.is_none() || after.as_deref() == want.first().map(String::as_str),
+        "an extra stop after the last: {after:?}"
+    );
+    (seen, want)
+}
+
+fn check(m: ShellModel) {
+    let (seen, want) = walk(m);
+    assert_eq!(seen, want);
+}
+
+#[test]
+fn the_preview_is_walked_in_the_models_order() {
+    check(preview());
+}
+
+#[test]
+fn a_connected_window_ends_on_new_task() {
+    let m = connected();
+    assert_eq!(
+        focus::order(&m).last(),
+        Some(&Stop::Page(FocusTarget::HomeStart))
+    );
+    check(m);
+}
+
+#[test]
+fn a_hidden_sidebar_drops_the_list_stops_and_keeps_the_rest() {
+    let mut m = preview();
+    m.dispatch(Action::ToggleSidebar);
+    assert!(!focus::order(&m)
+        .iter()
+        .any(|s| matches!(s, Stop::Sidebar(_))));
+    check(m);
+}
+
+#[test]
+fn a_folded_group_takes_its_rows_out_of_the_order() {
+    let mut m = preview();
+    let folder = m
+        .sidebar_view()
+        .groups
+        .iter()
+        .find_map(|g| match g.key {
+            TaskGroupKey::Folder(id) if !g.rows.is_empty() => Some(id),
+            _ => None,
+        })
+        .expect("a folder with rows");
+    let before = focus::order(&m).len();
+    m.toggle_group(folder);
+    assert!(focus::order(&m).len() < before);
+    check(m);
+}
+
+#[test]
+fn the_filter_is_one_stop_and_the_chip_that_is_on_is_where_tab_lands() {
+    let mut m = preview();
+    m.toggle_status(StatusFilter::Done);
+    let want = expected(&m);
+    assert!(want.contains(&keys::status_filter(StatusFilter::Done)));
+    assert!(!want.contains(&keys::status_filter(StatusFilter::Working)));
+    check(m);
+}
+
+#[test]
+fn the_needs_you_tab_changes_the_rows_and_so_the_order() {
+    let mut m = preview();
+    m.set_tab(SidebarTab::NeedsYou);
+    check(m);
+}
+
+#[test]
+fn a_search_that_leaves_nothing_leaves_only_the_fixed_stops() {
+    let mut m = preview();
+    m.search.replace_text("zzzz-no-such-task");
+    m.search_changed();
+    let order = focus::order(&m);
+    assert!(!order.iter().any(|s| matches!(
+        s,
+        Stop::Sidebar(SidebarStop::Row(_) | SidebarStop::Group(_))
+    )));
+    check(m);
+}
+
+#[test]
+fn an_unknown_list_has_the_search_the_filter_and_the_tabs_only() {
+    let mut m = ShellModel::new(ShellState::placeholder());
+    m.groups = None;
+    let sidebar: Vec<_> = focus::order(&m)
+        .into_iter()
+        .filter(|s| matches!(s, Stop::Sidebar(_)))
+        .collect();
+    assert_eq!(sidebar.len(), 2 + SidebarTab::ALL.len());
+    check(m);
+}
+
+#[test]
+fn another_section_has_no_page_stops_the_shell_does_not_draw() {
+    let mut m = preview();
+    m.dispatch(Action::SelectSection(Section::Approvals));
+    check(m);
+}
+
+#[test]
+fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_own_order() {
+    // The model's `tab_order` is the source for these stops; the join only
+    // inserts the list between the rail and the page.
+    let m = connected();
+    let model: Vec<FocusTarget> = m
+        .state
+        .tab_order()
+        .into_iter()
+        .filter(|t| !matches!(t, FocusTarget::Folder(_)))
+        .collect();
+    let ours: Vec<FocusTarget> = focus::order(&m)
+        .into_iter()
+        .filter_map(|s| match s {
+            Stop::Toggle => Some(FocusTarget::SidebarToggle),
+            Stop::Section(s) => Some(FocusTarget::Section(s)),
+            Stop::Page(t) => Some(t),
+            Stop::Sidebar(_) => None,
+        })
+        .collect();
+    assert_eq!(ours, model);
+}
+
+#[test]
+fn shift_tab_walks_back_and_a_press_does_not_move_the_order() {
+    let mut rt = runtime(preview());
+    for _ in 0..3 {
+        tab(&mut rt, false);
+    }
+    let third = Tree::of(&rt).focused_key().unwrap();
+    tab(&mut rt, true);
+    tab(&mut rt, false);
+    assert_eq!(Tree::of(&rt).focused_key().as_deref(), Some(third.as_str()));
+    // Selecting a section changes the page, not where Tab goes next.
+    press(&mut rt, &keys::section(Section::Approvals));
+    let want = expected(&rt.state.shell);
+    assert_eq!(want.first().map(String::as_str), Some(keys::SIDEBAR_TOGGLE));
+}

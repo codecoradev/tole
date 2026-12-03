@@ -43,6 +43,7 @@ pub struct ShellModel {
     pub search: TextEdit,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
+    open: Option<String>,
 }
 
 impl ShellModel {
@@ -127,6 +128,17 @@ impl ShellModel {
     /// The owner's press of "New task", once: the folder it was pressed in.
     pub fn take_start(&mut self) -> Option<Option<FolderId>> {
         self.start.take()
+    }
+
+    /// A task row of the list was pressed (opening a task is the app's work:
+    /// the task page is not part of the shell).
+    pub fn request_open(&mut self, id: &str) {
+        self.open = Some(id.to_owned());
+    }
+
+    /// The owner's press of a task row, once: the session id.
+    pub fn take_open(&mut self) -> Option<String> {
+        self.open.take()
     }
 }
 

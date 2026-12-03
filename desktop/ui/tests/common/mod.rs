@@ -4,8 +4,8 @@
 #![allow(dead_code)]
 
 use rune::accesskit::{Action, Node, NodeId, Role, TreeUpdate};
-use rune::{row, Cx, El, Env, Key, KeyEvent, Mods, Runtime};
-use tole_rune_ui::{frame, rail, Host, ShellModel};
+use rune::{Cx, El, Env, Key, KeyEvent, Mods, Runtime};
+use tole_rune_ui::{shell, Host, ShellModel};
 
 /// The window the tests lay out (logical points).
 pub const VIEWPORT: (f32, f32) = (1200.0, 780.0);
@@ -27,11 +27,7 @@ impl Host for App {
 
 /// The shell as the tests see it.
 pub fn view(app: &App, _: &mut Cx<App>) -> El {
-    row()
-        .w_full()
-        .h_full()
-        .child(rail::rail::<App>(&app.shell))
-        .child(frame::page::<App>(&app.shell))
+    shell::shell::<App>(&app.shell)
 }
 
 /// A runtime showing `shell`, settled, with Tab visiting controls.
@@ -67,6 +63,16 @@ pub fn press(rt: &mut Runtime<App>, key: &str) {
     assert!(
         rt.accessibility_action(key, Action::Click, None),
         "no element keyed {key} took the click"
+    );
+    settle(rt);
+}
+
+/// Moves keyboard focus to the element keyed `key`, the way a reader's
+/// "focus" does.
+pub fn focus(rt: &mut Runtime<App>, key: &str) {
+    assert!(
+        rt.accessibility_action(key, Action::Focus, None),
+        "no element keyed {key} took the focus"
     );
     settle(rt);
 }
