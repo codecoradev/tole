@@ -35,8 +35,10 @@
 mod pin;
 
 use rune::tok;
-use rune::{col, el, text, AppSpec, Cx, El, TextEdit};
+use rune::{col, el, row, text, AppSpec, Cx, El, TextEdit};
 use rune_kit::{markdown::Markdown, Kit};
+use tole_desktop_model::ShellState;
+use tole_rune_ui::{frame, pages, rail, Host, ShellModel};
 /// The model's cleaning rule, exercised locally for the hostile corpus
 /// (R6): what `tole_desktop_model::plain` does — hidden characters dropped,
 /// control characters to spaces, then cut with an ellipsis. The model's own
@@ -78,6 +80,18 @@ struct State {
     scene: Scene,
     composer: TextEdit,
     kit: Kit,
+    /// The shell's model values; the rail and the header draw them.
+    shell: ShellModel,
+}
+
+impl Host for State {
+    fn shell(&self) -> &ShellModel {
+        &self.shell
+    }
+
+    fn shell_mut(&mut self) -> &mut ShellModel {
+        &mut self.shell
+    }
 }
 
 impl Default for State {
@@ -90,6 +104,7 @@ impl Default for State {
                 fg: rune::oklch(0.955, 0.003, 265.0),
                 accent: rune::oklch(0.62, 0.17, 255.0),
             }),
+            shell: ShellModel::new(ShellState::placeholder()),
         }
     }
 }
@@ -136,60 +151,6 @@ fn row_markdown(i: usize) -> String {
             i.saturating_sub(1)
         ),
     }
-}
-
-/// The rail: one labelled tile per section (R5: role and label). The owner's
-/// decisions of 2026-12-03 (desktop-design.md section 0.3) put the
-/// connection ring and the usage gauge at the bottom.
-fn rail(_: &State, _: &mut Cx<State>) -> El {
-    let t = tok::theme(true);
-    let sections = [
-        "Tasks",
-        "Approvals",
-        "Automations",
-        "Skills",
-        "Discussions",
-        "Settings",
-    ];
-    let items = sections.iter().map(|name| {
-        let selected = *name == "Tasks";
-        el().key(format!("rail-{name}"))
-            .role("button")
-            .label(*name)
-            .size(44.0, 44.0)
-            .radius(10.0)
-            .center()
-            .fill(if selected { t.control_off } else { t.bg })
-            .child(
-                text(&name[..1])
-                    .font(rune::TextStyle::new(15.0, 500.0))
-                    .color(t.text),
-            )
-    });
-    col()
-        .w(56.0)
-        .h_full()
-        .fill(t.bg)
-        .gap(8.0)
-        .py(12.0)
-        .px(6.0)
-        .child(col().gap(8.0).children(items))
-        .child(el().grow(1.0))
-        // The bottom group (0.3): the connection ring and the usage gauge.
-        .child(
-            el().key("rail-connection")
-                .role("status")
-                .label("Connected, usage 48%")
-                .size(44.0, 44.0)
-                .radius(22.0)
-                .center()
-                .fill(t.control_off)
-                .child(
-                    text("48%")
-                        .font(rune::TextStyle::new(11.0, 500.0))
-                        .color(t.text),
-                ),
-        )
 }
 
 /// The sidebar: the fixture groups with counts, the way the model's
@@ -279,13 +240,7 @@ fn composer(s: &State, _: &mut Cx<State>) -> El {
 fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.scene {
-        Scene::Shell => el().key("body").w_full().h_full().fill(t.bg).child(
-            col().w_full().py(32.0).px(24.0).child(
-                text("Pick a task")
-                    .font(rune::TextStyle::new(16.0, 500.0))
-                    .color(t.text),
-            ),
-        ),
+        Scene::Shell => pages::body::<State>(&s.shell),
         Scene::Transcript => col()
             .w_full()
             .h_full()
@@ -293,16 +248,13 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(el().h(1.0).w_full().fill(t.separator))
             .child(composer(s, cx)),
     };
-    col().w_full().h_full().fill(t.bg).child(
-        el().w_full().h_full().child(
-            col()
-                .w_full()
-                .h_full()
-                .child(rail(s, cx))
-                .child(sidebar(s, cx))
-                .child(el().key("main").w_full().h_full().child(body)),
-        ),
-    )
+    row()
+        .w_full()
+        .h_full()
+        .fill(t.bg)
+        .child(rail::rail::<State>(&s.shell))
+        .child(sidebar(s, cx))
+        .child(frame::page_with::<State>(&s.shell, body))
 }
 
 /// The model's own cleaning, exercised (R6): a hostile row is made safe and

@@ -1,0 +1,104 @@
+//! What the notice says and offers.
+//!
+//! The words, the colour meaning and the button all come from the model
+//! (`strings::serve_state_label`, `ConnectionStatus::tone`,
+//! `ServeState::owner_action`, `strings::owner_action_label`); this only puts
+//! them in one value for the view. The same composition lives as
+//! `Status::notice` in the GPUI crate (`tole-desktop/src/ui/status.rs`), which
+//! this crate may not depend on: moving it into the model is the proper fix
+//! and is listed as an open item in the F3 report.
+
+use tole_desktop_model::tokens::Tone;
+use tole_desktop_model::{strings, OwnerAction, ServeState};
+
+/// The button of a notice.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Offer {
+    pub action: OwnerAction,
+    pub label: &'static str,
+}
+
+/// The line shown while the serve is not ready.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Notice {
+    pub text: String,
+    /// Colour meaning of the line's dot.
+    pub tone: Tone,
+    /// The button, when the owner can do something about it and there is an
+    /// app to press it on.
+    pub offer: Option<Offer>,
+}
+
+impl Notice {
+    /// The notice for `serve`; none when it is ready.
+    pub fn of(serve: &ServeState, actionable: bool) -> Option<Notice> {
+        if serve.is_ready() {
+            return None;
+        }
+        Some(Notice {
+            text: strings::serve_state_label(serve),
+            tone: serve.connection_status().tone(),
+            offer: serve
+                .owner_action()
+                .filter(|_| actionable)
+                .map(|action| Offer {
+                    action,
+                    label: strings::owner_action_label(action),
+                }),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+    use tole_desktop_model::ServeFailure;
+
+    fn running() -> ServeState {
+        ServeState::Running {
+            version: "1.2".into(),
+        }
+    }
+
+    #[test]
+    fn a_ready_serve_has_no_notice() {
+        assert_eq!(Notice::of(&running(), true), None);
+        let attached = ServeState::Attached {
+            version: "1.2".into(),
+        };
+        assert_eq!(Notice::of(&attached, true), None);
+    }
+
+    #[test]
+    fn a_serve_that_is_not_ready_says_so_in_the_models_words_and_tone() {
+        let restarting = ServeState::Restarting {
+            attempt: 2,
+            retry_in: Duration::from_secs(4),
+        };
+        for serve in [
+            ServeState::Starting,
+            restarting,
+            ServeState::Stopping,
+            ServeState::Stopped,
+            ServeState::Failed(ServeFailure::BinaryNotFound),
+        ] {
+            let notice = Notice::of(&serve, true).expect("a notice");
+            assert_eq!(notice.text, strings::serve_state_label(&serve));
+            assert_eq!(notice.tone, serve.connection_status().tone());
+        }
+    }
+
+    #[test]
+    fn the_button_is_the_one_the_model_calls_for_and_only_with_an_app_behind() {
+        let gave_up = ServeState::Failed(ServeFailure::GaveUp {
+            attempts: 6,
+            detail: "exit 1".into(),
+        });
+        let offer = Notice::of(&gave_up, true).unwrap().offer.expect("a button");
+        assert_eq!(offer.action, gave_up.owner_action().unwrap());
+        assert_eq!(offer.label, strings::owner_action_label(offer.action));
+        assert_eq!(Notice::of(&gave_up, false).unwrap().offer, None);
+        assert_eq!(Notice::of(&ServeState::Starting, true).unwrap().offer, None);
+    }
+}

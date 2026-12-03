@@ -1,0 +1,39 @@
+//! The tole desktop shell, drawn in Rune (F3 of the Rune track, epic #1378).
+//!
+//! A ui crate: it draws `tole-desktop-model` and decides nothing. Every rule
+//! (which sections exist and in which order, when a count is shown or is the
+//! unknown mark, which stops Tab visits, what a notice offers), every word
+//! (`strings`) and every colour and length (`tokens`) comes from the model; a
+//! view here turns a model value into Rune elements and binds a press to the
+//! model's own reducer. Nothing is drawn from a copy of a model rule, and the
+//! tests check the accessibility tree (roles, labels, counts) and the real Tab
+//! order against the model's.
+//!
+//! One module per piece:
+//!
+//! - [`tokens`]: the model's colours, sizes and type in Rune's terms.
+//! - [`model`]: [`ShellModel`], the values the shell is a function of, and
+//!   [`Host`], how a host state exposes it to the views' presses.
+//! - [`rail`], [`header`], [`pages`], [`frame`]: the icon rail, the header, the
+//!   shell's own page bodies and the frame that holds them.
+//! - [`focus`], [`keys`]: the shell's keyboard order and the key of every
+//!   element.
+//! - [`icons`]: the marks of the rail.
+//!
+//! Every interactive element is named (`role` and `label`); decoration is
+//! hidden from the accessibility tree.
+
+#![forbid(unsafe_code)]
+
+pub mod focus;
+pub mod frame;
+pub mod header;
+pub mod icons;
+pub mod keys;
+pub mod model;
+pub mod notice;
+pub mod pages;
+pub mod rail;
+pub mod tokens;
+
+pub use model::{Host, ShellModel};

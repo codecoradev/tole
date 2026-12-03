@@ -187,7 +187,7 @@ jobs:
         # on whether the dump is pretty-printed.
         run: |
           grep -Eq '"role": *"button"' tree-1.json || { echo "no button role in the tree" >&2; exit 1; }
-          grep -Eq '"name": *"Tasks"' tree-1.json || { echo "the rail's Tasks entry is missing" >&2; exit 1; }
+          grep -Eq '"name": *"New task"' tree-1.json || { echo "the rail's New task entry is missing" >&2; exit 1; }
           grep -q '"Transcript"' tree-1.json || { echo "the transcript document is missing" >&2; exit 1; }
           grep -q '"Message tole"' tree-1.json || { echo "the composer is missing" >&2; exit 1; }
       # Kept on failure too: a snap or tree that broke the spot check is the
