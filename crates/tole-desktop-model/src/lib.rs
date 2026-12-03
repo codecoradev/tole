@@ -77,9 +77,9 @@ pub use section::Section;
 pub use serve_state::{OwnerAction, ServeFailure, ServeState};
 pub use shell::{Action, Connection, ConnectionStatus, Folder, FolderId, ShellState, Target};
 pub use sidebar::{
-    group_rows, needs_you, relative_time, FilterAction, RawTaskRow, SidebarFilter, SidebarStop,
-    SidebarTab, SidebarView, StatusFilter, TaskGroup, TaskGroupKey, TaskRow, MAX_PREVIEW_CHARS,
-    MAX_SEARCH_CHARS,
+    group_rows, needs_you, relative_time, FilterAction, RawTaskRow, RowKind, SidebarFilter,
+    SidebarStop, SidebarTab, SidebarView, StatusFilter, TaskGroup, TaskGroupAction, TaskGroupKey,
+    TaskRow, MAX_PREVIEW_CHARS, MAX_SEARCH_CHARS,
 };
 pub use skills::{skills_scenes, trust_tone, Body as SkillsBody, SkillsPane, SkillsScene};
 pub use skills::{

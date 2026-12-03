@@ -29,6 +29,10 @@ pub struct RawTaskRow {
     /// The last line of the task. The index route never returns one, so this
     /// stays `None` until a source with a transcript line fills it.
     pub preview: Option<String>,
+    /// Replies recorded against the task since the sidebar last showed it
+    /// (`newReplies` of the index, when a source carries one). `None` is
+    /// unknown: the row shows no counter, never a zero.
+    pub new_replies: Option<u32>,
 }
 
 /// A task row, ready to draw by any renderer.
@@ -47,6 +51,9 @@ pub struct TaskRow {
     /// The line under the name, cleaned like transcript text, cut and never
     /// empty.
     pub preview: Option<String>,
+    /// Replies recorded against the task since the sidebar last showed it.
+    /// `None` is unknown and shows nothing — never a zero.
+    pub new_replies: Option<u32>,
 }
 
 impl TaskRow {
@@ -80,6 +87,7 @@ impl TaskRow {
                 .as_deref()
                 .map(|p| printable(p, MAX_PREVIEW_CHARS))
                 .filter(|p| !p.is_empty()),
+            new_replies: raw.new_replies,
         }
     }
 
@@ -110,6 +118,29 @@ impl TaskRow {
     pub fn time_text(&self, now_ms: u64) -> Option<String> {
         self.last_activity_ms.map(|t| relative_time(now_ms, t))
     }
+
+    /// What kind of task the row is, for the chip: a quick chat (no folder the
+    /// owner added) or a task of the folder. The label text itself lives in
+    /// the string table.
+    pub fn kind(&self) -> RowKind {
+        match self.folder {
+            Some(_) => RowKind::Task,
+            None => RowKind::QuickChat,
+        }
+    }
+
+    /// "N new replies" as a number, when the source knows one. Unknown stays
+    /// unknown (`None`), never a zero.
+    pub fn replies(&self) -> Option<u32> {
+        self.new_replies
+    }
+}
+
+/// What kind of task a row is; the chip text is [`crate::strings`]' job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RowKind {
+    Task,
+    QuickChat,
 }
 
 /// How many of `rows` need the owner (the "Needs you" tab count).
@@ -215,6 +246,43 @@ mod tests {
         };
         let row = TaskRow::new(&named, None, false).titled_from(&t);
         assert_eq!(row.title.as_deref(), Some("Mine"));
+    }
+
+    #[test]
+    fn kind_and_replies_carry_the_row_chip_and_counter() {
+        let folder_row = TaskRow::new(&raw("a"), Some(crate::FolderId(1)), false);
+        let quick = TaskRow::new(&raw("b"), None, false);
+        assert_eq!(folder_row.kind(), RowKind::Task);
+        assert_eq!(quick.kind(), RowKind::QuickChat);
+        assert_eq!(
+            (
+                crate::strings::sidebar_row_chip(folder_row.kind()),
+                crate::strings::sidebar_row_chip(quick.kind())
+            ),
+            ("Task", "Quick chat")
+        );
+        let none = TaskRow::new(&raw("c"), None, false);
+        assert_eq!(none.replies(), None);
+        assert_eq!(crate::strings::sidebar_replies_text(None), None);
+        // Unknown never draws a zero, and the singular and plural split at one.
+        assert_eq!(
+            crate::strings::sidebar_replies_text(Some(0)),
+            None,
+            "a source that says zero stays silent"
+        );
+        assert_eq!(
+            crate::strings::sidebar_replies_text(Some(1)).as_deref(),
+            Some("1 new reply")
+        );
+        assert_eq!(
+            crate::strings::sidebar_replies_text(Some(3)).as_deref(),
+            Some("3 new replies")
+        );
+        let with_replies = RawTaskRow {
+            new_replies: Some(3),
+            ..raw("d")
+        };
+        assert_eq!(TaskRow::new(&with_replies, None, false).replies(), Some(3));
     }
 
     #[test]

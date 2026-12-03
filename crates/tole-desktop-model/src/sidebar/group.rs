@@ -14,6 +14,17 @@ pub enum TaskGroupKey {
     QuickChats,
 }
 
+/// An action a group header offers, so the view and the keyboard layer act on
+/// a group, not only on its rows.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TaskGroupAction {
+    /// Fold and unfold the group (backed by `ViewPrefs::toggle_collapsed`).
+    Collapse,
+    /// Start a new task in the group's folder (never offered for quick chats:
+    /// they have no folder to start in).
+    NewTask,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskGroup {
     pub key: TaskGroupKey,
@@ -24,6 +35,17 @@ pub struct TaskGroup {
 impl TaskGroup {
     pub fn count(&self) -> usize {
         self.rows.len()
+    }
+
+    /// The actions the header of this group offers, in tab order. A quick
+    /// chats group folds but does not offer "new task": it has no folder.
+    pub fn actions(&self) -> Vec<TaskGroupAction> {
+        match self.key {
+            TaskGroupKey::Folder(_) => {
+                vec![TaskGroupAction::Collapse, TaskGroupAction::NewTask]
+            }
+            TaskGroupKey::QuickChats => vec![TaskGroupAction::Collapse],
+        }
     }
 }
 
@@ -184,5 +206,63 @@ mod tests {
         s.apply(Action::RemoveFolder(a));
         let g = s.task_groups(&[raw("t", "/a", Some(1))], &[]);
         assert_eq!(g.last().map(|g| g.key), Some(TaskGroupKey::QuickChats));
+    }
+}
+
+#[cfg(test)]
+mod action_tests {
+    use super::*;
+    use crate::Action;
+
+    fn raw(id: &str, folder: &str, at: Option<u64>) -> RawTaskRow {
+        RawTaskRow {
+            id: id.into(),
+            folder: folder.into(),
+            last_activity_ms: at,
+            started: true,
+            ..RawTaskRow::default()
+        }
+    }
+
+    fn shell() -> ShellState {
+        let mut s = ShellState::new();
+        s.apply(Action::AddFolder {
+            name: "A".into(),
+            path: "/a".into(),
+        });
+        s
+    }
+
+    #[test]
+    fn folder_groups_offer_collapse_and_new_task_quick_chats_only_collapse() {
+        let s = shell();
+        let g = s.task_groups(&[raw("a", "/a", Some(1)), raw("q", "/zzz", Some(2))], &[]);
+        let folder = g
+            .iter()
+            .find(|g| g.key != TaskGroupKey::QuickChats)
+            .expect("the one folder has its group");
+        assert_eq!(folder.count(), 1);
+        assert_eq!(
+            folder.actions(),
+            vec![TaskGroupAction::Collapse, TaskGroupAction::NewTask]
+        );
+        let quick = g
+            .iter()
+            .find(|g| g.key == TaskGroupKey::QuickChats)
+            .unwrap();
+        assert_eq!(quick.actions(), vec![TaskGroupAction::Collapse]);
+        // An empty folder still offers both: its header shows with zero rows.
+        let mut empty = ShellState::new();
+        empty.apply(Action::AddFolder {
+            name: "E".into(),
+            path: "/e".into(),
+        });
+        let empty_group = empty
+            .task_groups(&[], &[])
+            .into_iter()
+            .find(|g| g.key != TaskGroupKey::QuickChats)
+            .unwrap();
+        assert_eq!(empty_group.count(), 0);
+        assert_eq!(empty_group.actions().len(), 2);
     }
 }

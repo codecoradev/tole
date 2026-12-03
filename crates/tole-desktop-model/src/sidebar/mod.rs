@@ -18,7 +18,7 @@ mod time;
 mod view;
 
 pub use filter::{FilterAction, SidebarFilter, SidebarTab, StatusFilter, MAX_SEARCH_CHARS};
-pub use group::{group_rows, TaskGroup, TaskGroupKey};
-pub use row::{needs_you, RawTaskRow, TaskRow, MAX_PREVIEW_CHARS};
+pub use group::{group_rows, TaskGroup, TaskGroupAction, TaskGroupKey};
+pub use row::{needs_you, RawTaskRow, RowKind, TaskRow, MAX_PREVIEW_CHARS};
 pub use time::relative_time;
 pub use view::{SidebarStop, SidebarView};
