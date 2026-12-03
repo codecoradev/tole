@@ -103,8 +103,50 @@ pub fn status_filter_label(status: crate::StatusFilter) -> &'static str {
 pub const SIDEBAR_NO_MATCH: &str = "No task matches";
 pub const SIDEBAR_NO_TASKS: &str = "No tasks yet";
 
+/// The chip of a row that belongs to a folder (next to the quick-chat chip).
+pub const SIDEBAR_CHIP_TASK: &str = "Task";
+/// The chip of a row that belongs to no folder the owner added.
+pub const SIDEBAR_CHIP_QUICK_CHAT: &str = "Quick chat";
+
+/// The group-header action: fold and unfold the group.
+pub const SIDEBAR_GROUP_COLLAPSE: &str = "Collapse";
+/// The group-header action: start a new task in this folder.
+pub const SIDEBAR_GROUP_NEW_TASK: &str = "New task";
+
+/// A row whose replies counter is known reads this; the number is appended
+/// ("3 new replies"). One reply reads the singular form.
+pub const SIDEBAR_NEW_REPLIES: &str = "new replies";
+/// The singular of [`SIDEBAR_NEW_REPLIES`] ("1 new reply").
+pub const SIDEBAR_NEW_REPLY: &str = "new reply";
+
 /// Beside the approvals row while the list is not known (never a zero).
 pub const BADGE_UNKNOWN: &str = "?";
+
+/// The chip text of a row: which of the two kinds it is.
+pub fn sidebar_row_chip(kind: crate::RowKind) -> &'static str {
+    match kind {
+        crate::RowKind::Task => SIDEBAR_CHIP_TASK,
+        crate::RowKind::QuickChat => SIDEBAR_CHIP_QUICK_CHAT,
+    }
+}
+
+/// The group-header action label.
+pub fn sidebar_group_action_label(action: crate::TaskGroupAction) -> &'static str {
+    match action {
+        crate::TaskGroupAction::Collapse => SIDEBAR_GROUP_COLLAPSE,
+        crate::TaskGroupAction::NewTask => SIDEBAR_GROUP_NEW_TASK,
+    }
+}
+
+/// The replies counter of a row: `None` shows nothing (unknown, never zero),
+/// one reply reads the singular form, more read the plural form.
+pub fn sidebar_replies_text(replies: Option<u32>) -> Option<String> {
+    match replies? {
+        0 => None,
+        1 => Some(format!("1 {SIDEBAR_NEW_REPLY}")),
+        n => Some(format!("{n} {SIDEBAR_NEW_REPLIES}")),
+    }
+}
 
 /// The count beside a sidebar row, in words: "3" for approvals, then "2 on",
 /// "1 needs you" and "2 new" as in board S2. Sections without a count get the
