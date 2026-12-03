@@ -11,6 +11,9 @@ mod follow;
 #[cfg(test)]
 mod late_tests;
 mod mark;
+mod panel;
+#[cfg(test)]
+mod panel_tests;
 #[cfg(test)]
 mod review_tests;
 mod run;
@@ -31,6 +34,11 @@ pub use composer::{
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
 pub use follow::{Anchor, Follow, Laid, Step as FollowStep, NEAR};
 pub use mark::{mark, Mark};
+pub use panel::{
+    FilesSort, PanelBody, PanelChange, PanelFile, PanelHistoryEntry, PanelTab, PanelUsage,
+    StaleWhy, TaskPanel, MAX_ACTION_CHARS, MAX_HISTORY_CHARS, MAX_PATH_CHARS, MAX_SEARCH_CHARS,
+    MAX_WHY_CHARS, PANEL_TABS,
+};
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
 pub use tabs::{title, Tabs, MAX_TITLE_CHARS};
