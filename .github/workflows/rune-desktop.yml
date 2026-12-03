@@ -4,16 +4,19 @@ name: Rune Desktop
 # Kept out of desktop.yml and ci.yml on purpose: the Rune workspace is a second
 # Cargo workspace with its own lockfile and deny configuration, so the main
 # workspace's checks never build it. This workflow is its CI counterpart — the
-# F2 remaining half: the harness builds, the pin test holds (R1), the guard
-# script of the workspace runs, and the headless snap and tree dump (the R5
-# evidence) are produced and verified for determinism.
+# F2 remaining half: the harness builds, the pin test holds (R1), the licence
+# gate of the workspace runs, and the headless snap and tree dump (the R5
+# evidence) are produced and verified for determinism. Every cargo command
+# runs with `--locked`, so the lockfile the pin test reads is the lockfile
+# that is built.
 #
 # Not a required check (the same rule as Desktop): the workspace is young and
 # the gates are still being measured. The owner can require
 # `Rune harness (linux)` once the numbers settle.
 #
 # Triggers mirror the Desktop workflow: a PR or merge-queue entry that touches
-# `desktop/**` or this file, pushes to develop, and manual runs. A lockfile
+# `desktop/**`, `crates/tole-desktop-model/**` (a path dependency of the Rune
+# workspace) or this file, pushes to develop, and manual runs. A lockfile
 # bump of the Rune pin is the change that matters most: every job runs on it.
 #
 # macOS: R8's first OS is macOS (the owner decision of 2026-12-03, section
@@ -44,6 +47,7 @@ jobs:
   changes:
     name: Rune desktop changes
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     outputs:
       run: ${{ steps.diff.outputs.run }}
     steps:
@@ -69,7 +73,7 @@ jobs:
             exit 0
           fi
           cat changed.txt
-          if grep -qE '^(desktop/|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
+          if grep -qE '^(desktop/|crates/tole-desktop-model/|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
@@ -80,6 +84,10 @@ jobs:
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_DENY_VERSION: "0.22.1"
+      CARGO_DENY_SHA256: "13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d"
     defaults:
       run:
         working-directory: desktop
@@ -100,25 +108,42 @@ jobs:
           sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev libvulkan-dev \
             libdrm-dev libgbm-dev libasound2-dev libssl-dev libfreetype-dev
+      # cargo-deny is the same pinned, checksum-verified release binary that
+      # security.yml uses (not `cargo install`, and never a step whose failure
+      # is ignored: a gate that cannot run must fail). To bump it, change both
+      # values here and in security.yml together.
+      - name: Install cargo-deny (pinned, checksum verified)
+        working-directory: .
+        run: |
+          set -euo pipefail
+          asset="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-deny.tgz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${asset}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/cargo-deny.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/cargo-deny"
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tgz" -C "$RUNNER_TEMP/cargo-deny" --strip-components=1 "${asset}/cargo-deny"
+          echo "$RUNNER_TEMP/cargo-deny" >> "$GITHUB_PATH"
       # Rune's own deny configuration: the licence gate of this workspace
       # (R1's source rule lives here too — allow-git carries exactly the Rune
-      # URL).
+      # URL). cargo-deny reads the graph with `cargo metadata`, which needs the
+      # crates downloaded; the lockfile is authoritative.
+      - name: Download crates
+        run: cargo fetch --locked
       - name: Deny check (licences, bans, sources)
-        run: |
-          cargo install --locked cargo-deny || true
-          cargo deny check licenses bans sources
+        run: cargo-deny check --hide-inclusion-graph licenses bans sources
       - name: Clippy
-        run: cargo clippy -p tole-rune-harness --all-targets -- -D warnings
+        run: cargo clippy --locked -p tole-rune-harness --all-targets -- -D warnings
       - name: Pin test (R1 manifest, lock and pin agree)
-        run: cargo test -p tole-rune-harness
+        run: cargo test --locked -p tole-rune-harness
       - name: Build (Linux; no display, build only)
-        run: cargo build -p tole-rune-harness
+        run: cargo build --locked -p tole-rune-harness
 
   harness-macos:
     name: Rune harness (macOS, snap and tree)
     needs: changes
     if: needs.changes.outputs.run == 'true'
     runs-on: macos-latest
+    timeout-minutes: 60
     defaults:
       run:
         working-directory: desktop
@@ -130,7 +155,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
           workspaces: desktop
       - name: Build (Metal is real here; R8's first OS)
-        run: cargo build -p tole-rune-harness
+        run: cargo build --locked -p tole-rune-harness
       # Headless: the snap is a PNG, the tree is the accessibility dump with
       # roles and names (the R5 evidence). Rune's own tooling renders and
       # dumps; the run is deterministic, so the two-run comparison below is
@@ -160,7 +185,10 @@ jobs:
           grep -Eq '"name": *"Tasks"' tree-1.json || { echo "the rail's Tasks entry is missing" >&2; exit 1; }
           grep -q '"Transcript"' tree-1.json || { echo "the transcript document is missing" >&2; exit 1; }
           grep -q '"Message tole"' tree-1.json || { echo "the composer is missing" >&2; exit 1; }
-      - uses: actions/upload-artifact@v4
+      # Kept on failure too: a snap or tree that broke the spot check is the
+      # evidence one needs to see.
+      - uses: actions/upload-artifact@v7
+        if: always()
         with:
           name: rune-harness-snap
           path: |
