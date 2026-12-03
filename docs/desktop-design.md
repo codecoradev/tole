@@ -213,6 +213,24 @@ reference section 9 rows, except where a row below modifies one.
   and dumping the element tree with two byte-identical runs. The exact
   `rev` pin is chosen in the change that introduces the workspace.
 
+## 0.4 Owner direction of 2026-12-03: start F3 (F1.3, #1380)
+
+Recorded from the owner's message of 2026-12-03: "Ya kerjakan F1.3 lalu F3
+dulu." That is the owner's direction to write the F1.3 record and then start
+F3 (the parity views in Rune). The order inside F3 (the shell first, because
+every board is drawn inside it) is the plan's, not the owner's words. It is
+**not** a verdict on the gates: the record proposes **go with conditions**
+(seven conditions, in
+[design/desktop/rune-spike.md](design/desktop/rune-spike.md), "Results
+(F1.3)"), pending the owner's confirmation on the pull request that carries
+it. One of them applies section 0.2 as written: the threat-model rows come
+before the first Rune view. Two things stay as before: the stop rule (R2
+or R3 failing on the owner's Mac stops the track and the GPUI renderer
+carries on) and the freeze of the GPUI renderer (fixes only; it is deleted at
+F5, with the owner's go, not before). The numbers of the first Mac run are
+reported in the message of #1422 and are not reproducible until the harness
+prints its environment fields (condition 1).
+
 ## 1. One API, two transports
 
 The desktop client is a thin client of `tole serve`. It uses the **same

@@ -43,8 +43,13 @@ continuity, infra facts.
   owner's go; new pages are written model first. The git source
   github.com/anomalyco/rune is allowed in `deny.toml` (owner decision
   2026-12-02, exact `rev` pinned in the manifest; `unknown-git` stays `deny`
-  for every other URL); where the Rune crates live (a second workspace or this
-  one) is decided with the first Rune issue. This section and sections 3 and 6 change in the PRs that make them stale.
+  for every other URL); the Rune crates live in a second workspace, `desktop/`
+  (own manifest, lockfile and `deny.toml`; owner decision 2026-12-03,
+  `docs/desktop-design.md` section 0.3), and the F1 gates are recorded with a proposed go
+  with conditions, pending the owner's confirmation; the owner directed F3 to
+  start (section 0.4). The size caps (500 lines per file, 50,000
+  per crate) apply to `desktop/` by this file; no script runs them there yet.
+  This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.
 - `evals/` — agentic regression harness (Tier 1 CI contracts, Tier 2 live
