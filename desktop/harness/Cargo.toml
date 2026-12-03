@@ -6,6 +6,12 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
+# Crate kind of the CodeCora modular + thin-UI standard (#1249), read by
+# `scripts/arch-check.sh desktop`. The harness is a binary (and the `gates`
+# binary) that composes the shell and the toolkit: kind bin.
+[package.metadata.tole]
+kind = "bin"
+
 [lints]
 workspace = true
 

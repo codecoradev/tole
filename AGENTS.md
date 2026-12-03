@@ -51,7 +51,9 @@ continuity, infra facts.
   `docs/desktop-design.md` section 0.3), and the F1 gates are recorded with a proposed go
   with conditions, pending the owner's confirmation; the owner directed F3 to
   start (section 0.4). The size caps (500 lines per file, 50,000
-  per crate) apply to `desktop/` by this file; no script runs them there yet.
+  per crate) and the crate-kind rule apply to `desktop/` by this file;
+  `scripts/arch-check.sh desktop` runs them there (no allow-list, not part of
+  `all`; it is for the Rune Desktop workflow to call, run it by hand until then).
   This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.
@@ -157,6 +159,8 @@ scripts/container/test-image-tags.sh   # self-test of the image tag rules (night
 # only when you touch crates/tole-desktop or crates/tole-desktop-model (#1028; run `cargo fetch` once first):
 scripts/test-desktop-check.sh # self-test of the guardrail script
 scripts/desktop-check.sh      # exits 1 on: dependency graph (no toolkit in the model, no session host in the desktop, toolkit optional and exactly pinned), size caps (500 lines per file, 50,000 per crate). ADVISORY (warns only): literals in the ui layer
+# only when you touch desktop/ (the second workspace; F1.3 condition 6; not part of `arch-check.sh all`; self-test: scripts/test_arch_desktop.py, run by test_arch_lint.py):
+scripts/arch-check.sh desktop # exits 1 on: a desktop crate without a kind, a dependency that points upward, a toolkit (crossterm, ratatui, gpui*, zed*, the Rune crates) below a ui, feature-ui or bin crate, tole-rune-ui that is not kind ui or depends on more than tole-desktop-model and the toolkit, a session host dependency, a file over 500 lines or a crate src/ over 50,000 (no allow-list: split), a cargo target outside src/tests/examples/benches/build.rs, a Cargo.toml outside `members` (exit 2 when cargo or python3 is missing or a file cannot be read)
 scripts/desktop-render.sh <dir> # a desktop UI change: render the real window offscreen, one PNG per screen and state, and compare with the board (not a gate; see docs/design/desktop/README.md)
 ```
 

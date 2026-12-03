@@ -145,8 +145,12 @@ def is_toolkit(name):
 # ---- rules (pure) -------------------------------------------------------------
 
 
-def check_kinds(packages, report=error):
+def check_kinds(packages, report=error, toolkit=None):
     """Rules L1 to L3 over the workspace crates.
+
+    `toolkit` (default: the toolkit names above) is a predicate over a
+    dependency dict that says whether it is toolkit-level; the desktop
+    workspace passes one that also knows the Rune crates (arch-desktop.py).
 
     `packages` is a list of dicts: `name`, `manifest` (path shown in messages),
     `kind` (the declared string or None) and `deps` (a list of dicts with
@@ -186,7 +190,7 @@ def check_kinds(packages, report=error):
                     report(manifest, 1,
                            f"{pkg['name']} ({kind}) depends on {name} ({dep_kind}): a {kind} crate may depend only on "
                            f"{', '.join(sorted(MATRIX[kind]))}")
-            elif is_toolkit(name) and kind not in TOOLKIT_KINDS:
+            elif (toolkit(dep) if toolkit else is_toolkit(name)) and kind not in TOOLKIT_KINDS:
                 report(manifest, 1,
                        f"{pkg['name']} ({kind}) depends on the UI toolkit package {name}: only "
                        f"{', '.join(sorted(TOOLKIT_KINDS))} crates may")
@@ -539,7 +543,9 @@ def load_packages(root):
             "manifest": manifest,
             "dir": os.path.dirname(pkg["manifest_path"]),
             "kind": tole.get("kind") if isinstance(tole, dict) else None,
-            "deps": [{"name": d["name"], "kind": d.get("kind") or "normal"} for d in pkg.get("dependencies", [])],
+            "deps": [{"name": d["name"], "kind": d.get("kind") or "normal", "source": d.get("source")}
+                     for d in pkg.get("dependencies", [])],
+            "targets": [t["src_path"] for t in pkg.get("targets", [])],
         })
     if not packages:
         raise RuntimeError("cargo metadata reported no workspace crate (is this a Cargo workspace root?)")

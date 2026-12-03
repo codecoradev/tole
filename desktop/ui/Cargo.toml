@@ -6,10 +6,10 @@ edition.workspace = true
 license.workspace = true
 publish = false
 
-# Crate kind of the CodeCora modular + thin-UI standard (#1249). The kind
-# check of scripts/arch-check.sh reads the main workspace only; the kind is
-# declared here so a later check of this workspace finds it. A ui crate sits
-# on the model and the toolkit and on nothing of tole's session host.
+# Crate kind of the CodeCora modular + thin-UI standard (#1249), read by
+# `scripts/arch-check.sh desktop`, which also holds this crate to kind ui and to
+# the model and the toolkit as its only dependencies: a ui crate sits on them
+# and on nothing of tole's session host.
 [package.metadata.tole]
 kind = "ui"
 

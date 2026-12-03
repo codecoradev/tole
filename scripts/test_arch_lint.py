@@ -1038,5 +1038,10 @@ class RepositoryList(unittest.TestCase):
             self.assertTrue(os.path.isfile(os.path.join(root, name)), name)
 
 
+# The desktop/ workspace guard (F1.3 condition 6): its tests live in their own file and run with this one.
+sys.path.insert(0, HERE)
+from test_arch_desktop import KindRules, RuneUiRules, SizeRules as DesktopSizeRules, Wrapper as DesktopWrapper, RealCargo  # noqa: E402,F401
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=1)
