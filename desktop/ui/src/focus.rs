@@ -17,13 +17,15 @@
 //! report. A test in `tests/focus_order.rs` drives real Tab presses through a
 //! Rune runtime and compares them with this order.
 
+use std::cell::Cell;
+
 use tole_desktop_model::{FocusTarget, Section, SidebarStop};
 
 use crate::keys;
 use crate::model::ShellModel;
 
 /// One stop of the shell.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Stop {
     /// The header button that shows or hides the sidebar.
     Toggle,
@@ -37,8 +39,19 @@ pub enum Stop {
     Page(FocusTarget),
 }
 
+thread_local! {
+    static ORDERS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times this thread has made the order (a counter for the test that
+/// proves a view build makes it once, `tests/focus_cost.rs`).
+pub fn orders_made() -> usize {
+    ORDERS.with(Cell::get)
+}
+
 /// The stops Tab visits, first to last.
 pub fn order(m: &ShellModel) -> Vec<Stop> {
+    ORDERS.with(|n| n.set(n.get() + 1));
     let mut stops = vec![Stop::Toggle];
     stops.extend(Section::ALL.iter().map(|s| Stop::Section(*s)));
     if m.state.sidebar_visible() {
@@ -60,17 +73,6 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
             }),
     );
     stops
-}
-
-/// The Tab index a view gives `stop`: its place in [`order`], counted from 1.
-/// Rune visits a positive index before document order, so the model's order
-/// decides, not where the rail and the header sit in the tree; a stop not in
-/// the order gets 0 (document order).
-pub fn tab_index(m: &ShellModel, stop: &Stop) -> i32 {
-    order(m)
-        .iter()
-        .position(|s| s == stop)
-        .map_or(0, |at| i32::try_from(at + 1).unwrap_or(i32::MAX))
 }
 
 /// The element key of a stop, as the views set it; `None` for a page control

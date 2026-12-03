@@ -11,12 +11,13 @@ use tole_desktop_model::strings;
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::Action;
 
-use crate::focus::{self, Stop};
+use crate::build::Build;
+use crate::focus::Stop;
 use crate::model::{Host, ShellModel};
 use crate::{keys, tokens};
 
 /// The header strip, `size::TOPBAR_HEIGHT` high.
-pub fn header<S: Host>(m: &ShellModel) -> El {
+pub fn header<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     row()
         .key(keys::HEADER)
@@ -33,7 +34,7 @@ pub fn header<S: Host>(m: &ShellModel) -> El {
 }
 
 /// The toggle: an icon drawn from boxes, named by what a press does.
-fn toggle<S: Host>(m: &ShellModel) -> El {
+fn toggle<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     let label = m.state.sidebar_toggle_label();
     let edge = tokens::color(p.text_muted);
@@ -52,7 +53,7 @@ fn toggle<S: Host>(m: &ShellModel) -> El {
         .label(label)
         .help(label)
         .focusable(true)
-        .tab_index(focus::tab_index(m, &Stop::Toggle))
+        .tab_index(m.tab_index(&Stop::Toggle))
         .size(
             size::ROW_HEIGHT - size::GUTTER,
             size::ROW_HEIGHT - size::GUTTER,

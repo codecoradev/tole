@@ -5,13 +5,14 @@ use rune::{el, row, text, El};
 use tole_desktop_model::tokens::size;
 
 use super::data::Notice;
-use crate::focus::{self, Stop};
-use crate::model::{Host, ShellModel};
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::Host;
 use crate::{keys, tokens};
 
 /// The line above the page while the serve is not ready; `None` when it is
 /// (the connection ring says so), and for a window with no serve behind it.
-pub fn line<S: Host>(m: &ShellModel) -> Option<El> {
+pub fn line<S: Host>(m: &Build) -> Option<El> {
     let notice = m.notice()?;
     let p = tokens::palette();
     let words = notice.text.clone();
@@ -49,7 +50,7 @@ pub fn line<S: Host>(m: &ShellModel) -> Option<El> {
 
 /// "Try again" or "Restart Tole": the one the model calls for. It is a Tab
 /// stop while it is there (see `focus::Stop::Notice`).
-fn button<S: Host>(m: &ShellModel, notice: &Notice) -> Option<El> {
+fn button<S: Host>(m: &Build, notice: &Notice) -> Option<El> {
     let offer = notice.offer?;
     let p = tokens::palette();
     let action = offer.action;
@@ -58,7 +59,7 @@ fn button<S: Host>(m: &ShellModel, notice: &Notice) -> Option<El> {
             .role("button")
             .label(offer.label)
             .focusable(true)
-            .tab_index(focus::tab_index(m, &Stop::Notice))
+            .tab_index(m.tab_index(&Stop::Notice))
             .h(size::ROW_HEIGHT)
             .px(size::PADDING)
             .radius(size::RADIUS)

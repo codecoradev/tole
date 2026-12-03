@@ -5,8 +5,9 @@ use tole_desktop_model::task_strings::NEW_TASK_TAB;
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, SidebarStop, StatusFilter, TaskRow};
 
-use crate::focus::{self, Stop};
-use crate::model::{Host, ShellModel};
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::Host;
 use crate::{keys, tokens};
 
 /// The words of a row, in the order a reader hears them: the title (the
@@ -37,7 +38,7 @@ fn status(task: &TaskRow) -> Option<&'static str> {
 
 /// A row: a button whose name is one sentence, so a reader says one line per
 /// task. Pressing it asks the app to open the task.
-pub fn view<S: Host>(m: &ShellModel, task: &TaskRow) -> El {
+pub fn view<S: Host>(m: &Build, task: &TaskRow) -> El {
     let p = tokens::palette();
     let id = task.id.clone();
     let name = words(task, m.now_ms).join(", ");
@@ -112,7 +113,7 @@ pub fn view<S: Host>(m: &ShellModel, task: &TaskRow) -> El {
         .role("button")
         .label(name)
         .focusable(true)
-        .tab_index(focus::tab_index(m, &Stop::Sidebar(SidebarStop::Row(id))))
+        .tab_index(m.tab_index(&Stop::Sidebar(SidebarStop::Row(id))))
         .w_full()
         .h(size::LIST_ROW_HEIGHT)
         .px(size::GUTTER)

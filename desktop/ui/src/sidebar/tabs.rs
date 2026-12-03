@@ -4,14 +4,15 @@ use rune::{el, row, text, El};
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, SidebarStop, SidebarTab, SidebarView, StatusFilter};
 
+use crate::build::Build;
 use crate::focus::{self, Stop};
 use crate::model::{Host, ShellModel};
 use crate::{keys, tokens};
 
 /// The status chips: one Tab stop for the group, arrow keys move inside it,
 /// pressing the chip that is on turns the filter off.
-pub fn filter<S: Host>(m: &ShellModel) -> El {
-    let index = focus::tab_index(m, &Stop::Sidebar(SidebarStop::Filter));
+pub fn filter<S: Host>(m: &Build) -> El {
+    let index = m.tab_index(&Stop::Sidebar(SidebarStop::Filter));
     // The model's own stop key says which chip Tab lands on; the others are
     // reached by the arrow keys.
     let landing = focus::key(&Stop::Sidebar(SidebarStop::Filter), m);
@@ -74,7 +75,7 @@ fn chip<S: Host>(
 
 /// The tabs: "All" and "Needs you", each with its count. An unknown list shows
 /// the model's unknown mark, never a zero.
-pub fn tabs<S: Host>(m: &ShellModel, view: &SidebarView) -> El {
+pub fn tabs<S: Host>(m: &Build, view: &SidebarView) -> El {
     row()
         .key(keys::TABS)
         .role("tablist")
@@ -83,7 +84,7 @@ pub fn tabs<S: Host>(m: &ShellModel, view: &SidebarView) -> El {
         .children(SidebarTab::ALL.map(|tab| one::<S>(m, view, tab)))
 }
 
-fn one<S: Host>(m: &ShellModel, view: &SidebarView, tab: SidebarTab) -> El {
+fn one<S: Host>(m: &Build, view: &SidebarView, tab: SidebarTab) -> El {
     let p = tokens::palette();
     let selected = m.filter.tab == tab;
     let name = strings::sidebar_tab_label(tab);
@@ -102,7 +103,7 @@ fn one<S: Host>(m: &ShellModel, view: &SidebarView, tab: SidebarTab) -> El {
         // are separate Tab stops in the model's order, not a roving group.
         .focus_selected(selected)
         .focusable(true)
-        .tab_index(focus::tab_index(m, &Stop::Sidebar(SidebarStop::Tab(tab))))
+        .tab_index(m.tab_index(&Stop::Sidebar(SidebarStop::Tab(tab))))
         .h(size::ROW_HEIGHT)
         .px(size::GUTTER)
         .gap(size::GUTTER / 2.0)

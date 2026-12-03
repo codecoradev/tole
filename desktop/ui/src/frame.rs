@@ -5,17 +5,19 @@
 
 use rune::{col, el, El};
 
+use crate::build::Build;
 use crate::model::{Host, ShellModel};
 use crate::{header, keys, notice, pages, status, tokens};
 
 /// The header and the body of the page, as the model's section picks it.
 pub fn page<S: Host>(m: &ShellModel) -> El {
-    page_with::<S>(m, pages::body::<S>(m))
+    let b = Build::new(m);
+    page_with::<S>(&b, pages::body_in::<S>(&b))
 }
 
 /// The header and `body`, for a host whose page is not one of the shell's own
 /// (the harness's transcript).
-pub fn page_with<S: Host>(m: &ShellModel, body: El) -> El {
+pub fn page_with<S: Host>(m: &Build, body: El) -> El {
     let p = tokens::palette();
     let title = m.state.breadcrumb().pop().unwrap_or_default();
     col()

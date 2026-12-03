@@ -106,9 +106,22 @@ mod tests {
     }
 
     #[test]
-    fn the_rail_is_derived_from_the_models_lengths() {
-        assert_eq!(rail_tile(), size::ROW_HEIGHT + size::GUTTER);
-        assert_eq!(rail_width(), rail_tile() + 2.0 * size::GUTTER);
-        assert!(rail_width() > rail_tile());
+    fn the_rail_holds_an_icon_in_a_tile_and_a_tile_between_gutters_and_leaves_the_sidebar_wider() {
+        // Said against the model's own lengths, not against the formulas above.
+        assert!(rail_tile() >= size::ROW_HEIGHT, "a tile is at least a row");
+        assert!(
+            rail_tile() >= rail_icon() + 2.0 * size::GUTTER,
+            "the icon has a gutter on every side"
+        );
+        assert_eq!(rail_icon(), size::ICON);
+        let around = rail_width() - rail_tile();
+        assert_eq!(
+            around,
+            2.0 * size::GUTTER,
+            "a gutter on each side of a tile"
+        );
+        assert!(rail_width() < tole_desktop_model::SIDEBAR_MIN_WIDTH as f32);
+        assert_eq!(ring(), rail_tile(), "the ring is as wide as a tile");
+        assert!(status_line_height() > 0.0 && status_line_height() < size::ROW_HEIGHT);
     }
 }

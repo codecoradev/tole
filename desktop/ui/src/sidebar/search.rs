@@ -4,14 +4,15 @@ use rune::{edit_access, row, text_input, El};
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, Section, SidebarStop};
 
-use crate::focus::{self, Stop};
-use crate::model::{Host, ShellModel};
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::Host;
 use crate::{icons, keys, tokens};
 
 /// A field that narrows the list as the owner types. The text is the model's
 /// to keep: it is cleaned and cut by the filter, and the field shows what the
 /// filter kept (`ShellModel::search_changed`).
-pub fn field<S: Host>(m: &ShellModel) -> El {
+pub fn field<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     let name = strings::section_label(Section::Search);
     let input = text_input(&m.search, tokens::body())
@@ -20,7 +21,7 @@ pub fn field<S: Host>(m: &ShellModel) -> El {
         .single_line()
         .color(tokens::color(p.text_primary))
         .placeholder(name, tokens::color(p.text_faint))
-        .tab_index(focus::tab_index(m, &Stop::Sidebar(SidebarStop::Search)))
+        .tab_index(m.tab_index(&Stop::Sidebar(SidebarStop::Search)))
         .on_edit(edit_access(|s: &mut S| &mut s.shell_mut().search))
         .on_input_change(|s: &mut S, _| s.shell_mut().search_changed())
         .grow(1.0)

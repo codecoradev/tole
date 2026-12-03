@@ -7,7 +7,8 @@ mod common;
 
 use common::{runtime, Tree};
 use rune::accesskit::Role;
-use tole_desktop_model::{shell_captures, strings, Section, SidebarTab};
+use tole_desktop_model::{shell_captures, strings, FocusTarget, Section, SidebarTab, TaskGroupKey};
+use tole_rune_ui::focus;
 use tole_rune_ui::scenes::{self, Scene};
 use tole_rune_ui::{keys, status};
 
@@ -215,16 +216,64 @@ fn the_usage_gauge_scene_draws_the_gauge_and_names_it_in_the_status_line() {
         .ends_with(&usage.context_text().unwrap()));
 }
 
+/// The key the shell gives a stop of the model's `tab_order`, written here
+/// from the keys module and not taken from the scenes.
+fn key_of(target: FocusTarget) -> String {
+    match target {
+        FocusTarget::SidebarToggle => keys::SIDEBAR_TOGGLE.to_owned(),
+        FocusTarget::Section(s) => keys::section(s),
+        FocusTarget::Folder(id) => keys::group(TaskGroupKey::Folder(id)),
+        FocusTarget::HomeFolder(id) => keys::home_folder(id),
+        FocusTarget::HomeStart => keys::HOME_START.to_owned(),
+        other => panic!("a capture does not reach {other:?}"),
+    }
+}
+
 #[test]
 fn a_focus_capture_has_focus_on_the_control_the_model_says_after_its_tabs() {
     let mut seen = 0;
+    let captures = shell_captures();
     for scene in scenes::all() {
         let Some(key) = &scene.focus else { continue };
         seen += 1;
-        let rt = runtime(scene.model.clone());
+        let capture = captures
+            .iter()
+            .find(|c| c.name == scene.name)
+            .unwrap_or_else(|| panic!("{}: not a capture of the model", scene.name));
+        // The control the model's own order names for the captured presses.
+        let captured = capture.keys.split_whitespace().count();
+        let target = capture.state.tab_order()[captured - 1];
+        assert_eq!(key, &key_of(target), "{}", scene.name);
+
+        let mut rt = runtime(scene.model.clone());
         assert!(
             Tree::of(&rt).key(key).is_some(),
             "{}: no element {key}",
+            scene.name
+        );
+        // The shell's order also holds the list between the rail and the page
+        // (the model's `tab_order` has no stop for it), so the control is
+        // reached after as many presses as its place in the shell's order (the
+        // captured count and the list's stops before it); the harness focuses
+        // the key directly and does not press.
+        let order = focus::order(&rt.state.shell);
+        let presses = order
+            .iter()
+            .position(|s| focus::key(s, &rt.state.shell).as_deref() == Some(key.as_str()))
+            .map(|at| at + 1)
+            .unwrap_or_else(|| panic!("{}: {key} is not in the shell's order", scene.name));
+        assert!(
+            presses >= captured,
+            "{}: the list only adds stops before the control",
+            scene.name
+        );
+        for _ in 0..presses {
+            common::tab(&mut rt, false);
+        }
+        assert_eq!(
+            Tree::of(&rt).focused_key().as_deref(),
+            Some(key.as_str()),
+            "{}: focus after {presses} tabs",
             scene.name
         );
     }

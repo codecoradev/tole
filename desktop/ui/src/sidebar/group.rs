@@ -5,7 +5,8 @@ use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, SidebarStop, TaskGroup, TaskGroupAction, TaskGroupKey};
 
 use super::task_row;
-use crate::focus::{self, Stop};
+use crate::build::Build;
+use crate::focus::Stop;
 use crate::model::{Host, ShellModel};
 use crate::{icons, keys, tokens};
 
@@ -29,7 +30,7 @@ fn collapsed(m: &ShellModel, key: TaskGroupKey) -> bool {
 }
 
 /// The group: its header, then its rows.
-pub fn group<S: Host>(m: &ShellModel, group: &TaskGroup) -> El {
+pub fn group<S: Host>(m: &Build, group: &TaskGroup) -> El {
     let folded = collapsed(m, group.key);
     let title = name(m, group.key);
     let mut rows = col().w_full().gap(size::ROW_GAP);
@@ -48,19 +49,22 @@ pub fn group<S: Host>(m: &ShellModel, group: &TaskGroup) -> El {
         .child(rows)
 }
 
-/// The header: a button that folds the group, and for a folder the action the
-/// model lists next to it, "New task" in that folder.
-fn header<S: Host>(m: &ShellModel, group: &TaskGroup, title: &str, folded: bool) -> El {
+/// The header. A folder's is a button that folds the group, with the action
+/// the model lists next to it, "New task" in that folder. The quick chats'
+/// is a heading: the model lists it as a Tab stop (`SidebarView::stops`, and
+/// `TaskGroup::actions` offers it "Collapse"), but `ViewPrefs` folds a
+/// `FolderId` only, so there is nothing to press. The stop stays, because Tab
+/// must follow the model's order, and it is announced as a heading, not as a
+/// button or as an expanded group that does nothing.
+fn header<S: Host>(m: &Build, group: &TaskGroup, title: &str, folded: bool) -> El {
     let p = tokens::palette();
     let key = group.key;
     let mut line = row().w_full().items_center().gap(size::GUTTER / 2.0);
     let mut fold = row()
         .key(keys::group(key))
-        .role("button")
         .label(title.to_owned())
-        .expanded(!folded)
         .focusable(true)
-        .tab_index(focus::tab_index(m, &Stop::Sidebar(SidebarStop::Group(key))))
+        .tab_index(m.tab_index(&Stop::Sidebar(SidebarStop::Group(key))))
         .grow(1.0)
         .min_w(0.0)
         .h(size::ROW_HEIGHT)
@@ -93,11 +97,13 @@ fn header<S: Host>(m: &ShellModel, group: &TaskGroup, title: &str, folded: bool)
                 .a11y_hidden(),
         );
     }
-    // Only a folder has preferences to fold into; the quick chats group is
-    // drawn open (the model has no way to fold it, see the F3 report).
-    if let TaskGroupKey::Folder(id) = key {
-        fold = fold.on_press(move |s: &mut S| s.shell_mut().toggle_group(id));
-    }
+    fold = if let TaskGroupKey::Folder(id) = key {
+        fold.role("button")
+            .expanded(!folded)
+            .on_press(move |s: &mut S| s.shell_mut().toggle_group(id))
+    } else {
+        fold.role("heading").level(3)
+    };
     line = line.child(fold);
     if let (TaskGroupKey::Folder(id), true) =
         (key, group.actions().contains(&TaskGroupAction::NewTask))

@@ -14,13 +14,14 @@ use rune::{col, text, El, ScrollSpec};
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, SidebarTab, SidebarView};
 
-use crate::model::{Host, ShellModel};
+use crate::build::Build;
+use crate::model::Host;
 use crate::{keys, tokens};
 
 pub use task_row::words as row_words;
 
 /// The sidebar column. Its width is the owner's (`ViewPrefs`).
-pub fn sidebar<S: Host>(m: &ShellModel) -> El {
+pub fn sidebar<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     let view = m.sidebar_view();
     let mut head = col()
@@ -58,7 +59,7 @@ pub fn sidebar<S: Host>(m: &ShellModel) -> El {
 
 /// The groups and their rows in a scrolling column; when nothing is listed,
 /// the model's words for why (but nothing for a list that is not known yet).
-fn list<S: Host>(m: &ShellModel, view: &SidebarView) -> El {
+fn list<S: Host>(m: &Build, view: &SidebarView) -> El {
     let p = tokens::palette();
     let body = col()
         .w_full()

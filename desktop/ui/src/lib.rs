@@ -21,8 +21,8 @@
 //!   it.
 //! - [`fixtures`], [`scenes`]: sample task rows for a window with no serve, and
 //!   one scene per capture of the model plus a few more states.
-//! - [`focus`], [`keys`]: the shell's keyboard order and the key of every
-//!   element.
+//! - [`focus`], [`keys`], [`build`]: the shell's keyboard order, the key of
+//!   every element and the one-per-build map of Tab indexes the views read.
 //! - [`icons`]: the marks of the rail.
 //!
 //! Every interactive element is named (`role` and `label`); decoration is
@@ -30,6 +30,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod build;
 pub mod fixtures;
 pub mod focus;
 pub mod frame;
@@ -46,4 +47,5 @@ pub mod sidebar;
 pub mod status;
 pub mod tokens;
 
+pub use build::Build;
 pub use model::{Host, ShellModel};

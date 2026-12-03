@@ -90,8 +90,33 @@ fn tab_visits_the_toggle_then_the_six_sections_in_the_models_order() {
 fn a_hidden_sidebar_keeps_the_toggle_and_the_rail_reachable() {
     let mut m = preview();
     m.dispatch(Action::ToggleSidebar);
-    let rt = runtime(m);
-    let order = focus::order(&rt.state.shell);
-    assert!(!order.is_empty());
-    assert!(Tree::of(&rt).key(keys::SIDEBAR_TOGGLE).is_some());
+    let mut rt = runtime(m);
+    let tree = Tree::of(&rt);
+    assert!(tree.key(keys::SIDEBAR).is_none());
+    assert!(tree.key(keys::SIDEBAR_TOGGLE).is_some());
+    for section in Section::ALL {
+        assert!(
+            tree.key(&keys::section(section)).is_some(),
+            "no rail tile for {section:?}"
+        );
+    }
+    // Tab reaches the toggle and every tile, and no stop of the list.
+    let want: Vec<String> = focus::order(&rt.state.shell)
+        .iter()
+        .filter_map(|s| focus::key(s, &rt.state.shell))
+        .collect();
+    let mut visited = Vec::new();
+    for _ in 0..want.len() {
+        tab(&mut rt, false);
+        visited.push(Tree::of(&rt).focused_key().expect("a focused element"));
+    }
+    assert_eq!(visited, want);
+    assert!(visited.iter().any(|k| k == keys::SIDEBAR_TOGGLE));
+    for section in Section::ALL {
+        assert!(
+            visited.contains(&keys::section(section)),
+            "Tab does not reach {section:?}"
+        );
+    }
+    assert!(!visited.iter().any(|k| k == keys::SEARCH_INPUT));
 }

@@ -8,12 +8,19 @@ use rune::{col, el, row, text, El};
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{strings, Action, FocusTarget, HomeFolder, Section};
 
-use crate::focus::{self, Stop};
+use crate::build::Build;
+use crate::focus::Stop;
 use crate::model::{Host, ShellModel};
 use crate::{keys, tokens};
 
 /// The body of the section the shell is on.
 pub fn body<S: Host>(m: &ShellModel) -> El {
+    body_in::<S>(&Build::new(m))
+}
+
+/// The body of the section the shell is on, in a build that is already
+/// started (the window makes its Tab order once, see [`Build`]).
+pub fn body_in<S: Host>(m: &Build) -> El {
     match m.state.section {
         Section::NewTask => home::<S>(m),
         _ => placeholder(),
@@ -31,7 +38,7 @@ fn placeholder() -> El {
 }
 
 /// The home page: the title, the folders to start in, "New task".
-fn home<S: Host>(m: &ShellModel) -> El {
+fn home<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     let home = m.state.home();
     let folders = if home.folders.is_empty() {
@@ -90,7 +97,7 @@ fn home<S: Host>(m: &ShellModel) -> El {
 }
 
 /// A folder to start in: pressing it selects it.
-fn chip<S: Host>(m: &ShellModel, folder: &HomeFolder) -> El {
+fn chip<S: Host>(m: &Build, folder: &HomeFolder) -> El {
     let p = tokens::palette();
     let id = folder.id;
     el().key(keys::home_folder(id))
@@ -98,10 +105,7 @@ fn chip<S: Host>(m: &ShellModel, folder: &HomeFolder) -> El {
         .label(folder.name.clone())
         .checked(folder.selected)
         .focusable(true)
-        .tab_index(focus::tab_index(
-            m,
-            &Stop::Page(FocusTarget::HomeFolder(id)),
-        ))
+        .tab_index(m.tab_index(&Stop::Page(FocusTarget::HomeFolder(id))))
         .h(size::ROW_HEIGHT)
         .max_w(size::CHIP_MAX_WIDTH)
         .px(size::PADDING)
@@ -123,7 +127,7 @@ fn chip<S: Host>(m: &ShellModel, folder: &HomeFolder) -> El {
 }
 
 /// "New task": a control only while the model says it can start.
-fn start<S: Host>(m: &ShellModel, can_start: bool) -> El {
+fn start<S: Host>(m: &Build, can_start: bool) -> El {
     let p = tokens::palette();
     let button = el()
         .key(keys::HOME_START)
@@ -141,7 +145,7 @@ fn start<S: Host>(m: &ShellModel, can_start: bool) -> El {
     if can_start {
         button
             .focusable(true)
-            .tab_index(focus::tab_index(m, &Stop::Page(FocusTarget::HomeStart)))
+            .tab_index(m.tab_index(&Stop::Page(FocusTarget::HomeStart)))
             .fill(tokens::color(p.accent))
             .on_press(|s: &mut S| s.shell_mut().request_start())
             .child(words(p.background))

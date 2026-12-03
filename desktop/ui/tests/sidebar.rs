@@ -6,11 +6,13 @@ mod common;
 
 use common::{focus, press, runtime, settle, Tree};
 use rune::accesskit::Role;
+use tole_desktop_model::task::Phase;
+use tole_desktop_model::task_strings::NEW_TASK_TAB;
 use tole_desktop_model::{
     strings, Action, Folder, ShellState, SidebarTab, SidebarView, StatusFilter, TaskGroupKey,
+    TaskRow, MAX_SEARCH_CHARS,
 };
 use tole_rune_ui::fixtures::sampled;
-use tole_rune_ui::sidebar::row_words;
 use tole_rune_ui::{keys, ShellModel};
 
 fn preview() -> ShellModel {
@@ -19,6 +21,32 @@ fn preview() -> ShellModel {
 
 fn folders(m: &ShellModel) -> Vec<Folder> {
     m.state.folders.clone()
+}
+
+/// The name a reader should hear for a row, written from the row's own fields
+/// and the string table, in the order the board reads a row: the title (an
+/// untitled task is called what a new task's tab is called), the kind, where
+/// the task is, when, new replies, the preview. It does not use the view's
+/// own helper.
+fn expected_name(r: &TaskRow, now_ms: u64) -> String {
+    let mut parts = vec![r.title.clone().unwrap_or_else(|| NEW_TASK_TAB.to_owned())];
+    parts.push(strings::sidebar_row_chip(r.kind()).to_owned());
+    parts.extend(
+        match r.phase() {
+            Phase::Working | Phase::Resuming | Phase::Stopping => Some(StatusFilter::Working),
+            Phase::WaitingApproval => Some(StatusFilter::NeedsYou),
+            Phase::Idle => Some(StatusFilter::Done),
+            Phase::Offline | Phase::Closed => None,
+        }
+        .map(|f| strings::status_filter_label(f).to_owned()),
+    );
+    parts.extend(r.last_activity_ms.map(|_| r.time_text(now_ms).unwrap()));
+    parts.extend(
+        r.replies()
+            .map(|n| strings::sidebar_replies_text(Some(n)).unwrap()),
+    );
+    parts.extend(r.preview.clone());
+    parts.join(", ")
 }
 
 #[test]
@@ -78,7 +106,19 @@ fn every_group_and_row_of_the_models_view_is_drawn_in_its_order() {
     // A group is named by its folder; a row by the model's words for it.
     for g in &view.groups {
         let header = tree.key(&keys::group(g.key)).unwrap();
-        assert_eq!(header.role(), Role::Button);
+        // A folder folds, so it is a button that says whether it is open. The
+        // quick chats have nothing to fold (`ViewPrefs` folds a folder only):
+        // a heading, which a reader does not announce as a button or as open.
+        match g.key {
+            TaskGroupKey::Folder(_) => {
+                assert_eq!(header.role(), Role::Button);
+                assert!(header.is_expanded().is_some());
+            }
+            TaskGroupKey::QuickChats => {
+                assert_eq!(header.role(), Role::Heading);
+                assert_eq!(header.is_expanded(), None);
+            }
+        }
         let name = match g.key {
             TaskGroupKey::Folder(id) => folders(m)
                 .into_iter()
@@ -91,14 +131,17 @@ fn every_group_and_row_of_the_models_view_is_drawn_in_its_order() {
         for r in &g.rows {
             let row = tree.key(&keys::row(&r.id)).unwrap();
             assert_eq!(row.role(), Role::Button);
-            assert_eq!(
-                tree.name(row),
-                Some(row_words(r, m.now_ms).join(", ")),
-                "{}",
-                r.id
-            );
+            assert_eq!(tree.name(row), Some(expected_name(r, m.now_ms)), "{}", r.id);
         }
     }
+    // The sample is not vacuous: it has an untitled row, a waiting one, a
+    // working one, one with new replies and one with a preview.
+    let rows: Vec<&TaskRow> = view.groups.iter().flat_map(|g| &g.rows).collect();
+    assert!(rows.iter().any(|r| r.title.is_none()));
+    assert!(rows.iter().any(|r| r.phase() == Phase::WaitingApproval));
+    assert!(rows.iter().any(|r| r.phase() == Phase::Working));
+    assert!(rows.iter().any(|r| r.replies().is_some()));
+    assert!(rows.iter().any(|r| r.preview.is_some()));
 }
 
 #[test]
@@ -350,4 +393,26 @@ fn the_sidebar_is_as_wide_as_the_preferences_say() {
         ((bounds.x1 - bounds.x0) - f64::from(want)).abs() < 1.0,
         "{bounds:?} vs {want}"
     );
+}
+
+#[test]
+fn hostile_text_pasted_into_the_search_field_is_what_the_filter_kept() {
+    let mut rt = runtime(preview());
+    focus(&mut rt, keys::SEARCH_INPUT);
+    let bell = '\u{7}';
+    let bidi_override = '\u{202E}';
+    let typed = format!("inv{bell}oice{bidi_override}s {}", "x".repeat(150));
+    rt.paste(typed.clone());
+    settle(&mut rt);
+    let m = &rt.state.shell;
+    let kept = m.filter.search().to_owned();
+    assert_ne!(kept, typed, "the model cleaned and cut the text");
+    assert!(kept.starts_with("invoices"), "{kept:?}");
+    assert!(!kept.chars().any(|c| c.is_control() || c == bidi_override));
+    assert_eq!(kept.chars().count(), MAX_SEARCH_CHARS);
+    // The field shows exactly what the filter kept, in the model and in the tree.
+    assert_eq!(m.search.text, kept);
+    let tree = Tree::of(&rt);
+    let input = tree.key(keys::SEARCH_INPUT).expect("the search field");
+    assert_eq!(input.value(), Some(kept.as_str()));
 }

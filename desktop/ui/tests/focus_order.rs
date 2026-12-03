@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{press, runtime, tab, Tree};
+use common::{focus as focus_on, press, runtime, tab, Tree};
 use tole_desktop_model::{
     Action, ConnectionStatus, FocusTarget, Section, ShellState, SidebarStop, SidebarTab,
     StatusFilter, TaskGroupKey,
@@ -204,8 +204,43 @@ fn shift_tab_walks_back_and_a_press_does_not_move_the_order() {
     tab(&mut rt, true);
     tab(&mut rt, false);
     assert_eq!(Tree::of(&rt).focused_key().as_deref(), Some(third.as_str()));
-    // Selecting a section changes the page, not where Tab goes next.
+    // Selecting a section changes the page, not where Tab goes next: the
+    // order before the press, less the stops of the page that went, is the
+    // order after it, and Tab then walks that order.
+    let before = focus::order(&rt.state.shell);
     press(&mut rt, &keys::section(Section::Approvals));
-    let want = expected(&rt.state.shell);
+    let after = focus::order(&rt.state.shell);
+    assert_eq!(rt.state.shell.state.section, Section::Approvals);
+    let kept: Vec<Stop> = before
+        .into_iter()
+        .filter(|s| !matches!(s, Stop::Page(_)))
+        .collect();
+    let rest: Vec<Stop> = after
+        .iter()
+        .filter(|s| !matches!(s, Stop::Page(_)))
+        .cloned()
+        .collect();
+    assert_eq!(rest, kept, "only the page's own stops change");
+    let want: Vec<String> = after
+        .iter()
+        .filter_map(|s| focus::key(s, &rt.state.shell))
+        .collect();
     assert_eq!(want.first().map(String::as_str), Some(keys::SIDEBAR_TOGGLE));
+    focus_on(&mut rt, keys::SIDEBAR_TOGGLE);
+    let mut seen = vec![keys::SIDEBAR_TOGGLE.to_owned()];
+    for _ in 1..want.len() {
+        tab(&mut rt, false);
+        seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
+    }
+    assert_eq!(seen, want, "Tab walks the order after the press");
+}
+
+#[test]
+fn the_quick_chats_header_is_a_stop_the_model_lists_though_it_has_nothing_to_fold() {
+    let m = preview();
+    let quick = Stop::Sidebar(SidebarStop::Group(TaskGroupKey::QuickChats));
+    assert!(focus::order(&m).contains(&quick));
+    let key = keys::group(TaskGroupKey::QuickChats);
+    let (seen, _) = walk(m);
+    assert!(seen.contains(&key), "Tab reaches {key}");
 }

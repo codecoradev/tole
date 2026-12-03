@@ -16,12 +16,13 @@ use rune::{col, el, icon, text, El};
 use tole_desktop_model::tokens::{size, Tone};
 use tole_desktop_model::{strings, Action, Section};
 
-use crate::focus::{self, Stop};
-use crate::model::{Host, ShellModel};
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::Host;
 use crate::{icons, keys, tokens};
 
 /// The rail of the window, as wide as `tokens::rail_width`.
-pub fn rail<S: Host>(m: &ShellModel) -> El {
+pub fn rail<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     col()
         .key(keys::RAIL)
@@ -39,7 +40,7 @@ pub fn rail<S: Host>(m: &ShellModel) -> El {
 }
 
 /// One tile: the section's mark, its count, its press.
-fn tile<S: Host>(m: &ShellModel, section: Section) -> El {
+fn tile<S: Host>(m: &Build, section: Section) -> El {
     let p = tokens::palette();
     let selected = m.state.section == section;
     let name = strings::section_label(section);
@@ -55,7 +56,7 @@ fn tile<S: Host>(m: &ShellModel, section: Section) -> El {
         .label(name)
         .checked(selected)
         .focusable(true)
-        .tab_index(focus::tab_index(m, &Stop::Section(section)))
+        .tab_index(m.tab_index(&Stop::Section(section)))
         .help(name)
         .size(tokens::rail_tile(), tokens::rail_tile())
         .radius(size::RADIUS)
