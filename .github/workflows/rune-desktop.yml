@@ -6,13 +6,15 @@ name: Rune Desktop
 # workspace's checks never build it. This workflow is its CI counterpart — the
 # F2 remaining half: the harness builds, the pin test holds (R1), the licence
 # gate of the workspace runs, and the headless snap and tree dump (the R5
-# evidence) are produced and verified for determinism. Every cargo command
+# evidence) are produced and compared across two runs (a difference is
+# reported, not failed). Every cargo command
 # runs with `--locked`, so the lockfile the pin test reads is the lockfile
 # that is built.
 #
 # Not a required check (the same rule as Desktop): the workspace is young and
 # the gates are still being measured. The owner can require
-# `Rune harness (linux)` once the numbers settle.
+# `Rune harness (linux, build and pin)` once the numbers settle (the check
+# name is the job name, so keep the two in step).
 #
 # Triggers mirror the Desktop workflow: a PR or merge-queue entry that touches
 # `desktop/**`, `crates/tole-desktop-model/**` (a path dependency of the Rune
