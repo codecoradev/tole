@@ -36,12 +36,14 @@
 # `--script`, `--list-scenes`). `--snap` and `--tree` need a GPU adapter (a
 # Mac in CI); the shell crate's tests do not.
 #
-# The Rune revision is pinned in `Cargo.toml` (twelve lines, the eight
-# patches included), `harness/src/pin.rs` and `deny.toml`; the pin test
+# The Rune revision is pinned on every line that names the Rune URL in
+# `Cargo.toml` (the patches included) and `harness/Cargo.toml`, and in
+# `harness/src/pin.rs` and `deny.toml`; the pin test
 # (`cargo test -p tole-rune-harness`) fails when they disagree. A bump is its
 # own pull request and re-runs R1.
 #
 # Licence and source policy: `deny.toml` here (run `cargo deny check licenses
-# bans sources` from this directory). The main workspace's `deny.toml` keeps
-# `unknown-git = "deny"` and its shorter allow list — the main workspace
-# never sees the Rune graph.
+# bans sources` from this directory). The main workspace's `deny.toml` has the
+# same source policy (`unknown-git = "deny"`, one `allow-git` entry for the
+# Rune URL, `required-git-spec = "rev"`) and a shorter licence allow list —
+# the main workspace never sees the Rune graph.
