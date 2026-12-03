@@ -21,3 +21,4 @@ __pycache__/
 
 # perf harness default output (bench/run.py measure --out)
 /perf-report.json
+desktop/target/
