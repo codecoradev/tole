@@ -5,6 +5,7 @@
 //! through [`ShellState::apply`] so tests need no window. Nothing here talks
 //! to a serve yet; the typed client (#1040) will feed actions in later.
 
+use crate::folder_name::folder_name;
 use crate::skills::Badge;
 use crate::tokens::Tone;
 use crate::{strings, Section};
@@ -17,6 +18,8 @@ pub struct FolderId(pub u32);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Folder {
     pub id: FolderId,
+    /// The display name, already cleaned by the model (see
+    /// [`crate::MAX_FOLDER_NAME_CHARS`]); `path` is kept as given.
     pub name: String,
     pub path: String,
     /// Sample data of the preview, not a folder of the owner. The first real
@@ -220,7 +223,8 @@ impl ShellState {
         self.next_folder_id += 1;
         self.folders.push(Folder {
             id,
-            name,
+            // Cleaned here, once: every view reads this text.
+            name: folder_name(&name, &path),
             path,
             sample,
         });

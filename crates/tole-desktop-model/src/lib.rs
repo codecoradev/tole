@@ -31,6 +31,7 @@ mod connections;
 mod credential;
 mod endpoint;
 mod focus;
+mod folder_name;
 mod header;
 mod home;
 pub mod markdown;
@@ -42,6 +43,8 @@ mod serve_state;
 mod shell;
 #[cfg(test)]
 mod shell_badge_tests;
+#[cfg(test)]
+mod shell_folder_name_tests;
 mod sidebar;
 mod skills;
 pub mod strings;
@@ -66,6 +69,7 @@ pub use connections::{
 pub use credential::{CredentialRef, CredentialStore, Secret, StoreError};
 pub use endpoint::{Endpoint, EndpointError, PlainHttp, Scheme};
 pub use focus::FocusTarget;
+pub use folder_name::MAX_FOLDER_NAME_CHARS;
 pub use header::Indicator;
 pub use home::{Home, HomeFolder};
 pub use plain::{printable, Load};
