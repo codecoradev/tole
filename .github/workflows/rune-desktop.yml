@@ -16,7 +16,10 @@ name: Rune Desktop
 #
 # Triggers mirror the Desktop workflow: a PR or merge-queue entry that touches
 # `desktop/**`, `crates/tole-desktop-model/**` (a path dependency of the Rune
-# workspace) or this file, pushes to develop, and manual runs. A lockfile
+# workspace), the root `Cargo.toml` (that crate inherits its version from it,
+# so a release bump makes `desktop/Cargo.lock` stale and `--locked` fails: the
+# release PR then refreshes that lockfile) or this file, pushes to develop, and
+# manual runs. A lockfile
 # bump of the Rune pin is the change that matters most: every job runs on it.
 #
 # macOS: R8's first OS is macOS (the owner decision of 2026-12-03, section
@@ -73,7 +76,7 @@ jobs:
             exit 0
           fi
           cat changed.txt
-          if grep -qE '^(desktop/|crates/tole-desktop-model/|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
+          if grep -qE '^(desktop/|crates/tole-desktop-model/|Cargo\.toml$|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"
