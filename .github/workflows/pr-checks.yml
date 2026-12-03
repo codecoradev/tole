@@ -124,48 +124,87 @@ jobs:
     if: "github.event_name != 'merge_group' && !contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login)"
     permissions:
       contents: read
-      pull-requests: read
     steps:
-      - name: Check commit messages and the PR description
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Check the title, the description and every commit message
         env:
-          GH_TOKEN: ${{ github.token }}
-          # The disallowed-line pattern lives in a repository variable
-          # (team message standard), not in this file.
-          PATTERN: ${{ vars.MESSAGE_STANDARD_PATTERN }}
-          PR_BODY: ${{ github.event.pull_request.body }}
-          REPO: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
+          TITLE: ${{ github.event.pull_request.title }}
+          BODY: ${{ github.event.pull_request.body }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          # Optional extra pattern of the team message standard, kept in a
+          # repository variable (not in this file); added to the script's
+          # patterns. Unset is fine, the script alone is the gate.
+          EXTRA_PATTERN: ${{ vars.MESSAGE_STANDARD_PATTERN }}
         run: |
-          # Fail loud when the standard is not configured: a skipped check
-          # must never look like a passing one.
-          if [ -z "$PATTERN" ]; then
-            echo "::error::message-standard: MESSAGE_STANDARD_PATTERN is not configured"
-            exit 1
+          # The patterns come from the base branch: a PR that edits the script
+          # cannot loosen what it is judged by. Only when the base has no script
+          # (the PR that adds it, or a PR into main before a release brings it
+          # there) does the PR's own copy apply; any other failure to read the
+          # base copy fails the check. Pull request text reaches the shell only
+          # through environment variables, never through a workflow expression
+          # inside this script. Text goes through the script's normalisation,
+          # so markup and look-alike characters do not hide a line. Failure
+          # wording stays neutral and names line numbers, never the text (it is
+          # untrusted and goes to the log).
+          patterns="$RUNNER_TEMP/message-patterns.sh"
+          listing="$(git ls-tree --name-only "$BASE" -- scripts/ci/message-patterns.sh)" \
+            || { echo "::error::message-standard: the base commit could not be read"; exit 1; }
+          if [ -n "$listing" ]; then
+            git show "$BASE:scripts/ci/message-patterns.sh" > "$patterns" \
+              || { echo "::error::message-standard: the base copy of the pattern script could not be read"; exit 1; }
+          else
+            cp scripts/ci/message-patterns.sh "$patterns"
           fi
-          # Every commit on the branch: the squash commit can pick up
-          # trailers from them even when it uses the PR description.
-          MESSAGES=$(gh api "repos/$REPO/pulls/$PR_NUMBER/commits" --paginate --jq '.[].commit.message')
-          # grep: 0 = match, 1 = no match, >1 = error (an invalid pattern),
-          # which must fail loudly, never read as "no match".
-          matches() {
-            rc=0
-            printf '%s\n' "$1" | grep -qiE "$PATTERN" || rc=$?
-            if [ "$rc" -gt 1 ]; then
-              echo "::error::message-standard: MESSAGE_STANDARD_PATTERN is not a valid pattern"
+          # The extra pattern (optional, from the repository variable) joins the
+          # script's own patterns and goes through the same normalisation.
+          export MESSAGE_EXTRA_PATTERN="$EXTRA_PATTERN"
+          # Canary: the script must flag a known-bad line of each shape. A script
+          # that prints nothing for everything (a broken copy) must never read
+          # as "clean".
+          for canary in 'Co-Authored-By: canary <canary@example.com>' \
+              'Generated with [Claude Code](https://example.com)' \
+              'https://claude.ai/code/session_canary'; do
+            flagged="$(printf '%s\n' "$canary" | sh "$patterns")" \
+              || { echo "::error::message-standard: the pattern script failed on its canary"; exit 1; }
+            if [ -z "$flagged" ]; then
+              echo "::error::message-standard: the pattern script does not flag its canary lines"
               exit 1
             fi
-            return "$rc"
+          done
+          bad=0
+          check() {
+            # A failing script (exit 2: an invalid pattern) fails the job.
+            found="$(printf '%s\n' "$2" | sh "$patterns")" \
+              || { echo "::error::message-standard: the pattern script failed (is MESSAGE_STANDARD_PATTERN a valid pattern?)"; exit 1; }
+            if [ -n "$found" ]; then
+              lines="$(printf '%s\n' "$found" | cut -d: -f1 | tr '\n' ' ')"
+              echo "::error::message-standard: $1 has a line that is not allowed (line $lines; see the team message standard and CONTRIBUTING.md). Reword it before merging."
+              bad=1
+            fi
           }
-          FAILED=0
-          if matches "$MESSAGES"; then
-            echo "::error::message-standard: a commit message carries a trailer that is not allowed (see the team message standard). Reword those commits before merging."
-            FAILED=1
+          check "the pull request title" "$TITLE"
+          check "the pull request description" "$BODY"
+          # Every commit on the branch: the squash commit can pick up trailers
+          # from them even when it uses the PR description.
+          # The list is read first: a failing rev-list (an unreachable base) or an
+          # empty one must fail the job, not judge no commit at all.
+          commits="$(git rev-list "$BASE..$HEAD")" \
+            || { echo "::error::message-standard: the commits of the pull request could not be listed"; exit 1; }
+          if [ -z "$commits" ]; then
+            echo "::error::message-standard: the pull request has no commits to check"
+            exit 1
           fi
-          if matches "$PR_BODY"; then
-            echo "::error::message-standard: the PR description carries a line that is not allowed (see the team message standard)."
-            FAILED=1
+          for sha in $commits; do
+            message="$(git log -1 --format=%B "$sha")" \
+              || { echo "::error::message-standard: commit $sha could not be read"; exit 1; }
+            check "commit $sha" "$message"
+          done
+          if [ "$bad" -eq 0 ]; then
+            echo "✅ Title, description and commit messages follow the message standard"
           fi
-          if [ "$FAILED" -eq 0 ]; then
-            echo "✅ Commit messages and PR description follow the message standard"
-          fi
-          exit "$FAILED"
+          exit "$bad"

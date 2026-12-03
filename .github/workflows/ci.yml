@@ -47,6 +47,9 @@ jobs:
       - name: Install PyYAML for the cora check
         run: python3 -I -c 'import yaml' || { sudo apt-get update && sudo apt-get install -y python3-yaml; }
       - run: python3 scripts/test_arch_lint.py
+      # Message Standard patterns (scripts/ci/message-patterns.sh): good and bad
+      # examples, each disguise; part of this job so no required check name changes.
+      - run: sh scripts/ci/test-message-patterns.sh
       - run: scripts/arch-check.sh
 
   # Issue #175: the embedder/mobile checks only cover tole-core's
