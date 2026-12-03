@@ -82,12 +82,23 @@ continuity, infra facts.
     author, so commits authored by an agent identity gain a Claude trailer.
     Merge with an explicit title and message.
 
-  CI's **Message Standard** check enforces this on the branch commits and
-  the PR body (pattern in the `MESSAGE_STANDARD_PATTERN` repository
-  variable), but it cannot see the final squash message — that one is on
-  whoever merges. Check before every push and merge — this must print
-  nothing:
-  `git log origin/develop..HEAD --format=%B | grep -iE 'claude\.ai|co-authored-by|generated (with|by)'`
+  CI's **Message Standard** check (`scripts/ci/message-patterns.sh`, tested by
+  `scripts/ci/test-message-patterns.sh`) enforces this on the PR title, the PR
+  body and every branch commit. The pattern script is read from the base
+  branch, so a PR cannot loosen the patterns it is judged by (except the PR
+  that adds the script, or a PR into `main` before a release brings it there,
+  which use their own copy; the workflow file
+  itself is a gate path: change it only with an independent review, because a
+  PR run uses the PR's own workflow file). The text is
+  normalised first (markup, zero-width characters and look-alike dashes or
+  spaces do not hide a line); only lines of their own shape are rejected, so
+  prose that merely names a tool is fine. The `MESSAGE_STANDARD_PATTERN`
+  repository variable stays an optional extra pattern (matched against the
+  normalised text, so write it for plain text without markup). CI cannot see the final
+  squash message — that one is on whoever merges. Check before every push and
+  merge — this must print nothing (an error on stderr and exit status 2 mean
+  the check failed, not that the text is clean):
+  `git log origin/develop..HEAD --format=%B | sh scripts/ci/message-patterns.sh`
 - **PR body:** sections in order — **What / Why / Changes / Testing**
   (enforced by the PR Description check).
 - **Issues:** larger changes are issue-first; use the issue templates; epics
