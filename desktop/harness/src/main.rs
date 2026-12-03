@@ -35,15 +35,14 @@
 mod pin;
 
 use rune::tok;
-use rune::{AppSpec, Cx, El, TextEdit, col, el, text};
-use rune_kit::{Kit, markdown::Markdown};
+use rune::{col, el, text, AppSpec, Cx, El, TextEdit};
+use rune_kit::{markdown::Markdown, Kit};
 /// The model's cleaning rule, exercised locally for the hostile corpus
 /// (R6): what `tole_desktop_model::plain` does — hidden characters dropped,
 /// control characters to spaces, then cut with an ellipsis. The model's own
 /// tests keep that rule honest; this copy only feeds the fixture.
 fn clean(text: &str, max: usize) -> String {
-    let hidden =
-        |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}');
+    let hidden = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}');
     let mut out: String = text
         .chars()
         .filter(|c| !hidden(*c) && *c != '\r')
@@ -104,9 +103,18 @@ struct FixtureGroup {
 /// The fixture groups, as the model's `group_rows` yields them: one per
 /// working folder, then the quick chats.
 const GROUPS: &[FixtureGroup] = &[
-    FixtureGroup { name: "tole", ids: &["tole-0", "tole-1"] },
-    FixtureGroup { name: "uteke", ids: &["uteke-0", "uteke-1", "uteke-2"] },
-    FixtureGroup { name: "quick chats", ids: &["quick-0", "quick-1"] },
+    FixtureGroup {
+        name: "tole",
+        ids: &["tole-0", "tole-1"],
+    },
+    FixtureGroup {
+        name: "uteke",
+        ids: &["uteke-0", "uteke-1", "uteke-2"],
+    },
+    FixtureGroup {
+        name: "quick chats",
+        ids: &["quick-0", "quick-1"],
+    },
 ];
 
 /// One transcript row: real Markdown shapes cycling — headings, lists, code,
@@ -118,12 +126,10 @@ fn row_markdown(i: usize) -> String {
             3 + i % 7
         ),
         1 => format!("- read `src/file_{i}.rs`\n- run the tests\n  - nested note {i}"),
-        2 => format!(
-            "```rust\nlet row_{i} = build_row({i});\nassert!(row_{i}.renders());\n```"
-        ),
-        3 => format!(
-            "> Quoted summary {i}: the task continues and the transcript keeps its height."
-        ),
+        2 => format!("```rust\nlet row_{i} = build_row({i});\nassert!(row_{i}.renders());\n```"),
+        3 => {
+            format!("> Quoted summary {i}: the task continues and the transcript keeps its height.")
+        }
         4 => format!("- [x] done at row {i}\n- [ ] still open"),
         _ => format!(
             "```diff\n+ added line {i}\n- removed line {}\n  context line\n```",
@@ -137,8 +143,14 @@ fn row_markdown(i: usize) -> String {
 /// connection ring and the usage gauge at the bottom.
 fn rail(_: &State, _: &mut Cx<State>) -> El {
     let t = tok::theme(true);
-    let sections =
-        ["Tasks", "Approvals", "Automations", "Skills", "Discussions", "Settings"];
+    let sections = [
+        "Tasks",
+        "Approvals",
+        "Automations",
+        "Skills",
+        "Discussions",
+        "Settings",
+    ];
     let items = sections.iter().map(|name| {
         let selected = *name == "Tasks";
         el().key(format!("rail-{name}"))
@@ -154,7 +166,13 @@ fn rail(_: &State, _: &mut Cx<State>) -> El {
                     .color(t.text),
             )
     });
-    col().w(56.0).h_full().fill(t.bg).gap(8.0).py(12.0).px(6.0)
+    col()
+        .w(56.0)
+        .h_full()
+        .fill(t.bg)
+        .gap(8.0)
+        .py(12.0)
+        .px(6.0)
         .child(col().gap(8.0).children(items))
         .child(el().grow(1.0))
         // The bottom group (0.3): the connection ring and the usage gauge.
@@ -193,7 +211,8 @@ fn sidebar(_: &State, _: &mut Cx<State>) -> El {
                         .color(t.text),
                 )
         });
-        col().key(format!("group-{}", g.name))
+        col()
+            .key(format!("group-{}", g.name))
             .role("group")
             .label(format!("{}, {} tasks", g.name, g.ids.len()))
             .w_full()
@@ -261,17 +280,24 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
     let t = tok::theme(true);
     let body = match s.scene {
         Scene::Shell => el().key("body").w_full().h_full().fill(t.bg).child(
-            col().w_full().py(32.0).px(24.0)
-                .child(text("Pick a task").font(rune::TextStyle::new(16.0, 500.0)).color(t.text)),
+            col().w_full().py(32.0).px(24.0).child(
+                text("Pick a task")
+                    .font(rune::TextStyle::new(16.0, 500.0))
+                    .color(t.text),
+            ),
         ),
-        Scene::Transcript => col().w_full().h_full()
+        Scene::Transcript => col()
+            .w_full()
+            .h_full()
             .child(transcript(s, cx))
             .child(el().h(1.0).w_full().fill(t.separator))
             .child(composer(s, cx)),
     };
     col().w_full().h_full().fill(t.bg).child(
         el().w_full().h_full().child(
-            col().w_full().h_full()
+            col()
+                .w_full()
+                .h_full()
                 .child(rail(s, cx))
                 .child(sidebar(s, cx))
                 .child(el().key("main").w_full().h_full().child(body)),
@@ -303,7 +329,10 @@ thread_local! {
     static HOSTILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-fn scenes() -> &'static [(&'static str, fn(&mut State))] {
+/// A scene entry: its name and the state change it applies.
+type SceneEntry = (&'static str, fn(&mut State));
+
+fn scenes() -> &'static [SceneEntry] {
     &[("shell", |s: &mut State| s.scene = Scene::Shell)]
 }
 
