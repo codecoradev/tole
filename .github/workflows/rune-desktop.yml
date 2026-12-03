@@ -152,10 +152,12 @@ jobs:
             echo "tree: the two runs differ (reporting; not a gate failure)"
           fi
       - name: The tree names the shell (R5 spot check)
+        # The default working directory is already `desktop`. The patterns
+        # allow optional spaces after the colon, so the check does not depend
+        # on whether the dump is pretty-printed.
         run: |
-          cd desktop
-          grep -q '"role": "button"' tree-1.json || { echo "no button role in the tree" >&2; exit 1; }
-          grep -q '"name": "Tasks"' tree-1.json || { echo "the rail's Tasks entry is missing" >&2; exit 1; }
+          grep -Eq '"role": *"button"' tree-1.json || { echo "no button role in the tree" >&2; exit 1; }
+          grep -Eq '"name": *"Tasks"' tree-1.json || { echo "the rail's Tasks entry is missing" >&2; exit 1; }
           grep -q '"Transcript"' tree-1.json || { echo "the transcript document is missing" >&2; exit 1; }
           grep -q '"Message tole"' tree-1.json || { echo "the composer is missing" >&2; exit 1; }
       - uses: actions/upload-artifact@v4
