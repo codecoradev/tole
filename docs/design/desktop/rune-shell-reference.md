@@ -138,8 +138,9 @@ Notes.
   fed by `Connection::resolve(&Connections, &ServeState)`). Its colour is
   `ConnectionStatus::tone()`: neutral for a preview, attention while
   connecting, good when connected, bad when unreachable. A remote server never
-  shows good (`Target::clamp`). No usage gauge, credit counter or store until
-  tole has a source for them; do not draw a number that no model feeds.
+  shows good (`Target::clamp`). No credit counter or store until tole heads
+  that way (it does not, decided 2026-12-03, section 9); the usage gauge
+  joins the ring when a model feeds it — never draw a number no model feeds.
 - The avatar at the bottom is the connection menu: `Connections` (this
   computer, saved remotes) and `ServeState` actions (`OwnerAction`).
 
@@ -280,9 +281,11 @@ area (below the header) shows a short list of that page's items when it helps
 `ApprovalsState` and its `ApprovalCard`, `AutomationsState` and
 `AutomationRow`, `SkillsPageState` and `SkillsView` (tabs `skills::Tab`,
 `ToolRow`, `ReviewItem`). Whether those pages also fill the sidebar or leave it
-on the task list is **an open decision**; the proposal is to leave it on the
-task list, so the folder tree is always one click away, as the tab-and-rail
-frame of the site does for its own pages.
+on the task list is decided (#1377, 2026-12-03; `docs/desktop-design.md`
+section 0.3): a section takes the list when selected, **as a setting** — the
+owner chooses swap-or-keep, and the default keeps the list on the task list,
+so the folder tree is always one click away, as the tab-and-rail frame of
+the site does for its own pages.
 
 ## 5. Top bar
 
@@ -353,19 +356,28 @@ proportions; the real sizes and colours come from `tole-desktop-model::tokens`
 require (the literals check of `scripts/desktop-check.sh` warns on a number or
 word written into the view layer).
 
-## 9. Decisions this page leaves open
+## 9. Decisions this page leaves open — decided 2026-12-03 (#1377)
 
-1. Icon rail with labels on hover versus text rows (section 3.2). The Simple
-   edition argues for words; the frame of the reference argues for icons.
-2. Whether Approvals, Automations, Skills and tools and Discussions replace the
-   sidebar list when selected, or only the body (section 4.6).
-3. A new model type for the task row, and the session index that feeds it
-   (section 4.6). Without it the sidebar shows only folders.
-4. Whether a model selector appears at the top right (section 5).
-5. A seventh rail item, and what an overflow would hold (section 3.2).
-6. Resizing the sidebar and remembering its width and the collapsed groups.
+The owner answered the open rows of this section on 2026-12-03; the record
+is `docs/desktop-design.md` section 0.3. What each row becomes:
 
-Nothing here changes `docs/desktop-design.md`, the epics or any code.
+1. Rail labels — icon rail with a label on hover and the tooltip, and the
+   section name heading the page, as the row proposed.
+2. Sections and the sidebar list — a section takes the list when selected,
+   **as a setting**: the owner chooses swap-or-keep, default keep on the
+   task list. The setting lives with the view preferences.
+3. The task row type and its session index — built since: #1374 and the
+   session index feed; this row asked for a model, and it exists.
+4. The model selector at the top right — not in the first version; it stays
+   with D9 of `docs/desktop-design.md`.
+5. A seventh rail item — as fits, when a real section exists; no automatic
+   overflow menu.
+6. Resizing and remembering the sidebar — built since: #1376.
+
+One new item the answers add: the bottom group of the rail carries the
+connection ring **and a usage gauge** (what the serve reports), no credit
+counter and no store. Nothing in this section proposes code anymore; the
+rows are decisions, and the views read them from the record.
 
 ## 10. External reference: the OpenBot demo (mapped 2026-12-02)
 
@@ -413,7 +425,8 @@ What tole adopts. [tole]
 - The rail and page split proposes an answer for row 2 of section 9
   (whether a page replaces the list): the rail carries the page destinations
   and the sidebar lists only the active section's items, so a page never
-  replaces the list; row 1 (icon rail versus text rows) stays open.
+  replaces the list; row 1 (icon rail versus text rows) the owner answered
+  as the row proposed (labels on hover, the section name heading the page).
 - The "All | Unread" tabs with counts validate the shipped "All | Needs you"
   tabs (#1375) and suggest a per-row "N new replies" line.
 - Group headers that carry a count and an action button serve #1030's missing
