@@ -38,7 +38,10 @@ continuity, infra facts.
   GPUIX decision of the closed epic #1241): the desktop goes full native Rune
   (github.com/anomalyco/rune), with this crate's headless parts
   (`adapter`, `driver`, `backend`, `supervisor`, `app`) and
-  `tole-desktop-model` as the core. None of it is built yet: `ui` and the
+  `tole-desktop-model` as the core. The headless parts are the core of the
+  Rune desktop; the shell is drawn in `desktop/ui` (F3, rail, header, sidebar,
+  status line, notice; package `tole-rune-ui`, kind ui, depending only on the
+  model and the Rune toolkit), while the `ui` module and the
   `gpui` feature are frozen (fixes only) until the Rune parity gate and the
   owner's go; new pages are written model first. The git source
   github.com/anomalyco/rune is allowed in `deny.toml` (owner decision

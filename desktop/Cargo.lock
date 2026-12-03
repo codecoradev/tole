@@ -3471,6 +3471,16 @@ dependencies = [
  "rune",
  "rune-kit",
  "tole-desktop-model",
+ "tole-rune-ui",
+]
+
+[[package]]
+name = "tole-rune-ui"
+version = "0.0.0"
+dependencies = [
+ "rune",
+ "rune-kit",
+ "tole-desktop-model",
 ]
 
 [[package]]

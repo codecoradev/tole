@@ -1,0 +1,142 @@
+//! The keyboard order of the whole shell, from the model's two orders.
+//!
+//! The model has two lists: `ShellState::tab_order` (the sidebar toggle, the
+//! sections and folders of the GPUI sidebar, then a page's own controls) and
+//! `SidebarView::stops` (the search, the filter, the tabs, the groups and the
+//! rows of the list). The Rune shell draws both, the sections in the rail and
+//! the folders as group headers of the list, so the order Tab must follow is
+//! the toggle, the rail, the list, then the page. This module joins them; the
+//! page's stops are the model's, untouched. The one stop it adds is the
+//! notice's button while there is one: the model has no stop for it, and the
+//! GPUI window gives it one by its place in the tree (above the page, below
+//! the list), which is the place it has here too.
+//!
+//! The model has no single list for that join (its `FocusTarget` has no
+//! variant for a list stop, and `tab_order` drops the sections when the
+//! sidebar is hidden, where the rail stays): that is an open item of the F3
+//! report. A test in `tests/focus_order.rs` drives real Tab presses through a
+//! Rune runtime and compares them with this order.
+
+use std::cell::Cell;
+
+use tole_desktop_model::{FocusTarget, Section, SidebarStop};
+
+use crate::keys;
+use crate::model::ShellModel;
+
+/// One stop of the shell.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum Stop {
+    /// The header button that shows or hides the sidebar.
+    Toggle,
+    /// A tile of the rail.
+    Section(Section),
+    /// A control of the sidebar list.
+    Sidebar(SidebarStop),
+    /// The button of the notice (not in the model's order).
+    Notice,
+    /// A control of the page (the model's `FocusTarget`, as it gives it).
+    Page(FocusTarget),
+}
+
+thread_local! {
+    static ORDERS: Cell<usize> = const { Cell::new(0) };
+}
+
+/// How many times this thread has made the order (a counter for the test that
+/// proves a view build makes it once, `tests/focus_cost.rs`).
+pub fn orders_made() -> usize {
+    ORDERS.with(Cell::get)
+}
+
+/// The stops Tab visits, first to last.
+pub fn order(m: &ShellModel) -> Vec<Stop> {
+    ORDERS.with(|n| n.set(n.get() + 1));
+    let mut stops = vec![Stop::Toggle];
+    stops.extend(Section::ALL.iter().map(|s| Stop::Section(*s)));
+    if m.state.sidebar_visible() {
+        let view = m.sidebar_view();
+        stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
+    }
+    if m.notice().is_some_and(|n| n.offer.is_some()) {
+        stops.push(Stop::Notice);
+    }
+    stops.extend(
+        m.state
+            .tab_order()
+            .into_iter()
+            .filter_map(|target| match target {
+                FocusTarget::SidebarToggle | FocusTarget::Section(_) | FocusTarget::Folder(_) => {
+                    None
+                }
+                page => Some(Stop::Page(page)),
+            }),
+    );
+    stops
+}
+
+/// The element key of a stop, as the views set it; `None` for a page control
+/// the shell does not draw (the Skills and tools page's own).
+pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
+    Some(match stop {
+        Stop::Toggle => keys::SIDEBAR_TOGGLE.to_owned(),
+        Stop::Section(s) => keys::section(*s),
+        Stop::Sidebar(SidebarStop::Search) => keys::SEARCH_INPUT.to_owned(),
+        Stop::Sidebar(SidebarStop::Filter) => keys::filter_stop(&m.filter),
+        Stop::Sidebar(SidebarStop::Tab(t)) => keys::tab(*t),
+        Stop::Sidebar(SidebarStop::Group(g)) => keys::group(*g),
+        Stop::Sidebar(SidebarStop::Row(id)) => keys::row(id),
+        Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
+        Stop::Notice => keys::NOTICE_ACTION.to_owned(),
+        Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
+        Stop::Page(_) => return None,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tole_desktop_model::{Action, ShellState};
+
+    #[test]
+    fn the_toggle_is_first_then_the_rail_then_the_list_then_the_page() {
+        let m = ShellModel::new(ShellState::placeholder());
+        let order = order(&m);
+        assert_eq!(order[0], Stop::Toggle);
+        for (i, s) in Section::ALL.iter().enumerate() {
+            assert_eq!(order[1 + i], Stop::Section(*s));
+        }
+        let n = 1 + Section::ALL.len();
+        assert_eq!(order[n], Stop::Sidebar(SidebarStop::Search));
+        assert!(matches!(order.last(), Some(Stop::Page(_))));
+    }
+
+    #[test]
+    fn where_the_model_orders_the_shell_the_join_agrees_with_it() {
+        let m = ShellModel::new(ShellState::placeholder());
+        let model: Vec<_> = m
+            .state
+            .tab_order()
+            .into_iter()
+            .filter(|t| matches!(t, FocusTarget::SidebarToggle | FocusTarget::Section(_)))
+            .collect();
+        let ours: Vec<_> = order(&m)
+            .into_iter()
+            .filter_map(|s| match s {
+                Stop::Toggle => Some(FocusTarget::SidebarToggle),
+                Stop::Section(s) => Some(FocusTarget::Section(s)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(ours, model);
+    }
+
+    #[test]
+    fn a_hidden_sidebar_leaves_the_list_but_the_rail_stays() {
+        let mut m = ShellModel::new(ShellState::placeholder());
+        m.dispatch(Action::ToggleSidebar);
+        let order = order(&m);
+        assert!(order.iter().any(|s| matches!(s, Stop::Section(_))));
+        assert!(!order.iter().any(|s| matches!(s, Stop::Sidebar(_))));
+    }
+}

@@ -1,0 +1,227 @@
+//! What the shell draws and how a press changes it.
+//!
+//! [`ShellModel`] holds the model values the shell is a function of
+//! (`ShellState`, `ViewPrefs`, `SidebarFilter`, the task groups of the index,
+//! the serve's state) and one method per kind of press. Every method hands the
+//! change to the model's own reducer; nothing here decides a rule. A host
+//! (the harness, later the app) owns one and exposes it through [`Host`], so
+//! the views can bind their presses to it without knowing the host's state.
+
+use rune::TextEdit;
+use tole_desktop_model::task::PanelUsage;
+use tole_desktop_model::{
+    Action, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState, ShellState,
+    SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
+};
+
+use crate::notice::Notice;
+
+/// The shell's inputs and the presses that change them.
+#[derive(Debug, Clone, Default)]
+pub struct ShellModel {
+    /// Sections, folders, the connection, the counts and the sidebar toggle.
+    pub state: ShellState,
+    /// Sidebar width and collapsed groups (desktop-only).
+    pub prefs: ViewPrefs,
+    /// The tab, the search, the folder and the status filter of the list.
+    pub filter: SidebarFilter,
+    /// The task groups as the index gave them; `None` while the index has not
+    /// answered (the list is then not known, never empty).
+    pub groups: Option<Vec<TaskGroup>>,
+    /// What the local serve is doing; `None` for a window with no serve
+    /// behind it (a preview), which has no notice.
+    pub serve: Option<ServeState>,
+    /// A button of the notice does something: there is an app behind the
+    /// window to press it on.
+    pub actionable: bool,
+    /// The usage the serve reports the model can use, when it reports one.
+    /// `None` is unknown: the rail draws no gauge, never a gauge at zero.
+    pub usage: Option<PanelUsage>,
+    /// The clock the rows' relative times are made from (the host's).
+    pub now_ms: u64,
+    /// The text of the search field; the filter keeps the cleaned form.
+    pub search: TextEdit,
+    owner_action: Option<OwnerAction>,
+    start: Option<Option<FolderId>>,
+    open: Option<String>,
+}
+
+impl ShellModel {
+    /// A shell showing `state`, with the defaults of everything else.
+    pub fn new(state: ShellState) -> Self {
+        ShellModel {
+            state,
+            ..ShellModel::default()
+        }
+    }
+
+    /// The sidebar list under the filter, as the model builds it.
+    pub fn sidebar_view(&self) -> SidebarView {
+        SidebarView::build(&self.filter, self.groups.as_deref())
+    }
+
+    /// A shell action. A section also becomes the last section of the
+    /// preferences, and the preferences forget the folders that are gone.
+    pub fn dispatch(&mut self, action: Action) {
+        if let Action::SelectSection(section) = &action {
+            self.prefs.apply(PrefsAction::SelectSection(*section));
+        }
+        self.state.apply(action);
+        self.prefs.sync_folders(&self.state.folders);
+    }
+
+    /// "New task" in a folder: select it, then go to the home page.
+    pub fn new_task_in(&mut self, folder: FolderId) {
+        self.dispatch(Action::SelectFolder(Some(folder)));
+        self.dispatch(Action::NewTask);
+    }
+
+    /// Fold or unfold a folder's group.
+    pub fn toggle_group(&mut self, folder: FolderId) {
+        self.prefs.apply(PrefsAction::ToggleGroup(folder));
+    }
+
+    /// A press on a tab above the list.
+    pub fn set_tab(&mut self, tab: SidebarTab) {
+        self.filter.apply(FilterAction::SetTab(tab));
+    }
+
+    /// A press on a status filter: pressing the one that is on turns it off.
+    pub fn toggle_status(&mut self, status: StatusFilter) {
+        let next = (self.filter.status != Some(status)).then_some(status);
+        self.filter.apply(FilterAction::SetStatus(next));
+    }
+
+    /// The search field changed: the filter takes the text (cleaned and cut by
+    /// the model) and the field shows what the filter kept.
+    pub fn search_changed(&mut self) {
+        let typed = self.search.text.clone();
+        self.filter.apply(FilterAction::SetSearch(typed));
+        if self.search.text != self.filter.search() {
+            let kept = self.filter.search().to_owned();
+            self.search.replace_text(&kept);
+        }
+    }
+
+    /// The notice for the serve as it is, if there is one.
+    pub fn notice(&self) -> Option<Notice> {
+        Notice::of(self.serve.as_ref()?, self.actionable)
+    }
+
+    /// The button of the notice was pressed; the host takes it with
+    /// [`ShellModel::take_owner_action`] and does the work off the UI.
+    pub fn press_owner_action(&mut self, action: OwnerAction) {
+        self.owner_action = Some(action);
+    }
+
+    /// The owner's press of a notice button, once.
+    pub fn take_owner_action(&mut self) -> Option<OwnerAction> {
+        self.owner_action.take()
+    }
+
+    /// "New task" on the home page was pressed, with the folder selected now
+    /// (the work is the app's: a session is made on a serve).
+    pub fn request_start(&mut self) {
+        self.start = Some(self.state.selected_folder);
+    }
+
+    /// The owner's press of "New task", once: the folder it was pressed in.
+    pub fn take_start(&mut self) -> Option<Option<FolderId>> {
+        self.start.take()
+    }
+
+    /// A task row of the list was pressed (opening a task is the app's work:
+    /// the task page is not part of the shell).
+    pub fn request_open(&mut self, id: &str) {
+        self.open = Some(id.to_owned());
+    }
+
+    /// The owner's press of a task row, once: the session id.
+    pub fn take_open(&mut self) -> Option<String> {
+        self.open.take()
+    }
+}
+
+/// A host state that owns a [`ShellModel`]: the views bind their presses to it
+/// through this, whatever else the host's state holds.
+pub trait Host: 'static {
+    fn shell(&self) -> &ShellModel;
+    fn shell_mut(&mut self) -> &mut ShellModel;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tole_desktop_model::{Section, ServeFailure, TaskGroupKey};
+
+    #[test]
+    fn selecting_a_section_goes_through_the_models_reducer_and_the_prefs() {
+        let mut m = ShellModel::new(ShellState::placeholder());
+        m.dispatch(Action::SelectSection(Section::Approvals));
+        assert_eq!(m.state.section, Section::Approvals);
+        assert_eq!(m.prefs.last_section(), Section::Approvals);
+    }
+
+    #[test]
+    fn new_task_in_a_folder_selects_it_and_goes_home() {
+        let mut m = ShellModel::new(ShellState::placeholder());
+        let id = m.state.folders[1].id;
+        m.dispatch(Action::SelectSection(Section::Approvals));
+        m.new_task_in(id);
+        assert_eq!(m.state.section, Section::NewTask);
+        assert_eq!(m.state.selected_folder, Some(id));
+    }
+
+    #[test]
+    fn a_status_filter_pressed_twice_turns_off() {
+        let mut m = ShellModel::default();
+        m.toggle_status(StatusFilter::Working);
+        assert_eq!(m.filter.status, Some(StatusFilter::Working));
+        m.toggle_status(StatusFilter::Done);
+        assert_eq!(m.filter.status, Some(StatusFilter::Done));
+        m.toggle_status(StatusFilter::Done);
+        assert_eq!(m.filter.status, None);
+    }
+
+    #[test]
+    fn the_search_field_shows_what_the_filter_kept() {
+        let mut m = ShellModel::default();
+        m.search.replace_text("x".repeat(150));
+        m.search_changed();
+        assert_eq!(m.filter.search().chars().count(), 100);
+        assert_eq!(m.search.text, m.filter.search());
+    }
+
+    #[test]
+    fn a_collapsed_group_is_the_prefs_and_an_unknown_list_is_unknown() {
+        let mut m = ShellModel::new(ShellState::placeholder());
+        let id = m.state.folders[0].id;
+        m.toggle_group(id);
+        assert!(m.prefs.is_collapsed(id));
+        let view = m.sidebar_view();
+        assert!(view.groups.is_empty());
+        assert_eq!(view.tab_count_text(SidebarTab::All).as_deref(), Some("?"));
+        m.groups = Some(m.state.task_groups(&[], &[]));
+        assert!(m
+            .sidebar_view()
+            .groups
+            .iter()
+            .all(|g| matches!(g.key, TaskGroupKey::Folder(_))));
+    }
+
+    #[test]
+    fn a_preview_has_no_notice_and_a_failed_serve_has_one() {
+        let mut m = ShellModel::default();
+        assert!(m.notice().is_none());
+        m.serve = Some(ServeState::Failed(ServeFailure::BinaryNotFound));
+        assert!(m.notice().is_some());
+    }
+
+    #[test]
+    fn an_owner_action_is_taken_once() {
+        let mut m = ShellModel::default();
+        m.press_owner_action(OwnerAction::Retry);
+        assert_eq!(m.take_owner_action(), Some(OwnerAction::Retry));
+        assert_eq!(m.take_owner_action(), None);
+    }
+}

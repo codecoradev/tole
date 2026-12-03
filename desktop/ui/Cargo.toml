@@ -1,0 +1,25 @@
+[package]
+name = "tole-rune-ui"
+description = "The tole desktop shell drawn in Rune (F3 of the Rune track, #1378): the rail, the header, the sidebar, the status line and the notice, as pure functions of tole-desktop-model state, with an accessibility name and role on every element."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Crate kind of the CodeCora modular + thin-UI standard (#1249). The kind
+# check of scripts/arch-check.sh reads the main workspace only; the kind is
+# declared here so a later check of this workspace finds it. A ui crate sits
+# on the model and the toolkit and on nothing of tole's session host.
+[package.metadata.tole]
+kind = "ui"
+
+[lints]
+workspace = true
+
+[dependencies]
+# Every rule, word and colour comes from the model; this crate draws them.
+tole-desktop-model = { workspace = true }
+rune = { workspace = true }
+# Only the kit's built-in glyphs (the search and disclosure marks); the shell
+# itself is plain Rune elements.
+rune-kit = { workspace = true }
