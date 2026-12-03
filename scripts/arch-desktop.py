@@ -51,7 +51,7 @@ RUNE_URL = "github.com/anomalyco/rune"
 REQUIRED_KINDS = {"tole-rune-ui": "ui"}
 # Workspace-external crates a crate may depend on besides the toolkit (normal dependencies).
 ONLY_DEPS = {"tole-rune-ui": {"tole-desktop-model"}}
-SESSION_HOST = {"tole-cli", "tole-core", "tole-tui"}
+SESSION_HOST = {"tole-cli", "tole-core", "tole-tui"}  # normalised names (arch.norm)
 
 
 def is_desktop_toolkit(dep):
@@ -76,7 +76,7 @@ def check_desktop(packages, report):
     for pkg in packages:
         allowed = ONLY_DEPS.get(pkg["name"])
         for dep in pkg.get("deps", []):
-            if dep["name"] in SESSION_HOST:
+            if arch.norm(dep["name"]) in SESSION_HOST:
                 report(pkg["manifest"], 1, f"{pkg['name']} depends on {dep['name']} ({dep.get('kind')}): the desktop is a thin client "
                                            f"and lists none of {', '.join(sorted(SESSION_HOST))}")
             if (allowed is not None and dep.get("kind") == "normal" and dep["name"] not in allowed

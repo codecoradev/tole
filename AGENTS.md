@@ -53,7 +53,7 @@ continuity, infra facts.
   start (section 0.4). The size caps (500 lines per file, 50,000
   per crate) and the crate-kind rule apply to `desktop/` by this file;
   `scripts/arch-check.sh desktop` runs them there (no allow-list, not part of
-  `all`; it is for the Rune Desktop workflow to call, run it by hand until then).
+  `all`; the Rune Desktop workflow's linux job calls it).
   This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.

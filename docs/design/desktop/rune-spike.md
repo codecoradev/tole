@@ -204,8 +204,8 @@ piece of work:
    states the line counts by hand until it is. **Built:**
    `scripts/arch-check.sh desktop` (`scripts/arch-desktop.py`) runs the kind
    check, the toolkit placement (the Rune crates count as toolkit) and both
-   caps on `desktop/` with no allow-list; calling it from the Rune workflow is
-   the remaining step.
+   caps on `desktop/` with no allow-list; the linux job of the Rune workflow
+   calls it before the build.
 7. **Threat-model rows before the first Rune view merges:** desktop-design.md
    section 0.2 requires four rows to be written before it: the git supply
    chain of Rune, a native GPU renderer, model text drawn by the framework,

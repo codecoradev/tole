@@ -91,9 +91,11 @@ class KindRules(unittest.TestCase):
                 self.assertEqual(found, [])
 
     def test_a_workspace_crate_named_like_rune_is_not_the_toolkit(self):
-        _, found = run(shipped() + [pkg("low", "app", ["tole-rune-ui"])])
+        # `rune-glue` matches the toolkit predicate by its name, but it is a member of
+        # the workspace: only the matrix may speak, not the toolkit rule as well.
+        _, found = run(shipped() + [pkg("rune-glue", "ui"), pkg("low", "app", ["rune-glue"])])
         self.assertEqual(len(found), 1, found)
-        self.assertIn("low (app) depends on tole-rune-ui (ui)", found[0][2])  # the matrix, not the toolkit rule
+        self.assertIn("low (app) depends on rune-glue (ui)", found[0][2])
 
     def test_the_matrix_applies_to_desktop_crates(self):
         _, found = run(shipped() + [pkg("low", "core", ["tole-rune-harness"])])
@@ -337,7 +339,7 @@ class Wrapper(unittest.TestCase):
         done = subprocess.run(["bash", os.path.join(HERE, "arch-check.sh"), "desktop", "x", "--init"], capture_output=True, text=True)
         self.assertEqual(done.returncode, 2)
 
-    def test_all_does_not_read_desktop_and_desktop_reads_only_desktop(self):
+    def test_all_does_not_run_the_desktop_mode(self):
         with open(os.path.join(HERE, "arch-check.sh"), encoding="utf-8") as f:
             text = f.read()
         self.assertIn("all) lint kinds; lint size; lint unsafe; lint cora ;;", text)

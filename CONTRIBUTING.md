@@ -22,10 +22,10 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   `crates/tole-desktop` or `crates/tole-desktop-model` also runs
   `scripts/test-desktop-check.sh` and `scripts/desktop-check.sh` (#1028; see
   [docs/design/desktop/README.md](docs/design/desktop/README.md); run
-  `cargo fetch` once first). A change under `desktop/` (the second, Rune
+  `cargo fetch` once first). A broken dependency-graph or size rule makes the
+  script exit 1; the literals check is advisory (it warns, never fails). A change under `desktop/` (the second, Rune
   workspace) also runs `scripts/arch-check.sh desktop`: crate kinds, toolkit
-  placement and the 500 and 50,000 line caps there, with no allow-list. A broken dependency-graph or size rule makes the
-  script exit 1; the literals check is advisory (it warns, never fails). The separate
+  placement and the 500 and 50,000 line caps there, with no allow-list. The separate
   `Desktop` workflow (`.github/workflows/desktop.yml`; not part of `ci.yml`, not
   a required check unless the owner adds it to the branch protection) runs them
   and the window build.
