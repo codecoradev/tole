@@ -3,6 +3,7 @@ name = "tole-rune-harness"
 description = "The F1.2 gate harness of the Rune track (#1380): a minimal Rune app that draws the tole shell, a 2,000-row streaming transcript and a composer from tole-desktop-model fixtures, with the gate scripts (R2 to R6) and a headless mode that renders a PNG and dumps the element tree, two runs byte-identical."
 version.workspace = true
 edition.workspace = true
+license.workspace = true
 publish = false
 
 [lints]

@@ -7,8 +7,9 @@
 #
 # Rune is used by git revision only. The revision is written on the two
 # dependency lines below, on the eight patches below (a `[patch]` table cannot
-# inherit) and in `harness/src/pin.rs`; `scripts/check-pin.sh` (this
-# directory) fails when the manifests, the lock and the pin disagree. A bump
+# inherit) and in `harness/src/pin.rs`; the pin test there
+# (`cargo test -p tole-rune-harness`) fails when the manifests, the lock and the
+# pin disagree. A bump
 # is its own pull request, and it re-runs the gates of
 # `../docs/design/desktop/rune-spike.md` (R1, no fork beyond the pin).
 [workspace]
@@ -18,6 +19,7 @@ members = ["harness"]
 [workspace.package]
 version = "0.0.0"
 edition = "2021"
+license = "MIT"
 publish = false
 
 [workspace.dependencies]

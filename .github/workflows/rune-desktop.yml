@@ -1,0 +1,202 @@
+name: Rune Desktop
+
+# The Rune desktop workspace (`desktop/`, F2 of the Rune track, epic #1378).
+# Kept out of desktop.yml and ci.yml on purpose: the Rune workspace is a second
+# Cargo workspace with its own lockfile and deny configuration, so the main
+# workspace's checks never build it. This workflow is its CI counterpart — the
+# F2 remaining half: the harness builds, the pin test holds (R1), the licence
+# gate of the workspace runs, and the headless snap and tree dump (the R5
+# evidence) are produced and compared across two runs (a difference is
+# reported, not failed). Every cargo command
+# runs with `--locked`, so the lockfile the pin test reads is the lockfile
+# that is built.
+#
+# Not a required check (the same rule as Desktop): the workspace is young and
+# the gates are still being measured. The owner can require
+# `Rune harness (linux, build and pin)` once the numbers settle (the check
+# name is the job name, so keep the two in step).
+#
+# Triggers mirror the Desktop workflow: a PR or merge-queue entry that touches
+# `desktop/**`, `crates/tole-desktop-model/**` (a path dependency of the Rune
+# workspace), the root `Cargo.toml` (that crate inherits its version from it,
+# so a release bump makes `desktop/Cargo.lock` stale and `--locked` fails: the
+# release PR then refreshes that lockfile) or this file, pushes to develop, and
+# manual runs. A lockfile
+# bump of the Rune pin is the change that matters most: every job runs on it.
+#
+# macOS: R8's first OS is macOS (the owner decision of 2026-12-03, section
+# 0.3), so the snap job runs on a macOS runner where Metal is real. The Linux
+# job builds only (no GPU on the runner; a software-rasteriser run is not a
+# gate number — the same rule the GPUI render harness records).
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [main, develop]
+  merge_group:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  changes:
+    name: Rune desktop changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.diff.outputs.run }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - id: diff
+        env:
+          EVENT: ${{ github.event_name }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          MQ_BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          case "$EVENT" in
+            push|workflow_dispatch)
+              echo "run=true" >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+            pull_request) base="$PR_BASE" ;;
+            merge_group) base="$MQ_BASE" ;;
+            *) base="" ;;
+          esac
+          if [ -z "$base" ] || ! git diff --name-only --no-renames "$base" HEAD > changed.txt; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          cat changed.txt
+          if grep -qE '^(desktop/|crates/tole-desktop-model/|Cargo\.toml$|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  harness-linux:
+    name: Rune harness (linux, build and pin)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_DENY_VERSION: "0.22.1"
+      CARGO_DENY_SHA256: "13f7e825e9cb811c2f8de63f29b0f45851dfb53004029f0f2501af524728364d"
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          workspaces: desktop
+      # Rune links the same window-system libraries the GPUI window job
+      # installs (xkbcommon and friends).
+      - name: Install Linux build packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev libvulkan-dev \
+            libdrm-dev libgbm-dev libasound2-dev libssl-dev libfreetype-dev
+      # cargo-deny is the same pinned, checksum-verified release binary that
+      # security.yml uses (not `cargo install`, and never a step whose failure
+      # is ignored: a gate that cannot run must fail). To bump it, change both
+      # values here and in security.yml together.
+      - name: Install cargo-deny (pinned, checksum verified)
+        working-directory: .
+        run: |
+          set -euo pipefail
+          asset="cargo-deny-${CARGO_DENY_VERSION}-x86_64-unknown-linux-musl"
+          curl -sSfL --retry 3 -o "$RUNNER_TEMP/cargo-deny.tgz" \
+            "https://github.com/EmbarkStudios/cargo-deny/releases/download/${CARGO_DENY_VERSION}/${asset}.tar.gz"
+          echo "${CARGO_DENY_SHA256}  $RUNNER_TEMP/cargo-deny.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/cargo-deny"
+          tar -xzf "$RUNNER_TEMP/cargo-deny.tgz" -C "$RUNNER_TEMP/cargo-deny" --strip-components=1 "${asset}/cargo-deny"
+          echo "$RUNNER_TEMP/cargo-deny" >> "$GITHUB_PATH"
+      # Rune's own deny configuration: the licence gate of this workspace
+      # (R1's source rule lives here too — allow-git carries exactly the Rune
+      # URL). cargo-deny reads the graph with `cargo metadata`, which needs the
+      # crates downloaded; the lockfile is authoritative.
+      - name: Download crates
+        run: cargo fetch --locked
+      - name: Deny check (licences, bans, sources)
+        run: cargo-deny check --hide-inclusion-graph licenses bans sources
+      - name: Clippy
+        run: cargo clippy --locked -p tole-rune-harness --all-targets -- -D warnings
+      - name: Pin test (R1 manifest, lock and pin agree)
+        run: cargo test --locked -p tole-rune-harness
+      - name: Build (Linux; no display, build only)
+        run: cargo build --locked -p tole-rune-harness
+
+  harness-macos:
+    name: Rune harness (macOS, snap and tree)
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    runs-on: macos-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.ref == 'refs/heads/develop' }}
+          workspaces: desktop
+      - name: Build (Metal is real here; R8's first OS)
+        run: cargo build --locked -p tole-rune-harness
+      # Headless: the snap is a PNG, the tree is the accessibility dump with
+      # roles and names (the R5 evidence). Rune's own tooling renders and
+      # dumps; the run is deterministic, so the two-run comparison below is
+      # byte-identical on a quiet runner (a shared runner can make wgpu's
+      # adapter choice differ; a mismatch is reported, not failed — the gates
+      # re-run on the owner's Mac where the determinism was already verified).
+      - name: Snap and tree, twice
+        run: |
+          ./target/debug/tole-rune-harness --snap snap-1.png --tree tree-1.json
+          ./target/debug/tole-rune-harness --snap snap-2.png --tree tree-2.json
+          if cmp -s snap-1.png snap-2.png; then
+            echo "snap: the two runs are byte-identical"
+          else
+            echo "snap: the two runs differ (reporting; not a gate failure)"
+          fi
+          if cmp -s tree-1.json tree-2.json; then
+            echo "tree: the two runs are byte-identical"
+          else
+            echo "tree: the two runs differ (reporting; not a gate failure)"
+          fi
+      - name: The tree names the shell (R5 spot check)
+        # The default working directory is already `desktop`. The patterns
+        # allow optional spaces after the colon, so the check does not depend
+        # on whether the dump is pretty-printed.
+        run: |
+          grep -Eq '"role": *"button"' tree-1.json || { echo "no button role in the tree" >&2; exit 1; }
+          grep -Eq '"name": *"Tasks"' tree-1.json || { echo "the rail's Tasks entry is missing" >&2; exit 1; }
+          grep -q '"Transcript"' tree-1.json || { echo "the transcript document is missing" >&2; exit 1; }
+          grep -q '"Message tole"' tree-1.json || { echo "the composer is missing" >&2; exit 1; }
+      # Kept on failure too: a snap or tree that broke the spot check is the
+      # evidence one needs to see.
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: rune-harness-snap
+          path: |
+            desktop/snap-1.png
+            desktop/tree-1.json
+          if-no-files-found: error

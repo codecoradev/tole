@@ -19,10 +19,8 @@ targets = [
 [licenses]
 # The main workspace's permissive list, plus what Rune's graph reaches. MPL-2.0
 # is weak copyleft (per file): it comes with Rune's spell checker (spellbook) on
-# some targets and with parts of its text stack. The others are permissive:
-# BSL-1.0 (clipboard-win, error-code), BSD-3-Clause additions, CDSA/CDLA-Permissive-2.0
-# (the CoreAudio headers Rune's mac backend reaches). An entry is added only
-# after the owner agrees.
+# some targets and with parts of its text stack. The others are permissive.
+# An entry is added only after the owner agrees.
 allow = [
     "MIT",
     "Apache-2.0",
@@ -34,14 +32,15 @@ allow = [
     "Zlib",
     "CC0-1.0",
     "MPL-2.0",
-    "BSL-1.0",
-    "CDLA-Permissive-2.0",
+    # Not allowed: the graph this file checks (`[graph] targets` above) reaches
+    # neither BSL-1.0 nor CDLA-Permissive-2.0, which the Linux deny job shows.
+    # A later graph that needs one fails the check, and adding it is an OWNER
+    # decision (AGENTS.md section 6), not a step to make CI green.
 ]
 confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "warn"
-highlight = "none"
 
 [sources]
 unknown-registry = "deny"
