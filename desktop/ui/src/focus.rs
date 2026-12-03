@@ -5,8 +5,11 @@
 //! `SidebarView::stops` (the search, the filter, the tabs, the groups and the
 //! rows of the list). The Rune shell draws both, the sections in the rail and
 //! the folders as group headers of the list, so the order Tab must follow is
-//! the toggle, the rail, the list, then the page. This module joins them; it
-//! adds no stop of its own, and the page's stops are the model's, untouched.
+//! the toggle, the rail, the list, then the page. This module joins them; the
+//! page's stops are the model's, untouched. The one stop it adds is the
+//! notice's button while there is one: the model has no stop for it, and the
+//! GPUI window gives it one by its place in the tree (above the page, below
+//! the list), which is the place it has here too.
 //!
 //! The model has no single list for that join (its `FocusTarget` has no
 //! variant for a list stop, and `tab_order` drops the sections when the
@@ -28,6 +31,8 @@ pub enum Stop {
     Section(Section),
     /// A control of the sidebar list.
     Sidebar(SidebarStop),
+    /// The button of the notice (not in the model's order).
+    Notice,
     /// A control of the page (the model's `FocusTarget`, as it gives it).
     Page(FocusTarget),
 }
@@ -39,6 +44,9 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.state.sidebar_visible() {
         let view = m.sidebar_view();
         stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
+    }
+    if m.notice().is_some_and(|n| n.offer.is_some()) {
+        stops.push(Stop::Notice);
     }
     stops.extend(
         m.state
@@ -77,6 +85,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Sidebar(SidebarStop::Group(g)) => keys::group(*g),
         Stop::Sidebar(SidebarStop::Row(id)) => keys::row(id),
         Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
+        Stop::Notice => keys::NOTICE_ACTION.to_owned(),
         Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
         Stop::Page(_) => return None,
     })

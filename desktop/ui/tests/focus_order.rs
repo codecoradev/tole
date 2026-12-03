@@ -143,6 +143,28 @@ fn an_unknown_list_has_the_search_the_filter_and_the_tabs_only() {
 }
 
 #[test]
+fn the_notice_button_is_a_stop_after_the_list_and_before_the_page() {
+    let scene = tole_rune_ui::scenes::all()
+        .into_iter()
+        .find(|s| s.name == "notice-failed")
+        .expect("the failed-serve scene");
+    let m = scene.model;
+    let order = focus::order(&m);
+    let notice = order
+        .iter()
+        .position(|s| *s == Stop::Notice)
+        .expect("a stop");
+    let last_list = order
+        .iter()
+        .rposition(|s| matches!(s, Stop::Sidebar(_)))
+        .expect("the list");
+    let first_page = order.iter().position(|s| matches!(s, Stop::Page(_)));
+    assert!(last_list < notice);
+    assert!(first_page.is_none_or(|p| notice < p));
+    check(m);
+}
+
+#[test]
 fn another_section_has_no_page_stops_the_shell_does_not_draw() {
     let mut m = preview();
     m.dispatch(Action::SelectSection(Section::Approvals));
@@ -166,7 +188,7 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_) => None,
+            Stop::Sidebar(_) | Stop::Notice => None,
         })
         .collect();
     assert_eq!(ours, model);

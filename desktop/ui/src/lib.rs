@@ -16,8 +16,11 @@
 //!   [`Host`], how a host state exposes it to the views' presses.
 //! - [`rail`], [`sidebar`], [`header`], [`pages`], [`frame`]: the icon rail,
 //!   the task list, the header, the shell's own page bodies and the frame that
-//!   holds them; [`shell`] puts them side by side.
-//! - [`fixtures`]: sample task rows for a window with no serve.
+//!   holds them; [`shell`] puts them side by side. [`status`] and [`notice`]
+//!   are the status line at the foot of the page and the serve's notice above
+//!   it.
+//! - [`fixtures`], [`scenes`]: sample task rows for a window with no serve, and
+//!   one scene per capture of the model plus a few more states.
 //! - [`focus`], [`keys`]: the shell's keyboard order and the key of every
 //!   element.
 //! - [`icons`]: the marks of the rail.
@@ -37,8 +40,10 @@ pub mod model;
 pub mod notice;
 pub mod pages;
 pub mod rail;
+pub mod scenes;
 pub mod shell;
 pub mod sidebar;
+pub mod status;
 pub mod tokens;
 
 pub use model::{Host, ShellModel};

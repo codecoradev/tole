@@ -3,23 +3,38 @@
 # Rune crates live in a second, separate workspace, so this one's
 # `cargo test --workspace` never builds the Rune stack).
 
-# The F1.2 gate harness of #1380: a minimal Rune app that draws the tole
-# shell, a 2,000-row streaming transcript and a composer from
-# `tole-desktop-model` fixtures (no serve), with the gate scripts and the
-# headless mode.
+# Two crates:
+#
+# - `ui` (`tole-rune-ui`, F3 step 1): the shell drawn in Rune, a pure function
+#   of `tole-desktop-model` values: the rail, the sidebar, the header, the
+#   notice and the status line, and one scene per capture of the model. It
+#   depends on the model, Rune and the kit only; its tests run a headless Rune
+#   runtime and read the accessibility tree and the real Tab order.
+# - `harness` (`tole-rune-harness`, the F1.2 gate harness of #1380): a
+#   minimal Rune app that puts that shell around a 2,000-row streaming
+#   transcript and a composer (fixtures, no serve), with the gate scripts and
+#   the headless mode.
 #
 # Run it:
 #   cd desktop
 #   cargo run -p tole-rune-harness                     # the transcript scene
 #   cargo run -p tole-rune-harness -- --scene shell    # the shell scene
 #   cargo run -p tole-rune-harness -- --scene hostile  # the hostile corpus (R6)
-#   cargo run -p tole-rune-harness -- --snap out.png --tree out.json   # headless
+#   cargo run -p tole-rune-harness -- --list-scenes    # every scene
+#   cargo run -p tole-rune-harness -- --scene shell-counts --snap out.png   # headless
+#
+# The scenes are `shell`, `transcript`, `hostile`, one per capture of
+# `tole_desktop_model::shell_captures` (same names, `shell-...`), then a few
+# more states of the sidebar, the notice and the usage gauge. A capture that
+# presses Tab first is a scene that holds focus on the control the model's
+# order reaches.
 #
 # Two headless runs with the same arguments are byte-identical (the app has
 # no clock and no network). The accessibility tree (`--tree`) names the rail,
 # the sidebar groups, the transcript and the composer — the R5 evidence — and
 # a debug build carries Rune's full headless CLI (`--snap`, `--tree`,
-# `--script`, `--list-scenes`).
+# `--script`, `--list-scenes`). `--snap` and `--tree` need a GPU adapter (a
+# Mac in CI); the shell crate's tests do not.
 #
 # The Rune revision is pinned in `Cargo.toml` (twelve lines, the eight
 # patches included), `harness/src/pin.rs` and `deny.toml`; the pin test

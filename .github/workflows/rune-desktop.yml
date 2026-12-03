@@ -4,7 +4,8 @@ name: Rune Desktop
 # Kept out of desktop.yml and ci.yml on purpose: the Rune workspace is a second
 # Cargo workspace with its own lockfile and deny configuration, so the main
 # workspace's checks never build it. This workflow is its CI counterpart — the
-# F2 remaining half: the harness builds, the pin test holds (R1), the licence
+# F2 remaining half: the workspace (the harness and the shell crate) builds, its
+# tests and the pin test hold (R1), the licence
 # gate of the workspace runs, and the headless snap and tree dump (the R5
 # evidence) are produced and compared across two runs (a difference is
 # reported, not failed). Every cargo command
@@ -136,12 +137,17 @@ jobs:
         run: cargo fetch --locked
       - name: Deny check (licences, bans, sources)
         run: cargo-deny check --hide-inclusion-graph licenses bans sources
+      # `--workspace`: the harness and the shell crate (`tole-rune-ui`) and
+      # every crate a later step of the track adds to `desktop/`.
       - name: Clippy
-        run: cargo clippy --locked -p tole-rune-harness --all-targets -- -D warnings
-      - name: Pin test (R1 manifest, lock and pin agree)
-        run: cargo test --locked -p tole-rune-harness
+        run: cargo clippy --locked --workspace --all-targets -- -D warnings
+      # The workspace's tests: the pin test (R1: manifest, lock and pin agree),
+      # the harness's scene table, and the shell crate's headless Rune
+      # runtime tests (accessibility tree, keyboard order, no copied rules).
+      - name: Tests (R1 pin, scenes, the shell's accessibility tree)
+        run: cargo test --locked --workspace
       - name: Build (Linux; no display, build only)
-        run: cargo build --locked -p tole-rune-harness
+        run: cargo build --locked --workspace
 
   harness-macos:
     name: Rune harness (macOS, snap and tree)
@@ -160,7 +166,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
           workspaces: desktop
       - name: Build (Metal is real here; R8's first OS)
-        run: cargo build --locked -p tole-rune-harness
+        run: cargo build --locked --workspace
       # Headless: the snap is a PNG, the tree is the accessibility dump with
       # roles and names (the R5 evidence). Rune's own tooling renders and
       # dumps; the run is deterministic, so the two-run comparison below is
@@ -188,6 +194,8 @@ jobs:
         run: |
           grep -Eq '"role": *"button"' tree-1.json || { echo "no button role in the tree" >&2; exit 1; }
           grep -Eq '"name": *"New task"' tree-1.json || { echo "the rail's New task entry is missing" >&2; exit 1; }
+          grep -q '"Needs you"' tree-1.json || { echo "the sidebar's Needs you tab is missing" >&2; exit 1; }
+          grep -q '"Hide the sidebar"' tree-1.json || { echo "the sidebar toggle is missing" >&2; exit 1; }
           grep -q '"Transcript"' tree-1.json || { echo "the transcript document is missing" >&2; exit 1; }
           grep -q '"Message tole"' tree-1.json || { echo "the composer is missing" >&2; exit 1; }
       # Kept on failure too: a snap or tree that broke the spot check is the

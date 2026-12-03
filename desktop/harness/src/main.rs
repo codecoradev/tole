@@ -1,6 +1,6 @@
 //! The F1.2 gate harness of the Rune track (#1378, #1380): a minimal Rune
 //! app that draws what a Rune tole desktop would draw — the shell (rail,
-//! sidebar with groups, list) built from the owner's 2026-12-03 decisions, a
+//! sidebar with groups, header, status line: the `tole-rune-ui` crate), a
 //! transcript of 2,000 Markdown rows, and a composer — over
 //! `tole-desktop-model` fixtures, no serve.
 //!
@@ -33,29 +33,13 @@
 #![forbid(unsafe_code)]
 
 mod pin;
+mod scene_table;
 
 use rune::tok;
 use rune::{col, el, AppSpec, Cx, El, TextEdit};
 use rune_kit::{markdown::Markdown, Kit};
-use tole_desktop_model::ShellState;
+use tole_desktop_model::{printable, ShellState};
 use tole_rune_ui::{fixtures, pages, shell, Host, ShellModel};
-/// The model's cleaning rule, exercised locally for the hostile corpus
-/// (R6): what `tole_desktop_model::plain` does — hidden characters dropped,
-/// control characters to spaces, then cut with an ellipsis. The model's own
-/// tests keep that rule honest; this copy only feeds the fixture.
-fn clean(text: &str, max: usize) -> String {
-    let hidden = |c: char| matches!(c, '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}' | '\u{2066}'..='\u{2069}' | '\u{061C}' | '\u{FEFF}');
-    let mut out: String = text
-        .chars()
-        .filter(|c| !hidden(*c) && *c != '\r')
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    if out.chars().count() > max {
-        out = out.chars().take(max).collect();
-        out.push('\u{2026}');
-    }
-    out
-}
 
 /// The transcript length the gates need (R3).
 const TRANSCRIPT_ROWS: usize = 2_000;
@@ -68,7 +52,7 @@ const MAX_ROW_CHARS: usize = tole_desktop_model::MAX_PREVIEW_CHARS;
 /// What the harness shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum Scene {
-    /// The shell: rail, sidebar with groups, the empty list body.
+    /// The shell around the page its model picks.
     #[default]
     Shell,
     /// The 2,000-row transcript with the composer.
@@ -80,8 +64,14 @@ struct State {
     scene: Scene,
     composer: TextEdit,
     kit: Kit,
-    /// The shell's model values; the rail and the header draw them.
+    /// The shell's model values; the shell crate draws them.
     shell: ShellModel,
+    /// The key of the element a scene gives keyboard focus (a capture that
+    /// presses Tab first).
+    focus: Option<String>,
+    /// The transcript draws the hostile corpus instead of the fixture rows
+    /// (`--scene hostile`).
+    hostile: bool,
 }
 
 impl Host for State {
@@ -105,6 +95,8 @@ impl Default for State {
                 accent: rune::oklch(0.62, 0.17, 255.0),
             }),
             shell: fixtures::sampled(ShellState::placeholder()),
+            focus: None,
+            hostile: false,
         }
     }
 }
@@ -133,10 +125,10 @@ fn row_markdown(i: usize) -> String {
 /// The transcript: the fixture rows through `Markdown` (R6), in a scroll
 /// that sticks to the bottom while a turn streams.
 fn transcript(s: &State, _: &mut Cx<State>) -> El {
-    let hostile = HOSTILE.with(|h| h.get());
+    let corpus = s.hostile.then(corpus_rows);
     let rows = (0..TRANSCRIPT_ROWS).map(|i| {
-        let src = if hostile {
-            corpus_rows()[i % corpus_rows().len()].clone()
+        let src = if let Some(corpus) = &corpus {
+            corpus[i % corpus.len()].clone()
         } else {
             row_markdown(i)
         };
@@ -182,58 +174,35 @@ fn view(s: &State, cx: &mut Cx<State>) -> El {
             .child(el().h(1.0).w_full().fill(t.separator))
             .child(composer(s, cx)),
     };
-    shell::with_body::<State>(&s.shell, body)
+    let window = shell::with_body::<State>(&s.shell, body);
+    match &s.focus {
+        Some(key) => {
+            let key = key.clone();
+            window.on_mount(move |_: &mut State, tx| tx.focus(key.clone(), true))
+        }
+        None => window,
+    }
 }
 
-/// The model's own cleaning, exercised (R6): a hostile row is made safe and
-/// cut before any view could draw it. The test keeps the rule honest here.
-fn hostile_row() -> String {
+/// The hostile corpus the gates use, cleaned and cut by the model's own rule
+/// (`plain::printable`, R6) before any view could draw it.
+fn corpus_rows() -> Vec<String> {
     let hostile = format!(
         "a\u{200B}b\u{202E}reversed{}click me\u{202C}",
         " ".repeat(80)
     );
-    clean(&hostile, MAX_ROW_CHARS)
-}
-
-/// A sample of the hostile corpus the gates use, cleaned by the model.
-fn corpus_rows() -> Vec<String> {
     vec![
-        hostile_row(),
-        clean(&"x".repeat(200_000), MAX_ROW_CHARS),
-        clean("control\u{0}chars\u{7}here", MAX_ROW_CHARS),
+        printable(&hostile, MAX_ROW_CHARS),
+        printable(&"x".repeat(200_000), MAX_ROW_CHARS),
+        printable("control\u{0}chars\u{7}here", MAX_ROW_CHARS),
     ]
 }
 
-thread_local! {
-    /// The transcript draws the hostile corpus instead of the fixture rows.
-    static HOSTILE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// A scene entry: its name and the state change it applies.
-type SceneEntry = (&'static str, fn(&mut State));
-
-fn scenes() -> &'static [SceneEntry] {
-    &[("shell", |s: &mut State| s.scene = Scene::Shell)]
-}
-
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    // The hostile corpus is the transcript's rows when asked (R6 evidence):
-    // `--scene hostile`.
-    if args
-        .windows(2)
-        .any(|w| w[0] == "--scene" && w[1] == "hostile")
-    {
-        HOSTILE.with(|h| h.set(true));
-    }
+    let scenes: &'static [scene_table::Entry] =
+        Box::leak(scene_table::entries().into_boxed_slice());
     rune::run(AppSpec::<State> {
-        scenes: Box::leak(
-            scenes()
-                .iter()
-                .map(|(name, apply)| (*name, *apply as fn(&mut State)))
-                .collect::<Vec<_>>()
-                .into_boxed_slice(),
-        ),
+        scenes,
         ..AppSpec::new("tole Rune harness", WINDOW, State::default, view)
     });
 }
