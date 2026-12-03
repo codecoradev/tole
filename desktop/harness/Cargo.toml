@@ -9,7 +9,10 @@ publish = false
 workspace = true
 
 [dependencies]
-rune = { workspace = true }
+# The frame phases and the thread CPU clock (`rune::take_frame_phases`,
+# `rune::thread_cpu_ms`) live behind `frame-profile`; the gates' timings are
+# its users.
+rune = { workspace = true, features = ["frame-profile"] }
 rune-kit = { workspace = true }
 tole-desktop-model = { workspace = true }
 

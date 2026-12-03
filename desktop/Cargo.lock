@@ -2615,6 +2615,7 @@ dependencies = [
  "parley",
  "png 0.18.1",
  "pollster",
+ "procwatch",
  "raw-window-handle",
  "rune-core",
  "rune-edit",
