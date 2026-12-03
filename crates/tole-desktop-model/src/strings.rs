@@ -122,6 +122,23 @@ pub const SIDEBAR_NEW_REPLY: &str = "new reply";
 /// Beside the approvals row while the list is not known (never a zero).
 pub const BADGE_UNKNOWN: &str = "?";
 
+/// The panel tabs of the task view (#1031).
+pub const PANEL_TAB_FILES: &str = "Files";
+pub const PANEL_TAB_CHANGES: &str = "Changes";
+pub const PANEL_TAB_HISTORY: &str = "History";
+pub const PANEL_TAB_USAGE: &str = "Usage";
+
+/// The Files summary line: the count is prepended ("3 files").
+pub const PANEL_FILES_SUMMARY: &str = "files";
+/// The Changes summary line: the count is prepended ("2 changed files").
+pub const PANEL_CHANGES_SUMMARY: &str = "changed files";
+/// The Files sort labels and the composer's context prefix.
+pub const PANEL_SORT_NEWEST: &str = "Newest";
+pub const PANEL_SORT_PATH: &str = "Path";
+pub const PANEL_CONTEXT_PREFIX: &str = "Context ";
+/// A loaded tab that genuinely holds nothing.
+pub const PANEL_EMPTY: &str = "Nothing here yet";
+
 /// The chip text of a row: which of the two kinds it is.
 pub fn sidebar_row_chip(kind: crate::RowKind) -> &'static str {
     match kind {
