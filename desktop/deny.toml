@@ -34,14 +34,16 @@ allow = [
     "Zlib",
     "CC0-1.0",
     "MPL-2.0",
-    "BSL-1.0",
-    "CDLA-Permissive-2.0",
+    # Reached only by CI's linux graph (clipboard-win, error-code under BSL-1.0;
+    # CoreAudio headers under CDLA-Permissive-2.0). Uncomment when a CI run's
+    # graph pulls them — an unmatched allow fails the check.
+    # "BSL-1.0",
+    # "CDLA-Permissive-2.0",
 ]
 confidence-threshold = 0.8
 
 [bans]
 multiple-versions = "warn"
-highlight = "none"
 
 [sources]
 unknown-registry = "deny"
