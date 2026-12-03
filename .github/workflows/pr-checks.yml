@@ -88,6 +88,19 @@ jobs:
 
           echo "✅ PR description has required sections"
 
+  pr-size:
+    name: PR Size
+    runs-on: ubuntu-latest
+    # A warning, not a gate: the PR Size Standard v1.2 says measure first and
+    # decide on a failure later (tole has no month of numbers yet). The count
+    # excludes the Cora review ignore list, so it measures what a reviewer
+    # reads. Bot PRs are exempt like the other checks here.
+    if: "github.event_name != 'merge_group' && !contains(fromJSON('[\"dependabot[bot]\", \"renovate[bot]\", \"github-actions[bot]\", \"app/dependabot\", \"app/renovate\"]'), github.event.pull_request.user.login)"
+    steps:
+      - uses: actions/checkout@v7
+      - name: Measure the PR size (warn only)
+        run: sh scripts/ci/pr-size.sh "origin/${{ github.base_ref }}"
+
   commit-conventional:
     name: Conventional Commits
     runs-on: ubuntu-latest
