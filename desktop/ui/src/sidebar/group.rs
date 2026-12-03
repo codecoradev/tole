@@ -71,22 +71,25 @@ fn header<S: Host>(m: &Build, group: &TaskGroup, title: &str, folded: bool) -> E
         .px(size::GUTTER)
         .gap(size::GUTTER)
         .items_center()
-        .radius(size::RADIUS)
-        .hover_fill(tokens::color(p.raised))
-        .child(
+        .radius(size::RADIUS);
+    // Only a folder folds, so only a folder looks like it does: the chevron
+    // and the hover fill belong to the control that answers a press.
+    if let TaskGroupKey::Folder(_) = key {
+        fold = fold.hover_fill(tokens::color(p.raised)).child(
             icon(icons::disclosure(!folded), size::ICON)
                 .color(tokens::color(p.text_muted))
                 .a11y_hidden(),
-        )
-        .child(
-            text(title.to_owned())
-                .font(tokens::body_medium())
-                .color(tokens::color(p.text_secondary))
-                .grow(1.0)
-                .min_w(0.0)
-                .truncate()
-                .a11y_hidden(),
         );
+    }
+    fold = fold.child(
+        text(title.to_owned())
+            .font(tokens::body_medium())
+            .color(tokens::color(p.text_secondary))
+            .grow(1.0)
+            .min_w(0.0)
+            .truncate()
+            .a11y_hidden(),
+    );
     if group.count() > 0 {
         let count = group.count().to_string();
         fold = fold.description(count.clone()).child(
