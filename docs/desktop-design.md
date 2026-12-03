@@ -159,14 +159,59 @@ view when the gates pass.
 - Rune is a git dependency. On 2026-12-02 the owner decided that a git source is
   allowed: `deny.toml` lists `https://github.com/anomalyco/rune` in `allow-git`
   and `unknown-git` stays `deny` for every other URL. The exact commit is pinned
-  with `rev` in the manifest that uses it. Where the Rune crates live (a second
-  workspace or this one) is decided with the first Rune issue.
+  with `rev` in the manifest that uses it. Where the Rune crates live is decided
+  since (section 0.3, 2026-12-03): a second, separate workspace.
 - The gates for the transcript and the composer, and the threat-model rows (git
   supply chain of Rune, a native GPU renderer, model text drawn by the
   framework, the per-launch credential in a Rune process), are written before
   the first Rune view.
 - The shell layout reference (a left rail and a sidebar, taken from the owner's
   reference) is in a separate design note, not in this record.
+
+## 0.3 Owner decisions of 2026-12-03: the shell (#1377) and the Rune workspace (#1380)
+
+Recorded from the owner's answers of 2026-12-03 (#1377, closed as decided;
+#1380, F1.2 basis). They replace the "recommended default" of the shell
+reference section 9 rows, except where a row below modifies one.
+
+**The shell (#1377):**
+
+1. **Rail labels:** as the section 9 recommendation — an icon rail with a
+   text label on hover and the tooltip, and the section name always heading
+   the page.
+2. **Sections and the sidebar:** the ideal is that a section (Approvals,
+   Automations, Skills and tools, Discussions) takes the sidebar list when
+   selected — **as a setting**: the owner chooses whether selecting a
+   section swaps the sidebar list or keeps it on the task list. Default:
+   the sidebar stays on the task list (the section 9 recommendation). The
+   setting lives with the view preferences (the same place that holds the
+   collapsed groups and the last section, `prefs::ViewPrefs`).
+3. **Model selector at the top right:** not in the first version; it stays
+   with D9 below. The section 10 proposal of a model and effort picker in
+   the task header remains a proposal for D9, not decided by this note.
+4. **A seventh rail item and an overflow:** as fits — the six sections are
+   the standard set; a seventh is added only when a real section exists,
+   never as an automatic overflow menu.
+5. **Bottom group:** the **connection ring plus a usage gauge** (the gauge
+   shows what the serve reports the model can use); no credit counter (tole
+   is not heading there) and no store (not planned).
+
+**The Rune workspace (#1380, F1.2 basis):**
+
+- The Rune crates live in a **second, separate workspace** (`desktop/`),
+  not in this one: its own manifest, its own lockfile and deny
+  configuration, and this workspace's `cargo test --workspace` never builds
+  the Rune stack. The GPUI renderer is deleted at F5 anyway, so the Rune
+  work stays clean of everything the deletion would touch.
+- **R8 first OS: macOS** for now. The F1.2 harness runs and records its
+  numbers on the owner's Mac; the other platforms stay as Rune's tree
+  offers them, verified later (F6).
+- F1.2 may start on this basis: a minimal Rune app in the second workspace
+  that draws the shell and a transcript from `tole-desktop-model` fixtures
+  (no serve) with a composer, plus the scripts that run the scripted parts
+  of R2, R3, R4, R5 and R6 and print numbers, headless mode rendering a PNG
+  and dumping the element tree with two byte-identical runs. The exact
+  `rev` pin is chosen in the change that introduces the workspace.
 
 ## 1. One API, two transports
 
