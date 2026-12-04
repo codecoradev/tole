@@ -10,8 +10,8 @@ use rune::{col, el, row, text, El, ScrollSpec};
 use tole_desktop_model::approvals::{strings, Care, PageStop, Row, Standing, Tab};
 use tole_desktop_model::tokens::{size, tint, Rgb};
 
-use super::parts::{note, outcome_colours, pill};
 use super::keys;
+use super::parts::{note, outcome_colours, pill};
 use crate::build::Build;
 use crate::focus::Stop;
 use crate::model::Host;
@@ -179,9 +179,8 @@ fn one<S: Host>(m: &Build, r: &Row) -> El {
     // Its own chip, never part of the cut text: a long title may be
     // ellipsised, the mark that the file is outside the folder not.
     if r.outside_folder {
-        first = first.child(
-            pill(strings::LIST_OUTSIDE_CHIP, p.danger, tint::REMOVED).a11y_hidden(),
-        );
+        first =
+            first.child(pill(strings::LIST_OUTSIDE_CHIP, p.danger, tint::REMOVED).a11y_hidden());
     }
     if let Some(words) = status(r) {
         first = first.child(

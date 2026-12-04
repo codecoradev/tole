@@ -14,9 +14,7 @@
 //! break at wraps anywhere.
 
 use rune::{col, row, text, El};
-use tole_desktop_model::approvals::{
-    strings, ApprovalCard, Button, CardState, PageStop, BUTTONS,
-};
+use tole_desktop_model::approvals::{strings, ApprovalCard, Button, CardState, PageStop, BUTTONS};
 use tole_desktop_model::tokens::{font, size};
 
 use super::parts::{button, care_colours, labelled, note, outcome_colours, pill, wrapped, Look};
@@ -29,7 +27,11 @@ use crate::tokens;
 /// order (the model's `page_stops`). The technical details sit below the
 /// answers: opening them never pushes the buttons away, and the last Tab stop
 /// is never an answer.
-pub fn card<S: Host>(c: &ApprovalCard, details_open: bool, tab_index: &dyn Fn(PageStop) -> i32) -> El {
+pub fn card<S: Host>(
+    c: &ApprovalCard,
+    details_open: bool,
+    tab_index: &dyn Fn(PageStop) -> i32,
+) -> El {
     let preview = (!c.preview.lines.is_empty()).then(|| preview::block(&c.preview));
     col()
         .key(keys::card(&c.id))
@@ -168,15 +170,11 @@ fn toggle<S: Host>(c: &ApprovalCard, open: bool, tab_index: &dyn Fn(PageStop) ->
 /// The fine print and the answers; or, for a card that cannot be answered, why.
 fn footer<S: Host>(c: &ApprovalCard, tab_index: &dyn Fn(PageStop) -> i32) -> El {
     let p = tokens::palette();
-    let fine = col()
-        .grow(1.0)
-        .min_w(0.0)
-        .gap(size::ROW_GAP)
-        .children(
-            c.notes
-                .iter()
-                .map(|n| wrapped(*n, tokens::caption(), p.text_faint)),
-        );
+    let fine = col().grow(1.0).min_w(0.0).gap(size::ROW_GAP).children(
+        c.notes
+            .iter()
+            .map(|n| wrapped(*n, tokens::caption(), p.text_faint)),
+    );
     let right = if c.answerable() {
         row()
             .gap(size::GUTTER)
@@ -186,9 +184,7 @@ fn footer<S: Host>(c: &ApprovalCard, tab_index: &dyn Fn(PageStop) -> i32) -> El 
             CardState::Answering(_) => p.text_muted,
             _ => p.amber,
         };
-        let mut state = col()
-            .max_w(size::CONTENT_MAX_WIDTH / 2.0)
-            .role("status");
+        let mut state = col().max_w(size::CONTENT_MAX_WIDTH / 2.0).role("status");
         if let Some(words) = c.state_note {
             state = state.child(wrapped(words, tokens::body(), ink));
         }

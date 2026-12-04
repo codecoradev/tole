@@ -38,19 +38,14 @@ pub fn page<S: Host>(m: &Build) -> El {
                 .min_w(0.0)
                 .truncate(),
         );
-    col()
-        .key(keys::PAGE)
-        .w_full()
-        .h_full()
-        .child(bar)
-        .child(
-            row()
-                .w_full()
-                .grow(1.0)
-                .min_h(0.0)
-                .child(list::pane::<S>(m, &st, &rows))
-                .child(detail::<S>(m)),
-        )
+    col().key(keys::PAGE).w_full().h_full().child(bar).child(
+        row()
+            .w_full()
+            .grow(1.0)
+            .min_h(0.0)
+            .child(list::pane::<S>(m, &st, &rows))
+            .child(detail::<S>(m)),
+    )
 }
 
 /// The card of the picked request, or what to do when none is picked.
@@ -58,10 +53,7 @@ fn detail<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
     let queue = &m.approvals.queue;
     let selected = queue.selected_card(m.now_ms);
-    let mut body = col()
-        .w_full()
-        .padding(size::PADDING)
-        .gap(size::PADDING);
+    let mut body = col().w_full().padding(size::PADDING).gap(size::PADDING);
     match &selected {
         Some(c) => {
             if m.approvals.refused(&c.id) {

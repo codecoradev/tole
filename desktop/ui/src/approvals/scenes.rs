@@ -97,7 +97,10 @@ fn lists() -> Vec<Scene> {
     let hostile = known(vec![hostile_target(), long_target()], vec![]);
     vec![
         page("approvals-page-one-waiting", one),
-        page("approvals-page-three-waiting", known(waiting_three(), vec![])),
+        page(
+            "approvals-page-three-waiting",
+            known(waiting_three(), vec![]),
+        ),
         page("approvals-page-decided", decided),
         page("approvals-page-none-picked", none_picked),
         page("approvals-page-empty", known(vec![], vec![])),
@@ -140,10 +143,7 @@ fn cards() -> Vec<Scene> {
     // Not ticked: the card of a request whose time ran out while it is listed.
     let mut late_card = card("approvals-card-time-is-up", create_report());
     late_card.model.now_ms = LATE;
-    let mut allowed = known(
-        vec![],
-        vec![ended(create_report(), "apr-1", "approved", 1)],
-    );
+    let mut allowed = known(vec![], vec![ended(create_report(), "apr-1", "approved", 1)]);
     allowed.apply(A::SelectTab(Tab::Decided));
     vec![
         card("approvals-card-create", create_report()),
