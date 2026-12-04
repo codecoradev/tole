@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Architecture guardrails of the CodeCora modular + thin-UI standard (#1249).
 #
-# Usage: scripts/arch-check.sh [kinds|size|unsafe|cora|all] [workspace-root] [--init]
-#   workspace-root defaults to the repository root (the self-test points it at
-#   fixture workspaces). Needs bash, cargo and Python 3.8+. Nothing is
+# Usage: scripts/arch-check.sh [kinds|size|unsafe|cora|desktop|all] [workspace-root] [--init]
+#   workspace-root defaults to the repository root (the desktop mode: its
+#   `desktop/` directory; the self-test points it at fixture workspaces). Needs bash, cargo and Python 3.8+. Nothing is
 #   downloaded: kinds, size and unsafe use `cargo metadata --no-deps --offline`.
 #   The cora mode also needs PyYAML (apt: python3-yaml), the workspace's
 #   dependencies already fetched, and it COMPILES the workspace (`cargo check
@@ -81,6 +81,19 @@
 #             file. Anything unprovable (no PyYAML, cargo or dep-info failing,
 #             a file over 1 MiB) is exit 2.
 #
+# desktop   (F1.3 condition 6; NOT part of `all`: `desktop/` is a second Cargo
+#           workspace, so the modes above never read it)
+#             scripts/arch-desktop.py runs the kind rules (every crate declares
+#             a kind, the matrix, a toolkit below a ui, feature-ui or bin crate
+#             is refused: crossterm, ratatui, gpui*, zed* and the Rune crates),
+#             the file and crate size caps (500 and 50,000 lines) with NO
+#             allow-list, and a few desktop rules (tole-rune-ui is kind ui and
+#             depends only on tole-desktop-model and the toolkit; no crate lists
+#             the session host; every cargo target is under a measured directory;
+#             no Cargo.toml outside `members`). `cargo metadata --no-deps
+#             --offline` only: no lockfile resolution, no network. Run it from
+#             the Rune workflow, which has `desktop/` and cargo.
+#
 # FAIL CLOSED: anything that stops a check from finishing (python3 or cargo
 # missing, cargo failing, bad metadata, an exception in the helper) makes this
 # script exit 2 with a message. It never prints `ok` for a check that did not
@@ -92,19 +105,21 @@ set -uo pipefail
 
 mode="${1:-all}"
 here="$(cd "$(dirname "$0")" && pwd)"
-root="${2:-$(cd "$here/.." && pwd)}"
+usage="usage: $0 [kinds|size|unsafe|cora|desktop|all] [workspace-root] [--init]"
+if [ "$mode" = desktop ]; then root="${2:-$(cd "$here/.." && pwd)/desktop}"; else root="${2:-$(cd "$here/.." && pwd)}"; fi
 init=""
-if [ "${3:-}" = "--init" ]; then init="--init"; elif [ -n "${3:-}" ]; then echo "usage: $0 [kinds|size|unsafe|cora|all] [workspace-root] [--init]" >&2; exit 2; fi
+if [ "${3:-}" = "--init" ]; then init="--init"; elif [ -n "${3:-}" ]; then echo "$usage" >&2; exit 2; fi
 fails=0
 
 fail() { echo "error: $*"; fails=$((fails + 1)); }
 
-# lint <kinds|size|unsafe|cora> [--init]: run the Python rules; exit 2 unless they finished.
+# lint <kinds|size|unsafe|cora|desktop> [--init]: run the Python rules; exit 2 unless they finished.
 lint() {
-  local out rc=0 err line
+  local out rc=0 err line script=arch-lint.py
+  [ "$1" = desktop ] && script=arch-desktop.py
   command -v python3 > /dev/null 2>&1 || { echo "error: python3 is needed by the architecture guardrails and was not found"; exit 2; }
   err=$(mktemp)
-  out=$(python3 -I "$here/arch-lint.py" "$1" "$root" ${2:+"$2"} 2> "$err") || rc=$?
+  out=$(python3 -I "$here/$script" "$1" "$root" ${2:+"$2"} 2> "$err") || rc=$?
   if [ "$rc" -gt 1 ] || { [ "$rc" = 1 ] && ! grep -q '^error: ' <<< "$out"; }; then
     echo "error: the architecture $1 check could not finish (exit $rc); the gate is NOT passed:"
     sed 's/^/  /' "$err"
@@ -126,8 +141,9 @@ case "$mode" in
   size) lint size "$init" ;;
   unsafe) lint unsafe ;;
   cora) lint cora ;;
+  desktop) lint desktop ;;
   all) lint kinds; lint size; lint unsafe; lint cora ;;
-  *) echo "usage: $0 [kinds|size|unsafe|cora|all] [workspace-root] [--init]" >&2; exit 2 ;;
+  *) echo "$usage" >&2; exit 2 ;;
 esac
 
 if [ "$fails" -gt 0 ]; then

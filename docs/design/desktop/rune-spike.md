@@ -201,7 +201,11 @@ piece of work:
    main workspace, so neither runs the 500-line file cap, the 50,000-line
    crate cap or the crate-kind check on `desktop/`. F3 adds many files, so
    the guard is extended before the first F3 module lands, or each F3 PR
-   states the line counts by hand until it is.
+   states the line counts by hand until it is. **Built:**
+   `scripts/arch-check.sh desktop` (`scripts/arch-desktop.py`) runs the kind
+   check, the toolkit placement (the Rune crates count as toolkit) and both
+   caps on `desktop/` with no allow-list; the linux job of the Rune workflow
+   calls it before the build.
 7. **Threat-model rows before the first Rune view merges:** desktop-design.md
    section 0.2 requires four rows to be written before it: the git supply
    chain of Rune, a native GPU renderer, model text drawn by the framework,
