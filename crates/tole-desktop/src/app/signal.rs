@@ -52,7 +52,7 @@ impl Signal {
     pub fn raise(&self) {
         self.0.flag.store(true, Ordering::SeqCst);
         if let Some(wake) = self.0.wake.get() {
-            let _ = catch_unwind(AssertUnwindSafe(|| wake()));
+            let _ = catch_unwind(AssertUnwindSafe(&**wake));
         }
     }
 
