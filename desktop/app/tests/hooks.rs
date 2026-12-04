@@ -91,7 +91,10 @@ fn count(calls: &Calls, what: &str) -> usize {
 #[test]
 fn the_approvals_hook_runs_every_pump_reads_the_app_writes_the_model_and_calls_the_app() {
     let log = calls();
-    let (mut host, app) = with(Probe::new(&log, |_, f| {
+    let (mut host, app) = with(Probe::new(&log, |page, f| {
+        if page != "approvals" {
+            return;
+        }
         // In: the page's model value from what the app says.
         f.shell
             .state
@@ -115,7 +118,10 @@ fn the_approvals_hook_runs_every_pump_reads_the_app_writes_the_model_and_calls_t
 #[test]
 fn the_automations_hook_runs_every_pump_and_can_write_the_model() {
     let log = calls();
-    let (mut host, _app) = with(Probe::new(&log, |_, f| {
+    let (mut host, _app) = with(Probe::new(&log, |page, f| {
+        if page != "automations" {
+            return;
+        }
         f.shell
             .state
             .apply(Action::SetAutomationsOn(Badge::Count(4)));
@@ -133,7 +139,10 @@ fn the_automations_hook_runs_every_pump_and_can_write_the_model() {
 #[test]
 fn the_skills_hook_runs_every_pump_and_can_ask_for_a_refresh() {
     let log = calls();
-    let (mut host, _app) = with(Probe::new(&log, |_, f| {
+    let (mut host, _app) = with(Probe::new(&log, |page, f| {
+        if page != "skills" {
+            return;
+        }
         f.source.refresh_skills();
         assert!(f.source.skills_page().is_none(), "the double has no page");
         f.shell.state.apply(Action::SetSkillsNew(Badge::Count(3)));
@@ -148,9 +157,9 @@ fn the_skills_hook_runs_every_pump_and_can_ask_for_a_refresh() {
 #[test]
 fn the_tasks_hook_reads_the_open_tasks_and_sends_the_owners_commands_and_closes() {
     let log = calls();
-    let (mut host, app) = with(Probe::new(&log, |_, f| {
+    let (mut host, app) = with(Probe::new(&log, |page, f| {
         let open = f.source.open_tasks();
-        if let Some(first) = open.first() {
+        if let (true, Some(first)) = (page == "tasks", open.first()) {
             assert_eq!(f.source.task_call(first, TaskCall::Stop), Ok(()));
             f.source.close_task(first);
         }

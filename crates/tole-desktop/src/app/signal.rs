@@ -132,7 +132,10 @@ mod tests {
             s.fetch_add(1, Ordering::SeqCst);
         }));
         signal.raise();
-        assert_eq!((first.load(Ordering::SeqCst), second.load(Ordering::SeqCst)), (1, 0));
+        assert_eq!(
+            (first.load(Ordering::SeqCst), second.load(Ordering::SeqCst)),
+            (1, 0)
+        );
     }
 
     #[test]
