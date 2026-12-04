@@ -164,6 +164,34 @@ mod tests {
         }
         assert!(is_hidden_char('\u{1b}'));
         assert!(!is_hidden_char('a') && !is_hidden_char(' ') && !is_hidden_char('é'));
+        // The edges just outside each range stay visible: the set did not widen.
+        for c in [
+            '\u{AC}',
+            '\u{AE}',
+            '\u{34F}',
+            '\u{115E}',
+            '\u{1161}',
+            '\u{180D}',
+            '\u{180F}',
+            '\u{200A}',
+            '\u{2027}',
+            '\u{202F}',
+            '\u{205F}',
+            '\u{2065}',
+            '\u{2070}',
+            '\u{27FF}',
+            '\u{2801}',
+            '\u{3163}',
+            '\u{3165}',
+            '\u{FE0F}',
+            '\u{FEFE}',
+            '\u{FF00}',
+            '\u{FFA1}',
+            '\u{DFFFF}',
+            '\u{E0080}',
+        ] {
+            assert!(!is_hidden_char(c), "U+{:04X} is not hidden", c as u32);
+        }
         let shown = printable("a\u{AD}b\u{2061}c\u{206A}d\u{2800}e\u{E0041}f\u{3164}g", 40);
         assert_eq!(shown, "abcdefg");
         assert!(shown.chars().all(|c| !is_hidden_char(c)));

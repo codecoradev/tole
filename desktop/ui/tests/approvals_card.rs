@@ -227,15 +227,7 @@ fn a_target_of_eleven_hundred_characters_is_drawn_as_the_model_cut_it() {
 /// separators, the Hangul and Braille blanks, the byte order mark and the tag
 /// characters. Not the narrower set a test of its own would think of.
 fn model_hides(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}'
-                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
-                | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
-                | '\u{e0000}'..='\u{e007f}'
-        )
+    tole_desktop_model::is_hidden_char(c)
 }
 
 #[test]
