@@ -11,18 +11,39 @@ pub enum Load {
     Failed(String),
 }
 
-/// Characters that hide or reorder text: bidirectional marks, overrides and
-/// isolates, zero-width characters, the byte order mark.
+/// Characters that hide or reorder text, or draw as nothing: bidirectional
+/// marks, overrides and isolates, zero-width characters, the invisible
+/// operators and formatting marks, the soft hyphen, the filler characters, the
+/// blank braille cell, the byte order mark and the tag characters. The set
+/// tole-core's `sanitize::is_unsafe` escapes, less the control characters and
+/// the line and paragraph separators, which the callers turn into spaces or
+/// line breaks (this crate cannot depend on tole-core, so a test spells the
+/// same set out).
 fn hidden(c: char) -> bool {
     matches!(
         c,
-        '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'
-            | '\u{2066}'..='\u{2069}'
+        '\u{AD}'
             | '\u{061C}'
+            | '\u{115F}'
+            | '\u{1160}'
+            | '\u{180E}'
+            | '\u{200B}'..='\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'..='\u{2064}'
+            | '\u{2066}'..='\u{206F}'
+            | '\u{2800}'
+            | '\u{3164}'
             | '\u{FEFF}'
+            | '\u{FFA0}'
+            | '\u{E0000}'..='\u{E007F}'
     )
+}
+
+/// `true` for a character no text drawn for the owner may hold: a control
+/// character, a line or paragraph separator, or one [`printable`] drops. A
+/// test oracle for "nothing hidden reached the screen".
+pub fn is_hidden_char(c: char) -> bool {
+    c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') || hidden(c)
 }
 
 /// Long model text (an answer, in Markdown) made safe to draw without losing
@@ -104,6 +125,48 @@ mod tests {
             printable("one\u{2028}two\u{2029}three", 40),
             "one two three"
         );
+    }
+
+    /// The set tole-core's `sanitize::is_unsafe` escapes, spelled out, so the
+    /// two cannot drift apart unnoticed.
+    #[test]
+    fn every_character_tole_core_escapes_is_hidden_here_too() {
+        let spelled = [
+            '\u{AD}',
+            '\u{61C}',
+            '\u{115F}',
+            '\u{1160}',
+            '\u{180E}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{2060}',
+            '\u{2061}',
+            '\u{2062}',
+            '\u{2063}',
+            '\u{2064}',
+            '\u{206A}',
+            '\u{206F}',
+            '\u{2800}',
+            '\u{3164}',
+            '\u{FEFF}',
+            '\u{FFA0}',
+            '\u{E0000}',
+            '\u{E0041}',
+            '\u{E007F}',
+        ];
+        for c in spelled
+            .into_iter()
+            .chain('\u{200B}'..='\u{200F}')
+            .chain('\u{202A}'..='\u{202E}')
+            .chain('\u{2066}'..='\u{2069}')
+        {
+            assert!(is_hidden_char(c), "U+{:04X} is hidden", c as u32);
+        }
+        assert!(is_hidden_char('\u{1b}'));
+        assert!(!is_hidden_char('a') && !is_hidden_char(' ') && !is_hidden_char('é'));
+        let shown = printable("a\u{AD}b\u{2061}c\u{206A}d\u{2800}e\u{E0041}f\u{3164}g", 40);
+        assert_eq!(shown, "abcdefg");
+        assert!(shown.chars().all(|c| !is_hidden_char(c)));
     }
 
     #[test]
