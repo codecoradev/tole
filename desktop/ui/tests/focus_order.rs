@@ -244,3 +244,30 @@ fn the_quick_chats_header_is_a_stop_the_model_lists_though_it_has_nothing_to_fol
     let (seen, _) = walk(m);
     assert!(seen.contains(&key), "Tab reaches {key}");
 }
+
+#[test]
+fn the_approvals_page_adds_the_models_page_stops_after_the_shells() {
+    use tole_desktop_model::approvals::{page_stops, PageStop};
+    let m = tole_rune_ui::scenes::all()
+        .into_iter()
+        .find(|s| s.name == "approvals-page-three-waiting")
+        .expect("the scene")
+        .model;
+    let order = focus::order(&m);
+    let page: Vec<PageStop> = order
+        .iter()
+        .filter_map(|s| match s {
+            Stop::Approvals(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    let rows = m.approvals.queue.rows(m.approvals.tab(), m.now_ms);
+    let card = m.approvals.queue.selected_card(m.now_ms);
+    assert_eq!(page, page_stops(&rows, card.as_ref()));
+    // They come last, and Tab walks the order as a whole.
+    let first = order.iter().position(|s| matches!(s, Stop::Approvals(_)));
+    assert!(order[first.unwrap()..]
+        .iter()
+        .all(|s| matches!(s, Stop::Approvals(_))));
+    check(m);
+}

@@ -85,7 +85,10 @@ fn the_page_is_what_the_model_says_in_every_approvals_scene() {
         let drawn: Vec<String> = tree
             .walk()
             .into_iter()
-            .filter(|n| n.author_id().is_some_and(|k| k.starts_with("approvals-row-")))
+            .filter(|n| {
+                n.author_id()
+                    .is_some_and(|k| k.starts_with("approvals-row-"))
+            })
             .filter_map(|n| tree.name(n))
             .collect();
         let want: Vec<String> = rows.iter().map(|r| row_words(r).join(", ")).collect();
@@ -113,7 +116,9 @@ fn the_rails_count_is_the_queues_in_every_approvals_scene() {
             "{name}"
         );
         let tile = Tree::of(&rt);
-        let tile = tile.key(&tole_rune_ui::keys::section(Section::Approvals)).unwrap();
+        let tile = tile
+            .key(&tole_rune_ui::keys::section(Section::Approvals))
+            .unwrap();
         assert_eq!(
             tile.description().map(str::to_owned),
             m.state.badge_text(Section::Approvals),
@@ -138,10 +143,15 @@ fn a_list_that_is_not_known_is_never_nothing_and_never_a_zero() {
     for w in words(&rt) {
         assert_ne!(w, "0");
         assert!(!w.contains(strings::NOTHING_WAITING), "{w}");
-        assert!(w != strings::EMPTY_WAITING && w != strings::EMPTY_DECIDED, "{w}");
+        assert!(
+            w != strings::EMPTY_WAITING && w != strings::EMPTY_DECIDED,
+            "{w}"
+        );
     }
     // The rail shows the unknown mark, not nothing.
-    let rail = tree.key(&tole_rune_ui::keys::section(Section::Approvals)).unwrap();
+    let rail = tree
+        .key(&tole_rune_ui::keys::section(Section::Approvals))
+        .unwrap();
     assert_eq!(rail.description(), Some(shell_strings::BADGE_UNKNOWN));
     // The Decided tab does not claim that nothing was decided either.
     let mut rt = rt;
@@ -162,9 +172,20 @@ fn a_server_that_cannot_be_reached_says_so_instead_of_nothing() {
 fn a_list_that_was_read_and_is_empty_says_nothing_is_waiting() {
     let mut rt = open("approvals-page-empty");
     assert!(has(&rt, strings::EMPTY_WAITING));
-    assert!(has(&rt, &format!("{}{}{}", strings::NOTHING_WAITING, strings::TOP_SEPARATOR, strings::EVERY_ANSWER_FINAL)));
+    assert!(has(
+        &rt,
+        &format!(
+            "{}{}{}",
+            strings::NOTHING_WAITING,
+            strings::TOP_SEPARATOR,
+            strings::EVERY_ANSWER_FINAL
+        )
+    ));
     let tree = Tree::of(&rt);
-    assert_eq!(tree.name_of(keys::tab(Tab::Waiting)).as_deref(), Some("Waiting"));
+    assert_eq!(
+        tree.name_of(keys::tab(Tab::Waiting)).as_deref(),
+        Some("Waiting")
+    );
     press(&mut rt, keys::tab(Tab::Decided));
     assert!(has(&rt, strings::EMPTY_DECIDED));
     assert!(has(&rt, strings::NO_CARD_DECIDED));
@@ -173,7 +194,10 @@ fn a_list_that_was_read_and_is_empty_says_nothing_is_waiting() {
 #[test]
 fn a_list_read_only_in_part_says_what_is_certain_and_that_it_may_be_incomplete() {
     let rt = open("approvals-page-partial");
-    assert!(has(&rt, "At least 1 waiting \u{b7} every answer is final and is recorded with the task"));
+    assert!(has(
+        &rt,
+        "At least 1 waiting \u{b7} every answer is final and is recorded with the task"
+    ));
     assert!(has(&rt, strings::INCOMPLETE_NOTICE));
     assert_eq!(
         Tree::of(&rt).name_of(keys::tab(Tab::Waiting)).as_deref(),
@@ -185,7 +209,10 @@ fn a_list_read_only_in_part_says_what_is_certain_and_that_it_may_be_incomplete()
 fn a_row_that_could_not_be_read_and_a_parked_task_are_said_above_the_list() {
     let rt = open("approvals-page-refused");
     assert!(has(&rt, &strings::refused_notice(1)));
-    assert_eq!(rt.state.shell.approvals.queue.waiting_badge(), Badge::Unknown);
+    assert_eq!(
+        rt.state.shell.approvals.queue.waiting_badge(),
+        Badge::Unknown
+    );
     let rt = open("approvals-page-parked");
     assert!(has(&rt, strings::PARKED_NOTICE));
     // A notice is a note, with a key per line.
@@ -227,7 +254,10 @@ fn the_decided_tab_lists_how_each_request_ended() {
     let rows: Vec<String> = tree
         .walk()
         .into_iter()
-        .filter(|n| n.author_id().is_some_and(|k| k.starts_with("approvals-row-")))
+        .filter(|n| {
+            n.author_id()
+                .is_some_and(|k| k.starts_with("approvals-row-"))
+        })
         .filter_map(|n| tree.name(n))
         .collect();
     assert_eq!(rows.len(), 3);
@@ -290,7 +320,10 @@ fn when_the_900_seconds_run_out_the_request_leaves_waiting_as_expired() {
     assert!(has(&rt, strings::EMPTY_WAITING));
     press(&mut rt, keys::tab(Tab::Decided));
     let name = Tree::of(&rt).name_of(&keys::row("apr-1")).unwrap();
-    assert!(name.ends_with(strings::outcome_label(Outcome::Expired)), "{name}");
+    assert!(
+        name.ends_with(strings::outcome_label(Outcome::Expired)),
+        "{name}"
+    );
     assert!(has(&rt, strings::EXPIRED_NOTE));
 }
 
@@ -301,10 +334,9 @@ fn a_request_whose_time_is_up_but_still_listed_offers_no_answer() {
     let row = tree.name_of(&keys::row("apr-1")).unwrap();
     assert!(row.ends_with(&strings::left_short(0)), "{row}");
     assert!(has(&rt, strings::EXPIRED_NOTE));
-    assert!(!tree
-        .walk()
-        .iter()
-        .any(|n| n.author_id().is_some_and(|k| k.starts_with("approvals-answer-"))));
+    assert!(!tree.walk().iter().any(|n| n
+        .author_id()
+        .is_some_and(|k| k.starts_with("approvals-answer-"))));
 }
 
 #[test]
@@ -312,12 +344,20 @@ fn a_waiting_row_that_is_outside_the_folder_says_so_in_its_name_and_in_a_chip() 
     let rt = open("approvals-page-three-waiting");
     let tree = Tree::of(&rt);
     let name = tree.name_of(&keys::row("apr-5")).unwrap();
-    assert!(name.starts_with("Create a file (outside the folder)"), "{name}");
+    assert!(
+        name.starts_with("Create a file (outside the folder)"),
+        "{name}"
+    );
     // The chip is decoration for the tree (the name says it); it is drawn.
     assert!(!tree.words().iter().any(|w| w == strings::LIST_OUTSIDE_CHIP));
     let m = &rt.state.shell;
     let rows = m.approvals.queue.rows(Tab::Waiting, m.now_ms);
-    assert!(rows.iter().find(|r| r.id == "apr-5").unwrap().outside_folder);
+    assert!(
+        rows.iter()
+            .find(|r| r.id == "apr-5")
+            .unwrap()
+            .outside_folder
+    );
 }
 
 #[test]
@@ -337,7 +377,10 @@ fn nothing_is_a_third_answer_on_the_page() {
         let answers = tree
             .walk()
             .into_iter()
-            .filter(|n| n.author_id().is_some_and(|k| k.starts_with("approvals-answer-")))
+            .filter(|n| {
+                n.author_id()
+                    .is_some_and(|k| k.starts_with("approvals-answer-"))
+            })
             .count();
         assert!(answers == 0 || answers == 2, "{name}: {answers} answers");
     }

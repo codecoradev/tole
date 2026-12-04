@@ -57,10 +57,18 @@ fn the_pages_stops_are_the_models_and_come_after_the_shells() {
     assert_eq!(page(&m), page_stops(&rows, card.as_ref()));
     // After the toggle, the rail and the list.
     let order = focus::order(&m);
-    let first = order.iter().position(|s| matches!(s, Stop::Approvals(_))).unwrap();
-    let last_list = order.iter().rposition(|s| matches!(s, Stop::Sidebar(_))).unwrap();
+    let first = order
+        .iter()
+        .position(|s| matches!(s, Stop::Approvals(_)))
+        .unwrap();
+    let last_list = order
+        .iter()
+        .rposition(|s| matches!(s, Stop::Sidebar(_)))
+        .unwrap();
     assert!(last_list < first);
-    assert!(order[first..].iter().all(|s| matches!(s, Stop::Approvals(_))));
+    assert!(order[first..]
+        .iter()
+        .all(|s| matches!(s, Stop::Approvals(_))));
     assert_eq!(order[first], Stop::Approvals(PageStop::TabWaiting));
 }
 
@@ -114,7 +122,10 @@ fn a_card_that_cannot_be_answered_has_no_answer_to_reach() {
         );
         let (seen, want) = walk(m);
         assert_eq!(seen, want, "{name}");
-        assert!(!seen.iter().any(|k| k.starts_with("approvals-answer-")), "{name}");
+        assert!(
+            !seen.iter().any(|k| k.starts_with("approvals-answer-")),
+            "{name}"
+        );
     }
 }
 
@@ -143,7 +154,10 @@ fn a_new_card_starts_with_nothing_focused_on_its_answers() {
     // Picking another row makes another card: Tab still starts from the order,
     // never from a button of the card that went.
     let mut rt = runtime(scene("approvals-page-three-waiting"));
-    common::focus(&mut rt, &keys::answer("apr-1", tole_desktop_model::approvals::Button::AllowOnce));
+    common::focus(
+        &mut rt,
+        &keys::answer("apr-1", tole_desktop_model::approvals::Button::AllowOnce),
+    );
     common::press(&mut rt, &keys::row("apr-4"));
     let focused = Tree::of(&rt).focused_key();
     assert_ne!(
