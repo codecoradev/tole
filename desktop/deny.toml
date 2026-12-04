@@ -2,12 +2,15 @@
 # decision of 2026-12-03, docs/desktop-design.md section 0.3: the Rune crates
 # live in a second, separate workspace with its own deny configuration). Run
 # from this directory: `cargo deny check licenses bans sources`. The main
-# workspace's `deny.toml` is not changed: it keeps `unknown-git = "deny"` and
-# its shorter allow list.
+# workspace's `deny.toml` has the same source policy (`unknown-git = "deny"`,
+# the same one `allow-git` entry for the Rune URL, `required-git-spec =
+# "rev"`) but a shorter licence allow list, because it never sees the Rune
+# graph.
 #
 # The one git source of this workspace is Rune, by revision. A bump of the
-# revision changes it here, in `Cargo.toml` (eleven lines), in `Cargo.lock`
-# and in `harness/src/pin.rs`; the test of the pin fails when they disagree.
+# revision changes it in every line of `Cargo.toml` and `harness/Cargo.toml`
+# that names the Rune URL, in `Cargo.lock` and in `harness/src/pin.rs`; the
+# test of the pin fails when they disagree.
 # Cargo-deny matches the URL only, so the pin test is what keeps the revision
 # honest.
 
@@ -47,6 +50,8 @@ unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = ["https://github.com/anomalyco/rune"]
+# A git dependency must be pinned to a commit (`rev`), never a branch or a tag.
+required-git-spec = "rev"
 
 [sources.allow-org]
 github = []
