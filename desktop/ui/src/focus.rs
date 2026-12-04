@@ -20,7 +20,7 @@
 use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
-use tole_desktop_model::{FocusTarget, Section, SidebarStop};
+use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
 
 use crate::keys;
 use crate::model::ShellModel;
@@ -42,6 +42,10 @@ pub enum Stop {
     /// from `approvals::page_stops`: the model's `FocusTarget` has no variant
     /// for them, as the queue is not part of `ShellState`).
     Approvals(PageStop),
+    /// A control of the Automations page, in the model's own order for it
+    /// (`automations_stops`; its stops name a row by id, which `FocusTarget`,
+    /// a `Copy` type, cannot).
+    Automation(AutomationsStop),
 }
 
 thread_local! {
@@ -80,6 +84,9 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.state.section == Section::Approvals {
         stops.extend(m.approvals.stops(m.now_ms).into_iter().map(Stop::Approvals));
     }
+    if m.state.section == Section::Automations {
+        stops.extend(m.automations.stops().into_iter().map(Stop::Automation));
+    }
     stops
 }
 
@@ -98,6 +105,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
         Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
         Stop::Approvals(stop) => return crate::approvals::keys::of_stop(stop, m),
+        Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(_) => return None,
     })
 }

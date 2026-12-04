@@ -24,6 +24,7 @@ pub fn body_in<S: Host>(m: &Build) -> El {
     match m.state.section {
         Section::NewTask => home::<S>(m),
         Section::Approvals => crate::approvals::page::<S>(m),
+        Section::Automations => crate::automations::page::<S>(m),
         _ => placeholder(),
     }
 }

@@ -60,3 +60,21 @@
 # An answer is taken once by the host with `ShellModel::take_approval_decision`;
 # the host feeds the queue with `approvals_apply` and moves the clock with
 # `approvals_tick`. Tests: `ui/tests/approvals_{page,card,keys}.rs`.
+# The Automations page (board S6, #1033; `ui/src/automations/`, F3.6): the
+# table of jobs with a switch for each, the count beside the title only for a
+# list that was read, the notices and the scheduler note, the history of the
+# selected job and the link to Approvals. It is drawn from
+# `ShellModel::automations` (the model's `AutomationsView`, set with
+# `ShellModel::set_automations`, which also moves the rail's count). A press on
+# a row, a switch, "Dismiss" or "Open in Approvals" is recorded BY ID and the
+# host takes it with `ShellModel::take_automations_call`. Its scenes, all the
+# shell on the Automations section and compared with S6: `automations-table`
+# (four jobs: a pass, a failure that is paused, a run that stopped to ask with
+# missed runs, a job Tole made that waits for the owner), `automations-unknown`
+# (not read yet), `automations-empty` (read, nothing in it),
+# `automations-failed`, `automations-stale`, `automations-left-out`,
+# `automations-notice` (a refused switch), `automations-busy`,
+# `automations-no-scheduler`, `automations-history`,
+# `automations-history-partial`, `automations-history-failed` and
+# `automations-hostile` (every word from outside). Tests:
+# `ui/tests/automations*.rs`.
