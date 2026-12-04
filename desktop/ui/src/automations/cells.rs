@@ -33,8 +33,8 @@ pub fn dot(tone: Tone) -> El {
         .fill(tokens::tone(tone))
 }
 
-/// Small text in the colour of its tone, under a name or a run. Part of its
-/// parent's name, so hidden from the tree on its own when `hidden`.
+/// Small text in the colour of its tone, under a name or a run. The caller
+/// hides it from the tree when its parent's name already says it.
 pub fn small(words: impl Into<String>, tone: Tone) -> El {
     text(words)
         .font(tokens::small())
