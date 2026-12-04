@@ -8,11 +8,12 @@
 //! - R2 (scripted half): the composer is a real Rune text input; headless
 //!   scripts drive IME commits, Enter and Shift+Enter, paste and undo
 //!   through the runtime.
-//! - R3: `--gate frame` prints `METRIC` lines (p50/p95/max) of the frames of
-//!   a 2,000-row transcript, streaming, then 100 scrolls of 400 px — the
-//!   same shape Rune's own examples print.
-//! - R4: `--gate idle` prints frames, CPU and footprint over a rest and a
-//!   180-second window.
+//! - R3: the `gates` binary (`src/bin/gates.rs`; `cargo run --profile perf -p
+//!   tole-rune-harness --bin gates -- [--samples N]`; this binary takes no
+//!   `--gate` flag) prints `GATE` lines with the frame times of a 2,000-row
+//!   transcript, streaming, then 100 scrolls of 400 px.
+//! - R4: the same binary prints frames, CPU and footprint over a 60-second
+//!   rest and a 180-second window.
 //! - R5: the shell's controls carry roles and labels; the headless tree
 //!   dump (`--tree`, Rune's own tooling) is the evidence.
 //! - R6: transcript rows go through `rune-kit`'s `Markdown`, with no
