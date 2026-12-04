@@ -41,6 +41,8 @@ pub struct ShellModel {
     pub now_ms: u64,
     /// The text of the search field; the filter keeps the cleaned form.
     pub search: TextEdit,
+    /// The Approvals page: the model's queue and the answers not yet taken.
+    pub approvals: crate::approvals::ApprovalsPage,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,

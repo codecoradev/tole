@@ -188,7 +188,7 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_) | Stop::Notice => None,
+            Stop::Sidebar(_) | Stop::Notice | Stop::Approvals(_) => None,
         })
         .collect();
     assert_eq!(ours, model);
@@ -213,11 +213,11 @@ fn shift_tab_walks_back_and_a_press_does_not_move_the_order() {
     assert_eq!(rt.state.shell.state.section, Section::Approvals);
     let kept: Vec<Stop> = before
         .into_iter()
-        .filter(|s| !matches!(s, Stop::Page(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
         .collect();
     let rest: Vec<Stop> = after
         .iter()
-        .filter(|s| !matches!(s, Stop::Page(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
         .cloned()
         .collect();
     assert_eq!(rest, kept, "only the page's own stops change");
