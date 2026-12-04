@@ -293,7 +293,7 @@ fn every_named_control_of_every_scene_has_a_name() {
                 Role::Button | Role::Tab | Role::Navigation | Role::TextInput
             ) {
                 assert!(
-                    tree.name(node).is_some(),
+                    tree.name(node).is_some_and(|n| !n.trim().is_empty()),
                     "{}: {key} ({:?}) has no name",
                     scene.name,
                     node.role()

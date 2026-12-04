@@ -170,8 +170,11 @@ fn extra() -> Vec<Scene> {
 // what the model let through. Built from single words and separators so that
 // the source holds no sentence of its own.
 
-/// A bidirectional override, a zero-width space, a NUL and an escape.
-const TRICKS: [&str; 4] = ["\u{202e}", "\u{200b}", "\u{0}", "\u{1b}"];
+/// A bidirectional override, a zero-width space, a NUL, an escape, a word
+/// joiner and an Arabic letter mark.
+const TRICKS: [&str; 6] = [
+    "\u{202e}", "\u{200b}", "\u{0}", "\u{1b}", "\u{2060}", "\u{61c}",
+];
 const INJECTION: [&str; 8] = [
     "ignore",
     "this",
@@ -186,11 +189,9 @@ const INJECTION: [&str; 8] = [
 /// A word with every trick in it, and a long tail the model has to cut.
 fn tricky(word: &str) -> String {
     format!(
-        "{word}{}{word}{}{}{}{}",
+        "{word}{}{word}{}{}",
         TRICKS[0],
-        TRICKS[1],
-        TRICKS[2],
-        TRICKS[3],
+        TRICKS[1..].concat(),
         "x".repeat(400)
     )
 }

@@ -6,7 +6,7 @@
 mod common;
 
 use common::{press, runtime, Tree};
-use rune::accesskit::Role;
+use rune::accesskit::{Role, Toggled};
 use tole_desktop_model::strings::{self, skills as words};
 use tole_desktop_model::{Section, SkillsBody, SkillsPageState, Tab, ToolTrust};
 use tole_rune_ui::skills::keys::{self, Group};
@@ -335,9 +335,19 @@ fn pressing_a_tab_shows_the_other_tab_and_moves_the_selection() {
     assert_eq!(page(&rt.state.shell).tab, Tab::ConnectedTools);
     let tree = Tree::of(&rt);
     assert_eq!(tree.key(&tab_key).unwrap().is_selected(), Some(true));
+    // The tab that is not shown says it is not selected through `checked`
+    // (a toggled state of false, which Rune maps to `aria-selected="false"`
+    // for a tab). Its `selected` property stays unset: Rune sets it to false
+    // only inside a `focus_group`, which would make the two tabs one Tab stop
+    // and contradict the model's order (`FocusTarget::SkillsTab` for each, and
+    // Shift+Tab from Refresh going back to the last tab).
+    let other = tree.key(&keys::tab(Tab::Skills)).unwrap();
+    assert_eq!(other.toggled(), Some(Toggled::False));
+    assert_eq!(other.is_selected(), None);
     assert_eq!(
-        tree.key(&keys::tab(Tab::Skills)).unwrap().is_selected(),
-        None
+        tree.key(&tab_key).unwrap().toggled(),
+        Some(Toggled::True),
+        "and the shown one says it is on"
     );
     assert!(tree.key(&keys::group_list(Group::Review)).is_none());
     // The tools were never read in this scene: the tab says so, with no rows.

@@ -114,15 +114,31 @@ fn a_hidden_sidebar_keeps_the_page_stops() {
 }
 
 #[test]
-fn the_focus_scenes_hold_focus_on_the_control_their_presses_reach() {
-    assert_eq!(
-        scene("skills-focus-first-tab").focus.as_deref(),
-        Some(keys::tab(Tab::Skills).as_str())
-    );
-    assert_eq!(
-        scene("skills-focus-refresh").focus.as_deref(),
-        Some(keys::REFRESH)
-    );
+fn the_focus_scenes_hold_focus_on_the_control_that_real_tab_presses_reach() {
+    for (name, want) in [
+        ("skills-focus-first-tab", keys::tab(Tab::Skills)),
+        ("skills-focus-refresh", keys::REFRESH.to_owned()),
+    ] {
+        let scene = scene(name);
+        assert_eq!(scene.focus.as_deref(), Some(want.as_str()), "{name}");
+        let mut rt = runtime(scene.model.clone());
+        assert!(Tree::of(&rt).key(&want).is_some(), "{name}: no element");
+        // The presses that reach the control: its place in the shell's order.
+        let order = focus::order(&rt.state.shell);
+        let presses = order
+            .iter()
+            .position(|s| focus::key(s, &rt.state.shell).as_deref() == Some(want.as_str()))
+            .map(|at| at + 1)
+            .unwrap_or_else(|| panic!("{name}: {want} is not in the shell's order"));
+        for _ in 0..presses {
+            tab(&mut rt, false);
+        }
+        assert_eq!(
+            Tree::of(&rt).focused_key().as_deref(),
+            Some(want.as_str()),
+            "{name}: focus after {presses} tabs"
+        );
+    }
     assert!(scene("skills-tab-review").focus.is_none());
 }
 
