@@ -5,7 +5,8 @@
 
 mod common;
 
-use common::{focus as focus_on, runtime, tab, Tree};
+use common::{focus as focus_on, runtime, settle, tab, Tree};
+use rune::{Key, KeyEvent, Mods};
 use tole_desktop_model::{Action, FocusTarget, Section, Tab};
 use tole_rune_ui::focus::{self, Stop};
 use tole_rune_ui::skills::keys;
@@ -136,4 +137,24 @@ fn shift_tab_from_refresh_goes_back_to_the_last_tab() {
     );
     tab(&mut rt, true);
     assert_eq!(Tree::of(&rt).focused_key(), Some(keys::tab(Tab::Skills)));
+}
+
+fn space(rt: &mut rune::Runtime<common::App>) {
+    rt.key(KeyEvent {
+        key: Key::Text(" ".into()),
+        mods: Mods::default(),
+    });
+    settle(rt);
+}
+
+#[test]
+fn space_on_a_focused_tab_selects_it_and_space_on_refresh_asks_for_a_read() {
+    let mut rt = runtime(scene("skills-tab-review").model);
+    focus_on(&mut rt, &keys::tab(Tab::ConnectedTools));
+    space(&mut rt);
+    assert_eq!(rt.state.shell.skills.pane.page.tab, Tab::ConnectedTools);
+    focus_on(&mut rt, keys::REFRESH);
+    assert!(!rt.state.shell.take_skills_refresh());
+    space(&mut rt);
+    assert!(rt.state.shell.take_skills_refresh());
 }
