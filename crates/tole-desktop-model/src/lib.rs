@@ -61,6 +61,7 @@ pub use automations::{
     RowNote, RunEntry, RunOutcome, Schedule, Scheduler, SchedulerHost, Switch, ToggleIntent,
     ToggleRequest, ToggleResult, OWNER_RESUME_COMMAND,
 };
+pub use automations::{AutomationsView, HistoryStanding};
 pub use captures::{shell_captures, Capture};
 pub use connections::{
     ConnectionId, Connections, ConnectionsError, RemoteDraft, RemoteEntry, RemoteId, SavedRemote,
