@@ -15,6 +15,10 @@ kind = "bin"
 [lints]
 workspace = true
 
+[lib]
+name = "tole_rune_app"
+path = "src/lib.rs"
+
 [[bin]]
 name = "tole-desktop-rune"
 path = "src/main.rs"

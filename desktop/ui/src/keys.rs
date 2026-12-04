@@ -31,6 +31,8 @@ pub const NOTICE: &str = "notice";
 pub const NOTICE_TEXT: &str = "notice-text";
 pub const NOTICE_ACTION: &str = "notice-action";
 pub const HOME_START: &str = "home-start";
+/// The line under "New task" that says why the last try did nothing.
+pub const HOME_PROBLEM: &str = "home-problem";
 
 /// A rail tile.
 pub fn section(section: Section) -> String {

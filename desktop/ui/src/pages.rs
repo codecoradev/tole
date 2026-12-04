@@ -54,6 +54,20 @@ fn home<S: Host>(m: &Build) -> El {
             .gap(size::GUTTER)
             .children(home.folders.iter().map(|f| chip::<S>(m, f)))
     };
+    // The problem of the last try is told only while a task can start (as the
+    // GPUI home does): a try that is blocked says why in `blocked` instead.
+    let problem = m
+        .start_problem
+        .filter(|_| home.can_start)
+        .map(strings::start_problem_text)
+        .map(|words| {
+            text(words.clone())
+                .key(keys::HOME_PROBLEM)
+                .role("status")
+                .label(words)
+                .font(tokens::caption())
+                .color(tokens::color(p.danger))
+        });
     let blocked = (!home.can_start).then(|| {
         text(strings::HOME_START_BLOCKED)
             .font(tokens::caption())
@@ -92,7 +106,8 @@ fn home<S: Host>(m: &Build) -> El {
                     .items_center()
                     .child(start::<S>(m, home.can_start))
                     .children(blocked),
-            ),
+            )
+            .children(problem),
     )
 }
 
