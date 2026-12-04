@@ -7,7 +7,7 @@ use tole_desktop_model::strings::automations as words;
 use tole_desktop_model::tokens::{size, Tone};
 use tole_desktop_model::{AutomationsStop, RunEntry};
 
-use super::cells::{card_title, dot, small};
+use super::cells::{dot, small};
 use super::keys;
 use super::notices::notice;
 use crate::build::Build;
@@ -33,7 +33,7 @@ pub fn history<S: Host>(m: &Build) -> Option<El> {
             text(title)
                 .role("heading")
                 .level(3)
-                .font(card_title())
+                .font(tokens::card_title())
                 .color(tokens::color(p.text_primary)),
         );
     if let Some(line) = st.history_text(entries.len()) {

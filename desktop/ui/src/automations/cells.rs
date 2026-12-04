@@ -42,11 +42,6 @@ pub fn small(words: impl Into<String>, tone: Tone) -> El {
         .min_w(0.0)
 }
 
-/// The type of the history's heading (`font::CARD_TITLE`).
-pub fn card_title() -> TextStyle {
-    TextStyle::new(font::CARD_TITLE, tokens::MEDIUM)
-}
-
 /// The type of the page's title (`font::TITLE`).
 pub fn title() -> TextStyle {
     TextStyle::new(font::TITLE, tokens::MEDIUM)

@@ -15,7 +15,7 @@
 
 use rune::{col, row, text, El};
 use tole_desktop_model::approvals::{strings, ApprovalCard, Button, CardState, PageStop, BUTTONS};
-use tole_desktop_model::tokens::{font, size};
+use tole_desktop_model::tokens::size;
 
 use super::parts::{button, care_colours, labelled, note, outcome_colours, pill, wrapped, Look};
 use super::{keys, preview};
@@ -79,17 +79,12 @@ fn head(c: &ApprovalCard) -> El {
             text(c.title.clone())
                 .role("heading")
                 .level(3)
-                .font(card_title())
+                .font(tokens::card_title())
                 .color(tokens::color(p.text_primary))
                 .wrap(),
         )
         .child(wrapped(c.subject.clone(), subject_style, p.text_muted))
         .child(pill(pill_text, ink, fill).mt(size::GUTTER))
-}
-
-/// The title of a card: the medium weight at the model's card title size.
-fn card_title() -> rune::TextStyle {
-    rune::TextStyle::new(font::CARD_TITLE, tokens::MEDIUM)
 }
 
 fn preview_note(words: &'static str) -> El {
