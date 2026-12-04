@@ -10,6 +10,7 @@
 use super::job::AutomationId;
 use super::page::{page_stops, PageStop, Standing};
 use super::state::AutomationsState;
+use super::toggle::ToggleDecision;
 use crate::plain::Load;
 use crate::skills::Badge;
 
@@ -87,12 +88,23 @@ impl AutomationsView {
         }
     }
 
-    /// The owner picked the row `id`: it becomes the selection and its history
-    /// starts reading (the entries of an earlier selection are gone, and the
-    /// page does not say "nothing has run" about a history nobody read). `false`
-    /// for a row that is not in the list, which changes nothing. The host then
-    /// reads the history and feeds it back.
+    /// The owner picked the row `id`. `false` for a row that is not in the
+    /// list, which changes nothing. Otherwise the host reads the history and
+    /// feeds it back:
+    ///
+    /// - another row becomes the selection and its history starts reading (the
+    ///   entries of an earlier selection are gone, and the page does not say
+    ///   "nothing has run" about a history nobody read);
+    /// - the row that is already open is a request to read it again: what is
+    ///   shown (the entries, the load state, the counts) stays until the new
+    ///   answer, as the driver's `select` has it.
     pub fn select(&mut self, id: &AutomationId) -> bool {
+        if self.page.row(id).is_none() {
+            return false;
+        }
+        if self.page.selected.as_ref() == Some(id) {
+            return true;
+        }
         if !self.page.select(id) {
             return false;
         }
@@ -101,6 +113,17 @@ impl AutomationsView {
             ..HistoryStanding::default()
         };
         true
+    }
+
+    /// What using the switch of `id` comes to, as the page's own rule
+    /// ([`AutomationsState::toggle_decision`]) with the one thing only the host
+    /// knows: a switch whose call is out ([`toggling`](Self::toggling)) waits
+    /// for its answer, and no other is used meanwhile.
+    pub fn toggle_decision(&self, id: &AutomationId) -> ToggleDecision {
+        if self.toggling.is_some() {
+            return ToggleDecision::Ignored;
+        }
+        self.page.toggle_decision(id)
     }
 
     /// The controls Tab visits on the page, first to last
@@ -199,6 +222,52 @@ mod tests {
             }
         );
         assert!(view.page.history.is_empty());
+    }
+
+    #[test]
+    fn picking_the_open_row_again_is_a_fresh_read_that_keeps_what_is_shown() {
+        use super::super::run::RawRun;
+        let mut view = read();
+        assert!(view.select(&AutomationId::new("a")));
+        view.page.history_loaded(
+            &AutomationId::new("a"),
+            vec![RawRun {
+                fire_id: "f".into(),
+                scheduled_for: 1,
+                status: Some("ok".into()),
+                session_id: None,
+                approval_id: None,
+                output: String::new(),
+                output_truncated: false,
+            }],
+        );
+        view.history = HistoryStanding {
+            load: Load::Ready,
+            more_at_least: 3,
+            links_known: false,
+        };
+        let before = view.clone();
+        assert!(
+            view.select(&AutomationId::new("a")),
+            "the host is asked to read it again"
+        );
+        assert_eq!(view, before, "the entries and the load state stay");
+        assert_eq!(view.page.history.len(), 1);
+    }
+
+    #[test]
+    fn the_decision_waits_while_a_switch_call_is_out_and_otherwise_is_the_pages() {
+        use super::super::toggle::ToggleIntent;
+        let mut view = read();
+        assert_eq!(
+            view.toggle_decision(&AutomationId::new("b")),
+            ToggleDecision::Send(ToggleIntent::Resume)
+        );
+        view.toggling = Some(AutomationId::new("a"));
+        assert_eq!(
+            view.toggle_decision(&AutomationId::new("b")),
+            ToggleDecision::Ignored
+        );
     }
 
     #[test]

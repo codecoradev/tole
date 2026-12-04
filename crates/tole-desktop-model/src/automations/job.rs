@@ -92,6 +92,7 @@ pub struct RawJob {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AutomationRow {
     pub id: AutomationId,
+    /// Never empty: see [`AutomationRow::new`].
     pub name: String,
     pub schedule: Schedule,
     /// The zone the schedule runs in (`UTC` when the job has none).
@@ -125,9 +126,10 @@ impl AutomationRow {
         } else {
             NextRun::NotScheduled
         };
+        let id = AutomationId::new(&raw.id);
         AutomationRow {
-            id: AutomationId::new(&raw.id),
-            name: printable(&raw.name, 80),
+            name: Self::display_name(&raw.name, &id),
+            id,
             schedule: Schedule::describe(&raw.schedule),
             timezone: printable(&raw.timezone, 64),
             folder: raw
@@ -144,6 +146,24 @@ impl AutomationRow {
             awaiting_review: raw.awaiting_review,
             missed: raw.missed,
             blocked: raw.blocked,
+        }
+    }
+
+    /// The name to draw and to read aloud: the job's name made safe, and when
+    /// that comes to nothing (a name of only zero-width, bidirectional or
+    /// control characters) the id made safe, and when that does too, the
+    /// string table's word. Never empty, so a switch or a button named by it
+    /// always has a name.
+    fn display_name(raw: &str, id: &AutomationId) -> String {
+        let name = printable(raw, 80);
+        if !name.is_empty() {
+            return name;
+        }
+        let shown = id.display();
+        if shown.is_empty() {
+            crate::strings::automations::UNNAMED.to_owned()
+        } else {
+            shown
         }
     }
 
@@ -199,6 +219,20 @@ mod tests {
             AutomationId::new("a\u{200B}"),
             "two ids stay two ids"
         );
+    }
+
+    #[test]
+    fn a_name_that_cleans_to_nothing_is_the_id_and_then_a_word_never_empty() {
+        let hidden = "\u{200B}\u{202E}\u{7}\u{2060}";
+        let mut raw = raw_job("nightly", "cli", "active", false);
+        raw.name = hidden.into();
+        assert_eq!(AutomationRow::new(raw.clone()).name, "nightly");
+        raw.id = format!("{hidden}\u{1b}");
+        let row = AutomationRow::new(raw);
+        assert_eq!(row.name, crate::strings::automations::UNNAMED);
+        assert_eq!(row.id.as_str(), format!("{hidden}\u{1b}"), "the id is kept");
+        let named = AutomationRow::new(raw_job("a", "cli", "active", false));
+        assert_eq!(named.name, "job a", "a name that is there is kept");
     }
 
     #[test]

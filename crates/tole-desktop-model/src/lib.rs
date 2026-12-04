@@ -58,8 +58,8 @@ pub use automations::{
 };
 pub use automations::{
     AutomationId, AutomationRow, AutomationsState, NextRun, Notice, Origin, RawJob, RawRun,
-    RowNote, RunEntry, RunOutcome, Schedule, Scheduler, SchedulerHost, Switch, ToggleIntent,
-    ToggleRequest, ToggleResult, OWNER_RESUME_COMMAND,
+    RowNote, RunEntry, RunOutcome, Schedule, Scheduler, SchedulerHost, Switch, ToggleDecision,
+    ToggleIntent, ToggleRequest, ToggleResult, OWNER_RESUME_COMMAND,
 };
 pub use automations::{AutomationsView, HistoryStanding};
 pub use captures::{shell_captures, Capture};
