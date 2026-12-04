@@ -165,7 +165,7 @@ fn the_idle_loop_asks_to_look_again_for_the_clock_and_a_poll_with_no_change_is_c
 fn the_window_closing_ends_the_app_in_order_once() {
     let (mut rt, app) = window();
     poll(&mut rt);
-    rt.update(|host, tx| run::on_quit(host, tx));
+    rt.update(run::on_quit);
     assert_eq!(app.borrow().log.last().map(String::as_str), Some("quit"));
     // The end of `main` finds it gone, and so does a late pump.
     assert_eq!(rt.state.quit_app(), None);
