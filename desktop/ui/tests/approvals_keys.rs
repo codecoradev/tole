@@ -4,22 +4,16 @@
 //! is). The card's answers are stops only while the card can be answered, and
 //! the last stop is never an answer.
 
+mod approvals_common;
 mod common;
 
+use approvals_common::scene;
 use common::{runtime, tab, Tree};
 use tole_desktop_model::approvals::{page_stops, PageStop, Tab};
 use tole_desktop_model::{Action, Section};
 use tole_rune_ui::approvals::keys;
 use tole_rune_ui::focus::{self, Stop};
-use tole_rune_ui::{scenes, ShellModel};
-
-fn scene(name: &str) -> ShellModel {
-    scenes::all()
-        .into_iter()
-        .find(|s| s.name == name)
-        .unwrap_or_else(|| panic!("no scene {name}"))
-        .model
-}
+use tole_rune_ui::ShellModel;
 
 /// The stops of the page in the shell's order.
 fn page(m: &ShellModel) -> Vec<PageStop> {
@@ -164,11 +158,15 @@ fn a_new_card_starts_with_nothing_focused_on_its_answers() {
         focused.as_deref(),
         Some(keys::answer("apr-1", tole_desktop_model::approvals::Button::AllowOnce).as_str())
     );
-    // The model's order for the new card, walked from the first stop.
-    let want: Vec<String> = focus::order(&rt.state.shell)
+    // The model's order for the new card, walked from the first stop with
+    // real Tab presses: its answers are reached, in the model's order, and
+    // they are the new card's.
+    let (seen, want) = walk(rt.state.shell.clone());
+    assert_eq!(seen, want);
+    let answers: Vec<&String> = want
         .iter()
-        .filter_map(|s| focus::key(s, &rt.state.shell))
         .filter(|k| k.starts_with("approvals-answer-"))
         .collect();
-    assert!(want.iter().all(|k| k.contains("apr-4")), "{want:?}");
+    assert_eq!(answers.len(), 2, "the new card can be answered: {want:?}");
+    assert!(answers.iter().all(|k| k.contains("apr-4")), "{answers:?}");
 }

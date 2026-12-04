@@ -85,10 +85,13 @@ fn tabs<S: Host>(m: &Build, st: &Standing) -> El {
                 .child(tab_button::<S>(m, st, Tab::Decided)),
         )
         .child(
+            // The list landmark is already named by these words: a reader hears
+            // them once, from the region.
             text(strings::ALL_FOLDERS)
                 .font(tokens::caption())
                 .color(tokens::color(p.text_faint))
-                .nowrap(),
+                .nowrap()
+                .a11y_hidden(),
         )
 }
 

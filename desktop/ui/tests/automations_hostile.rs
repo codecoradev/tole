@@ -9,7 +9,8 @@ mod common;
 
 use common::{press, runtime, Tree};
 use rune::accesskit::Role;
-use tole_desktop_model::{AutomationId, Notice};
+use tole_desktop_model::strings;
+use tole_desktop_model::{AutomationId, Load, Notice};
 use tole_rune_ui::automations::{fixtures, keys, scenes::shell, AutomationsCall};
 
 /// A character that hides, reorders or controls text.
@@ -72,7 +73,9 @@ fn the_keys_hold_no_text_from_outside() {
 fn no_name_or_line_is_longer_than_the_model_cuts_it() {
     let rt = hostile();
     let tree = Tree::of(&rt);
-    for at in 0..3 {
+    let rows = rt.state.shell.automations.page.rows.len();
+    assert_eq!(rows, 5);
+    for at in 0..rows {
         let name = tree.name_of(&keys::switch(at)).unwrap();
         assert!(name.chars().count() <= 80, "{}", name.chars().count());
         // One sentence of a row: the model's cells, each cut by the model.
@@ -113,7 +116,7 @@ fn the_failed_switch_words_are_the_servers_cleaned_and_a_notice_with_a_dismiss_b
 fn a_press_names_the_exact_id_even_when_two_ids_look_the_same_once_cleaned() {
     let mut rt = hostile();
     let rows = rt.state.shell.automations.page.rows.clone();
-    assert_eq!(rows.len(), 3);
+    assert_eq!(rows.len(), 5);
     assert_eq!(
         rows[0].id.display(),
         rows[2].id.display(),
@@ -149,15 +152,53 @@ fn a_press_names_the_exact_id_even_when_two_ids_look_the_same_once_cleaned() {
 #[test]
 fn the_link_to_approvals_carries_the_request_the_model_kept_for_the_run() {
     let mut rt = hostile();
-    // Pick the first row again so the history belongs to the selection.
+    // The scene opens with the first row picked, so the history is its own.
+    let first = AutomationId::new(&fixtures::hostile_text("id-odd"));
+    assert_eq!(
+        rt.state.shell.automations.page.selected,
+        Some(first.clone())
+    );
     let entries = rt.state.shell.automations.page.history.clone();
     let link = entries[0].approval_link().map(str::to_owned);
     assert_eq!(link.as_deref(), Some("apr-1"), "cleaned by the model");
+    // Picking the open row again is a fresh read: its history is not wiped.
+    press(&mut rt, &keys::row(0));
+    assert_eq!(
+        rt.state.shell.take_automations_call(),
+        Some(AutomationsCall::Select(first))
+    );
+    assert_eq!(rt.state.shell.automations.page.history.len(), entries.len());
+    assert_eq!(rt.state.shell.automations.history.load, Load::Ready);
     press(&mut rt, &keys::open(0));
     assert_eq!(
         rt.state.shell.take_automations_call(),
         Some(AutomationsCall::OpenInApprovals("apr-1".to_owned()))
     );
+}
+
+#[test]
+fn a_name_that_cleans_to_nothing_still_names_its_switch_and_its_row() {
+    let rt = hostile();
+    let tree = Tree::of(&rt);
+    let rows = &rt.state.shell.automations.page.rows;
+    assert_eq!(rows[3].id.as_str(), fixtures::BLANK_ID);
+    assert_eq!(rows[4].id.as_str(), fixtures::NAMELESS_ID);
+    // The id stands in for the name, and where that is empty too, the word.
+    let want = [(3, fixtures::BLANK_ID), (4, strings::automations::UNNAMED)];
+    for (at, name) in want {
+        assert_eq!(rows[at].name, name, "row {at}");
+        assert_eq!(tree.name_of(&keys::switch(at)).as_deref(), Some(name));
+        let row = tree.name_of(&keys::row(at)).unwrap();
+        assert!(row.starts_with(name), "{row:?}");
+    }
+    // No switch of the page is nameless.
+    for at in 0..rows.len() {
+        let name = tree.name_of(&keys::switch(at)).unwrap_or_default();
+        assert!(
+            !name.trim().is_empty(),
+            "the switch of row {at} has no name"
+        );
+    }
 }
 
 #[test]

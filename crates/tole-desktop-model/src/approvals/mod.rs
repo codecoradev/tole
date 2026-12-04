@@ -37,7 +37,7 @@ pub use queue::{
     FETCH_TIMEOUT_SECS, MAX_DECIDED, MAX_TOMBSTONES, MAX_WAITING,
 };
 pub use request::{ApprovalRequest, Decision, DecisionIntent, Outcome};
-pub use summary::{ActionSummary, LineKind, Preview, PreviewLine, Shape};
+pub use summary::{ActionSummary, LineKind, Preview, PreviewLine, Shape, MAX_DISPLAY_CHARS};
 pub use wait::{Wait, EXPIRY_SECS};
 
 #[cfg(test)]

@@ -8,7 +8,9 @@ mod common;
 use approvals_common::{answers, card_of, has, open};
 use common::{press, Tree};
 use rune::accesskit::Role;
-use tole_desktop_model::approvals::{strings, Button, CardState, Outcome, BUTTONS};
+use tole_desktop_model::approvals::{
+    strings, Button, CardState, Outcome, BUTTONS, MAX_DISPLAY_CHARS,
+};
 use tole_rune_ui::approvals::keys;
 use tole_rune_ui::scenes;
 
@@ -146,9 +148,18 @@ fn a_file_outside_the_working_folder_says_so_in_the_title_and_the_where_line() {
     let card = card_of(&rt);
     assert!(card.outside_folder);
     assert!(card.title.ends_with(strings::OUTSIDE_SUFFIX));
+    // The title is the card's heading, and the region is named by it.
+    let tree = Tree::of(&rt);
     assert!(
-        has(&rt, &card.title.clone())
-            || Tree::of(&rt).name_of(&keys::card(&card.id)).as_deref() == Some(card.title.as_str())
+        tree.with_role(Role::Heading)
+            .iter()
+            .any(|h| tree.name(h).as_deref() == Some(card.title.as_str())),
+        "{}",
+        card.title
+    );
+    assert_eq!(
+        tree.name_of(&keys::card(&card.id)).as_deref(),
+        Some(card.title.as_str())
     );
     assert!(has(&rt, strings::OUTSIDE_WHERE));
 }
@@ -184,8 +195,20 @@ fn a_target_of_eleven_hundred_characters_is_drawn_as_the_model_cut_it() {
     let rt = open("approvals-card-long-target");
     let card = card_of(&rt);
     assert!(card.subject_cut);
-    // The fixture is 1,500 characters; what is drawn is the model's bound.
-    assert!(card.subject.chars().count() < 1500);
+    // The fixture is 1,500 characters; what is drawn is the model's bound:
+    // no more than `MAX_DISPLAY_CHARS` of the target (head and tail), plus the
+    // marker that names the cut.
+    let kept = card.subject.chars().filter(|c| *c == 'x').count();
+    assert!(
+        kept <= MAX_DISPLAY_CHARS && kept > MAX_DISPLAY_CHARS / 2,
+        "{kept} of the 1,500 characters drawn"
+    );
+    assert!(
+        card.subject.chars().count() <= MAX_DISPLAY_CHARS + 100,
+        "{} characters drawn",
+        card.subject.chars().count()
+    );
+    assert!(card.subject.contains("more characters"), "{}", card.subject);
     assert!(has(&rt, &card.subject));
     // Still answerable, with the buttons before the technical details.
     let tree = Tree::of(&rt);
@@ -198,6 +221,23 @@ fn a_target_of_eleven_hundred_characters_is_drawn_as_the_model_cut_it() {
     assert!(at(keys::answer(&card.id, Button::AllowOnce)) < at(keys::details(&card.id)));
 }
 
+/// What the model escapes (`summary::is_hidden`, the characters tole-core's
+/// `sanitize::is_unsafe` escapes): any control, soft hyphen, bidirectional and
+/// zero-width character, the word joiner and invisible operators, the
+/// separators, the Hangul and Braille blanks, the byte order mark and the tag
+/// characters. Not the narrower set a test of its own would think of.
+fn model_hides(c: char) -> bool {
+    c.is_control()
+        || matches!(
+            c,
+            '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}'
+                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
+                | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
+                | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
+                | '\u{e0000}'..='\u{e007f}'
+        )
+}
+
 #[test]
 fn a_hostile_target_is_drawn_with_its_marks_visible_and_nothing_hidden() {
     for name in ["approvals-card-hostile-target", "approvals-page-hostile"] {
@@ -205,17 +245,25 @@ fn a_hostile_target_is_drawn_with_its_marks_visible_and_nothing_hidden() {
         let words = Tree::of(&rt).words();
         for w in &words {
             for c in w.chars() {
-                assert!(
-                    !c.is_control()
-                        && !matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}'),
-                    "{name}: {w:?} holds {c:?}"
-                );
+                assert!(!model_hides(c), "{name}: {w:?} holds {c:?}");
             }
         }
     }
     let rt = open("approvals-card-hostile-target");
     let card = card_of(&rt);
-    assert!(card.subject.contains("\\u{202e}"), "{}", card.subject);
+    // The fixture carries each of these (the test is not about text that has
+    // nothing in it): the card shows every one as its visible escape.
+    for escape in [
+        "\\u{202e}",
+        "\\u{200b}",
+        "\\u{2060}",
+        "\\u{61c}",
+        "\\u{2028}",
+        "\\u{2029}",
+        "\\u{7}",
+    ] {
+        assert!(card.subject.contains(escape), "{escape}: {}", card.subject);
+    }
     assert!(has(&rt, &card.subject));
 }
 

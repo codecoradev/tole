@@ -197,6 +197,14 @@ pub fn twin_id() -> String {
     format!("{}\u{200B}", hostile_text("id-odd"))
 }
 
+/// A name that is only zero-width, bidirectional and control characters: it
+/// cleans to nothing.
+pub const BLANK_NAME: &str = "\u{200B}\u{202E}\u{7}\u{2060}\u{061C}\n";
+/// The id of the row with that name: plain, so the model shows it as the name.
+pub const BLANK_ID: &str = "blank-id";
+/// An id that cleans to nothing as well.
+pub const NAMELESS_ID: &str = "\u{200B}\u{202E}\u{2060}";
+
 /// A page whose every word came from outside: names, ids, schedules, zones,
 /// folders, the server's next-run text, run lines, output and the words of a
 /// failed read and a refused switch.
@@ -219,7 +227,11 @@ pub fn hostile() -> AutomationsView {
     let mut twin = job(&twin_id(), &hostile_text("Twin"), "@daily", "paused", None);
     twin.created_by = "plugin\u{1b}".into();
     twin.awaiting_review = true;
-    let mut view = read(vec![odd, tole, twin]);
+    // A name of nothing but hidden characters: the model shows the id instead,
+    // and, when the id is hidden too, its word for an automation without a name.
+    let blank = job(BLANK_ID, BLANK_NAME, "0 3 * * *", "paused", None);
+    let nameless = job(NAMELESS_ID, BLANK_NAME, "0 4 * * *", "paused", None);
+    let mut view = read(vec![odd, tole, twin, blank, nameless]);
     let id = AutomationId::new(&hostile_text("id-odd"));
     assert!(view.select(&id));
     let mut asked = run(

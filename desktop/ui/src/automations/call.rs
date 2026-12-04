@@ -4,8 +4,8 @@ use tole_desktop_model::AutomationId;
 
 /// What the owner did on the page. A press carries the id of the row that was
 /// pressed, exactly as the serve gave it, never "whatever is selected": the
-/// host takes the call with `ShellModel::take_automations_call` and does the
-/// work off the UI.
+/// host takes the calls, one per press and oldest first, with
+/// `ShellModel::take_automations_call` and does the work off the UI.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AutomationsCall {
     /// The switch of the row with this id: turn it on (`true`) or off. This

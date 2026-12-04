@@ -14,19 +14,60 @@
 //! and lists of the serve, as the model's actions) and moves the clock with
 //! [`ShellModel::approvals_tick`]; the rail's count is set from the queue
 //! after each, so it can never disagree with the page.
+//!
+//! The clock an answer is judged by is the latest time the host has told the
+//! page: every action that carries a time (a frame, a list, a failed call, a
+//! tick) moves it forward, never back, so it is current from the first
+//! action and not only from the first tick. Between two such actions it can
+//! lag by the tick's own period (5 s); an answer let through in that gap is
+//! still the serve's to accept, and the serve is the authority on expiry.
 
 use tole_desktop_model::approvals::{ApprovalsAction, Decision, DecisionIntent, Tab};
 use tole_desktop_model::Action;
 
 use crate::model::ShellModel;
 
+/// The time an action carries, when it carries one.
+fn time_of(action: &ApprovalsAction) -> Option<u64> {
+    match action {
+        ApprovalsAction::Requested(_, at)
+        | ApprovalsAction::Resolved(_, at)
+        | ApprovalsAction::Snapshot(_, _, _, at)
+        | ApprovalsAction::Tick(at)
+        | ApprovalsAction::AnswerFailed(_, _, at) => Some(*at),
+        _ => None,
+    }
+}
+
 impl ShellModel {
     /// Gives the queue one action (a frame, a list, a failed fetch) and sets
     /// the rail's count from it. `true` when something the page shows changed.
     pub fn approvals_apply(&mut self, action: ApprovalsAction) -> bool {
+        if let Some(at) = time_of(&action) {
+            self.now_ms = self.now_ms.max(at);
+        }
         let changed = self.approvals.queue.apply(action);
         self.sync_approvals_badge();
+        self.settle_refusal();
         changed
+    }
+
+    /// The line "nothing was sent" is true only of the card it was said for,
+    /// while that card is the one shown and can still be answered (a request
+    /// that expired, or was decided elsewhere, has no buttons to try again).
+    fn settle_refusal(&mut self) {
+        let now = self.now_ms;
+        let Some(id) = self.approvals.refused_id() else {
+            return;
+        };
+        let holds = self
+            .approvals
+            .queue
+            .selected_card(now)
+            .is_some_and(|c| c.id == id && c.answerable());
+        if !holds {
+            self.approvals.set_refused(None);
+        }
     }
 
     /// Time passed: the host's clock moves to `now_ms`, and the queue lets the
@@ -66,6 +107,7 @@ impl ShellModel {
         let now = self.now_ms;
         self.approvals_apply(ApprovalsAction::AnswerFailed(intent.id.clone(), false, now));
         self.approvals.set_refused(Some(intent.id.clone()));
+        self.settle_refusal();
     }
 
     /// The call of an answer failed after it was sent (`true`: a 409, someone

@@ -23,10 +23,10 @@ fn automation_scenes() -> Vec<Scene> {
 
 /// The keys Tab must visit, in the model's order.
 fn expected(m: &ShellModel) -> Vec<String> {
-    focus::order(m)
-        .iter()
-        .filter_map(|s| focus::key(s, m))
-        .collect()
+    let order = focus::order(m);
+    let keys: Vec<String> = order.iter().filter_map(|s| focus::key(s, m)).collect();
+    assert_eq!(keys.len(), order.len(), "a stop has no key: {order:?}");
+    keys
 }
 
 /// Tabs through the whole shell and returns the focused key after each press.

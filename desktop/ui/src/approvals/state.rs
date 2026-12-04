@@ -5,8 +5,9 @@
 //! lists, the countdown, the expiry, the badge and the rule that an answer is
 //! sent once. The page adds only what a view must remember between frames:
 //! which card has its technical details open, the answers the owner gave that
-//! the host has not taken yet, and whether the host could not send the last
-//! one. Nothing here decides a rule; each method hands the change to the
+//! the host has not taken yet, and the card whose last answer the host could
+//! not send (the line goes when that card is no longer the one shown or no
+//! longer answerable, and when the owner leaves the section). Nothing here decides a rule; each method hands the change to the
 //! model's own reducer.
 
 use std::collections::VecDeque;
@@ -79,6 +80,17 @@ impl ApprovalsPage {
 
     pub(super) fn set_refused(&mut self, id: Option<String>) {
         self.refused = id;
+    }
+
+    /// The owner is not on the page: nothing it said about a refused press
+    /// comes back with them.
+    pub(crate) fn forget_refusal(&mut self) {
+        self.refused = None;
+    }
+
+    /// The card the line "nothing was sent" is about, if there is one.
+    pub(super) fn refused_id(&self) -> Option<&str> {
+        self.refused.as_deref()
     }
 
     pub(super) fn push_decision(&mut self, intent: DecisionIntent) {

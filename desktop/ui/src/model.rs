@@ -10,7 +10,7 @@
 use rune::TextEdit;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
-    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState,
+    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, Section, ServeState,
     ShellState, SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
 };
 
@@ -49,8 +49,9 @@ pub struct ShellModel {
     /// The Automations page: the rows, the scheduler, the selection and its
     /// history, as the host's driver gives them (see `automations`).
     pub automations: AutomationsView,
-    /// The owner's last press on the Automations page, for the host to take.
-    pub(crate) automations_call: Option<AutomationsCall>,
+    /// The owner's presses on the Automations page the host has not taken,
+    /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
+    pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,
@@ -77,6 +78,11 @@ impl ShellModel {
             self.prefs.apply(PrefsAction::SelectSection(*section));
         }
         self.state.apply(action);
+        if self.state.section != Section::Approvals {
+            // The owner is not on the page (a section, or "New task"): what it
+            // said about a refused press is not theirs to come back to.
+            self.approvals.forget_refusal();
+        }
         self.prefs.sync_folders(&self.state.folders);
     }
 

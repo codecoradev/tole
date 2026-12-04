@@ -4,28 +4,17 @@
 //! Every word is compared with the model's own (`Standing`, `ApprovalsState`,
 //! `strings`), scene by scene.
 
+mod approvals_common;
 mod common;
 
-use common::{press, runtime, settle, App, Tree};
+use approvals_common::{has, open, redraw};
+use common::{press, App, Tree};
 use rune::accesskit::{Role, Toggled};
 use rune::Runtime;
 use tole_desktop_model::approvals::{strings, Outcome, Tab};
 use tole_desktop_model::{strings as shell_strings, Badge, Section};
 use tole_rune_ui::approvals::{keys, row_words};
 use tole_rune_ui::scenes;
-use tole_rune_ui::ShellModel;
-
-fn scene(name: &str) -> ShellModel {
-    scenes::all()
-        .into_iter()
-        .find(|s| s.name == name)
-        .unwrap_or_else(|| panic!("no scene {name}"))
-        .model
-}
-
-fn open(name: &str) -> Runtime<App> {
-    runtime(scene(name))
-}
 
 fn names() -> Vec<&'static str> {
     scenes::all()
@@ -39,19 +28,9 @@ fn words(rt: &Runtime<App>) -> Vec<String> {
     Tree::of(rt).words()
 }
 
-fn has(rt: &Runtime<App>, text: &str) -> bool {
-    words(rt).iter().any(|w| w == text)
-}
-
 /// Whether some word holds `text` (a line the page joins to another).
 fn mentions(rt: &Runtime<App>, text: &str) -> bool {
     words(rt).iter().any(|w| w.contains(text))
-}
-
-/// The host changed the model from outside a press: the next frame draws it.
-fn redraw(rt: &mut Runtime<App>) {
-    rt.invalidate();
-    settle(rt);
 }
 
 #[test]
@@ -194,10 +173,9 @@ fn a_list_that_was_read_and_is_empty_says_nothing_is_waiting() {
 #[test]
 fn a_list_read_only_in_part_says_what_is_certain_and_that_it_may_be_incomplete() {
     let rt = open("approvals-page-partial");
-    assert!(has(
-        &rt,
-        "At least 1 waiting \u{b7} every answer is final and is recorded with the task"
-    ));
+    let line = strings::top_line(&strings::at_least_waiting(1));
+    assert_eq!(rt.state.shell.approvals.standing().top_line(), line);
+    assert!(has(&rt, &line));
     assert!(has(&rt, strings::INCOMPLETE_NOTICE));
     assert_eq!(
         Tree::of(&rt).name_of(keys::tab(Tab::Waiting)).as_deref(),
@@ -348,8 +326,25 @@ fn a_waiting_row_that_is_outside_the_folder_says_so_in_its_name_and_in_a_chip() 
         name.starts_with("Create a file (outside the folder)"),
         "{name}"
     );
-    // The chip is decoration for the tree (the name says it); it is drawn.
+    // The chip is decoration for the tree (the name says it): hidden from it,
+    // but drawn, inside the row, with room of its own.
     assert!(!tree.words().iter().any(|w| w == strings::LIST_OUTSIDE_CHIP));
+    let drawn = rt.elements();
+    let row = drawn
+        .iter()
+        .find(|e| e.key.as_deref() == Some(keys::row("apr-5").as_str()))
+        .expect("the row is drawn")
+        .rect;
+    let chip = drawn
+        .iter()
+        .find(|e| e.text.as_deref() == Some(strings::LIST_OUTSIDE_CHIP))
+        .expect("the chip is drawn")
+        .rect;
+    assert!(chip[2] > 0.0 && chip[3] > 0.0, "{chip:?}");
+    assert!(
+        chip[0] >= row[0] && chip[0] + chip[2] <= row[0] + row[2] + 0.5,
+        "inside the row: {chip:?} in {row:?}"
+    );
     let m = &rt.state.shell;
     let rows = m.approvals.queue.rows(Tab::Waiting, m.now_ms);
     assert!(
@@ -383,5 +378,35 @@ fn nothing_is_a_third_answer_on_the_page() {
             })
             .count();
         assert!(answers == 0 || answers == 2, "{name}: {answers} answers");
+    }
+}
+
+#[test]
+fn the_folder_scope_is_heard_once_from_the_list_landmark() {
+    for name in ["approvals-page-three-waiting", "approvals-page-empty"] {
+        let rt = open(name);
+        let tree = Tree::of(&rt);
+        let list = tree.key(keys::LIST).expect("the list landmark");
+        assert_eq!(list.role(), Role::Region);
+        assert_eq!(
+            tree.name(list).as_deref(),
+            Some(strings::ALL_FOLDERS),
+            "{name}"
+        );
+        // Nothing else in the tree repeats the words: the visible copy of
+        // them is hidden from it.
+        let heard = tree
+            .words()
+            .iter()
+            .filter(|w| w.as_str() == strings::ALL_FOLDERS)
+            .count();
+        assert_eq!(heard, 1, "{name}: heard {heard} times");
+        // ... and it is still drawn for the eye.
+        assert!(
+            rt.elements()
+                .iter()
+                .any(|e| e.text.as_deref() == Some(strings::ALL_FOLDERS)),
+            "{name}"
+        );
     }
 }

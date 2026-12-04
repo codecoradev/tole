@@ -173,14 +173,33 @@ fn the_name_column_takes_what_is_left_and_the_others_keep_their_own_width() {
 
 #[test]
 fn the_page_scrolls_inside_the_main_area_and_stays_inside_it() {
-    let rt = runtime(shell(fixtures::with_history("nightly", fixtures::runs())));
-    let main = rt.presented(tole_rune_ui::keys::MAIN).unwrap().0;
-    let page = rt.presented(keys::PAGE).unwrap().0;
-    assert!(page[0] >= main[0] - 0.5 && page[0] + page[2] <= main[0] + main[2] + 0.5);
-    assert!(
-        page[1] >= main[1] - 0.5 && page[3] <= main[3] + 0.5,
-        "{page:?} in {main:?}"
-    );
+    let inside = |rt: &rune::Runtime<common::App>| {
+        let main = rt.presented(tole_rune_ui::keys::MAIN).unwrap().0;
+        let page = rt.presented(keys::PAGE).unwrap().0;
+        assert!(page[0] >= main[0] - 0.5 && page[0] + page[2] <= main[0] + main[2] + 0.5);
+        assert!(
+            page[1] >= main[1] - 0.5 && page[1] + page[3] <= main[1] + main[3] + 0.5,
+            "{page:?} in {main:?}"
+        );
+    };
+    let scroll_max = |rt: &rune::Runtime<common::App>| {
+        Tree::of(rt)
+            .key(keys::PAGE)
+            .and_then(|n| n.scroll_y_max())
+            .expect("the page is a scroll area")
+    };
+    // A short window: the history does not fit, so the page scrolls, and it
+    // does not grow past the main area to do it.
+    let mut rt = runtime(shell(fixtures::with_history("nightly", fixtures::runs())));
+    rt.set_viewport((VIEWPORT.0, 360.0), 1.0);
+    common::settle(&mut rt);
+    assert!(scroll_max(&rt) > 0.0, "{}", scroll_max(&rt));
+    inside(&rt);
+    // A window that holds a page of one empty line has nothing to scroll.
+    let mut rt = runtime(shell(fixtures::read(Vec::new())));
+    common::settle(&mut rt);
+    assert_eq!(scroll_max(&rt), 0.0);
+    inside(&rt);
 }
 
 #[test]

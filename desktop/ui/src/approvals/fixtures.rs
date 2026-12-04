@@ -116,10 +116,12 @@ pub fn long_target() -> ApprovalRequest {
     r
 }
 
-/// A target with a right-to-left override, a bell, a line break and a
-/// zero-width space: what a hostile path or command could carry.
+/// A target with a right-to-left override, a bell, a line break, a zero-width
+/// space, a word joiner, an Arabic letter mark and the line and paragraph
+/// separators: what a hostile path or command could carry.
 pub fn hostile_target() -> ApprovalRequest {
-    let target = "invoice\u{202e}fdp.exe\u{7}\nsecond line\u{200b}";
+    let target =
+        "invoice\u{202e}fdp.exe\u{7}\nsecond line\u{200b}\u{2060}\u{61c}x\u{2028}y\u{2029}z";
     let cmd = "echo ok \u{202e}; rm -rf ~ \u{2066}";
     let mut r = request("apr-8", "run_program", target, "runs_program", true, &[cmd]);
     r.description = Some(cmd.to_owned());

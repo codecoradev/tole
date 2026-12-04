@@ -11,7 +11,8 @@ use crate::model::Host;
 use crate::tokens;
 
 /// The switch of the row at `at`: a track and a knob, a `switch` in the tree
-/// named by the automation. It shows the state the serve last reported; while
+/// named by the automation (`AutomationRow::name`, which the model never
+/// leaves empty). It shows the state the serve last reported; while
 /// its call is out it is dimmed and `busy`, and it changes only when the serve
 /// answers. A press sends the row's exact id (`ShellModel::automations_switch`).
 pub fn switch<S: Host>(m: &Build, at: usize, row: &AutomationRow, busy: bool) -> El {
