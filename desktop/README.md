@@ -47,3 +47,16 @@
 # same source policy (`unknown-git = "deny"`, one `allow-git` entry for the
 # Rune URL, `required-git-spec = "rev"`) and a shorter licence allow list —
 # the main workspace never sees the Rune graph.
+#
+# Approvals scenes (WP-S5, `ui/src/approvals/`, boards S5 and S4). A scene is
+# the shell on the Approvals section with a queue the model built from sample
+# requests; the lists, the card, the counts and the countdown are the model's.
+#   approvals-page-...: one-waiting, three-waiting, decided, none-picked, empty,
+#     unknown, unreachable, partial, refused, parked, expired, expired-listed,
+#     sending, not-sent, hostile, long-target
+#   approvals-card-...: create, replace, delete, details, command, outside,
+#     unknown, long-target, hostile-target, long-details, helper, expired,
+#     time-is-up, answering, allowed
+# An answer is taken once by the host with `ShellModel::take_approval_decision`;
+# the host feeds the queue with `approvals_apply` and moves the clock with
+# `approvals_tick`. Tests: `ui/tests/approvals_{page,card,keys}.rs`.

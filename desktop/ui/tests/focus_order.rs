@@ -188,7 +188,7 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_) | Stop::Notice => None,
+            Stop::Sidebar(_) | Stop::Notice | Stop::Approvals(_) => None,
         })
         .collect();
     assert_eq!(ours, model);
@@ -213,11 +213,11 @@ fn shift_tab_walks_back_and_a_press_does_not_move_the_order() {
     assert_eq!(rt.state.shell.state.section, Section::Approvals);
     let kept: Vec<Stop> = before
         .into_iter()
-        .filter(|s| !matches!(s, Stop::Page(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
         .collect();
     let rest: Vec<Stop> = after
         .iter()
-        .filter(|s| !matches!(s, Stop::Page(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
         .cloned()
         .collect();
     assert_eq!(rest, kept, "only the page's own stops change");
@@ -243,4 +243,31 @@ fn the_quick_chats_header_is_a_stop_the_model_lists_though_it_has_nothing_to_fol
     let key = keys::group(TaskGroupKey::QuickChats);
     let (seen, _) = walk(m);
     assert!(seen.contains(&key), "Tab reaches {key}");
+}
+
+#[test]
+fn the_approvals_page_adds_the_models_page_stops_after_the_shells() {
+    use tole_desktop_model::approvals::{page_stops, PageStop};
+    let m = tole_rune_ui::scenes::all()
+        .into_iter()
+        .find(|s| s.name == "approvals-page-three-waiting")
+        .expect("the scene")
+        .model;
+    let order = focus::order(&m);
+    let page: Vec<PageStop> = order
+        .iter()
+        .filter_map(|s| match s {
+            Stop::Approvals(p) => Some(p.clone()),
+            _ => None,
+        })
+        .collect();
+    let rows = m.approvals.queue.rows(m.approvals.tab(), m.now_ms);
+    let card = m.approvals.queue.selected_card(m.now_ms);
+    assert_eq!(page, page_stops(&rows, card.as_ref()));
+    // They come last, and Tab walks the order as a whole.
+    let first = order.iter().position(|s| matches!(s, Stop::Approvals(_)));
+    assert!(order[first.unwrap()..]
+        .iter()
+        .all(|s| matches!(s, Stop::Approvals(_))));
+    check(m);
 }
