@@ -25,6 +25,7 @@ pub fn body_in<S: Host>(m: &Build) -> El {
         Section::NewTask => home::<S>(m),
         Section::Approvals => crate::approvals::page::<S>(m),
         Section::Automations => crate::automations::page::<S>(m),
+        Section::SkillsAndTools => crate::skills::page::<S>(m),
         _ => placeholder(),
     }
 }

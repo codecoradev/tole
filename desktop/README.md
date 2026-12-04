@@ -78,3 +78,19 @@
 # `automations-history-partial`, `automations-history-failed` and
 # `automations-hostile` (every word from outside). Tests:
 # `ui/tests/automations*.rs`.
+
+# The Skills and Connected tools page (F3.7, boards S7 and S8): `ui/src/skills/`.
+# Read-only, as the model is: Tab and Refresh are the only presses (Refresh is
+# recorded for the host, `ShellModel::take_skills_refresh`); approving a skill
+# and trusting a tool stay terminal commands (`tole skills approve`,
+# `tole plugin approve`) and the page says so. The host hands a fresh read to
+# `ShellModel::adopt_skills`, which keeps the owner's tab and writes the sidebar
+# count by the model's rule (`SkillsPageState::new_count`: both tabs added,
+# unknown while either is). Scenes (`--scene NAME`): the model's own
+# (`skills-tab-review`, `-empty`, `-partial`, `-failed`, `-reading`,
+# `-refreshing`, `-failed-with-rows`; `tools-tab-table`, `-empty`, `-partial`,
+# `-failed`, `-failed-with-rows`; `skills-focus-first-tab`,
+# `skills-focus-refresh`), then `skills-tab-not-read`, `tools-tab-not-read`,
+# `tools-tab-reading`, `tools-tab-refreshing`, `skills-count-shown`,
+# `skills-count-zero` and the hostile corpus `skills-tab-hostile`,
+# `tools-tab-hostile`.
