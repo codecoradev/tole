@@ -96,6 +96,10 @@ impl Source for App {
         self.tasks_new(folder);
     }
 
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        self.tasks_open_existing(session)
+    }
+
     fn new_task_problem(&self) -> Option<StartProblem> {
         self.tasks_new_problem()
     }

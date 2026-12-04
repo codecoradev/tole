@@ -78,6 +78,15 @@ pub trait Source {
         let _ = folder;
     }
 
+    /// Open a task that already exists (a row of the task list the owner
+    /// pressed): follow `session` from now on. Returns at once. `None` when it
+    /// is open now (or was); otherwise why it is not. A source with no tasks
+    /// opens none.
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        let _ = session;
+        Some(StartProblem::NotReady)
+    }
+
     /// Why the last [`new_task`](Self::new_task) did not start a task
     /// (refused, or the serve could not make it); `None` when it did, or none
     /// was tried.
@@ -168,6 +177,10 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
 
     fn new_task(&self, folder: Option<&str>) {
         (**self).new_task(folder);
+    }
+
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        (**self).open_task(session)
     }
 
     fn new_task_problem(&self) -> Option<StartProblem> {
