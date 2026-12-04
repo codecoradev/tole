@@ -65,6 +65,12 @@ impl ApprovalsPage {
         self.details_for = (!open).then(|| id.to_owned());
     }
 
+    /// Closes the details of whichever card has them open: another card was
+    /// picked, so nothing carries over to it, or back to this one.
+    pub(super) fn close_details(&mut self) {
+        self.details_for = None;
+    }
+
     /// Whether the host could not send the answer of card `id` (the card then
     /// says that nothing was sent).
     pub fn refused(&self, id: &str) -> bool {

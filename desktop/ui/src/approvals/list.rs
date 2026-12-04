@@ -43,11 +43,10 @@ pub fn pane<S: Host>(m: &Build, st: &Standing, rows: &[Row]) -> El {
         .into_iter()
         .enumerate()
         .map(|(at, words)| {
-            el().key(keys::notice(at))
-                .w_full()
+            el().w_full()
                 .px(size::GUTTER)
                 .pb(size::GUTTER)
-                .child(note(words))
+                .child(note(words).key(keys::notice(at)))
         });
     col()
         .key(keys::LIST)

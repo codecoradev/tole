@@ -77,12 +77,27 @@ impl ShellModel {
 
     /// A row of the list was pressed.
     pub fn select_approval(&mut self, id: &str) {
+        let before = self.picked();
         self.approvals_apply(ApprovalsAction::Select(Some(id.to_owned())));
+        self.details_follow(before);
     }
 
     /// A tab of the list was pressed.
     pub fn select_approvals_tab(&mut self, tab: Tab) {
+        let before = self.picked();
         self.approvals_apply(ApprovalsAction::SelectTab(tab));
+        self.details_follow(before);
+    }
+
+    fn picked(&self) -> Option<String> {
+        self.approvals.queue.selected().map(str::to_owned)
+    }
+
+    /// Technical details are open for one card: a different pick closes them.
+    fn details_follow(&mut self, before: Option<String>) {
+        if self.picked() != before {
+            self.approvals.close_details();
+        }
     }
 
     /// "Show technical details" or "Hide technical details" of card `id`.

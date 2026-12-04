@@ -100,10 +100,10 @@ pub fn outside_folder() -> ApprovalRequest {
     )
 }
 
-/// A target of 1,100 characters with no space to break at (the display
-/// bound).
+/// A target of 1,500 characters with no space to break at: over the display
+/// bound, so the model cuts it and marks the cut.
 pub fn long_target() -> ApprovalRequest {
-    let target = "x".repeat(1100);
+    let target = "x".repeat(1500);
     let mut r = request(
         "apr-7",
         "create_file",

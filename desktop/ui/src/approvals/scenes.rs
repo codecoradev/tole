@@ -133,7 +133,10 @@ fn cards() -> Vec<Scene> {
         .answer_approval("apr-1", Decision::AllowOnce);
     let _ = answering.model.take_approval_decision();
     let mut expired = card("approvals-card-expired", create_report());
+    // The clock moved: the request left Waiting as Expired, and its card is
+    // read on the Decided tab.
     expired.model.approvals_tick(LATE);
+    expired.model.select_approvals_tab(Tab::Decided);
     // Not ticked: the card of a request whose time ran out while it is listed.
     let mut late_card = card("approvals-card-time-is-up", create_report());
     late_card.model.now_ms = LATE;

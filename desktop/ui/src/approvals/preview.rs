@@ -53,23 +53,27 @@ fn line_row(line: &PreviewLine, shape: Shape, number: usize) -> El {
     let style = tokens::small().mono();
     let mut line_el = row().w_full().gap(size::GUTTER).px(size::GUTTER);
     if shape == Shape::Diff {
-        let n = if cut { String::new() } else { number.to_string() };
-        line_el = line_el
-            .child(
-                text(n)
-                    .font(style)
-                    .color(tokens::color(p.text_faint))
-                    .w(size::LINE_NUMBER_WIDTH)
-                    .nowrap(),
-            )
-            .child(
-                el().w(size::GUTTER).child(
-                    text(mark.unwrap_or(" "))
-                        .font(style)
-                        .color(tokens::color(ink))
-                        .nowrap(),
-                ),
-            );
+        // The line number is decoration for a reader; the + or - is not (it
+        // says which side of the change the line is on), and a cut marker
+        // has neither.
+        let number = match cut {
+            true => el().w(size::LINE_NUMBER_WIDTH),
+            false => text(number.to_string())
+                .font(style)
+                .color(tokens::color(p.text_faint))
+                .w(size::LINE_NUMBER_WIDTH)
+                .nowrap()
+                .a11y_hidden(),
+        };
+        let mark = match mark {
+            Some(mark) => text(mark)
+                .font(style)
+                .color(tokens::color(ink))
+                .w(size::GUTTER)
+                .nowrap(),
+            None => el().w(size::GUTTER),
+        };
+        line_el = line_el.child(number).child(mark);
     }
     line_el = line_el.child(
         text(words)
