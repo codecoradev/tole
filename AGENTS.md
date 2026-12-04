@@ -54,6 +54,15 @@ continuity, infra facts.
   per crate) and the crate-kind rule apply to `desktop/` by this file;
   `scripts/arch-check.sh desktop` runs them there (no allow-list, not part of
   `all`; the Rune Desktop workflow's linux job calls it).
+  `desktop/app` (package `tole-rune-app`, kind bin, binary `tole-desktop-rune`)
+  is the live host: the Rune window on the headless app of `crates/tole-desktop`
+  (default features, never `gpui`), which it takes by path, so `tole-client`
+  and `tole-core` are in `desktop/Cargo.lock` and in its closure but in no
+  manifest of `desktop/`; a change to the dependencies of `crates/tole-desktop`,
+  `crates/tole-client` or `crates/tole-core` therefore refreshes
+  `desktop/Cargo.lock` in the same PR. Its licence consequence (webpki-roots,
+  CDLA-Permissive-2.0, through `tole-client`) needs the owner's exception entry
+  in `desktop/deny.toml`, as the root `deny.toml` has one.
   This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.
