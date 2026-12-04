@@ -10,10 +10,11 @@
 use rune::TextEdit;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
-    Action, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState, ShellState,
-    SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
+    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState,
+    ShellState, SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
 };
 
+use crate::automations::AutomationsCall;
 use crate::notice::Notice;
 
 /// The shell's inputs and the presses that change them.
@@ -41,6 +42,11 @@ pub struct ShellModel {
     pub now_ms: u64,
     /// The text of the search field; the filter keeps the cleaned form.
     pub search: TextEdit,
+    /// The Automations page: the rows, the scheduler, the selection and its
+    /// history, as the host's driver gives them (see `automations`).
+    pub automations: AutomationsView,
+    /// The owner's last press on the Automations page, for the host to take.
+    pub(crate) automations_call: Option<AutomationsCall>,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,

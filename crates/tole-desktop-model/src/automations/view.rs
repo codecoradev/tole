@@ -87,6 +87,22 @@ impl AutomationsView {
         }
     }
 
+    /// The owner picked the row `id`: it becomes the selection and its history
+    /// starts reading (the entries of an earlier selection are gone, and the
+    /// page does not say "nothing has run" about a history nobody read). `false`
+    /// for a row that is not in the list, which changes nothing. The host then
+    /// reads the history and feeds it back.
+    pub fn select(&mut self, id: &AutomationId) -> bool {
+        if !self.page.select(id) {
+            return false;
+        }
+        self.history = HistoryStanding {
+            load: Load::Loading,
+            ..HistoryStanding::default()
+        };
+        true
+    }
+
     /// The controls Tab visits on the page, first to last
     /// ([`page_stops`] over what is drawn).
     pub fn stops(&self) -> Vec<PageStop> {
@@ -160,6 +176,29 @@ mod tests {
         assert_eq!((st.history_more_at_least, st.links_known), (4, false));
         assert_eq!(st.counts, (1, 1));
         assert!(st.known());
+    }
+
+    #[test]
+    fn picking_a_row_starts_its_history_over_and_a_missing_row_changes_nothing() {
+        let mut view = read();
+        view.history = HistoryStanding {
+            load: Load::Ready,
+            more_at_least: 3,
+            links_known: false,
+        };
+        assert!(!view.select(&AutomationId::new("missing")));
+        assert_eq!(view.history.load, Load::Ready, "nothing changed");
+        assert!(view.select(&AutomationId::new("b")));
+        assert_eq!(view.page.selected, Some(AutomationId::new("b")));
+        assert_eq!(
+            view.history,
+            HistoryStanding {
+                load: Load::Loading,
+                more_at_least: 0,
+                links_known: true
+            }
+        );
+        assert!(view.page.history.is_empty());
     }
 
     #[test]

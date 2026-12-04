@@ -19,7 +19,7 @@
 
 use std::cell::Cell;
 
-use tole_desktop_model::{FocusTarget, Section, SidebarStop};
+use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
 
 use crate::keys;
 use crate::model::ShellModel;
@@ -37,6 +37,10 @@ pub enum Stop {
     Notice,
     /// A control of the page (the model's `FocusTarget`, as it gives it).
     Page(FocusTarget),
+    /// A control of the Automations page, in the model's own order for it
+    /// (`automations_stops`; its stops name a row by id, which `FocusTarget`,
+    /// a `Copy` type, cannot).
+    Automation(AutomationsStop),
 }
 
 thread_local! {
@@ -72,6 +76,9 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
                 page => Some(Stop::Page(page)),
             }),
     );
+    if m.state.section == Section::Automations {
+        stops.extend(m.automations.stops().into_iter().map(Stop::Automation));
+    }
     stops
 }
 
@@ -89,6 +96,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
         Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
+        Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(_) => return None,
     })
 }

@@ -188,7 +188,7 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_) | Stop::Notice => None,
+            Stop::Sidebar(_) | Stop::Notice | Stop::Automation(_) => None,
         })
         .collect();
     assert_eq!(ours, model);
