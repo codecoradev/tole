@@ -235,11 +235,12 @@ fn a_focus_capture_has_focus_on_the_control_the_model_says_after_its_tabs() {
     let captures = shell_captures();
     for scene in scenes::all() {
         let Some(key) = &scene.focus else { continue };
+        // A page's own focus scenes are checked by the page's tests
+        // (`skills_focus.rs`); this one is about the shell's captures.
+        let Some(capture) = captures.iter().find(|c| c.name == scene.name) else {
+            continue;
+        };
         seen += 1;
-        let capture = captures
-            .iter()
-            .find(|c| c.name == scene.name)
-            .unwrap_or_else(|| panic!("{}: not a capture of the model", scene.name));
         // The control the model's own order names for the captured presses.
         let captured = capture.keys.split_whitespace().count();
         let target = capture.state.tab_order()[captured - 1];

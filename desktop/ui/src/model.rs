@@ -37,6 +37,8 @@ pub struct ShellModel {
     /// The usage the serve reports the model can use, when it reports one.
     /// `None` is unknown: the rail draws no gauge, never a gauge at zero.
     pub usage: Option<PanelUsage>,
+    /// The Skills and Connected tools page: what it shows and its presses.
+    pub skills: crate::skills::SkillsUi,
     /// The clock the rows' relative times are made from (the host's).
     pub now_ms: u64,
     /// The text of the search field; the filter keeps the cleaned form.

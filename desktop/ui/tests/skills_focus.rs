@@ -1,0 +1,139 @@
+//! The keyboard order of the Skills and Connected tools page: the two tabs and
+//! Refresh come from the model's own order (`ShellState::tab_order`), after the
+//! toggle, the rail and the list, and real Tab presses through a Rune runtime
+//! visit them in that order and nowhere else.
+
+mod common;
+
+use common::{focus as focus_on, runtime, tab, Tree};
+use tole_desktop_model::{Action, FocusTarget, Section, Tab};
+use tole_rune_ui::focus::{self, Stop};
+use tole_rune_ui::skills::keys;
+use tole_rune_ui::{scenes, ShellModel};
+
+fn scene(name: &str) -> scenes::Scene {
+    scenes::all()
+        .into_iter()
+        .find(|s| s.name == name)
+        .unwrap_or_else(|| panic!("no scene {name}"))
+}
+
+/// The page's stops in the model's order.
+fn page_stops(m: &ShellModel) -> Vec<FocusTarget> {
+    focus::order(m)
+        .into_iter()
+        .filter_map(|s| match s {
+            Stop::Page(t) => Some(t),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_page_adds_its_two_tabs_and_refresh_after_the_list_in_the_models_order() {
+    let m = scene("skills-tab-review").model;
+    assert_eq!(
+        page_stops(&m),
+        [
+            FocusTarget::SkillsTab(Tab::Skills),
+            FocusTarget::SkillsTab(Tab::ConnectedTools),
+            FocusTarget::SkillsRefresh
+        ]
+    );
+    // The model's own order ends with the same three.
+    let model = m.state.tab_order();
+    assert_eq!(model[model.len() - 3..], page_stops(&m)[..]);
+    // The keys are the page's: a tab per `Tab::ALL`, then Refresh.
+    let order = focus::order(&m);
+    let keys_of: Vec<String> = order
+        .iter()
+        .rev()
+        .take(3)
+        .rev()
+        .filter_map(|s| focus::key(s, &m))
+        .collect();
+    assert_eq!(
+        keys_of,
+        [
+            keys::tab(Tab::Skills),
+            keys::tab(Tab::ConnectedTools),
+            keys::REFRESH.to_owned()
+        ]
+    );
+    // Another section has none of them.
+    let mut other = m.clone();
+    other.dispatch(Action::SelectSection(Section::Approvals));
+    assert!(page_stops(&other).is_empty());
+}
+
+fn walk(m: ShellModel) {
+    let want: Vec<String> = focus::order(&m)
+        .iter()
+        .filter_map(|s| focus::key(s, &m))
+        .collect();
+    assert_eq!(
+        want.len(),
+        focus::order(&m).len(),
+        "every stop has a key the page sets"
+    );
+    let mut rt = runtime(m);
+    let mut seen = Vec::new();
+    for _ in 0..want.len() {
+        tab(&mut rt, false);
+        seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
+    }
+    assert_eq!(seen, want);
+    tab(&mut rt, false);
+    let after = Tree::of(&rt).focused_key();
+    assert!(
+        after.is_none() || after.as_deref() == want.first().map(String::as_str),
+        "an extra stop after the last: {after:?}"
+    );
+}
+
+#[test]
+fn tab_walks_the_whole_shell_and_ends_on_the_tabs_and_refresh_of_every_state_of_the_page() {
+    for name in [
+        "skills-tab-review",
+        "skills-tab-failed",
+        "tools-tab-table",
+        "skills-tab-not-read",
+        "skills-tab-hostile",
+    ] {
+        walk(scene(name).model);
+    }
+}
+
+#[test]
+fn a_hidden_sidebar_keeps_the_page_stops() {
+    let mut m = scene("skills-tab-review").model;
+    m.dispatch(Action::ToggleSidebar);
+    assert_eq!(page_stops(&m).len(), 3);
+    walk(m);
+}
+
+#[test]
+fn the_focus_scenes_hold_focus_on_the_control_their_presses_reach() {
+    assert_eq!(
+        scene("skills-focus-first-tab").focus.as_deref(),
+        Some(keys::tab(Tab::Skills).as_str())
+    );
+    assert_eq!(
+        scene("skills-focus-refresh").focus.as_deref(),
+        Some(keys::REFRESH)
+    );
+    assert!(scene("skills-tab-review").focus.is_none());
+}
+
+#[test]
+fn shift_tab_from_refresh_goes_back_to_the_last_tab() {
+    let mut rt = runtime(scene("skills-tab-review").model);
+    focus_on(&mut rt, keys::REFRESH);
+    tab(&mut rt, true);
+    assert_eq!(
+        Tree::of(&rt).focused_key(),
+        Some(keys::tab(Tab::ConnectedTools))
+    );
+    tab(&mut rt, true);
+    assert_eq!(Tree::of(&rt).focused_key(), Some(keys::tab(Tab::Skills)));
+}

@@ -76,7 +76,7 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
 }
 
 /// The element key of a stop, as the views set it; `None` for a page control
-/// the shell does not draw (the Skills and tools page's own).
+/// the shell does not draw.
 pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
     Some(match stop {
         Stop::Toggle => keys::SIDEBAR_TOGGLE.to_owned(),
@@ -89,6 +89,8 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
         Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
+        Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
+        Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
         Stop::Page(_) => return None,
     })
 }

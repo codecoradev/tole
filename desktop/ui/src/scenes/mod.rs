@@ -33,6 +33,7 @@ pub struct Scene {
 pub fn all() -> Vec<Scene> {
     let mut scenes: Vec<Scene> = shell_captures().iter().map(capture).collect();
     scenes.extend(extra::scenes());
+    scenes.extend(crate::skills::scenes::scenes());
     scenes
 }
 
@@ -71,7 +72,7 @@ pub fn groups_for(state: &ShellState) -> Option<Vec<TaskGroup>> {
 /// Where keyboard focus is after `presses` presses of Tab, by the model's own
 /// order (`ShellState::tab_order`); `None` for no press. A folder of that
 /// order is, here, the header of its group in the list.
-fn focus_after(state: &ShellState, presses: usize) -> Option<String> {
+pub(crate) fn focus_after(state: &ShellState, presses: usize) -> Option<String> {
     let target = *state.tab_order().get(presses.checked_sub(1)?)?;
     Some(match target {
         FocusTarget::SidebarToggle => keys::SIDEBAR_TOGGLE.to_owned(),
@@ -79,7 +80,8 @@ fn focus_after(state: &ShellState, presses: usize) -> Option<String> {
         FocusTarget::Folder(id) => keys::group(TaskGroupKey::Folder(id)),
         FocusTarget::HomeFolder(id) => keys::home_folder(id),
         FocusTarget::HomeStart => keys::HOME_START.to_owned(),
-        FocusTarget::SkillsTab(_) | FocusTarget::SkillsRefresh => return None,
+        FocusTarget::SkillsTab(t) => crate::skills::keys::tab(t),
+        FocusTarget::SkillsRefresh => crate::skills::keys::REFRESH.to_owned(),
     })
 }
 

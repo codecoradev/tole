@@ -23,6 +23,7 @@ pub fn body<S: Host>(m: &ShellModel) -> El {
 pub fn body_in<S: Host>(m: &Build) -> El {
     match m.state.section {
         Section::NewTask => home::<S>(m),
+        Section::SkillsAndTools => crate::skills::page::<S>(m),
         _ => placeholder(),
     }
 }
