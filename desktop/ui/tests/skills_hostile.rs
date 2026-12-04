@@ -25,18 +25,10 @@ fn scene(name: &str) -> ShellModel {
         .model
 }
 
-/// A character an owner must never be handed from outside text, exactly what
-/// the model's `printable` removes or turns into a space: a control
-/// character, the line and paragraph separators, a bidirectional mark,
-/// override or isolate (U+061C, U+200E, U+200F, U+202A..U+202E,
-/// U+2066..U+2069), a zero-width character (U+200B..U+200D), the word joiner
-/// (U+2060) and the byte order mark. U+2061..U+2064 (invisible operators) are
-/// not in the model's set, so they are not in this one.
+/// A character an owner must never be handed from outside text: the model's
+/// own predicate, pinned against tole-core's set by a model test.
 fn is_hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(c,
-            '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'
-            | '\u{2066}'..='\u{2069}' | '\u{61c}' | '\u{feff}' | '\u{2028}' | '\u{2029}')
+    tole_desktop_model::is_hidden_char(c)
 }
 
 /// Every word the tree holds for the scene, with no hidden character in it.

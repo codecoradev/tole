@@ -70,9 +70,28 @@ fn every_action_that_carries_a_time_moves_the_clock_and_none_moves_it_back() {
     assert_eq!(m.now_ms, NOW + 3_000);
     m.approvals_apply(A::Requested(waits("b", 900), NOW));
     assert_eq!(m.now_ms, NOW + 3_000, "a late frame is not the time");
+    m.approvals_tick(NOW - 5_000);
+    assert_eq!(m.now_ms, NOW + 3_000, "a late tick is not the time either");
+    m.approvals_tick(NOW + 8_000);
+    assert_eq!(m.now_ms, NOW + 8_000, "a tick on time moves it");
     m.approvals_apply(A::ConnectionLost);
     m.approvals_apply(A::SelectTab(Tab::Decided));
-    assert_eq!(m.now_ms, NOW + 3_000, "an action with no time leaves it");
+    assert_eq!(m.now_ms, NOW + 8_000, "an action with no time leaves it");
+}
+
+#[test]
+fn a_not_sent_report_that_arrives_after_leaving_the_section_leaves_no_line() {
+    let mut m = page(&["a"]);
+    m.select_approval("a");
+    m.answer_approval("a", Decision::AllowOnce);
+    let intent = m.take_approval_decision().expect("let through");
+    m.dispatch(Action::SelectSection(Section::Automations));
+    m.approval_not_sent(&intent);
+    m.dispatch(Action::SelectSection(Section::Approvals));
+    assert!(
+        !m.approvals.refused("a"),
+        "the line must not wait for the owner's return"
+    );
 }
 
 #[test]

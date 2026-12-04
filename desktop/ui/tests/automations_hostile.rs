@@ -13,20 +13,9 @@ use tole_desktop_model::strings;
 use tole_desktop_model::{AutomationId, Load, Notice};
 use tole_rune_ui::automations::{fixtures, keys, scenes::shell, AutomationsCall};
 
-/// A character that hides, reorders or controls text.
+/// A character that hides, reorders or controls text: the model's predicate.
 fn unsafe_char(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{200B}'..='\u{200F}'
-                | '\u{202A}'..='\u{202E}'
-                | '\u{2060}'
-                | '\u{2066}'..='\u{2069}'
-                | '\u{061C}'
-                | '\u{FEFF}'
-                | '\u{2028}'
-                | '\u{2029}'
-        )
+    tole_desktop_model::is_hidden_char(c)
 }
 
 fn hostile() -> rune::Runtime<common::App> {

@@ -23,7 +23,7 @@
 //! still the serve's to accept, and the serve is the authority on expiry.
 
 use tole_desktop_model::approvals::{ApprovalsAction, Decision, DecisionIntent, Tab};
-use tole_desktop_model::Action;
+use tole_desktop_model::{Action, Section};
 
 use crate::model::ShellModel;
 
@@ -60,20 +60,21 @@ impl ShellModel {
         let Some(id) = self.approvals.refused_id() else {
             return;
         };
-        let holds = self
-            .approvals
-            .queue
-            .selected_card(now)
-            .is_some_and(|c| c.id == id && c.answerable());
+        let holds = self.state.section == Section::Approvals
+            && self
+                .approvals
+                .queue
+                .selected_card(now)
+                .is_some_and(|c| c.id == id && c.answerable());
         if !holds {
             self.approvals.set_refused(None);
         }
     }
 
-    /// Time passed: the host's clock moves to `now_ms`, and the queue lets the
+    /// Time passed: the host's clock moves on to `now_ms` (never back: a late
+    /// tick leaves it), and the queue lets the
     /// requests whose 900 s ran out expire. Call it at least every 5 s.
     pub fn approvals_tick(&mut self, now_ms: u64) -> bool {
-        self.now_ms = now_ms;
         self.approvals_apply(ApprovalsAction::Tick(now_ms))
     }
 
