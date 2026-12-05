@@ -5,12 +5,17 @@
 //! "Look only" chip, Stop and steer rules), [`Composer`], and [`TaskState`],
 //! which ties them together. The words are in [`crate::strings::task`].
 
+mod call;
 mod composer;
 mod event;
 mod follow;
 #[cfg(test)]
 mod late_tests;
+mod look;
 mod mark;
+mod measure;
+mod outbox;
+mod pane;
 mod panel;
 #[cfg(test)]
 mod panel_tests;
@@ -18,6 +23,7 @@ mod panel_tests;
 mod review_tests;
 mod run;
 mod status;
+mod stops;
 mod tabs;
 #[cfg(test)]
 mod text_tests;
@@ -25,15 +31,21 @@ mod tone;
 mod transcript;
 #[cfg(test)]
 mod transcript_tests;
+mod view;
 mod viewport;
 
+pub use call::TaskCall;
 pub use composer::{
     AttachError, Attachment, AttachmentId, Composer, Enter, EnterOutcome, FolderChip, Submission,
     MAX_IMAGES, MAX_IMAGE_BYTES,
 };
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
 pub use follow::{Anchor, Follow, Laid, Step as FollowStep, NEAR};
+pub use look::{ink, owner_words, plan_look, step_look, Ink, Look, COMPOSER_LINES};
 pub use mark::{mark, Mark};
+pub use measure::{rows as laid_rows, Drawn, Reported};
+pub use outbox::{Outbox, Seen};
+pub use pane::{Frame, Pane, Settled};
 pub use panel::{
     FilesSort, PanelBody, PanelChange, PanelFile, PanelHistoryEntry, PanelTab, PanelUsage,
     StaleWhy, TaskPanel, MAX_ACTION_CHARS, MAX_HISTORY_CHARS, MAX_PATH_CHARS, MAX_SEARCH_CHARS,
@@ -41,10 +53,17 @@ pub use panel::{
 };
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
-pub use tabs::{title, Tabs, MAX_TITLE_CHARS};
+pub use stops::{task_stops, StopsOf, TaskStop};
+pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
 pub use tone::phase_tone;
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};
+pub use view::{LinkState, TaskView, Viewport};
 pub use viewport::{visible, ListLayout, Visible, MAX_ROW_HEIGHT};
+
+/// The height of a row nobody has measured yet, in px: a list that has not
+/// been laid out assumes it for every row. A driver that starts over (a new
+/// serve) goes back to it.
+pub const ASSUMED_ROW_HEIGHT: f32 = 64.0;
 
 /// One open task.
 #[derive(Debug, Clone)]
@@ -68,7 +87,7 @@ impl TaskState {
         TaskState {
             transcript: Transcript::default(),
             run: Run::default(),
-            layout: ListLayout::new(64.0), /* assumed row height, px */
+            layout: ListLayout::new(ASSUMED_ROW_HEIGHT),
             composer: Composer::default(),
             look_only,
             history_complete: false,

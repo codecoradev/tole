@@ -175,7 +175,7 @@ pub const SERVE_STREAM_SLOTS: usize = 8;
 /// no live text), so the app must cap itself, and say so in the UI, rather
 /// than rely on that. One session followed by an open task and by the
 /// approvals driver takes two slots.
-pub const MAX_OPEN_TASKS: usize = 3;
+pub const MAX_OPEN_TASKS: usize = tole_desktop_model::task::MAX_OPEN_TASKS;
 
 pub struct Config {
     /// The id of the session this driver follows.

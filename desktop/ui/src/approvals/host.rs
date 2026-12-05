@@ -54,13 +54,15 @@ impl ShellModel {
 
     /// The line "nothing was sent" is true only of the card it was said for,
     /// while that card is the one shown and can still be answered (a request
-    /// that expired, or was decided elsewhere, has no buttons to try again).
-    fn settle_refusal(&mut self) {
+    /// that expired, or was decided elsewhere, has no buttons to try again). A
+    /// task in the main area hides the page, so the card is not shown then.
+    pub(crate) fn settle_refusal(&mut self) {
         let now = self.now_ms;
         let Some(id) = self.approvals.refused_id() else {
             return;
         };
         let holds = self.state.section == Section::Approvals
+            && self.task.shown().is_none()
             && self
                 .approvals
                 .queue

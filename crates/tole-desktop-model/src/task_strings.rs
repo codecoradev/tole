@@ -181,8 +181,14 @@ pub const EMPTY_TASK: &str =
     "Tell Tole what you would like done. It shows its plan and asks before it changes anything.";
 /// The tab of a task that has no first message yet.
 pub const NEW_TASK_TAB: &str = "New task";
-/// The tab button that closes a task.
-pub const CLOSE_TAB: &str = "Close this task";
+/// The name of the row of tabs (the tab list), apart from the button that adds
+/// a task.
+pub const TABLIST: &str = "Open tasks";
+/// The tab button that closes the task named `title` (the tab's own name, as
+/// cleaned for it): each close button says which task it closes.
+pub fn close_tab(title: &str) -> String {
+    format!("Close task {title}")
+}
 /// The tab button that starts another.
 pub const ADD_TAB: &str = "New task";
 /// What those two buttons show.

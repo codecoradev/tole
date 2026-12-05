@@ -188,7 +188,11 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_) | Stop::Notice | Stop::Approvals(_) | Stop::Automation(_) => None,
+            Stop::Sidebar(_)
+            | Stop::Notice
+            | Stop::Approvals(_)
+            | Stop::Automation(_)
+            | Stop::Task(_) => None,
         })
         .collect();
     assert_eq!(ours, model);
@@ -270,4 +274,59 @@ fn the_approvals_page_adds_the_models_page_stops_after_the_shells() {
         .iter()
         .all(|s| matches!(s, Stop::Approvals(_))));
     check(m);
+}
+
+/// The task page's stops are the model's `task_stops`, in its order: real Tab
+/// presses visit them after the rail and the list, and the section's own page
+/// stops are gone while a task is shown.
+#[test]
+fn a_shown_task_is_visited_in_the_models_task_order() {
+    use tole_desktop_model::task::{task_stops, StopsOf, TaskStop};
+    use tole_rune_ui::task::fixtures::{finished, working};
+
+    let mut m = preview();
+    let (t1, t2) = ("t-1".to_owned(), "t-2".to_owned());
+    let (first, second) = (working().sim(false), finished().sim(false));
+    m.task
+        .preview(vec![(t1.clone(), first), (t2, second)], Some(&t1));
+    let mut rt = runtime(m);
+    let shell = &rt.state.shell;
+    let order = focus::order(shell);
+    assert!(!order.iter().any(|s| matches!(s, Stop::Page(_))));
+    let ours: Vec<_> = order
+        .iter()
+        .filter_map(|s| match s {
+            Stop::Task(t) => Some(*t),
+            _ => None,
+        })
+        .collect();
+    let first_view = shell.task.view(&t1).expect("a view").clone();
+    let model = task_stops(&StopsOf {
+        tabs: 2,
+        view: &first_view,
+        away: false,
+        can_send: false,
+    });
+    assert_eq!(ours, model, "the page's stops are the model's");
+    // The stops are the shown task's (t-1 is running), not the other's (t-2 is
+    // done and has no Stop): both tabs, their close buttons and the composer.
+    for stop in [
+        TaskStop::Tab(0),
+        TaskStop::Tab(1),
+        TaskStop::CloseTab(0),
+        TaskStop::CloseTab(1),
+        TaskStop::NewTab,
+        TaskStop::Stop,
+        TaskStop::Composer,
+    ] {
+        assert!(ours.contains(&stop), "{stop:?} missing from {ours:?}");
+    }
+    assert!(!ours.contains(&TaskStop::Tab(2)), "only two tasks are open");
+    let want: Vec<String> = order.iter().filter_map(|s| focus::key(s, shell)).collect();
+    let mut seen = Vec::new();
+    for _ in 0..want.len() {
+        tab(&mut rt, false);
+        seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
+    }
+    assert_eq!(seen, want);
 }

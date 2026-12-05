@@ -12,6 +12,23 @@ use crate::plain::printable;
 /// Longest tab name; a longer one is cut with an ellipsis.
 pub const MAX_TITLE_CHARS: usize = 40;
 
+/// The longest session id a window keeps (the serve's own rule).
+pub const MAX_SESSION_ID_LEN: usize = 64;
+
+/// Whether `id` is a session id the serve can have given: `[A-Za-z0-9_-]`, 1 to
+/// [`MAX_SESSION_ID_LEN`] bytes, the rule of the approvals queue and of the
+/// driver. A window that is handed an id outside it (a host that did not check)
+/// does not open that task: the id goes into element keys, so it must be safe
+/// to draw as it is.
+pub fn is_session_id(id: &str) -> bool {
+    crate::approvals::valid_key(id, MAX_SESSION_ID_LEN)
+}
+
+/// Tasks a window may have open at once (a tab each): every open task holds a
+/// stream slot of the serve, so the app caps itself, and says so
+/// (`task_strings::too_many_tasks`). The driver's own cap is this number.
+pub const MAX_OPEN_TASKS: usize = 3;
+
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Tabs {
     shown: Option<String>,
@@ -86,6 +103,25 @@ mod tests {
 
     fn ids(v: &[&str]) -> Vec<String> {
         v.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn a_session_id_is_the_serves_charset_and_length_and_nothing_else() {
+        for ok in ["s1", "A-b_9", &"x".repeat(MAX_SESSION_ID_LEN)] {
+            assert!(is_session_id(ok), "{ok}");
+        }
+        let too_long = "x".repeat(MAX_SESSION_ID_LEN + 1);
+        for bad in [
+            "",
+            "a b",
+            "a\u{0000}",
+            "t\u{202e}1",
+            "../x",
+            "\u{ff21}",
+            &too_long,
+        ] {
+            assert!(!is_session_id(bad), "{bad:?}");
+        }
     }
 
     #[test]

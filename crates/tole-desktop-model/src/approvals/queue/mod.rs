@@ -121,6 +121,8 @@ mod flow;
 mod ingest;
 mod view;
 
+pub(crate) use ingest::valid_key;
+
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use super::kind::{Care, Wording};
