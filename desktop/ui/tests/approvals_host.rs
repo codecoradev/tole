@@ -4,6 +4,7 @@
 use tole_desktop_model::approvals::{ApprovalRequest, ApprovalsAction as A, Decision, Tab};
 use tole_desktop_model::{Action, Section};
 
+use tole_rune_ui::task::OpenTask;
 use tole_rune_ui::ShellModel;
 
 const NOW: u64 = 1_000_000_000;
@@ -162,4 +163,67 @@ fn the_refused_line_goes_when_its_request_expires_or_is_decided_elsewhere() {
     m.approvals_tick(NOW + 901_000);
     m.approval_not_sent(&intent);
     assert!(!m.approvals.refused("a"));
+}
+
+fn one_task() -> Vec<OpenTask> {
+    vec![OpenTask {
+        id: "sess-1".into(),
+        title: None,
+    }]
+}
+
+#[test]
+fn opening_a_task_from_the_approvals_page_forgets_the_refused_line() {
+    let mut m = page(&["a"]);
+    refused(&mut m, "a");
+    m.task.set_open(one_task());
+    m.request_open("sess-1");
+    assert_eq!(m.task.shown(), Some("sess-1"), "the task has the area");
+    assert_eq!(
+        m.state.section,
+        Section::Approvals,
+        "the section is unchanged"
+    );
+    assert!(!m.approvals.refused("a"), "the line is not kept for later");
+    // Back on the page (a section pressed, then Approvals again): no line.
+    m.dispatch(Action::SelectSection(Section::Approvals));
+    m.select_approval("a");
+    assert!(!m.approvals.refused("a"), "it does not return on the card");
+}
+
+#[test]
+fn a_not_sent_report_that_arrives_while_a_task_has_the_area_leaves_no_line() {
+    let mut m = page(&["a"]);
+    m.select_approval("a");
+    m.answer_approval("a", Decision::AllowOnce);
+    let intent = m.take_approval_decision().expect("let through");
+    m.task.set_open(one_task());
+    m.request_open("sess-1");
+    m.approval_not_sent(&intent);
+    m.dispatch(Action::SelectSection(Section::Approvals));
+    assert!(!m.approvals.refused("a"), "the card was not on screen");
+}
+
+#[test]
+fn a_press_on_a_task_the_host_does_not_open_keeps_the_page_and_its_line() {
+    let mut m = page(&["a"]);
+    refused(&mut m, "a");
+    // Nothing is open: the host may not open it (the cap, no serve).
+    m.request_open("sess-9");
+    assert_eq!(m.task.shown(), None, "no task has the area");
+    assert!(m.approvals.refused("a"), "the card is still on screen");
+}
+
+#[test]
+fn a_task_the_host_opens_later_takes_the_area_and_the_line_goes() {
+    let mut m = page(&["a"]);
+    refused(&mut m, "a");
+    m.request_open("sess-1");
+    assert!(m.approvals.refused("a"), "not open yet: the line stays");
+    m.set_open_tasks(one_task());
+    assert_eq!(m.task.shown(), Some("sess-1"), "the new task has the area");
+    assert!(
+        !m.approvals.refused("a"),
+        "the card is hidden, so is the line"
+    );
 }

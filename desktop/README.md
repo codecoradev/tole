@@ -98,3 +98,20 @@
 # `tools-tab-reading`, `tools-tab-refreshing`, `skills-count-shown`,
 # `skills-count-zero` and the hostile corpus `skills-tab-hostile`,
 # `tools-tab-hostile`.
+# The task page (board S3, WP-S3; `ui/src/task/`): the tabs of up to three
+# open tasks, the status row (sentence, "Look only" chip, Stop), the window of
+# transcript rows, the "Working" groups, the composer and "Jump to latest".
+# Every rule is in `tole_desktop_model::task`; the page draws it and records
+# what the owner pressed as plain data (`TaskPage::take_calls`, `take_closed`).
+# Its scenes (`--scene NAME`), all on the board `s3-task.png`:
+#
+#   task-working, task-writing, task-done, task-waiting-approval,
+#   task-note-while-working, task-look-only, task-empty, task-opening,
+#   task-long (2,000 rows), task-hostile, task-failed-step-open, task-three-tabs
+#
+# R3 for this page, not for a stand-in view (a debug build's numbers are not
+# gate numbers; the gate is the owner's, on the real Mac):
+#   cargo run --profile perf -p tole-rune-harness --bin task_r3
+#
+# Not drawn yet: the side panel (Files, Changes, History, Usage; its model is
+# `tole_desktop_model::task::TaskPanel`) and attachments.
