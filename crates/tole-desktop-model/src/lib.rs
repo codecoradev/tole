@@ -58,9 +58,10 @@ pub use automations::{
 };
 pub use automations::{
     AutomationId, AutomationRow, AutomationsState, NextRun, Notice, Origin, RawJob, RawRun,
-    RowNote, RunEntry, RunOutcome, Schedule, Scheduler, SchedulerHost, Switch, ToggleIntent,
-    ToggleRequest, ToggleResult, OWNER_RESUME_COMMAND,
+    RowNote, RunEntry, RunOutcome, Schedule, Scheduler, SchedulerHost, Switch, ToggleDecision,
+    ToggleIntent, ToggleRequest, ToggleResult, OWNER_RESUME_COMMAND,
 };
+pub use automations::{AutomationsView, HistoryStanding};
 pub use captures::{shell_captures, Capture};
 pub use connections::{
     ConnectionId, Connections, ConnectionsError, RemoteDraft, RemoteEntry, RemoteId, SavedRemote,
@@ -72,7 +73,7 @@ pub use focus::FocusTarget;
 pub use folder_name::MAX_FOLDER_NAME_CHARS;
 pub use header::Indicator;
 pub use home::{Home, HomeFolder};
-pub use plain::{printable, Load};
+pub use plain::{is_hidden_char, printable, Load};
 pub use prefs::{
     clamp_sidebar_width, PrefsAction, ViewPrefs, BODY_MIN_WIDTH, SIDEBAR_DEFAULT_WIDTH,
     SIDEBAR_MAX_WIDTH, SIDEBAR_MIN_WIDTH,

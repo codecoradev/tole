@@ -27,6 +27,25 @@ pub struct ToggleRequest {
     pub intent: ToggleIntent,
 }
 
+/// What a use of the switch comes to before anything is sent: the one place
+/// the rules of pausing and resuming are applied
+/// ([`super::AutomationsState::toggle_decision`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ToggleDecision {
+    /// Nothing happens: no such row, or a request is already out (one at a
+    /// time).
+    Ignored,
+    /// The request is not sent and `notice` says why (a job awaiting the
+    /// owner's review, a plan-mode server that refuses resumes). `intent` is
+    /// what the owner asked for.
+    Blocked {
+        intent: ToggleIntent,
+        notice: Notice,
+    },
+    /// The request may be sent.
+    Send(ToggleIntent),
+}
+
 /// What came back, as the adapter reports it (from the client's
 /// `CronJobState`, or the error with its HTTP status and `error` message).
 #[derive(Debug, Clone, PartialEq, Eq)]

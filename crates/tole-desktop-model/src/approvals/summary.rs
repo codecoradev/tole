@@ -227,18 +227,10 @@ pub fn bound(text: &str, max: usize) -> (String, bool) {
     )
 }
 
-/// The characters tole-core's `sanitize::is_unsafe` escapes, copied because
-/// this crate cannot depend on tole-core (a test spells out the same set).
+/// The characters tole-core's `sanitize::is_unsafe` escapes: the one set of
+/// the crate (`plain::is_hidden_char`; a test spells it out).
 fn is_hidden(c: char) -> bool {
-    c.is_control()
-        || matches!(
-            c,
-            '\u{ad}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180e}'
-                | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}'
-                | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{206f}'
-                | '\u{2800}' | '\u{3164}' | '\u{feff}' | '\u{ffa0}'
-                | '\u{e0000}'..='\u{e007f}'
-        )
+    crate::plain::is_hidden_char(c)
 }
 
 #[cfg(test)]

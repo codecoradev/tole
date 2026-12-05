@@ -24,12 +24,18 @@
 //! - [`focus`], [`keys`], [`build`]: the shell's keyboard order, the key of
 //!   every element and the one-per-build map of Tab indexes the views read.
 //! - [`icons`]: the marks of the rail.
+//! - [`approvals`]: the Approvals page and the approval card (boards S5, S4).
+//! - [`automations`]: the Automations page (board S6), its presses, scenes and
+//!   sample jobs.
+//! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
 //!
 //! Every interactive element is named (`role` and `label`); decoration is
 //! hidden from the accessibility tree.
 
 #![forbid(unsafe_code)]
 
+pub mod approvals;
+pub mod automations;
 pub mod build;
 pub mod fixtures;
 pub mod focus;
@@ -44,6 +50,7 @@ pub mod rail;
 pub mod scenes;
 pub mod shell;
 pub mod sidebar;
+pub mod skills;
 pub mod status;
 pub mod tokens;
 

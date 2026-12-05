@@ -4,7 +4,7 @@
 //! window; `scripts/desktop-render.sh` writes one PNG per scene.
 
 use super::skill::{RawArchived, RawDraft, RawSkill};
-use super::state::{Badge, SkillsPageState, Tab};
+use super::state::{SkillsPageState, Tab};
 use super::tool::RawTool;
 use crate::{Action, ConnectionStatus, Load, Section, ShellState};
 
@@ -31,14 +31,7 @@ impl SkillsScene {
         let mut state = ShellState::placeholder();
         state.apply(Action::SelectSection(Section::SkillsAndTools));
         state.apply(Action::SetConnectionStatus(ConnectionStatus::Connected));
-        let count = match (
-            self.page.skills_waiting(),
-            self.page.tools_needing_attention(),
-        ) {
-            (Badge::Count(a), Badge::Count(b)) => Badge::Count(a + b),
-            _ => Badge::Unknown,
-        };
-        state.apply(Action::SetSkillsNew(count));
+        state.apply(Action::SetSkillsNew(self.page.new_count()));
         state
     }
 }
@@ -263,7 +256,7 @@ pub fn skills_scenes() -> Vec<SkillsScene> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::skills::Body;
+    use crate::skills::{Badge, Body};
     use crate::FocusTarget;
     use std::collections::HashSet;
 

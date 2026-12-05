@@ -10,10 +10,11 @@
 use rune::TextEdit;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
-    Action, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState, ShellState,
-    SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
+    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, Section, ServeState,
+    ShellState, SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
 };
 
+use crate::automations::AutomationsCall;
 use crate::notice::Notice;
 
 /// The shell's inputs and the presses that change them.
@@ -37,10 +38,20 @@ pub struct ShellModel {
     /// The usage the serve reports the model can use, when it reports one.
     /// `None` is unknown: the rail draws no gauge, never a gauge at zero.
     pub usage: Option<PanelUsage>,
+    /// The Skills and Connected tools page: what it shows and its presses.
+    pub skills: crate::skills::SkillsUi,
     /// The clock the rows' relative times are made from (the host's).
     pub now_ms: u64,
     /// The text of the search field; the filter keeps the cleaned form.
     pub search: TextEdit,
+    /// The Approvals page: the model's queue and the answers not yet taken.
+    pub approvals: crate::approvals::ApprovalsPage,
+    /// The Automations page: the rows, the scheduler, the selection and its
+    /// history, as the host's driver gives them (see `automations`).
+    pub automations: AutomationsView,
+    /// The owner's presses on the Automations page the host has not taken,
+    /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
+    pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,
@@ -67,6 +78,11 @@ impl ShellModel {
             self.prefs.apply(PrefsAction::SelectSection(*section));
         }
         self.state.apply(action);
+        if self.state.section != Section::Approvals {
+            // The owner is not on the page (a section, or "New task"): what it
+            // said about a refused press is not theirs to come back to.
+            self.approvals.forget_refusal();
+        }
         self.prefs.sync_folders(&self.state.folders);
     }
 
