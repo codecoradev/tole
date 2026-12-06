@@ -191,17 +191,44 @@ fn opening_a_task_from_the_approvals_page_forgets_the_refused_line() {
     assert!(!m.approvals.refused("a"), "it does not return on the card");
 }
 
+fn other_task() -> Vec<OpenTask> {
+    vec![OpenTask {
+        id: "sess-2".into(),
+        title: None,
+    }]
+}
+
 #[test]
-fn a_not_sent_report_that_arrives_while_a_task_has_the_area_leaves_no_line() {
+fn a_not_sent_report_that_arrives_while_another_task_has_the_area_leaves_no_line() {
     let mut m = page(&["a"]);
     m.select_approval("a");
     m.answer_approval("a", Decision::AllowOnce);
     let intent = m.take_approval_decision().expect("let through");
-    m.task.set_open(one_task());
-    m.request_open("sess-1");
+    // A task that is not the request's has the area: its card is not on screen.
+    m.task.set_open(other_task());
+    m.request_open("sess-2");
     m.approval_not_sent(&intent);
     m.dispatch(Action::SelectSection(Section::Approvals));
     assert!(!m.approvals.refused("a"), "the card was not on screen");
+}
+
+#[test]
+fn a_not_sent_report_that_arrives_while_the_requests_own_task_has_the_area_keeps_its_line() {
+    let mut m = page(&["a"]);
+    m.select_approval("a");
+    m.answer_approval("a", Decision::AllowOnce);
+    let intent = m.take_approval_decision().expect("let through");
+    // The task of the request shows its card: that is where the owner pressed.
+    m.task.set_open(one_task());
+    m.request_open("sess-1");
+    m.approval_not_sent(&intent);
+    assert!(
+        m.approvals.refused("a"),
+        "the card is on screen, in the task"
+    );
+    // It is the task's card only: a section takes the owner away from it.
+    m.dispatch(Action::SelectSection(Section::Automations));
+    assert!(!m.approvals.refused("a"));
 }
 
 #[test]
@@ -215,15 +242,22 @@ fn a_press_on_a_task_the_host_does_not_open_keeps_the_page_and_its_line() {
 }
 
 #[test]
-fn a_task_the_host_opens_later_takes_the_area_and_the_line_goes() {
+fn a_task_the_host_opens_later_takes_the_area_and_the_line_goes_unless_it_owns_the_card() {
     let mut m = page(&["a"]);
     refused(&mut m, "a");
-    m.request_open("sess-1");
+    m.request_open("sess-2");
     assert!(m.approvals.refused("a"), "not open yet: the line stays");
-    m.set_open_tasks(one_task());
-    assert_eq!(m.task.shown(), Some("sess-1"), "the new task has the area");
+    m.set_open_tasks(other_task());
+    assert_eq!(m.task.shown(), Some("sess-2"), "the new task has the area");
     assert!(
         !m.approvals.refused("a"),
         "the card is hidden, so is the line"
     );
+    // The request's own task shows the card, so the line stays with it.
+    let mut m = page(&["a"]);
+    refused(&mut m, "a");
+    m.request_open("sess-1");
+    m.set_open_tasks(one_task());
+    assert_eq!(m.task.shown(), Some("sess-1"));
+    assert!(m.approvals.refused("a"), "the task shows that very card");
 }

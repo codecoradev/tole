@@ -25,6 +25,8 @@
 //! own Markdown subset: a link is plain text and nothing makes an element that
 //! opens an address or fetches an image.
 
+pub mod approval;
+mod approval_scenes;
 pub mod compose;
 pub mod fixtures;
 pub mod keys;

@@ -90,9 +90,10 @@ impl ShellModel {
             self.task.leave();
         }
         self.state.apply(action);
-        if self.state.section != Section::Approvals {
+        if self.state.section != Section::Approvals && self.task.shown().is_none() {
             // The owner is not on the page (a section, or "New task"): what it
-            // said about a refused press is not theirs to come back to.
+            // said about a refused press is not theirs to come back to. A task
+            // in the main area shows its own card, which keeps its line.
             self.approvals.forget_refusal();
         }
         self.prefs.sync_folders(&self.state.folders);

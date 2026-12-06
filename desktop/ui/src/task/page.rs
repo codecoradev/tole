@@ -19,8 +19,8 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use tole_desktop_model::printable;
 use tole_desktop_model::task::{
-    is_session_id, task_stops, Composer, Enter, EnterOutcome, Outbox, Pane, Seen, SendMode,
-    StopsOf, Tabs, TaskCall, TaskStop, TaskView, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
+    is_session_id, task_stops, CardStops, Composer, Enter, EnterOutcome, Outbox, Pane, Seen,
+    SendMode, StopsOf, Tabs, TaskCall, TaskStop, TaskView, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
 };
 
 mod layout;
@@ -161,8 +161,9 @@ impl TaskPage {
     }
 
     /// The controls Tab visits on the page, by the model's order; empty when no
-    /// task is shown or its view has not come yet.
-    pub fn stops(&self) -> Vec<TaskStop> {
+    /// task is shown or its view has not come yet. `card` is the card of the
+    /// request the task waits on, which the queue knows and the page does not.
+    pub fn stops(&self, card: Option<CardStops>) -> Vec<TaskStop> {
         let Some(pane) = self.shown().and_then(|id| self.panes.get(id)) else {
             return Vec::new();
         };
@@ -171,6 +172,7 @@ impl TaskPage {
             view: &pane.view,
             away: pane.away(),
             can_send: pane.view.can_send(&pane.composer.text),
+            card,
         })
     }
 
