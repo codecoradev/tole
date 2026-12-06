@@ -105,8 +105,9 @@ pub enum Action {
     /// How many automations are on: `AutomationsView::counts` of the list, so a
     /// list that is not known reads `Unknown`, never a zero.
     SetAutomationsOn(Badge),
-    /// How many discussions need the owner.
-    SetDiscussionsNeedYou(usize),
+    /// How many discussions need the owner (`ListState::needs_you`): a list
+    /// that is not known reads `Unknown`, never a zero.
+    SetDiscussionsNeedYou(Badge),
     /// How many skills and tools are new and not yet reviewed (never a zero).
     SetSkillsNew(Badge),
     ToggleSidebar,
@@ -120,7 +121,7 @@ pub struct ShellState {
     pub connection: Connection,
     pub approvals_pending: Badge,
     pub automations_on: Badge,
-    pub discussions_need_you: usize,
+    pub discussions_need_you: Badge,
     pub skills_new: Badge,
     pub sidebar_collapsed: bool,
     next_folder_id: u32,
@@ -140,7 +141,7 @@ impl ShellState {
             // Not known until the approvals queue says so: never a zero.
             approvals_pending: Badge::Unknown,
             automations_on: Badge::Unknown,
-            discussions_need_you: 0,
+            discussions_need_you: Badge::Unknown,
             skills_new: Badge::Unknown,
             sidebar_collapsed: false,
             next_folder_id: 1,
@@ -252,7 +253,7 @@ impl ShellState {
         let count = match section {
             Section::Approvals => self.approvals_pending.shown().unwrap_or(0),
             Section::Automations => self.automations_on.shown().unwrap_or(0),
-            Section::Discussions => self.discussions_need_you,
+            Section::Discussions => self.discussions_need_you.shown().unwrap_or(0),
             Section::SkillsAndTools => self.skills_new.shown().unwrap_or(0),
             Section::NewTask | Section::Search => 0,
         };
@@ -267,6 +268,7 @@ impl ShellState {
     pub fn badge_unknown(&self, section: Section) -> bool {
         (section == Section::Approvals && self.approvals_pending == Badge::Unknown)
             || (section == Section::Automations && self.automations_on == Badge::Unknown)
+            || (section == Section::Discussions && self.discussions_need_you == Badge::Unknown)
             || (section == Section::SkillsAndTools && self.skills_new == Badge::Unknown)
     }
 
@@ -444,7 +446,7 @@ mod tests {
         }
         s.apply(Action::SetApprovalsPending(Badge::Count(2)));
         s.apply(Action::SetAutomationsOn(Badge::Count(3)));
-        s.apply(Action::SetDiscussionsNeedYou(1));
+        s.apply(Action::SetDiscussionsNeedYou(Badge::Count(1)));
         s.apply(Action::SetSkillsNew(Badge::Count(4)));
         assert_eq!(s.badge(Section::Approvals), Some(2));
         assert_eq!(s.badge(Section::Automations), Some(3));

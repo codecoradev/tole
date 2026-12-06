@@ -21,7 +21,7 @@ fn counts() -> ShellModel {
     let mut m = preview();
     m.dispatch(Action::SetApprovalsPending(Badge::Count(3)));
     m.dispatch(Action::SetAutomationsOn(Badge::Count(2)));
-    m.dispatch(Action::SetDiscussionsNeedYou(1));
+    m.dispatch(Action::SetDiscussionsNeedYou(Badge::Count(1)));
     m.dispatch(Action::SetSkillsNew(Badge::Count(4)));
     m
 }

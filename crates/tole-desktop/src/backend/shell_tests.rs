@@ -198,12 +198,12 @@ fn applying_the_same_view_twice_changes_nothing_the_second_time() {
 #[test]
 fn only_what_the_backend_knows_is_touched() {
     let mut shell = ShellState::placeholder();
-    shell.apply(Action::SetDiscussionsNeedYou(2));
+    shell.apply(Action::SetDiscussionsNeedYou(Badge::Count(2)));
     let before = shell.clone();
     apply(&mut shell, &known(1, 1, 1));
     assert_eq!(shell.folders, before.folders);
     assert_eq!(shell.section, before.section);
-    assert_eq!(shell.discussions_need_you, 2);
+    assert_eq!(shell.discussions_need_you, Badge::Count(2));
 }
 
 /// A job of the list as the serve gives it: `state` is `active` or `paused`.
