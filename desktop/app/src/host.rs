@@ -225,7 +225,7 @@ impl LiveHost {
                     }
                 }
             }
-            self.shell.start_problem = self.open_problem.or_else(|| live.new_task_problem());
+            self.settle_problem(live);
         });
         if served.is_none() && pressed_start {
             start::abandon(&mut self.shell);
@@ -276,6 +276,18 @@ impl LiveHost {
         found.map(|f| f.path.clone())
     }
 
+    /// What the app says of the last try into the model, which decides what the
+    /// page shows: the problem of a failed start stays until the next press or
+    /// its cause is gone (an unknown serve keeps it).
+    fn settle_problem(&mut self, source: &dyn Source) {
+        let open = source.open_tasks().len();
+        let serve = self.shell.serve.clone();
+        let seen = self.open_problem.or_else(|| source.new_task_problem());
+        self.shell.settle_start_problem(seen, |problem| {
+            serve.as_ref().is_none_or(|s| cause_holds(problem, s, open))
+        });
+    }
+
     /// The app's state into the model: the shell's counts and connection, the
     /// serve, the problem of the last start, the task list and the usage.
     fn read_app(&mut self, live: &dyn Live) {
@@ -289,7 +301,7 @@ impl LiveHost {
         }
         self.shell.serve = Some(status.serve);
         self.shell.actionable = status.actionable;
-        self.shell.start_problem = self.open_problem.or_else(|| source.new_task_problem());
+        self.settle_problem(source);
         let mut frame = Frame {
             source,
             shell: &mut self.shell,

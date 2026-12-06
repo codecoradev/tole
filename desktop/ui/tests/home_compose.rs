@@ -237,6 +237,26 @@ fn a_start_that_failed_puts_the_words_back_on_screen_and_says_why() {
 }
 
 #[test]
+fn a_retry_shows_the_starting_note_and_not_the_old_problem() {
+    let mut rt = runtime(connected());
+    focus(&mut rt, keys::HOME_INPUT);
+    type_text(&mut rt, "Tidy it");
+    rt.state.shell.request_start();
+    rt.state.shell.take_start();
+    rt.state.shell.start_failed(StartProblem::Busy);
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert!(Tree::of(&rt).key(keys::HOME_PROBLEM).is_some());
+    // The press again, with no host in between to clear the problem.
+    rt.state.shell.request_start();
+    rt.invalidate();
+    common::settle(&mut rt);
+    let tree = Tree::of(&rt);
+    assert!(tree.key(keys::HOME_STARTING).is_some());
+    assert!(tree.key(keys::HOME_PROBLEM).is_none(), "not both");
+}
+
+#[test]
 fn a_hostile_folder_name_is_cleaned_in_the_chip_and_the_path_is_not_the_label() {
     let mut m = connected();
     m.dispatch(Action::AddFolder {

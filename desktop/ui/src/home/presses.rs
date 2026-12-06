@@ -16,6 +16,10 @@ impl ShellModel {
         if start_button(can_start, self.home.starting()) != StartButton::Ready {
             return;
         }
+        // A retry starts clean: the problem of the last try is not said again
+        // beside the note that a task is being made.
+        self.home.failed = None;
+        self.start_problem = None;
         let words = first_words(&self.home.words.text);
         self.home.words.replace_text("");
         self.home.held = Some(words.clone());
@@ -54,7 +58,24 @@ impl ShellModel {
             let back = restore_words(&words, &self.home.words.text);
             self.home.words.replace_text(back);
         }
+        self.home.failed = Some(problem);
         self.start_problem = Some(problem);
+    }
+
+    /// What the page says of the last try, from what the host saw: `seen` is
+    /// the app's own problem (a refused open, the cap). The problem a failed
+    /// start ended in comes first and stays while `holds` says its cause does
+    /// (until the next press, for a cause that is not a state): the app no
+    /// longer reporting it does not take it away.
+    pub fn settle_start_problem(
+        &mut self,
+        seen: Option<StartProblem>,
+        holds: impl Fn(StartProblem) -> bool,
+    ) {
+        if self.home.failed.is_some_and(|p| !holds(p)) {
+            self.home.failed = None;
+        }
+        self.start_problem = self.home.failed.or(seen);
     }
 
     /// The host made the task `id`: the words go to its own composer and are

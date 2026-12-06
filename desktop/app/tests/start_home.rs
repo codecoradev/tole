@@ -377,5 +377,93 @@ fn a_new_id_outside_the_serves_form_ends_the_start_and_gives_the_words_back() {
     assert_eq!(the_box(&host), "Keep me.");
     assert_eq!(host.shell().start_problem, Some(StartProblem::Other));
     assert!(!host.shell().starting());
+    // The app has no problem of its own to report here: a later change must
+    // not read that as "none" and take the problem of this press away.
+    app.borrow_mut().changed = true;
+    host.pump();
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::Other));
     let _ = NOW;
+}
+
+#[test]
+fn a_retry_clears_the_old_problem_at_the_press_and_shows_only_the_starting_note() {
+    let (mut host, app) = slow();
+    app.borrow_mut().new_task_answer = Some(StartProblem::Busy);
+    type_words(&mut host, "Write a draft.");
+    host.shell_mut().request_start();
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::Busy));
+    app.borrow_mut().new_task_answer = None;
+    host.shell_mut().request_start();
+    // Before the host has looked at the app: the old problem is gone already,
+    // so no frame says "Starting" beside it.
+    assert!(host.shell().starting());
+    assert_eq!(host.shell().start_problem, None);
+    host.pump();
+    assert!(host.shell().starting());
+    assert_eq!(host.shell().start_problem, None);
+}
+
+#[test]
+fn a_start_the_serve_failed_keeps_its_problem_when_the_app_stops_reporting_it() {
+    let (mut host, app) = slow();
+    type_words(&mut host, "Sort them.");
+    host.shell_mut().request_start();
+    host.pump();
+    {
+        let mut a = app.borrow_mut();
+        a.new_task_answer = Some(StartProblem::ServeFailed);
+        a.changed = true;
+    }
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::ServeFailed));
+    // The app forgets it (a later change reads no problem): the page still
+    // says what happened to this press, until the next press.
+    {
+        let mut a = app.borrow_mut();
+        a.new_task_answer = None;
+        a.changed = true;
+    }
+    host.pump();
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::ServeFailed));
+    host.shell_mut().request_start();
+    host.pump();
+    assert_eq!(host.shell().start_problem, None, "the next press clears it");
+}
+
+#[test]
+fn a_refused_start_for_too_many_tasks_stays_while_they_are_open_and_goes_with_the_cause() {
+    let (mut host, app) = slow();
+    {
+        let mut a = app.borrow_mut();
+        a.tasks = ["a", "b", "c"]
+            .iter()
+            .map(|id| ((*id).to_owned(), Some(idle())))
+            .collect();
+        a.changed = true;
+    }
+    host.pump();
+    type_words(&mut host, "One more thing.");
+    host.shell_mut().request_start();
+    host.pump();
+    let too_many = Some(StartProblem::TooMany { max: 3 });
+    assert_eq!(host.shell().start_problem, too_many);
+    // The app no longer reports it, but all three tabs are still open.
+    {
+        let mut a = app.borrow_mut();
+        a.new_task_answer = None;
+        a.changed = true;
+    }
+    host.pump();
+    assert_eq!(host.shell().start_problem, too_many);
+    // A tab is closed: the cause is gone, and so is the notice.
+    {
+        let mut a = app.borrow_mut();
+        a.tasks.pop();
+        a.changed = true;
+    }
+    host.pump();
+    assert_eq!(host.shell().start_problem, None);
 }

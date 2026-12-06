@@ -29,6 +29,7 @@ pub mod scenes;
 mod starters;
 
 use rune::TextEdit;
+use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::FolderId;
 
 pub use page::home;
@@ -43,6 +44,10 @@ pub struct HomeUi {
     held: Option<Option<String>>,
     /// The press of Start the host has not taken.
     request: Option<Start>,
+    /// The problem a start ended in ([`ShellModel::start_failed`]): it stays
+    /// until the next press of Start or until its cause is gone, whatever the
+    /// app says of it later ([`ShellModel::settle_start_problem`]).
+    failed: Option<StartProblem>,
 }
 
 impl HomeUi {
