@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use tole_client::Decision as Verdict;
-use tole_desktop_model::approvals::{Decision, Tab};
+use tole_desktop_model::approvals::{AnswerError, Decision, Tab};
 use tole_desktop_model::{Badge, ServeState};
 
 use super::fake::{launcher_of, running, wait_until, Counts, FakeServe};
@@ -105,8 +105,8 @@ fn without_a_serve_the_page_reads_unknown_and_a_press_is_refused() {
 }
 
 /// The queue a host copies is the one the view is worked out from: the same
-/// rows, the same badge, and a press of the host's own copy reaches the same
-/// answer rule.
+/// rows, the same badge, and a press taken on the host's own copy reaches the
+/// serve once, with its verdict, and the copy refuses a second press itself.
 #[test]
 fn the_queue_a_host_copies_says_what_the_view_says() {
     let serve = FakeServe::new(running(), counts(2));
@@ -126,6 +126,26 @@ fn the_queue_a_host_copies_says_what_the_view_says() {
         ids(queue.rows(Tab::Waiting, now)),
         ids(view.rows.clone()),
         "the same rows, in the same order"
+    );
+
+    // A press on the copy: its model lets the answer through once, the app
+    // sends what it was handed, and the same copy refuses the second press.
+    let mut copy = queue;
+    let intent = copy
+        .answer("a0", Decision::AllowOnce, now)
+        .expect("the copy lets the first press through");
+    assert_eq!(decide(&app, &intent.id, intent.decision), Ok(()));
+    wait_until("the answer reached the serve", || {
+        serve.decided.lock().unwrap().len() == 1
+    });
+    assert_eq!(
+        serve.decided.lock().unwrap().clone(),
+        [("a0".to_owned(), Verdict::Allow)]
+    );
+    assert_eq!(
+        copy.answer("a0", Decision::AllowOnce, now).err(),
+        Some(AnswerError::NotWaiting),
+        "the copy does not take a second press"
     );
     let _ = app.quit(Default::default());
 }
