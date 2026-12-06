@@ -163,8 +163,16 @@ What works with a live serve:
 - "New task" starts a session in the selected folder and opens it; a refusal
   (too many open, not connected, still starting the last, the serve could not
   make it) is said under the button, in the model's words;
-- the sidebar lists the tasks open in this window (at most three) with their
-  title and whether they run or wait for an OK, and pressing a row opens it;
+- the sidebar lists the serve's sessions, past and live (the index driver reads
+  `GET /sessions/index`, up to 500 rows, newest first, again every 30 s), grouped
+  by folder with the quick chats last, with the tasks open in this window laid
+  over them (at most three: their title, whether they run or wait for an OK, and
+  the index's time); a list nobody has read, or that could not be read, is
+  "not known" and never "no tasks" (with tasks open here, only those are
+  listed), and a list the serve could only give in part shows its rows; pressing
+  a row, open or past, opens it through the app's open path (the fourth open
+  task is refused with the "too many open" line under the button; a past row is
+  made live first, see "Opening a past task" below);
 - the clock of the rows moves once a minute, and nothing polls while the window
   is idle: the app's change signal wakes the Rune loop;
 - closing the window ends the app in order (backend, link, serve let go of and
@@ -199,16 +207,73 @@ is opened, before it is drawn):
   (`Source::close_task`) out, a refused prompt or note giving its words back to
   the box (`call_refused`); a task row pressed on the sidebar is opened by the
   host. A task whose driver is being made again keeps its last view.
+- Sidebar list (`pages/groups.rs`, the `groups` hook): `Source::session_index`
+  (the index driver's list, `tole_desktop_model::SessionIndex`: unknown, ready,
+  partial or unreachable) and the open tasks go to `SessionIndex::groups`, the
+  model's one rule for what is kept (ids the serve can have given, once each,
+  names cleaned and cut), the overlay of a listed task that is open, the
+  grouping, order and counts; the host adds only "serve not ready is not
+  known". The model gives the groups together with a note (`IndexGroups`), which
+  the shell draws under the list: "Some sessions are not listed" for a partial
+  list, "Only the tasks open here are shown" when the index was not read (the
+  open tasks alone, with no empty header for the other folders). Presses are
+  the host's (`LiveHost::pump` forwards a row to `Source::open_task`).
 
-What is still a placeholder: the sidebar has no session index driver yet (only
-the open tasks), the rail's usage gauge is unknown (`PageHooks::usage` keeps its
-default), and a task row shows no time and no preview (the app has no data for
-them). The task page's side panel and attachments are not drawn yet. Nothing
+What is still a placeholder: the rail's usage gauge is unknown
+(`PageHooks::usage` keeps its default), a task row has no preview and no reply
+counter (`GET /sessions/index` carries neither; a task open here and not yet
+listed has no time either). The task page's
+side panel and attachments are not drawn yet. Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 
 Without a display, `cargo test -p tole-rune-app` runs the host against a double
 of the app and the real view and `poll` in a headless Rune runtime.
+
+### Opening a past task
+
+The serve streams events and takes prompts for a live session only, so a row of
+the index that is not live is made live before it is followed: the owner's press
+asks the serve once (`POST /sessions {"resume": id}`, through the `Api` seam's
+`resume_session`, off every UI thread, by `Backend::open_past_task`), and the
+task's driver starts when the serve has answered, whatever the answer was. The
+rules, in `crates/tole-desktop/src/backend/resume.rs`:
+
+- Only a press asks. A row that is merely listed asks nothing; a press on a tab
+  that is open asks nothing (a task is asked about once for as long as it is
+  open); a restart of the serve, which makes the drivers again, asks nothing (the
+  task then reads as not connected until the tab is closed and the row pressed
+  again, which is a new press).
+- Only a row the index lists as not live asks (the model's
+  `SessionIndex::wants_resume`), and only an id of `[A-Za-z0-9_-]{1,64}`: any
+  other never reaches the client. A live row, or an id the index does not list
+  (a task made a moment ago, or an index nobody has read), is opened as before.
+  The serve answers a resume of a session that is live already with
+  `alreadyLive` and changes nothing (a busy turn is not disturbed), which counts
+  as success here, so an index that is a little old costs one call, never a
+  second attach.
+- The open set, the three-task cap and the stream budget are as for any task:
+  the tab and its place are taken at the press, the driver (and its stream, and
+  the approvals driver's follow of the session) only after the answer. At most
+  three resume calls are out at once; one more reads "busy" without asking.
+- Every outcome is a state the page words (`tole_desktop_model::task::Resume`):
+  "Opening this task again." while the serve is asked (no history yet: there is
+  no driver), nothing to say after a success, and after a refusal "Read only.
+  Tole could not open this task again." with the reason under it and the history
+  shown (404 not in this folder, 409 open elsewhere or its profile is gone, 503
+  the serve is full, a transport failure or a serve that was replaced meanwhile,
+  any other status). The serve's own message is never shown, and a failure is not
+  told for a task whose stream is up. The words are in `strings::task`; the views
+  only draw them (`status_line`, `view_tone`, `composer_hint`).
+- No retry. A failed resume stays until the tab is closed; the page has no
+  button for it (closing the tab and pressing the row again is the retry).
+
+Not done: the `interrupted` flag of the answer (the serve settled a turn a crash
+cut off; the history shows it) is not worded; a resume always names no folder,
+so the serve uses its workspace (a session recorded under another folder of a
+shared `--sessions-dir` answers 404 and reads "no longer in this folder's
+list"); and no scene of the harness draws the two new states (the window test
+reads their words from the accessibility tree).
 
 ### Hand-check on a Mac
 
@@ -228,5 +293,9 @@ Then, with the serve ready: Approvals lists a request a task is waiting on, and
 "Allow once" sends it once and moves it to Decided (with the serve stopped, the
 card says nothing was sent and the buttons stay); Automations shows the jobs and
 a switch pauses or resumes one only when the serve answers; Skills and tools
-reads both tabs and Refresh reads them again; a task opened in a tab takes a
-prompt, shows Stop while it runs, and closing its tab leaves it running.
+reads both tabs and Refresh reads them again; the sidebar lists the sessions
+this folder's serve knows (compare with `tole sessions list`), and pressing a
+past one opens it in a tab, which reads "Opening this task again." and then
+shows its history and takes a prompt (a past task another Tole holds open says
+so and stays read only); a task opened in a tab takes a prompt, shows Stop while
+it runs, and closing its tab leaves it running.

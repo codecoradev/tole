@@ -11,7 +11,7 @@
 
 use rune::{auto_grow, col, edit_access, el, row, text, text_input, El, Tx};
 use tole_desktop_model::strings::task as words;
-use tole_desktop_model::task::{SendMode, TaskStop, TaskView, COMPOSER_LINES};
+use tole_desktop_model::task::{Resume, SendMode, TaskStop, TaskView, COMPOSER_LINES};
 use tole_desktop_model::tokens::{font, size};
 
 use super::keys;
@@ -21,11 +21,14 @@ use crate::focus::Stop;
 use crate::model::Host;
 use crate::tokens;
 
-/// The note above the box: a send that may or may not have arrived, or one the
-/// task refused (the words are back in the box).
+/// The note above the box: why a past task cannot be continued (the serve would
+/// not make it live), a send that may or may not have arrived, or one the task
+/// refused (the words are back in the box).
 fn note(view: &TaskView, refused: bool) -> Option<El> {
     let p = tokens::palette();
-    let (said, ink) = if view.last_send_uncertain {
+    let (said, ink) = if let Resume::Failed(problem) = view.resume {
+        (words::resume_problem(problem), p.danger)
+    } else if view.last_send_uncertain {
         (words::SEND_UNCERTAIN, p.amber)
     } else if refused {
         (words::SEND_REFUSED, p.danger)
@@ -85,7 +88,7 @@ pub fn composer<S: Host>(m: &Build, id: &str, pane: &TaskPane, view: &TaskView) 
     let p = tokens::palette();
     let mode = view.status.send;
     let can_send = view.can_send(&pane.composer.text);
-    let hint = words::composer_placeholder(mode);
+    let hint = words::composer_hint(view);
     let (edit, submit) = (id.to_owned(), id.to_owned());
     let input = text_input(&pane.composer, tokens::body().lh(font::BODY * font::LINE))
         .key(keys::composer_input(id))

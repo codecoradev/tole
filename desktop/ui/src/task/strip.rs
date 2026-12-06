@@ -2,11 +2,11 @@
 //! the button for another, and under them the status row: the model's sentence
 //! with its dot, the "Look only" chip, "Open Approvals" while the task waits for
 //! an OK, and Stop while a turn can be stopped. Every word, rule and colour is
-//! the model's (`StatusRow`, `status_text`, `phase_tone`); this only draws them.
+//! the model's (`StatusRow`, `status_line`, `view_tone`); this only draws them.
 
 use rune::{col, el, row, text, El, Tx};
 use tole_desktop_model::strings::task as words;
-use tole_desktop_model::task::{phase_tone, Phase, TaskStop, TaskView, MAX_OPEN_TASKS};
+use tole_desktop_model::task::{view_tone, Phase, TaskStop, TaskView, MAX_OPEN_TASKS};
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::{Action, Section};
 
@@ -146,7 +146,7 @@ fn tabs<S: Host>(m: &Build) -> El {
 fn status<S: Host>(m: &Build, id: &str, view: &TaskView) -> El {
     let p = tokens::palette();
     let row_of = &view.status;
-    let sentence = words::status_text(row_of);
+    let sentence = words::status_line(view);
     let mut line = row()
         .key(keys::STATUS)
         .role("status")
@@ -158,7 +158,7 @@ fn status<S: Host>(m: &Build, id: &str, view: &TaskView) -> El {
             el().a11y_hidden()
                 .size(size::DOT, size::DOT)
                 .radius(size::DOT)
-                .fill(tokens::tone(phase_tone(row_of))),
+                .fill(tokens::tone(view_tone(view))),
         )
         .child(
             text(sentence)

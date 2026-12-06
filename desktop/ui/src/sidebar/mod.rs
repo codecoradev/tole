@@ -55,6 +55,22 @@ pub fn sidebar<S: Host>(m: &Build) -> El {
         .border_sides([0.0, size::HAIRLINE, 0.0, 0.0], tokens::color(p.line))
         .child(head)
         .child(list::<S>(m, &view))
+        .children(note(m))
+}
+
+/// The model's sentence about the list (only the open tasks, a partial index),
+/// under it and outside the scroll, so it stays in sight.
+fn note(m: &Build) -> Option<El> {
+    let p = tokens::palette();
+    let note = m.list_note?;
+    Some(
+        text(strings::list_note(note))
+            .key(keys::LIST_NOTE)
+            .font(tokens::small())
+            .color(tokens::color(p.text_muted))
+            .px(size::PADDING)
+            .py(size::GUTTER),
+    )
 }
 
 /// The groups and their rows in a scrolling column; when nothing is listed,

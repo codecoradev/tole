@@ -39,6 +39,10 @@ pub enum OpenRefused {
     TooMany { max: usize },
     /// The backend has stopped.
     Stopped,
+    /// The task is a past session that has to be made live, and the serve is
+    /// not ready to be asked: nothing was recorded (see
+    /// [`Backend::open_past_task`](super::Backend::open_past_task)).
+    NotReady,
 }
 
 impl fmt::Display for OpenRefused {
@@ -47,6 +51,7 @@ impl fmt::Display for OpenRefused {
             OpenRefused::InvalidId => f.write_str("not a task id"),
             OpenRefused::TooMany { max } => write!(f, "at most {max} tasks can be open"),
             OpenRefused::Stopped => f.write_str("the backend has stopped"),
+            OpenRefused::NotReady => f.write_str("Tole is not ready"),
         }
     }
 }
