@@ -4,8 +4,8 @@
 //! a sentence live in `crate::task`; these functions turn a state into words.
 
 use crate::task::{
-    AttachError, AttachState, Counts, Mark, Phase, PlanStatus, SendMode, StatusRow, Step,
-    StepState, TaskCare, ToolEffect, MAX_IMAGES, MAX_IMAGE_BYTES,
+    AttachError, AttachState, Counts, Mark, Phase, PlanStatus, Resume, ResumeProblem, SendMode,
+    StatusRow, Step, StepState, TaskCare, TaskView, ToolEffect, MAX_IMAGES, MAX_IMAGE_BYTES,
 };
 
 fn plural(n: u32, one: &str, many: &str) -> String {
@@ -43,6 +43,60 @@ pub fn status_text(row: &StatusRow) -> String {
     };
     format!("{head} {changes}")
 }
+
+/// The status line of a task: the status sentence, except for a past task the
+/// serve is being asked to make live, or could not (see [`Resume`]).
+pub fn status_line(view: &TaskView) -> String {
+    match view.resume {
+        Resume::Resuming => RESUMING_STATUS.to_string(),
+        Resume::Failed(_) => RESUME_FAILED_STATUS.to_string(),
+        Resume::None => status_text(&view.status),
+    }
+}
+
+/// While the serve is asked to make a past task live again.
+pub const RESUMING_STATUS: &str = "Opening this task again.";
+/// In place of the history, which is not read until the serve has answered.
+pub const RESUMING_BODY: &str = "Tole is opening this task again. Its history will show here.";
+/// A past task that could not be made live: the history is all there is.
+pub const RESUME_FAILED_STATUS: &str = "Read only. Tole could not open this task again.";
+
+/// Why a past task could not be made live, in words that say what to do. The
+/// serve's own message is not used: it can name paths.
+pub fn resume_problem(problem: ResumeProblem) -> &'static str {
+    match problem {
+        ResumeProblem::NotFound => {
+            "This task is no longer in this folder's list, so it cannot be continued here. Its history is shown as it was."
+        }
+        ResumeProblem::Conflict => {
+            "Another Tole window or the terminal has this task open, or the settings it used are gone. Close it there, then open it here again."
+        }
+        ResumeProblem::Full => {
+            "Tole is already running as many tasks as it can. Finish or close one, then open this again."
+        }
+        ResumeProblem::Busy => {
+            "Tole is still opening other tasks. Close this tab and open the task again in a moment."
+        }
+        ResumeProblem::Unreachable => {
+            "Tole did not answer. Close this tab and open the task again."
+        }
+        ResumeProblem::Refused => {
+            "Tole would not open this task again. Its history is shown as it was."
+        }
+    }
+}
+
+/// The composer's hint for a task: [`composer_placeholder`], except while the
+/// serve is asked to make the task live.
+pub fn composer_hint(view: &TaskView) -> &'static str {
+    match view.resume {
+        Resume::Resuming => RESUMING_COMPOSER,
+        _ => composer_placeholder(view.status.send),
+    }
+}
+
+/// The composer's hint while a past task is being made live.
+pub const RESUMING_COMPOSER: &str = "Opening this task again...";
 
 /// The "Look only" chip: how the task was started.
 pub fn look_only_chip(on: bool) -> &'static str {
@@ -282,6 +336,33 @@ pub const SEND_UNCERTAIN: &str =
 mod tests {
     use super::*;
     use crate::task::{tool_effect, StepState};
+
+    #[test]
+    fn a_past_task_says_that_it_is_opening_or_that_it_could_not_be() {
+        let plain = TaskView::empty(false);
+        assert_eq!(status_line(&plain), "Ready.");
+        assert_eq!(composer_hint(&plain), composer_placeholder(SendMode::Send));
+        let resuming = TaskView::resuming(false);
+        assert_eq!(status_line(&resuming), RESUMING_STATUS);
+        assert_eq!(composer_hint(&resuming), RESUMING_COMPOSER);
+        let parked = TaskView::empty(false);
+        let failed = parked.with_resume(Resume::Failed(ResumeProblem::Full));
+        assert_eq!(status_line(&failed), RESUME_FAILED_STATUS);
+        for p in [
+            ResumeProblem::NotFound,
+            ResumeProblem::Conflict,
+            ResumeProblem::Full,
+            ResumeProblem::Busy,
+            ResumeProblem::Unreachable,
+            ResumeProblem::Refused,
+        ] {
+            let words = resume_problem(p);
+            assert!(
+                words.ends_with('.') && !words.contains("session"),
+                "{p:?}: {words}"
+            );
+        }
+    }
 
     #[rustfmt::skip]
     fn row_for(phase: Phase) -> StatusRow {

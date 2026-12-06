@@ -212,6 +212,12 @@ impl App {
         self.backend.with_automations(f)
     }
 
+    /// The index driver's view for the serve that is there now: unknown with
+    /// no driver (see [`Backend::session_index`]).
+    pub(crate) fn backend_index(&self) -> crate::driver::index::IndexView {
+        self.backend.session_index()
+    }
+
     /// Whether the backend still runs (false after a panic ended it).
     pub fn is_running(&self) -> bool {
         self.backend.is_running()

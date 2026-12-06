@@ -21,6 +21,7 @@ mod pane;
 mod panel;
 #[cfg(test)]
 mod panel_tests;
+mod resume;
 #[cfg(test)]
 mod review_tests;
 mod run;
@@ -56,11 +57,12 @@ pub use panel::{
     StaleWhy, TaskPanel, MAX_ACTION_CHARS, MAX_HISTORY_CHARS, MAX_PATH_CHARS, MAX_SEARCH_CHARS,
     MAX_WHY_CHARS, PANEL_TABS,
 };
+pub use resume::{Resume, ResumeProblem};
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
 pub use stops::{task_stops, StopsOf, TaskStop};
 pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
-pub use tone::phase_tone;
+pub use tone::{phase_tone, view_tone};
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};
 pub use tray::{attach_state, AttachState, Chip, ImageRoute, Tray};
 pub use view::{LinkState, TaskView, Viewport};

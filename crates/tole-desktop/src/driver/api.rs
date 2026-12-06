@@ -25,9 +25,9 @@ use std::time::Duration;
 
 use tole_client::{
     Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
-    DecisionReply, EntriesPage, Error, InterruptReply, InterruptRequest, NewSession, PromptReply,
-    PromptRequest, ReconnectPolicy, ResumingStream, SessionOpened, SessionStatus, SkillsState,
-    StreamItem, ToolsState,
+    DecisionReply, EntriesPage, Error, IndexQuery, InterruptReply, InterruptRequest, NewSession,
+    PromptReply, PromptRequest, ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened,
+    SessionStatus, SkillsState, StreamItem, ToolsState,
 };
 
 /// One session's event stream, as a source of items. It reconnects by itself
@@ -102,6 +102,25 @@ pub trait Api: Send + Sync + 'static {
             "this api does not create sessions".to_owned(),
         ))
     }
+
+    /// `POST /sessions {"resume": id}`: make a past session live again. The
+    /// serve answers a session that is live already with `alreadyLive` and
+    /// changes nothing, so the call is safe to repeat; the app still makes it
+    /// once per press (`Backend::open_past_task`). Not called by a driver. An
+    /// `Api` that cannot says so.
+    fn resume_session(&self, id: &str) -> Result<SessionOpened, Error> {
+        let _ = id;
+        Err(Error::InvalidConfig(
+            "this api does not resume sessions".to_owned(),
+        ))
+    }
+
+    // ---- the index driver: the sidebar's list of sessions (read-only) ----
+
+    /// `GET /sessions/index`: one page of the workspace's past and live
+    /// sessions, newest first (`IndexQuery::cursor` is the `next_cursor` of the
+    /// page before).
+    fn session_index(&self, q: &IndexQuery) -> Result<SessionIndex, Error>;
 
     // ---- the skills driver: the Skills and Connected tools pages (read-only) ----
 
@@ -206,6 +225,14 @@ impl Api for ClientApi {
 
     fn create_session(&self, req: &NewSession) -> Result<SessionOpened, Error> {
         self.short.create_session(req)
+    }
+
+    fn resume_session(&self, id: &str) -> Result<SessionOpened, Error> {
+        self.short.resume_session(id)
+    }
+
+    fn session_index(&self, q: &IndexQuery) -> Result<SessionIndex, Error> {
+        self.short.session_index(q)
     }
 
     fn skills(&self) -> Result<SkillsState, Error> {

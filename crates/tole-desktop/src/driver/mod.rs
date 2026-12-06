@@ -21,6 +21,7 @@
 //! - [`approvals`]: the approvals queue (the first driver).
 //! - [`automations`]: the Automations page: the jobs, the history of one, and the
 //!   on/off switch, one pause or resume per press.
+//! - [`index`]: the sidebar's list of sessions, past and live (read-only).
 //! - [`skills`]: the Skills and Connected tools pages (read-only).
 //! - [`task`]: one task, that is one session: its history, live stream, prompt,
 //!   Stop, steer and the approvals of that session.
@@ -44,6 +45,7 @@ pub mod approvals;
 pub mod automations;
 pub mod clock;
 pub mod guard;
+pub mod index;
 pub mod runtime;
 pub(crate) mod shared;
 pub mod skills;
