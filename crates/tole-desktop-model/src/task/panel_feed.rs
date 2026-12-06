@@ -150,7 +150,8 @@ impl PanelFeed {
     /// The feed within the panel's bounds, whatever a driver gave: the latest
     /// prompts and changes and the first files, and a list that was cut here
     /// says so as one cut by the driver does. The copy costs no more than the
-    /// bounds.
+    /// bounds. One file more than the panel keeps is passed on, so that
+    /// `files_loaded` still sees the cut and says so.
     fn bounded(&self) -> PanelFeed {
         let history_cut = self.history.len() > MAX_HISTORY_ROWS;
         let changes_cut = self.changes.len() > MAX_CHANGE_ROWS;
@@ -164,7 +165,7 @@ impl PanelFeed {
             files: self
                 .files
                 .as_ref()
-                .map(|f| f[..f.len().min(MAX_FILE_ROWS)].to_vec()),
+                .map(|f| f[..f.len().min(MAX_FILE_ROWS + 1)].to_vec()),
             usage: self.usage,
         }
     }

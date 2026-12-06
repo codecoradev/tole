@@ -395,6 +395,10 @@ fn a_feed_larger_than_the_bounds_is_cut_by_the_panel_itself_and_says_so() {
     assert_eq!(panel.changes()[0].path, "f0.txt", "latest change first");
     assert_eq!(panel.files().len(), MAX_FILE_ROWS);
     assert_eq!(
+        panel.partial(PanelTab::Files),
+        Some(Partial::Cut(MAX_FILE_ROWS))
+    );
+    assert_eq!(
         panel.partial(PanelTab::History),
         Some(Partial::Cut(MAX_HISTORY_ROWS))
     );

@@ -280,11 +280,11 @@ fn the_hooks_run_after_the_refresh_in_the_order_of_the_pages() {
         seen,
         [
             "groups changed=true",
-            "usage changed=true",
             "approvals changed=true",
             "automations changed=true",
             "skills changed=true",
             "tasks changed=true",
+            "usage changed=true",
         ]
     );
     // The refresh of the shell came first of all.
