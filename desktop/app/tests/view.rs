@@ -141,24 +141,44 @@ fn a_refused_start_is_told_on_the_home_page_in_the_models_words() {
     {
         let mut a = app.borrow_mut();
         a.serve = running();
-        a.new_task_answer = Some(StartProblem::TooMany { max: 3 });
         a.changed = true;
     }
     poll(&mut rt);
+    // The app will refuse the next try, but nothing was tried yet: the page
+    // says nothing, and a poll with no press brings nothing up.
+    app.borrow_mut().new_task_answer = Some(StartProblem::TooMany { max: 3 });
+    poll(&mut rt);
+    let text = strings::start_problem_text(StartProblem::TooMany { max: 3 });
+    assert!(node(&rt.accessibility_tree(), keys::HOME_PROBLEM).is_none());
+    assert!(!words(&rt.accessibility_tree()).contains(&text));
+
     click(&mut rt, keys::HOME_START);
     poll(&mut rt);
     let tree = rt.accessibility_tree();
-    let words = words(&tree);
-    let text = strings::start_problem_text(StartProblem::TooMany { max: 3 });
-    assert!(words.contains(&text), "{words:?}");
+    let problem = node(&tree, keys::HOME_PROBLEM).expect("the press brought the problem up");
+    assert_eq!(problem.label(), Some(text.as_str()));
+    assert!(words(&tree).contains(&text), "{:?}", words(&tree));
 }
 
 #[test]
 fn the_idle_loop_asks_to_look_again_for_the_clock_and_a_poll_with_no_change_is_clean() {
     let (mut rt, _app) = window();
+    assert_eq!(
+        rt.wake_deadline(),
+        None,
+        "nothing asked before the first poll"
+    );
     assert!(poll(&mut rt), "the first poll draws");
+    let first = rt
+        .wake_deadline()
+        .expect("the poll asked to be woken for the clock");
     assert!(!poll(&mut rt), "nothing changed, nothing to draw");
     assert!(!poll(&mut rt));
+    let later = rt.wake_deadline().expect("and asks again each time");
+    assert!(
+        later >= first,
+        "the deadline is the next minute, not a spin: {first} then {later}"
+    );
 }
 
 #[test]
