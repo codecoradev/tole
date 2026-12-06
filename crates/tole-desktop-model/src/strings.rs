@@ -468,4 +468,5 @@ mod tests {
 }
 
 pub mod automations;
+pub mod settings;
 pub mod skills;

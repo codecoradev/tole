@@ -21,6 +21,9 @@
 //! - [`TaskRow`], [`TaskGroup`]: the task list of the sidebar, grouped by
 //!   folder, fed from the session index.
 //! - [`ViewPrefs`]: sidebar width, collapsed groups and last section (desktop-only).
+//! - [`settings`]: the Settings pages (General, Safety, Helpers, Usage,
+//!   Advanced): what the serve says, read-only, and what stands in for what it
+//!   does not say.
 //! - [`tokens`]: colours, sizes and fonts (one semantic module).
 //! - [`strings`]: every word the window shows.
 
@@ -40,6 +43,7 @@ mod plain;
 mod prefs;
 mod section;
 mod serve_state;
+pub mod settings;
 mod shell;
 #[cfg(test)]
 mod shell_badge_tests;
