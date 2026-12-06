@@ -9,13 +9,24 @@ use std::rc::Rc;
 
 use tole_desktop::app::Boot;
 use tole_desktop::backend::TaskRefused;
+use tole_desktop::driver::approvals::ApprovalsView;
+use tole_desktop::driver::automations::AutomationsView;
 use tole_desktop::driver::task::{LinkState, TaskView};
+use tole_desktop::ui::approvals::{ApprovalsCall, ApprovalsRefused};
+use tole_desktop::ui::automations::{AutomationsCall, AutomationsRefused};
 use tole_desktop::ui::{Source, Status, TaskCall};
+use tole_desktop_model::approvals::{
+    ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, FetchId, Scope,
+};
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
-use tole_desktop_model::{Action, Badge, OwnerAction, ServeState, ShellState};
+use tole_desktop_model::{Action, Badge, OwnerAction, ServeState, ShellState, SkillsPane};
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
+use tole_rune_app::pages::Pages;
+
+/// The host's clock at the start of a test.
+pub const NOW: u64 = 1_700_000_000_000;
 
 /// What the double says and what it was asked, shared between the double (which
 /// sits in the host's slot) and the test (which scripts and reads it).
@@ -43,6 +54,27 @@ pub struct Inner {
     pub task_calls: Vec<String>,
     pub refreshes: usize,
     pub wake: Option<Wake>,
+    // The pages: what the drivers say and what the host asked of them.
+    /// The approvals driver's queue (`Source::approvals_state`), and the
+    /// counts its view carries.
+    pub queue: ApprovalsState,
+    pub queue_failures: u32,
+    pub queue_parked: Vec<String>,
+    /// What `approvals_call` answers (`None`: taken).
+    pub queue_refuse: Option<ApprovalsRefused>,
+    pub queue_calls: Vec<ApprovalsCall>,
+    /// The automations driver's view.
+    pub auto: AutomationsView,
+    pub auto_refuse: Option<AutomationsRefused>,
+    pub auto_calls: Vec<AutomationsCall>,
+    /// The skills driver's page (`None`: the source has no such page).
+    pub skills_pane: Option<SkillsPane>,
+    pub skills_refreshes: usize,
+    /// What `task_call` answers (`None`: taken).
+    pub task_refuse: Option<TaskRefused>,
+    pub task_log: Vec<(String, TaskCall)>,
+    /// `close_task` also drops the task from the open list, as the backend does.
+    pub close_removes: bool,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -67,6 +99,19 @@ impl Inner {
             task_calls: Vec::new(),
             refreshes: 0,
             wake: None,
+            queue: ApprovalsState::new(),
+            queue_failures: 0,
+            queue_parked: Vec::new(),
+            queue_refuse: None,
+            queue_calls: Vec::new(),
+            auto: AutomationsView::not_loaded(),
+            auto_refuse: None,
+            auto_calls: Vec::new(),
+            skills_pane: None,
+            skills_refreshes: 0,
+            task_refuse: None,
+            task_log: Vec::new(),
+            close_removes: false,
         }
     }
 }
@@ -114,13 +159,54 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push(format!("close_task {session}"));
         s.closed.push(session.to_owned());
+        if s.close_removes {
+            s.tasks.retain(|t| t.0 != session);
+        }
     }
 
     fn task_call(&self, session: &str, call: TaskCall) -> Result<(), TaskRefused> {
         let mut s = self.0.borrow_mut();
         s.log.push(format!("task_call {session}"));
         s.task_calls.push(format!("{session} {call:?}"));
-        Ok(())
+        s.task_log.push((session.to_owned(), call));
+        s.task_refuse.map_or(Ok(()), Err)
+    }
+
+    fn approvals(&self) -> ApprovalsView {
+        let s = self.0.borrow();
+        ApprovalsView::preview(&s.queue, NOW, s.queue_failures, s.queue_parked.clone())
+    }
+
+    fn approvals_state(&self) -> ApprovalsState {
+        self.0.borrow().queue.clone()
+    }
+
+    fn approvals_call(&self, call: ApprovalsCall) -> Result<(), ApprovalsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("approvals_call".into());
+        s.queue_calls.push(call);
+        s.queue_refuse.map_or(Ok(()), Err)
+    }
+
+    fn automations(&self) -> AutomationsView {
+        self.0.borrow().auto.clone()
+    }
+
+    fn automations_call(&self, call: AutomationsCall) -> Result<(), AutomationsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("automations_call".into());
+        s.auto_calls.push(call);
+        s.auto_refuse.map_or(Ok(()), Err)
+    }
+
+    fn skills_page(&self) -> Option<SkillsPane> {
+        self.0.borrow().skills_pane.clone()
+    }
+
+    fn refresh_skills(&self) {
+        let mut s = self.0.borrow_mut();
+        s.log.push("refresh_skills".into());
+        s.skills_refreshes += 1;
     }
 
     fn new_task(&self, folder: Option<&str>) {
@@ -181,6 +267,45 @@ pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let read = Rc::clone(&clock);
     let host = LiveHost::new(boot_shell(), slot).with_clock(Box::new(move || read.get()));
     (host, handle, clock)
+}
+
+/// A host on a double with the four pages connected, and the clock as in
+/// [`host`]. The double starts with a ready serve.
+pub fn paged() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
+    let (host, handle, clock) = host();
+    handle.borrow_mut().serve = running();
+    (host.with_pages(Box::new(Pages::new())), handle, clock)
+}
+
+/// A request that waits 900 s from `NOW`, in session `sess-1`.
+pub fn request(id: &str) -> ApprovalRequest {
+    let mut r = ApprovalRequest::new(id, "write_file", "pending");
+    r.session_id = Some("sess-1".into());
+    r.created_at_ms = Some(NOW);
+    r.expires_in_secs = Some(900);
+    r.summary = Some(ActionSummary {
+        kind: "create_file".into(),
+        target: format!("{id}.txt"),
+        effect: "adds".into(),
+        inside_workspace: true,
+        target_truncated: false,
+        preview: vec!["+ one".into()],
+        preview_truncated: false,
+    });
+    r
+}
+
+/// A queue the driver knows: the whole list was read and `requests` wait.
+pub fn known(requests: Vec<ApprovalRequest>) -> ApprovalsState {
+    let mut q = ApprovalsState::new();
+    q.apply(ApprovalsAction::FetchStarted(Scope::All, FetchId(1)));
+    q.apply(ApprovalsAction::Snapshot(
+        requests,
+        Scope::All,
+        FetchId(1),
+        NOW,
+    ));
+    q
 }
 
 pub fn running() -> ServeState {

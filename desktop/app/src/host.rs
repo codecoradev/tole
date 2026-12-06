@@ -155,12 +155,12 @@ impl LiveHost {
             if changed {
                 self.read_app(live);
             }
-            self.run_hooks(live, changed);
-            changed
+            let hooked = self.run_hooks(live, changed);
+            (changed, hooked)
         });
-        if let Some(changed) = live {
+        if let Some((changed, hooked)) = live {
             self.refreshed = true;
-            dirty |= changed;
+            dirty |= changed | hooked;
         }
         dirty |= self.tick_clock();
         Pump {
@@ -214,6 +214,8 @@ impl LiveHost {
             source,
             shell: &mut self.shell,
             changed: true,
+            now_ms: (self.clock)(),
+            dirty: false,
         };
         let groups = self.pages.groups(&mut frame);
         let usage = self.pages.usage(&mut frame);
@@ -221,16 +223,21 @@ impl LiveHost {
         self.shell.usage = usage;
     }
 
-    fn run_hooks(&mut self, live: &dyn Live, changed: bool) {
+    /// The four page hooks, in order. Whether any of them changed the model on
+    /// its own account (see [`Frame::dirty`]).
+    fn run_hooks(&mut self, live: &dyn Live, changed: bool) -> bool {
         let mut frame = Frame {
             source: live,
             shell: &mut self.shell,
             changed,
+            now_ms: (self.clock)(),
+            dirty: false,
         };
         self.pages.approvals(&mut frame);
         self.pages.automations(&mut frame);
         self.pages.skills(&mut frame);
         self.pages.tasks(&mut frame);
+        frame.dirty
     }
 
     /// `now_ms` moves to the clock when the minute changed.

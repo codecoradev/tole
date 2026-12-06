@@ -99,12 +99,14 @@ fn the_approvals_hook_runs_every_pump_reads_the_app_writes_the_model_and_calls_t
         f.shell
             .state
             .apply(Action::SetApprovalsPending(Badge::Count(9)));
-        // Out: a call to the app (the double has no approvals driver).
+        // Out: a call to the app (the double is told to have no approvals
+        // driver below).
         assert!(f
             .source
             .approvals_call(tole_desktop::ui::approvals::ApprovalsCall::Select(None))
             .is_err());
     }));
+    app.borrow_mut().queue_refuse = Some(tole_desktop::ui::approvals::ApprovalsRefused::NoServe);
     host.pump();
     host.pump();
     assert_eq!(count(&log, "approvals changed=true"), 1, "the first pump");
@@ -267,4 +269,41 @@ fn the_hooks_run_after_the_refresh_in_the_order_of_the_pages() {
     );
     // The refresh of the shell came first of all.
     assert_eq!(app.borrow().log[0], "refresh");
+}
+
+#[test]
+fn a_hook_that_changed_the_model_on_a_quiet_pump_makes_the_window_draw() {
+    let log = calls();
+    let (mut host, _app) = with(Probe::new(&log, |page, f| {
+        if page == "automations" && !f.changed {
+            f.dirty = true;
+        }
+    }));
+    assert!(host.pump().dirty, "the first look draws");
+    assert!(
+        host.pump().dirty,
+        "a hook said it changed something, on a pump with no change"
+    );
+    // The same pump with hooks that say nothing is quiet.
+    let (mut quiet, _app) = with(Probe::new(&calls(), nothing));
+    quiet.pump();
+    assert!(!quiet.pump().dirty);
+}
+
+#[test]
+fn the_hooks_are_given_the_hosts_clock() {
+    let seen: Rc<RefCell<Vec<u64>>> = Rc::default();
+    struct Clocked(Rc<RefCell<Vec<u64>>>);
+    impl PageHooks for Clocked {
+        fn approvals(&mut self, frame: &mut Frame<'_>) {
+            self.0.borrow_mut().push(frame.now_ms);
+        }
+    }
+    let (host, _app, clock) = host();
+    let mut host = host.with_pages(Box::new(Clocked(Rc::clone(&seen))));
+    host.pump();
+    clock.set(clock.get() + 90_000);
+    host.pump();
+    let seen = seen.borrow();
+    assert_eq!(seen.as_slice(), [common::NOW, common::NOW + 90_000]);
 }

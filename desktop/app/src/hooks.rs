@@ -19,11 +19,14 @@
 //!   app with them (`frame.source.approvals_call(..)`, `automations_call(..)`,
 //!   `task_call(..)`, `refresh_skills()`).
 //!
-//! Every method has an empty default, so a page with no connection yet changes
-//! nothing and costs nothing; the lead overrides the method of each page in its
-//! own file when that page's branch lands. A hook runs on the window's thread
-//! and must return at once (the `Source` calls are made to), and it should read
-//! `frame.shell.state.section` to read only the page that is shown.
+//! Every method has an empty default, so a page with no connection changes
+//! nothing and costs nothing ([`NoPages`] is all defaults, and is what a test
+//! that wants no page names). [`Pages`](crate::pages::Pages) connects the four
+//! pages, one module each, and is what the window opens with. A hook runs on the
+//! window's thread and must return at once (the `Source` calls are made to), and
+//! it should read `frame.shell.state.section` to read only the page that is
+//! shown. A hook that changes the model on a pump where nothing changed says so
+//! in [`Frame::dirty`], or the window would not draw it.
 //!
 //! Two hooks have a default that is not empty, because the shell needs their
 //! value before any page exists: [`PageHooks::groups`] (the sidebar's task
@@ -51,12 +54,23 @@ pub struct Frame<'a> {
     /// The app said something changed since the previous pump (the first pump
     /// always says so).
     pub changed: bool,
+    /// The host's clock, milliseconds since the Unix epoch, read once for this
+    /// pump: what a page judges time by (the model's own clock, `shell.now_ms`,
+    /// only moves once a minute and after the hooks).
+    pub now_ms: u64,
+    /// A hook sets this when it changed a model value the shell draws on a pump
+    /// where `changed` is false (it took a press and the app refused it, or the
+    /// owner went to a page that has to be read first): the window then draws
+    /// again. A pump with `changed` draws anyway.
+    pub dirty: bool,
 }
 
 impl fmt::Debug for Frame<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Frame")
             .field("changed", &self.changed)
+            .field("now_ms", &self.now_ms)
+            .field("dirty", &self.dirty)
             .field("section", &self.shell.state.section)
             .finish_non_exhaustive()
     }
