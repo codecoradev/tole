@@ -32,6 +32,7 @@
 //!   is not the serve's own form never becomes a tab (`TaskPage::set_open`).
 
 pub mod approvals;
+pub mod automations;
 
 use crate::hooks::{Frame, PageHooks};
 
@@ -40,6 +41,7 @@ use crate::hooks::{Frame, PageHooks};
 #[derive(Debug, Default)]
 pub struct Pages {
     approvals: approvals::Approvals,
+    automations: automations::Automations,
 }
 
 impl Pages {
@@ -52,5 +54,9 @@ impl Pages {
 impl PageHooks for Pages {
     fn approvals(&mut self, frame: &mut Frame<'_>) {
         self.approvals.run(frame);
+    }
+
+    fn automations(&mut self, frame: &mut Frame<'_>) {
+        self.automations.run(frame);
     }
 }
