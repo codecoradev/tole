@@ -19,10 +19,11 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use tole_desktop_model::printable;
 use tole_desktop_model::task::{
-    is_session_id, task_stops, Composer, Enter, EnterOutcome, Outbox, Pane, Seen, SendMode,
-    StopsOf, Tabs, TaskCall, TaskStop, TaskView, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
+    is_session_id, task_stops, Composer, Enter, EnterOutcome, FirstMessage, Outbox, Pane, Seen,
+    SendMode, StopsOf, Tabs, TaskCall, TaskStop, TaskView, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
 };
 
+mod first;
 mod layout;
 
 use super::settle::Measured;
@@ -56,6 +57,9 @@ pub struct TaskPane {
     pub technical: HashSet<usize>,
     pub composer: TextEdit,
     pub outbox: Outbox,
+    /// The words a start on the home page handed over, until they are sent
+    /// or the owner changes the box.
+    pub first: Option<FirstMessage>,
     /// The last send was refused as it was made: the words are back, and the
     /// note stays while the same driver is in the same state.
     pub refused: Option<(u64, SendMode)>,
@@ -71,6 +75,7 @@ impl TaskPane {
             technical: HashSet::new(),
             composer: TextEdit::default(),
             outbox: Outbox::default(),
+            first: None,
             refused: None,
             view: TaskView::empty(false),
             measured: Measured::default(),
@@ -236,6 +241,7 @@ impl TaskPage {
             pane.measured.last = None;
         }
         pane.view = view;
+        self.settle_first(id);
     }
 
     /// The calls the page made for the drivers, in order, once.
