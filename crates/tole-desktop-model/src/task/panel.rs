@@ -9,19 +9,24 @@
 //! state, no resize rules, no persistence. Model-first: no toolkit, and the
 //! frozen GPUI views are not touched.
 //!
-//! The driver fills every tab from typed-client routes that exist today: the
-//! workspace tree from the session's files listing, Changes from the file
-//! edits the transcript's tool steps carry, History from the session's own
-//! prompts (each an anchor into the transcript), Usage from the session's
-//! usage counters. Nothing here reads a clock.
+//! What the serve gives today, and so what a driver can fill (#1031): Changes
+//! from the file edits the transcript's tool steps carry, History from the
+//! session's own prompts, Usage from the session's status (`GET
+//! /sessions/{id}/status`: token counters and the context window). The serve
+//! has no route that lists a task's files, so the Files tab reads
+//! [`PanelBody::Unavailable`] until one exists (the rows, search and sort of
+//! the tab are model-complete and tested for that day). What a driver gives
+//! is a [`crate::task::PanelFeed`]; [`TaskPanel::adopt`] turns it into the
+//! tab states. Nothing here reads a clock.
 
 use crate::plain::printable;
 use crate::plain::Load;
 use crate::strings;
 
 /// The tabs of the panel, in order. Fixed: the panel has exactly these four.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PanelTab {
+    #[default]
     Files,
     Changes,
     History,
@@ -62,6 +67,9 @@ pub enum PanelBody {
     Failed(String),
     /// Loaded, and genuinely nothing there.
     Empty,
+    /// The serve has nothing to read this tab from (no route): said as it is,
+    /// never drawn as an empty list or as zeros.
+    Unavailable,
     /// Rows to draw.
     Rows,
 }
@@ -88,10 +96,12 @@ pub struct PanelChange {
     pub action: String,
 }
 
-/// One entry of the History tab: a prompt the owner sent, as a jump target.
+/// One entry of the History tab: a prompt the owner sent, in the order of the
+/// transcript.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PanelHistoryEntry {
-    /// The transcript sequence of the message, for the jump.
+    /// Where the prompt stands in the transcript (its row), which is the order
+    /// the list keeps.
     pub seq: u64,
     /// The first words of the prompt, cleaned and cut.
     pub text: String,
@@ -109,6 +119,10 @@ pub struct PanelUsage {
     /// The context-fullness fraction, permille of the window (0..=1000).
     /// `None` is unknown — the composer shows nothing, never a guess.
     pub context_permille: Option<u16>,
+    /// What the provider charged for the session so far, in millionths of a
+    /// dollar, when its turns report a cost; `None` is "not reported", never
+    /// a free session.
+    pub cost_micros: Option<u64>,
 }
 
 impl PanelUsage {
@@ -151,9 +165,23 @@ impl FilesSort {
 /// The state of one tab: its load and the summary line of the last ready
 /// read (the words above the rows).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-struct TabState {
-    load: Load,
+pub(super) struct TabState {
+    pub(super) load: Load,
     summary: Option<String>,
+    /// The serve has no route for this tab (see [`PanelBody::Unavailable`]);
+    /// cleared by the first rows it is given.
+    pub(super) unavailable: bool,
+    /// Why the rows are not the whole story, for the line under the summary.
+    pub(super) partial: Option<Partial>,
+}
+
+/// Why a tab's rows are not all there is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Partial {
+    /// The task is still being read: more rows may come.
+    Reading,
+    /// The list was cut to this many rows.
+    Cut(usize),
 }
 
 /// The panel of one open task. `files_all` is what the last read brought
@@ -161,19 +189,28 @@ struct TabState {
 /// search and the sort.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct TaskPanel {
-    files: TabState,
-    files_all: Vec<PanelFile>,
+    pub(super) files: TabState,
+    pub(super) files_all: Vec<PanelFile>,
     files_rows: Vec<PanelFile>,
-    changes: TabState,
-    changes_rows: Vec<PanelChange>,
-    history: TabState,
-    history_rows: Vec<PanelHistoryEntry>,
-    usage: TabState,
-    usage_rows: Option<PanelUsage>,
+    pub(super) changes: TabState,
+    pub(super) changes_rows: Vec<PanelChange>,
+    /// Calls that changed something and are not file edits (a program Tole
+    /// ran, a tool of a server): they are not listed, and the tab says so.
+    pub(super) changes_other: u32,
+    pub(super) history: TabState,
+    pub(super) history_rows: Vec<PanelHistoryEntry>,
+    pub(super) usage: TabState,
+    pub(super) usage_rows: Option<PanelUsage>,
     /// The Files search text, cleaned and cut; empty means no search.
     files_search: String,
     /// The Files sort, applied whenever the visible list is rebuilt.
     files_sort: FilesSort,
+    /// The tab the owner chose.
+    selected: PanelTab,
+    /// The owner hid the panel (it is open until then).
+    closed: bool,
+    /// The last feed [`TaskPanel::adopt`] took, to skip an identical one.
+    pub(super) fed: Option<(super::PanelFeed, bool)>,
 }
 
 /// Why a tab with rows must not read as current. The words go to the view.
@@ -199,6 +236,9 @@ impl TaskPanel {
     /// tab's route is out now (the skills rule): an idle tab reads as
     /// reading, not as a blank.
     pub fn body(&self, tab: PanelTab, call_out: bool) -> PanelBody {
+        if self.tab_state(tab).unavailable {
+            return PanelBody::Unavailable;
+        }
         let (load, has_rows) = match tab {
             PanelTab::Files => (&self.files.load, !self.files_rows.is_empty()),
             PanelTab::Changes => (&self.changes.load, !self.changes_rows.is_empty()),
@@ -214,6 +254,62 @@ impl TaskPanel {
             Load::Idle if call_out => PanelBody::Reading,
             Load::Idle => PanelBody::NotRead,
         }
+    }
+
+    fn tab_state(&self, tab: PanelTab) -> &TabState {
+        match tab {
+            PanelTab::Files => &self.files,
+            PanelTab::Changes => &self.changes,
+            PanelTab::History => &self.history,
+            PanelTab::Usage => &self.usage,
+        }
+    }
+
+    /// The tab the owner chose (Files until they choose another).
+    pub fn selected(&self) -> PanelTab {
+        self.selected
+    }
+
+    pub fn select(&mut self, tab: PanelTab) {
+        self.selected = tab;
+    }
+
+    /// The panel is shown (the owner has not hidden it).
+    pub fn is_open(&self) -> bool {
+        !self.closed
+    }
+
+    pub fn toggle_open(&mut self) {
+        self.closed = !self.closed;
+    }
+
+    /// The serve has nothing to fill `tab` from: it reads
+    /// [`PanelBody::Unavailable`] until rows are loaded into it.
+    pub fn set_unavailable(&mut self, tab: PanelTab) {
+        let state = match tab {
+            PanelTab::Files => &mut self.files,
+            PanelTab::Changes => &mut self.changes,
+            PanelTab::History => &mut self.history,
+            PanelTab::Usage => &mut self.usage,
+        };
+        state.unavailable = true;
+    }
+
+    /// Why the rows of `tab` are not all there is, when they are not.
+    pub fn partial(&self, tab: PanelTab) -> Option<Partial> {
+        self.tab_state(tab).partial
+    }
+
+    /// Whether the search box and the sort button are offered: only on the
+    /// Files tab, and only while it holds files (a search that matches
+    /// nothing keeps them, so the owner can clear it).
+    pub fn files_controls(&self) -> bool {
+        self.selected == PanelTab::Files && !self.files_all.is_empty()
+    }
+
+    /// How many changes are not file edits and so are not listed.
+    pub fn changes_other(&self) -> u32 {
+        self.changes_other
     }
 
     /// Whether `tab` holds rows that must not read as current, and why: the
@@ -271,6 +367,7 @@ impl TaskPanel {
             f.path = printable(&f.path, MAX_PATH_CHARS);
         }
         self.files_all = rows;
+        self.files.unavailable = false;
         self.files.load = Load::Ready;
         self.rebuild_files_rows();
         self.files.summary = Some(self.files_summary());
@@ -307,6 +404,7 @@ impl TaskPanel {
             c.action = printable(&c.action, MAX_ACTION_CHARS);
         }
         self.changes_rows = rows;
+        self.changes.unavailable = false;
         self.changes.load = Load::Ready;
         self.changes.summary = Some(self.changes_summary());
     }
@@ -326,12 +424,18 @@ impl TaskPanel {
         &self.history_rows
     }
 
+    /// The History summary line ("3 prompts").
+    pub fn history_summary(&self) -> String {
+        strings::panel::history_summary(self.history_rows.len())
+    }
+
     pub fn history_loaded(&mut self, mut rows: Vec<PanelHistoryEntry>) {
         for h in &mut rows {
             h.text = printable(&h.text, MAX_HISTORY_CHARS);
         }
         rows.sort_by_key(|h| h.seq);
         self.history_rows = rows;
+        self.history.unavailable = false;
         self.history.load = Load::Ready;
         self.history.summary = Some(String::new());
     }
@@ -352,6 +456,7 @@ impl TaskPanel {
 
     pub fn usage_loaded(&mut self, usage: PanelUsage) {
         self.usage_rows = Some(usage);
+        self.usage.unavailable = false;
         self.usage.load = Load::Ready;
         self.usage.summary = Some(String::new());
     }

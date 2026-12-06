@@ -173,6 +173,7 @@ fn usage_carries_the_context_line_and_unknown_stays_none() {
         prompt_tokens: Some(1_000),
         completion_tokens: Some(500),
         context_permille: Some(480),
+        cost_micros: None,
     });
     assert_eq!(
         p.usage().unwrap().context_text().as_deref(),

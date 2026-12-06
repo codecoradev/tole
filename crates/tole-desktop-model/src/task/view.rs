@@ -22,6 +22,7 @@
 
 use super::composer::Composer;
 use super::event::ApprovalInfo;
+use super::panel_feed::PanelFeed;
 use super::status::StatusRow;
 use super::tabs::title;
 use super::transcript::Item;
@@ -83,6 +84,9 @@ pub struct TaskView {
     pub owner_rows: usize,
     /// Which driver this view is of; a new one has no viewport and no heights.
     pub driver: u64,
+    /// What the side panel shows: the prompts and file changes of the whole
+    /// task, bounded, and the usage once the driver has read it.
+    pub panel: PanelFeed,
 }
 
 impl TaskView {
@@ -128,6 +132,7 @@ impl TaskView {
                 .filter(|item| matches!(item, Item::User { .. }))
                 .count(),
             driver,
+            panel: PanelFeed::of_transcript(&task.transcript, task.history_complete),
         }
     }
 

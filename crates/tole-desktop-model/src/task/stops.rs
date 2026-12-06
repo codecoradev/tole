@@ -8,9 +8,12 @@
 //! the task waits for an OK, Stop while a turn can be stopped, the controls of
 //! the rows on screen (a "Working" group's fold, and its technical details
 //! once it is open), "Jump to latest" while the owner is away from the end, the
-//! composer, and the send button while there is something to send. A control
-//! that is not on screen is not a stop.
+//! composer, and the send button while there is something to send, then the
+//! side panel: its toggle, its four tabs while it is open, and the search box
+//! and sort button while the Files tab holds files. A control that is not on
+//! screen is not a stop.
 
+use super::panel::{PanelTab, PANEL_TABS};
 use super::status::Phase;
 use super::transcript::Item;
 use super::view::TaskView;
@@ -34,6 +37,32 @@ pub enum TaskStop {
     Jump,
     Composer,
     Send,
+    /// The button that hides or shows the side panel.
+    PanelToggle,
+    /// A tab of the side panel.
+    PanelTab(PanelTab),
+    /// The Files search box.
+    PanelSearch,
+    /// The Files sort button.
+    PanelSort,
+}
+
+/// What the order needs of the side panel (`TaskPanel::is_open`, `selected`,
+/// `files_controls`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelShown {
+    pub open: bool,
+    pub controls: bool,
+}
+
+impl Default for PanelShown {
+    /// The panel is open and has no controls: a fresh task.
+    fn default() -> Self {
+        PanelShown {
+            open: true,
+            controls: false,
+        }
+    }
 }
 
 /// What the order depends on.
@@ -46,6 +75,7 @@ pub struct StopsOf<'a> {
     pub away: bool,
     /// The composer's text could be sent now (`TaskView::can_send`).
     pub can_send: bool,
+    pub panel: PanelShown,
 }
 
 /// The controls Tab visits on the page of a task, first to last.
@@ -78,6 +108,14 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
     stops.push(TaskStop::Composer);
     if of.can_send {
         stops.push(TaskStop::Send);
+    }
+    // The panel is drawn beside the page: Tab reaches it after the composer.
+    stops.push(TaskStop::PanelToggle);
+    if of.panel.open {
+        stops.extend(PANEL_TABS.iter().map(|t| TaskStop::PanelTab(*t)));
+        if of.panel.controls {
+            stops.extend([TaskStop::PanelSearch, TaskStop::PanelSort]);
+        }
     }
     stops
 }
@@ -129,6 +167,7 @@ mod tests {
             view: &view,
             away: false,
             can_send: false,
+            panel: PanelShown::default(),
         };
         assert_eq!(
             task_stops(&of),
@@ -141,7 +180,54 @@ mod tests {
                 TaskStop::Stop,
                 TaskStop::Group(1),
                 TaskStop::Composer,
+                TaskStop::PanelToggle,
+                TaskStop::PanelTab(PanelTab::Files),
+                TaskStop::PanelTab(PanelTab::Changes),
+                TaskStop::PanelTab(PanelTab::History),
+                TaskStop::PanelTab(PanelTab::Usage),
             ]
+        );
+    }
+
+    #[test]
+    fn the_panel_is_reached_after_the_composer_and_only_an_open_one_has_tabs_and_controls() {
+        let view = view_of(&working(), false);
+        let stops = |panel| {
+            task_stops(&StopsOf {
+                tabs: 1,
+                view: &view,
+                away: false,
+                can_send: true,
+                panel,
+            })
+        };
+        let after = |panel| {
+            let all = stops(panel);
+            let at = all.iter().position(|s| *s == TaskStop::Send).unwrap();
+            all[at + 1..].to_vec()
+        };
+        assert_eq!(
+            after(PanelShown {
+                open: true,
+                controls: true
+            }),
+            [
+                TaskStop::PanelToggle,
+                TaskStop::PanelTab(PanelTab::Files),
+                TaskStop::PanelTab(PanelTab::Changes),
+                TaskStop::PanelTab(PanelTab::History),
+                TaskStop::PanelTab(PanelTab::Usage),
+                TaskStop::PanelSearch,
+                TaskStop::PanelSort,
+            ]
+        );
+        // Hidden: the toggle alone, so the owner can show it again.
+        assert_eq!(
+            after(PanelShown {
+                open: false,
+                controls: true
+            }),
+            [TaskStop::PanelToggle]
         );
     }
 
@@ -153,13 +239,15 @@ mod tests {
             view: &view,
             away: true,
             can_send: true,
+            panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
         let at = |s| stops.iter().position(|x| *x == s).expect("a stop");
         assert!(at(TaskStop::Group(1)) < at(TaskStop::Technical(1)));
         assert!(at(TaskStop::Technical(1)) < at(TaskStop::Jump));
         assert!(at(TaskStop::Jump) < at(TaskStop::Composer));
-        assert_eq!(stops.last(), Some(&TaskStop::Send));
+        assert!(at(TaskStop::Composer) < at(TaskStop::Send));
+        assert!(at(TaskStop::Send) < at(TaskStop::PanelToggle), "the panel follows the page");
     }
 
     #[test]
@@ -176,6 +264,7 @@ mod tests {
             view: &waiting,
             away: false,
             can_send: false,
+            panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
         assert!(stops.contains(&TaskStop::OpenApprovals));
