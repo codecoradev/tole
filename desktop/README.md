@@ -98,6 +98,42 @@
 # `tools-tab-reading`, `tools-tab-refreshing`, `skills-count-shown`,
 # `skills-count-zero` and the hostile corpus `skills-tab-hostile`,
 # `tools-tab-hostile`.
+# The Settings pages (F3, issue #1035; boards S9 Safety, S10 General and S16
+# Helpers; `ui/src/settings/`): five groups (General, Safety, Helpers, Usage,
+# Advanced) opened by a gear at the foot of the rail, which sits after the
+# sections in the Tab order and is checked while the pages are open. They are
+# an overlay on the shell (`ShellModel::settings`), not a section: a section or
+# "New task" gives the area back, and an open task stays open. The page is
+# READ-ONLY: no route of the serve writes its configuration, so nothing here is
+# a field, a switch or a Save, and no setting that weakens safety is offered at
+# all (the care levels are a picture of what is in force, the "always asks"
+# list is fixed words, an expired question is "Don't allow"). The only presses
+# are a group, a helper and "Read again" (recorded once for the host,
+# `ShellModel::take_settings_refresh`). Where each row comes from:
+#
+#   Tole service, folders ... the window's own connection and folders (no route)
+#   Version, protocol, access, features ... `GET /info` (read-only token says so)
+#   Default model, models ... `GET /models` (the AI service and its key are in
+#     the config file; the window never shows or changes a key)
+#   Care level ... every task is made without `plan_mode`; fixed
+#   Question expiry ... the approvals model's fixed wait (900 s); the serve's
+#   Helpers ... `GET /profiles` (the `[profiles.<name>]` tables of the user
+#     config): name, persona line, tiers, memory room, allow patterns; "New
+#     helper" and editing are not offered (config file; `tole config check`)
+#   Usage ... the usage the host gave the rail (unknown stays "Not known")
+#   Notifications, adding or removing a folder, text size, language ... not
+#     available yet / fixed in this version, said so in words
+#
+# A route that failed, was never asked or is a 404 on an older serve says so,
+# each in its own words (never a zero, never an empty list). Every value from
+# the serve is cleaned and cut by the model, none is an element key, and a
+# value that looks like a credential (or sits under a secret-looking name) is
+# drawn only as "Set (hidden)". Scenes (`--scene NAME`): `settings-general`
+# (S10), `settings-safety` (S9), `settings-helpers` and `-helpers-second` (S16),
+# `settings-usage`, `settings-advanced`, `settings-helpers-empty`, `-failed`,
+# `-not-offered`, `-broken`, `-many`, `-hostile`, `settings-general-unread`,
+# `-reading`, `-failed`, `-not-offered`, `-hostile`, `settings-safety-read-only`
+# and `settings-advanced-unread`. Tests: `ui/tests/settings_{page,focus,hostile}.rs`.
 # The task page (board S3, WP-S3; `ui/src/task/`): the tabs of up to three
 # open tasks, the status row (sentence, "Look only" chip, Stop), the window of
 # transcript rows, the "Working" groups, the composer and "Jump to latest".
@@ -168,7 +204,7 @@ What works with a live serve:
 - closing the window ends the app in order (backend, link, serve let go of and
   left running) and prints one line on stderr with what did not finish in time.
 
-The four pages are connected (`app/src/pages/`, one module each, installed by
+The five pages are connected (`app/src/pages/`, one module each, installed by
 `run_shell`; `PageHooks` in `app/src/hooks.rs` is the seam and `NoPages` stays
 for a test that wants none). Each hook takes the owner's presses out on every
 pump and reads the app in only when the app said something changed and its page
@@ -191,6 +227,12 @@ is opened, before it is drawn):
 - Skills and tools: `Source::skills_page` in (`adopt_skills`), one
   `Source::refresh_skills` per Refresh press; a source with no page is the page
   that was not read.
+- Settings: the three reads of the serve (`GET /info`, `/models`, `/profiles`)
+  are made by their own driver thread (`driver/settings`, `Source::settings_read`)
+  only when asked: once when the pages open, once per "Read again" press
+  (`Source::refresh_settings`); there is no timer. A 404 is "not offered", any
+  other failure "failed"; no serve is "not read". No write route exists, so the
+  page sends nothing.
 - Task page: the open tasks (`set_open_tasks`) and a view of each (the driver's
   `TaskView` turned into the model's, without `deciding`, `undecidable` and
   `approvals_stale`) in; the page's calls (`Source::task_call`) and closed tabs
@@ -228,3 +270,15 @@ card says nothing was sent and the buttons stay); Automations shows the jobs and
 a switch pauses or resumes one only when the serve answers; Skills and tools
 reads both tabs and Refresh reads them again; a task opened in a tab takes a
 prompt, shows Stop while it runs, and closing its tab leaves it running.
+
+Settings (the gear under the rail's tiles): it opens on General with the
+serve's version and the models it lists, "Read again" reads again (the button
+says "Reading..." meanwhile); Safety shows the fixed "Tole always asks you
+before it" list and no switch; Helpers lists the profiles of your config (try
+a `[profiles.reviewer]` table in your tole config) and picking one shows
+its persona line, tiers and allow patterns; with the serve stopped every row
+says it could not read, never a number. Tab visits the gear after the last
+rail tile, then the list, then the groups, Read again and the helpers; the
+window should not redraw while idle. Check the board match (S9, S10, S16), the
+focus ring on a group and a helper, a very long helper name (cut with a mark),
+and that nothing on the pages can be typed into or toggled.
