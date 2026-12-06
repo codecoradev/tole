@@ -289,7 +289,7 @@ impl LiveHost {
     }
 
     /// The app's state into the model: the shell's counts and connection, the
-    /// serve, the problem of the last start, the task list and the usage.
+    /// serve, the problem of the last start, the task list.
     fn read_app(&mut self, live: &dyn Live) {
         let source: &dyn Source = live;
         let status = source.refresh(&mut self.shell.state);
