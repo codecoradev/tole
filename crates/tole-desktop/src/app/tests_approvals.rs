@@ -97,5 +97,35 @@ fn without_a_serve_the_page_reads_unknown_and_a_press_is_refused() {
         assert_eq!(app.approvals_call(call), Err(ApprovalsRefused::NoServe));
     }
     assert!(serve.decided.lock().unwrap().is_empty());
+    // The queue a host copies is the fresh one: unknown, nothing listed.
+    let queue = Source::approvals_state(&app);
+    assert_eq!(queue.waiting_badge(), Badge::Unknown);
+    assert!(queue.rows(Tab::Waiting, 0).is_empty());
+    let _ = app.quit(Default::default());
+}
+
+/// The queue a host copies is the one the view is worked out from: the same
+/// rows, the same badge, and a press of the host's own copy reaches the same
+/// answer rule.
+#[test]
+fn the_queue_a_host_copies_says_what_the_view_says() {
+    let serve = FakeServe::new(running(), counts(2));
+    let app = start(&serve);
+    wait_until("both requests are listed", || {
+        let view = Source::approvals(&app);
+        view.badge == Badge::Count(2) && view.rows.len() == 2
+    });
+    let view = Source::approvals(&app);
+    let queue = Source::approvals_state(&app);
+    assert_eq!(queue.waiting_badge(), Badge::Count(2));
+    let now = crate::driver::Clock::now_ms(&SystemClock);
+    let ids = |rows: Vec<tole_desktop_model::approvals::Row>| {
+        rows.into_iter().map(|r| r.id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(queue.rows(Tab::Waiting, now)),
+        ids(view.rows.clone()),
+        "the same rows, in the same order"
+    );
     let _ = app.quit(Default::default());
 }

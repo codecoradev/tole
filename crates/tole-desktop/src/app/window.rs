@@ -1,5 +1,6 @@
 //! The app as the window's source: what the window reads, in the window's terms.
 
+use tole_desktop_model::approvals::ApprovalsState;
 use tole_desktop_model::{
     Action, Badge, ConnectionStatus, OwnerAction, Section, ShellState, SkillsPane,
 };
@@ -124,6 +125,12 @@ impl Source for App {
 
     fn approvals(&self) -> ApprovalsView {
         self.view().approvals
+    }
+
+    /// The driver's queue as it is, or the fresh (unknown) state with no driver.
+    fn approvals_state(&self) -> ApprovalsState {
+        self.backend_approvals(|handle| handle.queue())
+            .unwrap_or_default()
     }
 
     fn approvals_call(&self, call: ApprovalsCall) -> Result<(), ApprovalsRefused> {
