@@ -3,6 +3,7 @@
 //! up where you left off" and "Coming up" need the client (#1040, #1042) and
 //! come with it.
 
+use crate::strings::StartProblem;
 use crate::{ConnectionStatus, FolderId, ShellState};
 
 /// A folder the owner can start a task in.
@@ -22,6 +23,16 @@ pub struct Home {
     /// Whether "New task" can be pressed: only while connected, because a
     /// task is a session on a serve. Until then the page says why.
     pub can_start: bool,
+}
+
+impl Home {
+    /// The problem of the last try to start a task, as the page tells it: only
+    /// while a task can start. While it cannot, the page says why in its own
+    /// words ([`crate::strings::HOME_START_BLOCKED`]) and a leftover problem of
+    /// an earlier try would say a second, older thing.
+    pub fn problem(&self, last: Option<StartProblem>) -> Option<StartProblem> {
+        last.filter(|_| self.can_start)
+    }
 }
 
 impl ShellState {
@@ -87,6 +98,34 @@ mod tests {
             "exactly one folder is selected"
         );
         assert!(home.folders[2].selected);
+    }
+
+    #[test]
+    fn the_problem_of_the_last_try_is_told_only_while_a_task_can_start() {
+        let mut shell = ShellState::placeholder();
+        let tried = [
+            None,
+            Some(StartProblem::TooMany { max: 3 }),
+            Some(StartProblem::NotReady),
+            Some(StartProblem::ServeFailed),
+        ];
+        for status in [
+            ConnectionStatus::Preview,
+            ConnectionStatus::Connecting,
+            ConnectionStatus::Unreachable,
+            ConnectionStatus::Connected,
+        ] {
+            shell.apply(Action::SetConnectionStatus(status));
+            let home = shell.home();
+            for last in tried {
+                let told = home.problem(last);
+                if home.can_start {
+                    assert_eq!(told, last, "{status:?}");
+                } else {
+                    assert_eq!(told, None, "{status:?}: blocked says why itself");
+                }
+            }
+        }
     }
 
     #[test]
