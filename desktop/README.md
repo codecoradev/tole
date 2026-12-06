@@ -118,6 +118,8 @@
 
 ## Running on a live serve
 
+To try a CI-built binary on a Mac without a Rust toolchain, see [docs/desktop-try.md](../docs/desktop-try.md) (workflow `.github/workflows/rune-desktop-build.yml`).
+
 The third crate, `app` (`tole-rune-app`, binary `tole-desktop-rune`, kind bin),
 is the Rune window on a real local `tole serve`: the headless app of
 `crates/tole-desktop` (supervisor, drivers, backend; default features, so never
