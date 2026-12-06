@@ -63,10 +63,11 @@ impl ShellModel {
     }
 
     /// What the page says of the last try, from what the host saw: `seen` is
-    /// the app's own problem (a refused open, the cap). The problem a failed
-    /// start ended in comes first and stays while `holds` says its cause does
-    /// (until the next press, for a cause that is not a state): the app no
-    /// longer reporting it does not take it away.
+    /// the app's own problem (a refused open, the cap) and is the newest word,
+    /// so it comes first. The problem a failed start ended in stays under it
+    /// while `holds` says its cause does (until the next press, for a cause
+    /// that is not a state): the app no longer reporting a problem does not
+    /// take it away.
     pub fn settle_start_problem(
         &mut self,
         seen: Option<StartProblem>,
@@ -75,7 +76,7 @@ impl ShellModel {
         if self.home.failed.is_some_and(|p| !holds(p)) {
             self.home.failed = None;
         }
-        self.start_problem = self.home.failed.or(seen);
+        self.start_problem = seen.or(self.home.failed);
     }
 
     /// The host made the task `id`: the words go to its own composer and are
