@@ -157,6 +157,34 @@ fn a_blocked_home_starts_nothing_from_the_box_either() {
 }
 
 #[test]
+fn the_note_under_the_button_follows_the_buttons_state() {
+    let blocked = words_of(&runtime(sampled(ShellState::placeholder())));
+    assert!(blocked.contains(&strings::HOME_START_BLOCKED.to_owned()));
+    assert!(!blocked.contains(&words::STARTING_NOTE.to_owned()));
+
+    let ready = runtime(connected());
+    assert!(!words_of(&ready).contains(&strings::HOME_START_BLOCKED.to_owned()));
+    assert!(Tree::of(&ready).key(keys::HOME_STARTING).is_none());
+
+    // A task being made wins over the connection, in the button and the note:
+    // the connection drops after the press, and only "starting" is said.
+    let mut rt = runtime(connected());
+    rt.state.shell.home.words.replace_text("Go");
+    rt.state.shell.request_start();
+    rt.state
+        .shell
+        .dispatch(Action::SetConnectionStatus(ConnectionStatus::Unreachable));
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert!(Tree::of(&rt).key(keys::HOME_STARTING).is_some());
+    assert!(!words_of(&rt).contains(&strings::HOME_START_BLOCKED.to_owned()));
+}
+
+fn words_of(rt: &rune::Runtime<common::App>) -> Vec<String> {
+    Tree::of(rt).words()
+}
+
+#[test]
 fn a_card_fills_the_box_and_another_replaces_it_and_typing_takes_the_cards_away() {
     let mut rt = runtime(connected());
     let cards = starters();

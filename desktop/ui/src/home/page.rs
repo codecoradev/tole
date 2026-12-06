@@ -4,7 +4,7 @@
 use rune::{col, el, row, text, El};
 use tole_desktop_model::strings::home as words;
 use tole_desktop_model::tokens::size;
-use tole_desktop_model::{strings, Action, HomeFolder, HomeStop};
+use tole_desktop_model::{start_button, strings, Action, HomeFolder, HomeStop, StartButton};
 
 use super::{composer, starters};
 use crate::build::Build;
@@ -41,12 +41,15 @@ pub fn home<S: Host>(m: &Build) -> El {
                 .font(tokens::caption())
                 .color(tokens::color(p.danger))
         });
-    let blocked = (!home.can_start && !m.starting()).then(|| {
+    // The note under the button follows the button's own state, so the two
+    // cannot disagree (`start_button` is the model's one rule).
+    let state = start_button(home.can_start, m.starting());
+    let blocked = (state == StartButton::Blocked).then(|| {
         text(strings::HOME_START_BLOCKED)
             .font(tokens::caption())
             .color(tokens::color(p.text_faint))
     });
-    let starting = m.starting().then(|| {
+    let starting = (state == StartButton::Starting).then(|| {
         text(words::STARTING_NOTE)
             .key(keys::HOME_STARTING)
             .role("status")
