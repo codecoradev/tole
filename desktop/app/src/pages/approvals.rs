@@ -75,7 +75,9 @@ impl Approvals {
         if f.changed {
             self.in_flight.drain(..earlier);
         }
-        let waited = |at: &u64| f.now_ms.saturating_sub(*at) >= GRACE_MS;
+        // A clock that went back past the hand-over also ends the wait: the
+        // grace could not be measured, and a hold must never outlast it.
+        let waited = |at: &u64| f.now_ms < *at || f.now_ms - *at >= GRACE_MS;
         if self.in_flight.first().is_some_and(waited) {
             self.in_flight.clear();
             self.stale = true;

@@ -109,6 +109,23 @@ fn a_driver_that_never_changes_cannot_freeze_the_card_for_ever() {
 }
 
 #[test]
+fn a_clock_that_goes_back_past_the_hand_over_cannot_stretch_the_hold() {
+    let (mut host, _app, clock) = two_waiting();
+    host.shell_mut().answer_approval("a1", Decision::AllowOnce);
+    host.pump();
+    assert!(!answerable(&host, "a1"));
+
+    // The grace cannot be measured against a clock that is behind the moment
+    // of the hand-over: the hold ends instead of lasting the length of the step.
+    clock.set(NOW - 5_000);
+    host.pump();
+    assert!(
+        answerable(&host, "a1"),
+        "a step back ends the hold, as the grace would"
+    );
+}
+
+#[test]
 fn an_answer_the_app_refused_still_says_nothing_was_sent_after_a_change() {
     for refusal in [ApprovalsRefused::NoServe, ApprovalsRefused::Busy] {
         let (mut host, app, _) = two_waiting();
