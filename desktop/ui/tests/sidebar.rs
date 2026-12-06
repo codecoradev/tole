@@ -9,8 +9,8 @@ use rune::accesskit::Role;
 use tole_desktop_model::task::Phase;
 use tole_desktop_model::task_strings::NEW_TASK_TAB;
 use tole_desktop_model::{
-    strings, Action, Folder, ShellState, SidebarTab, SidebarView, StatusFilter, TaskGroupKey,
-    TaskRow, MAX_SEARCH_CHARS,
+    strings, Action, Folder, ListNote, ShellState, SidebarTab, SidebarView, StatusFilter,
+    TaskGroupKey, TaskRow, MAX_SEARCH_CHARS,
 };
 use tole_rune_ui::fixtures::sampled;
 use tole_rune_ui::{keys, ShellModel};
@@ -415,4 +415,22 @@ fn hostile_text_pasted_into_the_search_field_is_what_the_filter_kept() {
     let tree = Tree::of(&rt);
     let input = tree.key(keys::SEARCH_INPUT).expect("the search field");
     assert_eq!(input.value(), Some(kept.as_str()));
+}
+
+#[test]
+fn the_sentence_about_the_list_is_drawn_under_it_and_only_when_the_model_has_one() {
+    let rt = runtime(preview());
+    assert!(
+        Tree::of(&rt).key(keys::LIST_NOTE).is_none(),
+        "a list read whole says nothing"
+    );
+    for note in [ListNote::OnlyOpen, ListNote::Partial] {
+        let mut m = preview();
+        m.list_note = Some(note);
+        let rt = runtime(m);
+        assert_eq!(
+            Tree::of(&rt).name_of(keys::LIST_NOTE).as_deref(),
+            Some(strings::list_note(note))
+        );
+    }
 }

@@ -20,6 +20,8 @@
 //!   draws, one image each.
 //! - [`TaskRow`], [`TaskGroup`]: the task list of the sidebar, grouped by
 //!   folder, fed from the session index.
+//! - [`SessionIndex`]: what is known of the session list (unknown, ready, partial,
+//!   unreachable), and the groups built from it, with the window's own tasks.
 //! - [`ViewPrefs`]: sidebar width, collapsed groups and last section (desktop-only).
 //! - [`tokens`]: colours, sizes and fonts (one semantic module).
 //! - [`strings`]: every word the window shows.
@@ -82,9 +84,10 @@ pub use section::Section;
 pub use serve_state::{OwnerAction, ServeFailure, ServeState};
 pub use shell::{Action, Connection, ConnectionStatus, Folder, FolderId, ShellState, Target};
 pub use sidebar::{
-    group_rows, needs_you, relative_time, FilterAction, RawTaskRow, RowKind, SidebarFilter,
-    SidebarStop, SidebarTab, SidebarView, StatusFilter, TaskGroup, TaskGroupAction, TaskGroupKey,
-    TaskRow, MAX_PREVIEW_CHARS, MAX_SEARCH_CHARS,
+    group_rows, needs_you, relative_time, FilterAction, IndexGroups, IndexLoad, IndexRead,
+    ListNote, RawTaskRow, RowKind, SessionIndex, SidebarFilter, SidebarStop, SidebarTab,
+    SidebarView, StatusFilter, TaskGroup, TaskGroupAction, TaskGroupKey, TaskRow, MAX_FOLDER_BYTES,
+    MAX_INDEX_ROWS, MAX_PREVIEW_CHARS, MAX_SEARCH_CHARS,
 };
 pub use skills::{skills_scenes, trust_tone, Body as SkillsBody, SkillsPane, SkillsScene};
 pub use skills::{

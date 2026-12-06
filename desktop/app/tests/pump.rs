@@ -9,7 +9,7 @@ use tole_desktop::driver::task::LinkState;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::Phase;
 use tole_desktop_model::{
-    Badge, ConnectionStatus, OwnerAction, ServeFailure, ServeState, TaskGroupKey,
+    Badge, ConnectionStatus, ListNote, OwnerAction, ServeFailure, ServeState, TaskGroupKey,
 };
 use tole_rune_app::host::LiveHost;
 use tole_rune_ui::Host;
@@ -58,11 +58,10 @@ fn a_ready_serve_connects_and_shows_its_counts_and_no_notice() {
     assert_eq!(m.state.skills_new, Badge::Count(1));
     assert_eq!(m.state.automations_on, Badge::Count(0));
     assert!(m.notice().is_none(), "a ready serve has no notice");
-    // Ready: the list is known. The workspace's group is there with no task.
-    let groups = m.groups.as_ref().expect("a known list");
-    assert!(groups
-        .iter()
-        .all(|g| matches!(g.key, TaskGroupKey::Folder(_)) && g.rows.is_empty()));
+    // Ready, and no index behind the window and no task open: still not a
+    // known list (never "no tasks", and no folder header with no row).
+    assert!(m.groups.is_none());
+    assert_eq!(m.list_note, None);
 }
 
 #[test]
@@ -286,6 +285,12 @@ fn the_open_tasks_are_the_sidebar_rows_with_what_their_views_say() {
     let groups = host.shell().groups.clone().expect("a known list");
     let rows: Vec<_> = groups.iter().flat_map(|g| g.rows.iter()).collect();
     assert_eq!(rows.len(), 3);
+    assert_eq!(
+        host.shell().list_note,
+        Some(ListNote::OnlyOpen),
+        "no index: the open tasks alone, and it says so"
+    );
+    assert_eq!(groups.len(), 1, "no header for a folder with no task");
     let folder = match groups[0].key {
         TaskGroupKey::Folder(id) => id,
         TaskGroupKey::QuickChats => panic!("the workspace's group comes first"),

@@ -103,10 +103,23 @@ pub fn status_filter_label(status: crate::StatusFilter) -> &'static str {
 pub const SIDEBAR_NO_MATCH: &str = "No task matches";
 pub const SIDEBAR_NO_TASKS: &str = "No tasks yet";
 
+/// Under the list when the index was not read: what the list is.
+pub const SIDEBAR_NOTE_ONLY_OPEN: &str = "Only the tasks open here are shown";
+/// Under the list when the index was read in part.
+pub const SIDEBAR_NOTE_PARTIAL: &str = "Some sessions are not listed";
+
 /// The chip of a row that belongs to a folder (next to the quick-chat chip).
 pub const SIDEBAR_CHIP_TASK: &str = "Task";
 /// The chip of a row that belongs to no folder the owner added.
 pub const SIDEBAR_CHIP_QUICK_CHAT: &str = "Quick chat";
+
+/// The sentence under the list for a note of the model's.
+pub fn list_note(note: crate::ListNote) -> &'static str {
+    match note {
+        crate::ListNote::OnlyOpen => SIDEBAR_NOTE_ONLY_OPEN,
+        crate::ListNote::Partial => SIDEBAR_NOTE_PARTIAL,
+    }
+}
 
 /// The group-header action: fold and unfold the group.
 pub const SIDEBAR_GROUP_COLLAPSE: &str = "Collapse";
