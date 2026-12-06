@@ -6,14 +6,17 @@
 //! frame (see `run`): in this order,
 //!
 //! 1. **the owner's presses go out**, each once: a notice button to
-//!    `owner_action`, "New task" to `new_task` (in the folder it was pressed in),
-//!    a task row to `open_task`. What a refused one says is the model's words
-//!    on the home page ([`ShellModel::start_problem`]);
+//!    `owner_action`, "Start" to `new_task` (in the folder it was pressed in; see
+//!    [`start`](crate::start): the words it carries go to the new task once it
+//!    is open), a task row to `open_task`. What a refused one says is the
+//!    model's words on the home page ([`ShellModel::start_problem`]);
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
 //!    the serve and whether its buttons do anything, the sidebar's task list and
 //!    the usage gauge;
-//! 3. **the pages' hooks run** ([`PageHooks`]);
+//! 3. **the pages' hooks run** ([`PageHooks`]), then a start from the home
+//!    page that the app has not answered is looked at (the task page knows the
+//!    task it made by then);
 //! 4. **the clock moves** to the minute, which is the finest time a row shows.
 //!
 //! The pump never blocks: every call it makes returns at once (the `Source`
@@ -32,6 +35,7 @@ use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
 use crate::live::{Live, Slot};
+use crate::start::{self, Outcome, Starting};
 
 /// The shell shows relative times down to the minute, so the clock is read again
 /// at each minute and the model changes (and redraws) no more often than that.
@@ -56,6 +60,8 @@ pub struct LiveHost {
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
     open_problem: Option<StartProblem>,
+    /// A start from the home page the app has not answered yet.
+    starting: Option<Starting>,
     /// The app was read at least once.
     refreshed: bool,
     /// The minute `shell.now_ms` was last set for.
@@ -107,6 +113,7 @@ impl LiveHost {
             pages: Box::new(NoPages),
             clock: Box::new(system_now_ms),
             open_problem: None,
+            starting: None,
             refreshed: false,
             minute: None,
         }
@@ -171,11 +178,16 @@ impl LiveHost {
                 self.read_app(live);
             }
             let hooked = self.run_hooks(live, changed);
-            (changed, hooked)
+            // After the hooks: the task page must know the task a start made.
+            let started = self.poll_start(live);
+            (changed, hooked | started)
         });
-        if let Some((changed, hooked)) = live {
-            self.refreshed = true;
-            dirty |= changed | hooked;
+        match live {
+            Some((changed, hooked)) => {
+                self.refreshed = true;
+                dirty |= changed | hooked;
+            }
+            None => dirty |= self.abandon_start(),
         }
         dirty |= self.tick_clock();
         Pump {
@@ -185,7 +197,8 @@ impl LiveHost {
     }
 
     /// The owner's presses, each to the app once. Taken (and dropped) even when
-    /// there is no app, so none waits for one. Returns whether any was taken.
+    /// there is no app, so none waits for one; a start that cannot be made for
+    /// that reason gives its words back. Returns whether any was taken.
     fn forward_presses(&mut self) -> bool {
         let action = self.shell.take_owner_action();
         let start = self.shell.take_start();
@@ -193,20 +206,66 @@ impl LiveHost {
         if action.is_none() && start.is_none() && open.is_none() {
             return false;
         }
+        let pressed_start = start.is_some();
         let slot = Rc::clone(&self.slot);
-        slot.with(|live| {
+        let served = slot.with(|live| {
             if let Some(action) = action {
                 live.owner_action(action);
             }
-            if let Some(folder) = start {
+            if let Some(start) = start {
                 self.open_problem = None;
-                live.new_task(self.folder_path(folder).as_deref());
+                let path = self.folder_path(start.folder);
+                self.starting = Starting::begin(live, &mut self.shell, path.as_deref());
             }
             if let Some(id) = open {
                 self.open_problem = live.open_task(&id);
+                if self.open_problem.is_none() {
+                    if let Some(starting) = &mut self.starting {
+                        starting.opened(&id);
+                    }
+                }
             }
             self.shell.start_problem = self.open_problem.or_else(|| live.new_task_problem());
         });
+        if served.is_none() && pressed_start {
+            start::abandon(&mut self.shell);
+        }
+        true
+    }
+
+    /// A start from the home page that the app has not answered: look at the
+    /// app. Whether the model changed. A task that is open now may have taken
+    /// its first message already (its view says it can take a prompt), and the
+    /// call goes out here, not on a next pump nothing may wake.
+    fn poll_start(&mut self, live: &dyn Live) -> bool {
+        let Some(starting) = &self.starting else {
+            return false;
+        };
+        let outcome = starting.poll(live, &mut self.shell);
+        if outcome == Outcome::Waiting {
+            return false;
+        }
+        self.starting = None;
+        if outcome == Outcome::Started {
+            let mut frame = Frame {
+                source: live,
+                shell: &mut self.shell,
+                changed: false,
+                now_ms: (self.clock)(),
+                dirty: false,
+            };
+            self.pages.tasks(&mut frame);
+        }
+        true
+    }
+
+    /// There is no app any more: a start that was waiting for it cannot end
+    /// any other way, and its words come back. Whether the model changed.
+    fn abandon_start(&mut self) -> bool {
+        if self.starting.take().is_none() {
+            return false;
+        }
+        start::abandon(&mut self.shell);
         true
     }
 

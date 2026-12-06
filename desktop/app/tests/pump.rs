@@ -120,7 +120,12 @@ fn a_notice_has_no_button_when_there_is_no_app_to_press_it_on() {
 #[test]
 fn new_task_goes_to_the_app_in_the_folder_it_was_pressed_in_and_only_once() {
     let (mut host, app, _) = host();
-    app.borrow_mut().serve = running();
+    {
+        let mut a = app.borrow_mut();
+        a.serve = running();
+        // The serve makes a task for each start, so the second press is allowed.
+        a.new_ids = vec!["s1".into(), "s2".into()];
+    }
     host.pump();
     let folder = host.shell().state.folders[0].id;
     host.shell_mut()

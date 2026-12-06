@@ -10,7 +10,7 @@
 //! to it is refused, which the page words itself, and the notice above says the
 //! serve is not connected.
 //!
-//! **Out**, on every pump: the calls the page made (`Source::task_call`: the
+//! **Out**, on every pump (and again after a read, which can make a call): the calls the page made (`Source::task_call`: the
 //! viewport and the heights of the list, a fold, a prompt, a note, Stop) and the
 //! tabs the owner closed (`Source::close_task`). A call the app refuses is told
 //! to the page (`TaskPage::call_refused`): a prompt or a note that was refused
@@ -34,6 +34,10 @@ impl Tasks {
         Self::out(f);
         if f.changed {
             Self::read(f);
+            // A read can make a call (the first message of a task a start
+            // made is sent as soon as its view says it can take it): it goes
+            // out on this pump, not the next, which nothing may wake.
+            Self::out(f);
         }
     }
 

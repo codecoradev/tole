@@ -47,6 +47,14 @@ pub struct Inner {
     pub open_answer: Option<StartProblem>,
     /// What `new_task_problem` answers.
     pub new_task_answer: Option<StartProblem>,
+    /// The ids the serve gives to the tasks that are started, first first: each
+    /// `new_task` takes one (none left: the serve makes no task, as when it
+    /// answers an error and says so through `new_task_answer`).
+    pub new_ids: Vec<String>,
+    /// A task started waits here until the test calls `finish_new_task`, as a
+    /// serve that has not answered yet (`false`: it is open at once).
+    pub new_task_slow: bool,
+    pub new_task_held: Vec<String>,
     // What it was asked, in order.
     pub log: Vec<String>,
     pub owner_actions: Vec<OwnerAction>,
@@ -82,6 +90,14 @@ pub struct Inner {
 pub type Handle = Rc<RefCell<Inner>>;
 
 impl Inner {
+    /// The serve answered a task that was waiting: it is open, with `view`
+    /// (`None`: its driver is not up yet), and the app says something changed.
+    pub fn finish_new_task(&mut self, view: Option<TaskView>) {
+        let id = self.new_task_held.remove(0);
+        self.tasks.push((id, view));
+        self.changed = true;
+    }
+
     fn new() -> Inner {
         Inner {
             serve: ServeState::Starting,
@@ -93,6 +109,9 @@ impl Inner {
             tasks: Vec::new(),
             open_answer: None,
             new_task_answer: None,
+            new_ids: Vec::new(),
+            new_task_slow: false,
+            new_task_held: Vec::new(),
             log: Vec::new(),
             owner_actions: Vec::new(),
             new_tasks: Vec::new(),
@@ -215,6 +234,20 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push("new_task".into());
         s.new_tasks.push(folder.map(str::to_owned));
+        // The backend's own rule: three tasks open, nothing is asked of the serve.
+        if s.tasks.len() >= 3 {
+            s.new_task_answer = Some(StartProblem::TooMany { max: 3 });
+            return;
+        }
+        if s.new_task_answer.is_none() && !s.new_ids.is_empty() {
+            let id = s.new_ids.remove(0);
+            if s.new_task_slow {
+                s.new_task_held.push(id);
+            } else {
+                s.tasks.push((id, None));
+                s.changed = true;
+            }
+        }
     }
 
     fn open_task(&self, session: &str) -> Option<StartProblem> {
