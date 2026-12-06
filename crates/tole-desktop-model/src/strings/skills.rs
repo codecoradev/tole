@@ -32,6 +32,23 @@ pub const APPROVE_SKILL_COMMAND: &str = "tole skills approve";
 /// How the owner trusts a connected tool today (a terminal command).
 pub const APPROVE_TOOL_COMMAND: &str = "tole plugin approve";
 
+/// What the owner runs to read a draft Tole wrote (reads only).
+pub const SHOW_DRAFT_COMMAND: &str = "tole skills drafts show";
+/// What the owner runs to see what changed in a tool (reads only).
+pub const DIFF_TOOL_COMMAND: &str = "tole plugin diff";
+/// The button that puts a command on the clipboard. It runs nothing and
+/// approves nothing: the owner pastes it in a terminal.
+pub const COPY_COMMAND: &str = "Copy the command";
+/// The same button after it was pressed.
+pub const COPIED: &str = "Copied";
+
+/// The accessible name of a copy button: which card it belongs to and what it
+/// puts on the clipboard.
+pub fn copy_label(subject: &str, command: &str, copied: bool) -> String {
+    let verb = if copied { COPIED } else { COPY_COMMAND };
+    format!("{verb}, {subject}: {command}")
+}
+
 /// The column titles of the tools table.
 pub const TOOL_COLUMNS: [&str; 2] = ["Tool", "Trust"];
 
