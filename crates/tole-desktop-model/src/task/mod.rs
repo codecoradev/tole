@@ -5,6 +5,7 @@
 //! "Look only" chip, Stop and steer rules), [`Composer`], and [`TaskState`],
 //! which ties them together. The words are in [`crate::strings::task`].
 
+mod approval;
 mod call;
 mod composer;
 mod event;
@@ -34,6 +35,7 @@ mod transcript_tests;
 mod view;
 mod viewport;
 
+pub use approval::{card_id, task_card, CardStops, TaskCard};
 pub use call::TaskCall;
 pub use composer::{
     AttachError, Attachment, AttachmentId, Composer, Enter, EnterOutcome, FolderChip, Submission,

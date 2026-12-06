@@ -8,9 +8,13 @@
 //! the task waits for an OK, Stop while a turn can be stopped, the controls of
 //! the rows on screen (a "Working" group's fold, and its technical details
 //! once it is open), "Jump to latest" while the owner is away from the end, the
-//! composer, and the send button while there is something to send. A control
-//! that is not on screen is not a stop.
+//! card of a request that waits for an OK (the two answers while it can be
+//! answered, then its technical details, then the link to the Approvals page:
+//! the details come after the answers so that Shift+Tab from nothing never
+//! lands on one), the composer, and the send button while there is something
+//! to send. A control that is not on screen is not a stop.
 
+use super::approval::CardStops;
 use super::status::Phase;
 use super::transcript::Item;
 use super::view::TaskView;
@@ -32,6 +36,14 @@ pub enum TaskStop {
     /// "Show technical details" of the open group at this row.
     Technical(usize),
     Jump,
+    /// "Don't allow" of the card the task shows.
+    CardDontAllow,
+    /// "Allow once" of the card the task shows.
+    CardAllowOnce,
+    /// "Show technical details" of that card.
+    CardDetails,
+    /// The link from that card to its place on the Approvals page.
+    CardOpenInApprovals,
     Composer,
     Send,
 }
@@ -46,6 +58,8 @@ pub struct StopsOf<'a> {
     pub away: bool,
     /// The composer's text could be sent now (`TaskView::can_send`).
     pub can_send: bool,
+    /// The card the task shows, when a request of it waits.
+    pub card: Option<CardStops>,
 }
 
 /// The controls Tab visits on the page of a task, first to last.
@@ -74,6 +88,14 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
     }
     if of.away {
         stops.push(TaskStop::Jump);
+    }
+    if let Some(card) = of.card {
+        if card.answerable {
+            stops.push(TaskStop::CardDontAllow);
+            stops.push(TaskStop::CardAllowOnce);
+        }
+        stops.push(TaskStop::CardDetails);
+        stops.push(TaskStop::CardOpenInApprovals);
     }
     stops.push(TaskStop::Composer);
     if of.can_send {
@@ -129,6 +151,7 @@ mod tests {
             view: &view,
             away: false,
             can_send: false,
+            card: None,
         };
         assert_eq!(
             task_stops(&of),
@@ -153,6 +176,7 @@ mod tests {
             view: &view,
             away: true,
             can_send: true,
+            card: None,
         };
         let stops = task_stops(&of);
         let at = |s| stops.iter().position(|x| *x == s).expect("a stop");
@@ -176,9 +200,38 @@ mod tests {
             view: &waiting,
             away: false,
             can_send: false,
+            card: None,
         };
         let stops = task_stops(&of);
         assert!(stops.contains(&TaskStop::OpenApprovals));
         assert!(!stops.contains(&TaskStop::Stop), "the card answers it");
+    }
+
+    #[test]
+    fn the_card_of_a_waiting_request_sits_between_the_list_and_the_composer() {
+        let view = view_of(&working(), true);
+        let with = |answerable| {
+            task_stops(&StopsOf {
+                tabs: 1,
+                view: &view,
+                away: true,
+                can_send: true,
+                card: Some(CardStops { answerable }),
+            })
+        };
+        let stops = with(true);
+        let at = |s| stops.iter().position(|x| *x == s).expect("a stop");
+        assert!(at(TaskStop::Jump) < at(TaskStop::CardDontAllow));
+        assert_eq!(at(TaskStop::CardDontAllow) + 1, at(TaskStop::CardAllowOnce));
+        assert!(at(TaskStop::CardAllowOnce) < at(TaskStop::CardDetails));
+        assert!(at(TaskStop::CardDetails) < at(TaskStop::CardOpenInApprovals));
+        assert!(at(TaskStop::CardOpenInApprovals) < at(TaskStop::Composer));
+        // No button to reach once the card cannot be answered; the links stay.
+        let done = with(false);
+        assert!(!done.contains(&TaskStop::CardAllowOnce));
+        assert!(!done.contains(&TaskStop::CardDontAllow));
+        assert!(
+            done.contains(&TaskStop::CardDetails) && done.contains(&TaskStop::CardOpenInApprovals)
+        );
     }
 }
