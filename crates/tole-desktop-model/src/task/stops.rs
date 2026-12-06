@@ -11,10 +11,13 @@
 //! card of a request that waits for an OK (the two answers while it can be
 //! answered, then its technical details, then the link to the Approvals page:
 //! the details come after the answers so that Shift+Tab from nothing never
-//! lands on one), the composer, and the send button while there is something
-//! to send. A control that is not on screen is not a stop.
+//! lands on one), the remove button of each image in the tray, the composer, and
+//! the send button while there is something to send. A control that is not on
+//! screen is not a stop; the paperclip and the care label are drawn disabled
+//! (see `care` and `tray`) and are not stops.
 
 use super::approval::CardStops;
+use super::composer::{Attachment, AttachmentId};
 use super::status::Phase;
 use super::transcript::Item;
 use super::view::TaskView;
@@ -44,6 +47,8 @@ pub enum TaskStop {
     CardDetails,
     /// The link from that card to its place on the Approvals page.
     CardOpenInApprovals,
+    /// The button that takes this image out of the tray.
+    RemoveImage(AttachmentId),
     Composer,
     Send,
 }
@@ -60,6 +65,8 @@ pub struct StopsOf<'a> {
     pub can_send: bool,
     /// The card the task shows, when a request of it waits.
     pub card: Option<CardStops>,
+    /// The images in the tray of the message being written.
+    pub images: &'a [Attachment],
 }
 
 /// The controls Tab visits on the page of a task, first to last.
@@ -97,6 +104,7 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
         stops.push(TaskStop::CardDetails);
         stops.push(TaskStop::CardOpenInApprovals);
     }
+    stops.extend(of.images.iter().map(|a| TaskStop::RemoveImage(a.id)));
     stops.push(TaskStop::Composer);
     if of.can_send {
         stops.push(TaskStop::Send);
@@ -152,6 +160,7 @@ mod tests {
             away: false,
             can_send: false,
             card: None,
+            images: &[],
         };
         assert_eq!(
             task_stops(&of),
@@ -177,6 +186,7 @@ mod tests {
             away: true,
             can_send: true,
             card: None,
+            images: &[],
         };
         let stops = task_stops(&of);
         let at = |s| stops.iter().position(|x| *x == s).expect("a stop");
@@ -201,6 +211,7 @@ mod tests {
             away: false,
             can_send: false,
             card: None,
+            images: &[],
         };
         let stops = task_stops(&of);
         assert!(stops.contains(&TaskStop::OpenApprovals));
@@ -217,6 +228,7 @@ mod tests {
                 away: true,
                 can_send: true,
                 card: Some(CardStops { answerable }),
+                images: &[],
             })
         };
         let stops = with(true);
@@ -232,6 +244,32 @@ mod tests {
         assert!(!done.contains(&TaskStop::CardDontAllow));
         assert!(
             done.contains(&TaskStop::CardDetails) && done.contains(&TaskStop::CardOpenInApprovals)
+        );
+    }
+
+    #[test]
+    fn each_image_of_the_tray_has_a_remove_button_before_the_composer() {
+        use crate::task::Tray;
+        let view = view_of(&working(), false);
+        let mut tray = Tray::default();
+        let a = tray.attach("a.png", 5).unwrap();
+        let b = tray.attach("b.png", 5).unwrap();
+        let stops = task_stops(&StopsOf {
+            tabs: 1,
+            view: &view,
+            away: false,
+            can_send: false,
+            card: None,
+            images: tray.items(),
+        });
+        let n = stops.len();
+        assert_eq!(
+            stops[n - 3..],
+            [
+                TaskStop::RemoveImage(a),
+                TaskStop::RemoveImage(b),
+                TaskStop::Composer
+            ]
         );
     }
 }
