@@ -91,6 +91,7 @@ struct Script {
     pauses: Queue<CronJobState>,
     resumes: Queue<CronJobState>,
     creates: Queue<SessionOpened>,
+    settings: settings::Script,
     create_calls: Vec<Option<String>>,
     always_status: Option<SessionStatus>,
     streams: HashMap<String, VecDeque<Receiver<Frame>>>,
@@ -144,6 +145,7 @@ macro_rules! scripted {
 // Declared after the macro so that the module can use it.
 mod create;
 mod cron;
+mod settings;
 
 // The whole scripting surface is here for every driver's tests; one test file
 // does not use every knob.
@@ -472,5 +474,26 @@ impl Api for FakeApi {
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState> {
         let id = id.to_owned();
         self.call(|s| s.resume_calls.push(id), |s| s.resumes.pop_front())
+    }
+
+    fn info(&self) -> Result<tole_client::Info> {
+        self.call(
+            |s| s.settings.info_calls += 1,
+            |s| s.settings.infos.pop_front(),
+        )
+    }
+
+    fn models(&self) -> Result<tole_client::Models> {
+        self.call(
+            |s| s.settings.models_calls += 1,
+            |s| s.settings.models.pop_front(),
+        )
+    }
+
+    fn profiles(&self) -> Result<tole_client::Profiles> {
+        self.call(
+            |s| s.settings.profiles_calls += 1,
+            |s| s.settings.profiles.pop_front(),
+        )
     }
 }

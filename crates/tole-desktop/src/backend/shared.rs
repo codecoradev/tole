@@ -12,6 +12,7 @@ use crate::driver::api::Api;
 use crate::driver::approvals;
 use crate::driver::automations;
 use crate::driver::runtime::JoinReport;
+use crate::driver::settings;
 use crate::driver::shared::handle::OnChange;
 use crate::driver::shared::thread::DriverInput;
 use crate::driver::skills;
@@ -55,6 +56,7 @@ pub(super) struct Attached {
     pub approvals: approvals::Handle,
     pub skills: skills::Handle,
     pub automations: automations::Handle,
+    pub settings: settings::Handle,
     /// One per task driver that runs, in the order they were started.
     pub tasks: Vec<(String, task::Handle)>,
 }

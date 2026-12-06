@@ -11,6 +11,7 @@ use crate::driver::approvals::{self, ApprovalsDriver};
 use crate::driver::automations::{self, AutomationsDriver};
 use crate::driver::clock::Clock;
 use crate::driver::runtime::JoinReport;
+use crate::driver::settings::{self, SettingsDriver};
 use crate::driver::skills::{self, SkillsDriver};
 use crate::driver::task::{self, TaskDriver};
 
@@ -31,13 +32,14 @@ pub(super) struct Live {
     approvals: ApprovalsDriver,
     skills: SkillsDriver,
     automations: AutomationsDriver,
+    settings: SettingsDriver,
     tasks: Vec<(String, TaskDriver)>,
     attached: Arc<Attached>,
 }
 
 impl Live {
-    /// Start the approvals driver, following `sessions`, and the skills and
-    /// automations drivers over `api`. `Err` when the system cannot start a thread; nothing is left
+    /// Start the approvals driver, following `sessions`, and the skills,
+    /// automations and settings drivers over `api`. `Err` when the system cannot start a thread; nothing is left
     /// running then.
     pub(super) fn start(
         api: Arc<dyn Api>,
@@ -72,12 +74,20 @@ impl Live {
                 on_change: Some(fan.callback()),
             },
         )?;
+        // Reads nothing until the owner opens the Settings pages.
+        let settings = SettingsDriver::start(
+            Arc::clone(&api),
+            settings::Config {
+                on_change: Some(fan.callback()),
+            },
+        )?;
         let attached = Arc::new(Attached {
             epoch,
             api: Arc::clone(&api),
             approvals: approvals.handle(),
             skills: skills.handle(),
             automations: automations.handle(),
+            settings: settings.handle(),
             tasks: Vec::new(),
         });
         Ok(Live {
@@ -89,6 +99,7 @@ impl Live {
             approvals,
             skills,
             automations,
+            settings,
             tasks: Vec::new(),
         })
     }
@@ -105,18 +116,20 @@ impl Live {
             approvals: self.approvals.handle(),
             skills: self.skills.handle(),
             automations: self.automations.handle(),
+            settings: self.settings.handle(),
             tasks: (self.tasks.iter())
                 .map(|(id, driver)| (id.clone(), driver.handle()))
                 .collect(),
         });
     }
 
-    /// The approvals, skills and automations drivers still run: none ended by
+    /// The approvals, skills, automations and settings drivers still run: none ended by
     /// itself (a thread died).
     pub(super) fn alive(&self) -> bool {
         self.attached.approvals.is_running()
             && self.attached.skills.is_running()
             && self.attached.automations.is_running()
+            && self.attached.settings.is_running()
     }
 
     /// The tasks whose driver ended by itself.
@@ -165,6 +178,7 @@ impl Live {
             approvals,
             skills,
             automations,
+            settings,
             tasks,
             ..
         } = self;
@@ -172,6 +186,7 @@ impl Live {
             Box::new(move || approvals.shutdown(timeout)),
             Box::new(move || skills.shutdown(timeout)),
             Box::new(move || automations.shutdown(timeout)),
+            Box::new(move || settings.shutdown(timeout)),
         ];
         for (_, driver) in tasks {
             jobs.push(Box::new(move || driver.shutdown(timeout)));

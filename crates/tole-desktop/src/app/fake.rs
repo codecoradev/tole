@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tole_client::{
     Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    EntriesPage, Error, InterruptReply, InterruptRequest, NewSession, PromptReply, PromptRequest,
-    SessionOpened, SessionStatus, SkillsState, ToolsState,
+    EntriesPage, Error, Info, InterruptReply, InterruptRequest, Models, NewSession, Profiles,
+    PromptReply, PromptRequest, SessionOpened, SessionStatus, SkillsState, ToolsState,
 };
 use tole_desktop_model::ServeState;
 
@@ -197,6 +197,29 @@ impl Api for Scripted {
     }
     fn decide(&self, _: &str, _: Decision) -> Result<DecisionReply, Error> {
         Err(refused())
+    }
+
+    fn info(&self) -> Result<Info, Error> {
+        Ok(serde_json::from_value(json!({
+            "version": "1.0", "protocolVersion": 3, "features": ["profiles"], "scope": "full"
+        }))
+        .expect("an info answer"))
+    }
+
+    fn models(&self) -> Result<Models, Error> {
+        Ok(
+            serde_json::from_value(json!({"models": ["m1", "m2"], "default": "m1"}))
+                .expect("a models answer"),
+        )
+    }
+
+    fn profiles(&self) -> Result<Profiles, Error> {
+        Ok(serde_json::from_value(json!({"profiles": [
+            {"name": "reviewer", "persona": "Checks the result",
+             "models": {"standard": "m2", "default": "standard"},
+             "session_allow": ["read_file"]}
+        ]}))
+        .expect("a profiles answer"))
     }
 }
 

@@ -1,0 +1,156 @@
+//! The Settings pages' reads (`GET /info`, `GET /models`, `GET /profiles`):
+//! the client's answers as the model's raw feed. Pure, like the rest of the
+//! adapter: text passes through raw and the model cleans, cuts and hides what
+//! looks like a credential (`SettingsState::adopt`).
+//!
+//! A route that answers `404` is [`Read::NotOffered`] (a serve older than the
+//! route has no such list: said apart from a failure); every other failure is
+//! [`Read::Failed`], and the server's words for it are dropped, so the page
+//! says what happened in its own.
+
+use tole_client::{Error, Info, Models, Profile, Profiles};
+use tole_desktop_model::settings::{RawHelper, RawModels, RawServe, Read};
+
+/// `GET /info`.
+pub fn serve_read(answer: Result<Info, Error>) -> Read<RawServe> {
+    match answer {
+        Ok(info) => Read::Ready(RawServe {
+            version: info.version,
+            protocol_version: info.protocol_version,
+            scope: info.scope,
+            features: info.features,
+        }),
+        Err(e) => failed(&e),
+    }
+}
+
+/// `GET /models`.
+pub fn models_read(answer: Result<Models, Error>) -> Read<RawModels> {
+    match answer {
+        Ok(m) => Read::Ready(RawModels {
+            models: m.models,
+            default: m.default,
+        }),
+        Err(e) => failed(&e),
+    }
+}
+
+/// `GET /profiles`.
+pub fn helpers_read(answer: Result<Profiles, Error>) -> Read<Vec<RawHelper>> {
+    match answer {
+        Ok(p) => Read::Ready(p.profiles.into_iter().map(helper).collect()),
+        Err(e) => failed(&e),
+    }
+}
+
+fn failed<T>(e: &Error) -> Read<T> {
+    match e {
+        Error::Status { status: 404, .. } => Read::NotOffered,
+        _ => Read::Failed,
+    }
+}
+
+fn helper(p: Profile) -> RawHelper {
+    RawHelper {
+        name: p.name,
+        persona: p.persona,
+        persona_chars: p.persona_chars,
+        // Only the entries whose value is text: the tiers' model names and the
+        // name of the default tier. Anything else is not a model.
+        models: p
+            .models
+            .into_iter()
+            .flatten()
+            .filter_map(|(tier, v)| Some((tier, v.as_str()?.to_owned())))
+            .collect(),
+        memory_room: p.memory_room,
+        may_use: p.may_use.unwrap_or_default(),
+        session_allow: p.session_allow.unwrap_or_default(),
+        error: p.error,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn profiles() -> Profiles {
+        serde_json::from_value(json!({"profiles": [
+            {"name": "reviewer", "persona": "You check work", "persona_chars": 90,
+             "models": {"standard": "gpt-4o", "advisor": "o3", "default": "standard", "n": 3},
+             "memory_room": "profile-reviewer", "may_use": ["read_file"],
+             "session_allow": ["read_file", "mcp:x:*"]},
+            {"name": "old", "error": "persona file missing"}
+        ]}))
+        .expect("profiles")
+    }
+
+    fn status(code: u16) -> Error {
+        Error::Status {
+            status: code,
+            message: "text from the server".to_owned(),
+            body: json!(null),
+        }
+    }
+
+    #[test]
+    fn a_profile_row_maps_field_for_field_and_keeps_only_text_models() {
+        let Read::Ready(rows) = helpers_read(Ok(profiles())) else {
+            panic!("ready")
+        };
+        assert_eq!(rows.len(), 2);
+        let r = &rows[0];
+        assert_eq!(r.name, "reviewer");
+        assert_eq!(r.persona.as_deref(), Some("You check work"));
+        assert_eq!(r.persona_chars, Some(90));
+        assert!(r
+            .models
+            .contains(&("standard".to_owned(), "gpt-4o".to_owned())));
+        assert!(r
+            .models
+            .contains(&("default".to_owned(), "standard".to_owned())));
+        assert!(
+            !r.models.iter().any(|(k, _)| k == "n"),
+            "a number is no model"
+        );
+        assert_eq!(r.memory_room.as_deref(), Some("profile-reviewer"));
+        assert_eq!(r.may_use, ["read_file"]);
+        assert_eq!(r.session_allow, ["read_file", "mcp:x:*"]);
+        assert_eq!(rows[1].error.as_deref(), Some("persona file missing"));
+        assert!(rows[1].models.is_empty() && rows[1].session_allow.is_empty());
+    }
+
+    #[test]
+    fn info_and_models_map_and_a_missing_scope_stays_missing() {
+        let info: Info = serde_json::from_value(
+            json!({"version": "0.12.0", "protocolVersion": 3, "features": ["entries"]}),
+        )
+        .expect("info");
+        let Read::Ready(serve) = serve_read(Ok(info)) else {
+            panic!("ready")
+        };
+        assert_eq!(
+            (serve.version.as_str(), serve.protocol_version),
+            ("0.12.0", 3)
+        );
+        assert_eq!(serve.scope, None);
+        assert_eq!(serve.features, ["entries"]);
+        let models: Models =
+            serde_json::from_value(json!({"models": ["a", "b"], "default": null})).expect("models");
+        let Read::Ready(m) = models_read(Ok(models)) else {
+            panic!("ready")
+        };
+        assert_eq!((m.models.len(), m.default), (2, None));
+    }
+
+    #[test]
+    fn a_404_is_not_offered_and_every_other_failure_is_failed() {
+        assert_eq!(helpers_read(Err(status(404))), Read::NotOffered);
+        assert_eq!(serve_read(Err(status(404))), Read::NotOffered);
+        for e in [status(500), status(403), Error::Protocol("x".to_owned())] {
+            assert_eq!(models_read(Err(e)), Read::Failed);
+        }
+    }
+}
