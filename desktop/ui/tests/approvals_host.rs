@@ -173,12 +173,17 @@ fn one_task() -> Vec<OpenTask> {
 }
 
 #[test]
-fn opening_a_task_from_the_approvals_page_forgets_the_refused_line() {
+fn opening_a_task_from_the_approvals_page_forgets_the_line_unless_it_is_that_tasks_own_card() {
+    // The request belongs to `sess-1`, and a task row of another session is
+    // pressed: the task has the area, the page is left, the line is not kept.
     let mut m = page(&["a"]);
     refused(&mut m, "a");
-    m.task.set_open(one_task());
-    m.request_open("sess-1");
-    assert_eq!(m.task.shown(), Some("sess-1"), "the task has the area");
+    m.task.set_open(vec![OpenTask {
+        id: "sess-2".into(),
+        title: None,
+    }]);
+    m.request_open("sess-2");
+    assert_eq!(m.task.shown(), Some("sess-2"), "the task has the area");
     assert_eq!(
         m.state.section,
         Section::Approvals,
@@ -189,6 +194,15 @@ fn opening_a_task_from_the_approvals_page_forgets_the_refused_line() {
     m.dispatch(Action::SelectSection(Section::Approvals));
     m.select_approval("a");
     assert!(!m.approvals.refused("a"), "it does not return on the card");
+
+    // The task of the request itself shows that very card, buttons and line:
+    // pressing its row does not drop a line that is still true of it.
+    let mut m = page(&["a"]);
+    refused(&mut m, "a");
+    m.task.set_open(one_task());
+    m.request_open("sess-1");
+    assert_eq!(m.task.shown(), Some("sess-1"));
+    assert!(m.approvals.refused("a"), "the card in the task says it");
 }
 
 fn other_task() -> Vec<OpenTask> {

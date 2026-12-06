@@ -73,7 +73,10 @@ impl Tray {
         check_image(self.items.len(), name, bytes)?;
         let id = AttachmentId(self.next_id);
         self.next_id += 1;
-        let name = printable(name, MAX_TARGET_CHARS);
+        // Only the file's own name is kept: a directory in front of it (either
+        // separator) is dropped before the name is cleaned.
+        let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
+        let name = printable(base, MAX_TARGET_CHARS);
         self.items.push(Attachment { id, name, bytes });
         Ok(id)
     }
@@ -151,6 +154,16 @@ mod tests {
         let before = t.clone();
         assert!(t.attach("../../etc/passwd", 10).is_err());
         assert_eq!(t, before);
+    }
+
+    #[test]
+    fn a_directory_in_front_of_the_name_is_never_kept() {
+        let mut t = Tray::default();
+        t.attach("/home/u/private/shot.png", 10).unwrap();
+        t.attach("C:\\Users\\u\\Pictures\\scan.JPG", 10).unwrap();
+        t.attach("..\\up/mixed\\both.webp", 10).unwrap();
+        let names: Vec<_> = t.chips().into_iter().map(|c| c.name).collect();
+        assert_eq!(names, ["shot.png", "scan.JPG", "both.webp"]);
     }
 
     #[test]
