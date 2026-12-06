@@ -114,8 +114,14 @@ impl ListState {
     /// earlier read said of whether it runs, until its own read says it
     /// again (`Self::live_read`).
     pub fn loaded(&mut self, raws: Vec<RawRow>) {
+        self.loaded_more(raws, 0);
+    }
+
+    /// As [`Self::loaded`], when the adapter already left `more` rows out
+    /// (past its own cap): they count as left out, so no count is given.
+    pub fn loaded_more(&mut self, raws: Vec<RawRow>, more: usize) {
         let mut rows: Vec<DiscussionRow> = Vec::new();
-        let mut left_out = 0;
+        let mut left_out = more;
         for raw in raws {
             match DiscussionRow::new(raw) {
                 Some(row) if rows.len() < MAX_ROWS && !rows.iter().any(|r| r.id == row.id) => {
@@ -279,5 +285,15 @@ mod tests {
         assert_eq!(l.rows[0].live, Some(Liveness::Interrupted));
         l.loaded(vec![raw("a", "closed (report)")]);
         assert_eq!(l.rows[0].live, None, "a closed row is not driven");
+    }
+
+    #[test]
+    fn rows_the_adapter_left_out_forbid_a_count() {
+        let mut l = ListState::default();
+        l.loaded_more(vec![raw("a", "closed (report)")], 3);
+        assert_eq!(l.left_out, 3);
+        assert_eq!(l.needs_you(), Badge::Unknown);
+        l.loaded_more(vec![raw("a", "closed (report)")], 0);
+        assert_eq!(l.needs_you(), Badge::Count(0));
     }
 }

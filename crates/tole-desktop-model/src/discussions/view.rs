@@ -45,16 +45,16 @@ impl DiscussionsView {
     }
 
     /// A read of the open discussion. An answer for another one (the owner
-    /// picked again meanwhile) is dropped. The read also says whether
-    /// anything drives it, which the list's row did not.
+    /// picked again meanwhile) is not shown, but its read still tells the
+    /// list whether that discussion runs, which the list's row did not say.
     pub fn report_loaded(&mut self, raw: RawDiscussion) {
         let Some(report) = Report::new(raw) else {
             return;
         };
+        self.list.live_read(&report.id, report.live);
         if self.report.id.as_ref() != Some(&report.id) {
             return;
         }
-        self.list.live_read(&report.id, report.live);
         self.report.load = Load::Ready;
         self.report.report = Some(report);
     }
@@ -121,5 +121,21 @@ mod tests {
         d.state = "interrupted".into();
         v.report_loaded(d);
         assert_eq!(v.list.rows[0].live, Some(Liveness::Interrupted));
+    }
+
+    #[test]
+    fn a_read_of_a_discussion_that_is_not_open_still_tells_the_list() {
+        let mut v = DiscussionsView::default();
+        v.list.loaded(vec![RawRow {
+            id: "a".into(),
+            status: "open".into(),
+            ..RawRow::default()
+        }]);
+        v.select(Some(id("other")));
+        let mut d = raw("a");
+        d.state = "running".into();
+        v.report_loaded(d);
+        assert_eq!(v.list.rows[0].live, Some(Liveness::Running));
+        assert!(v.shown_report().is_none(), "it is not the one picked");
     }
 }

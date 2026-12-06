@@ -20,12 +20,13 @@
 //! - Server data never panics: no `unwrap`, no indexing, no slicing of a server
 //!   string, and counters saturate.
 //!
-//! One module per capability: [`approvals`], [`automations`], [`session_index`], [`skills`] (with
+//! One module per capability: [`approvals`], [`automations`], [`discussions`], [`session_index`], [`skills`] (with
 //! the tools page) and [`task`]; `wire` holds what the first two read the same
 //! way.
 
 pub mod approvals;
 pub mod automations;
+pub mod discussions;
 pub mod session_index;
 pub mod skills;
 pub mod task;

@@ -25,9 +25,11 @@ use std::time::Duration;
 
 use tole_client::{
     Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
-    DecisionReply, EntriesPage, Error, IndexQuery, InterruptReply, InterruptRequest, NewSession,
-    PromptReply, PromptRequest, ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened,
-    SessionStatus, SkillsState, StreamItem, ToolsState,
+    DecisionReply, Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest,
+    DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery,
+    InterruptReply, InterruptRequest, NewSession, Profiles, PromptReply, PromptRequest,
+    ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened, SessionStatus, SkillsState,
+    StreamItem, ToolsState,
 };
 
 /// One session's event stream, as a source of items. It reconnects by itself
@@ -147,6 +149,67 @@ pub trait Api: Send + Sync + 'static {
     /// `POST /cron/jobs/{id}/resume`. A `403` is an agent's job the owner has
     /// not reviewed (done at a terminal), a `409` a server in plan mode.
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState, Error>;
+
+    // ---- the discussions driver: the Discussions page ----
+    //
+    // Provided, like the session calls above: an `Api` that cannot says so,
+    // and a test double only writes what it uses.
+
+    /// `GET /discussions`: every discussion the owner has, newest ledger last.
+    fn discussions(&self) -> Result<DiscussionList, Error> {
+        Err(Error::InvalidConfig(
+            "this api does not list discussions".to_owned(),
+        ))
+    }
+
+    /// `GET /discussions/{id}`: rounds, the gate's report and whether the
+    /// serve is running it.
+    fn discussion(&self, id: &str) -> Result<Discussion, Error> {
+        let _ = id;
+        Err(Error::InvalidConfig(
+            "this api does not read a discussion".to_owned(),
+        ))
+    }
+
+    /// `GET /profiles`: the helpers a discussion can name.
+    fn profiles(&self) -> Result<Profiles, Error> {
+        Err(Error::InvalidConfig(
+            "this api does not list profiles".to_owned(),
+        ))
+    }
+
+    /// `POST /discussions/estimate`: the dry run. Writes nothing.
+    fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
+        let _ = req;
+        Err(Error::InvalidConfig(
+            "this api does not estimate discussions".to_owned(),
+        ))
+    }
+
+    /// `POST /discussions`: start one. It spends the owner's budget; the
+    /// driver makes it once per press, with the request's own id.
+    fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted, Error> {
+        let _ = req;
+        Err(Error::InvalidConfig(
+            "this api does not start discussions".to_owned(),
+        ))
+    }
+
+    /// `POST /discussions/{id}/stop`: it closes with the report so far.
+    fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped, Error> {
+        let _ = id;
+        Err(Error::InvalidConfig(
+            "this api does not stop discussions".to_owned(),
+        ))
+    }
+
+    /// `POST /discussions/{id}/resume`: continue one nobody drives.
+    fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
+        let _ = id;
+        Err(Error::InvalidConfig(
+            "this api does not resume discussions".to_owned(),
+        ))
+    }
 }
 
 /// The longest one blocking read of a call, and one answer's body, may take.
@@ -257,5 +320,33 @@ impl Api for ClientApi {
 
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState, Error> {
         self.short.resume_cron_job(id)
+    }
+
+    fn discussions(&self) -> Result<DiscussionList, Error> {
+        self.short.discussions()
+    }
+
+    fn discussion(&self, id: &str) -> Result<Discussion, Error> {
+        self.short.discussion(id)
+    }
+
+    fn profiles(&self) -> Result<Profiles, Error> {
+        self.short.profiles()
+    }
+
+    fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
+        self.short.estimate_discussion(req)
+    }
+
+    fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted, Error> {
+        self.short.start_discussion(req)
+    }
+
+    fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped, Error> {
+        self.short.stop_discussion(id)
+    }
+
+    fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
+        self.short.resume_discussion(id)
     }
 }
