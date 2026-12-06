@@ -20,8 +20,10 @@ use tole_desktop_model::approvals::{
 };
 use tole_desktop_model::is_hidden_char;
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
-use tole_desktop_model::{Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane};
+use tole_desktop_model::task::{status_row, Phase, Resume, Run, Transcript, Visible};
+use tole_desktop_model::{
+    Action, Badge, OwnerAction, Section, ServeState, SessionIndex, ShellState, SkillsPane,
+};
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
 use tole_rune_app::pages::Pages;
@@ -55,6 +57,11 @@ pub struct Inner {
     /// serve that has not answered yet (`false`: it is open at once).
     pub new_task_slow: bool,
     pub new_task_held: Vec<String>,
+    /// `open_task` adds the task to the open list, as the app does (the cap
+    /// below is then the app's own), and wakes the loop.
+    pub open_adds: bool,
+    /// The most tasks `open_task` lets open when it adds them.
+    pub open_cap: usize,
     // What it was asked, in order.
     pub log: Vec<String>,
     pub owner_actions: Vec<OwnerAction>,
@@ -75,6 +82,8 @@ pub struct Inner {
     pub queue_calls: Vec<ApprovalsCall>,
     /// The automations driver's view.
     pub auto: AutomationsView,
+    /// The index driver's list (`Source::session_index`).
+    pub index: SessionIndex,
     pub auto_refuse: Option<AutomationsRefused>,
     pub auto_calls: Vec<AutomationsCall>,
     /// The skills driver's page (`None`: the source has no such page).
@@ -85,6 +94,11 @@ pub struct Inner {
     pub task_log: Vec<(String, TaskCall)>,
     /// `close_task` also drops the task from the open list, as the backend does.
     pub close_removes: bool,
+    /// The sessions `open_task` asked the serve to resume, as the app does for a
+    /// row that is listed, not live and newly opened (`open_adds`).
+    pub resumes: Vec<String>,
+    /// What `task_resume` answers, by session (none listed: nothing to say).
+    pub resume_states: Vec<(String, Resume)>,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -112,6 +126,8 @@ impl Inner {
             new_ids: Vec::new(),
             new_task_slow: false,
             new_task_held: Vec::new(),
+            open_adds: false,
+            open_cap: 3,
             log: Vec::new(),
             owner_actions: Vec::new(),
             new_tasks: Vec::new(),
@@ -126,6 +142,7 @@ impl Inner {
             queue_refuse: None,
             queue_calls: Vec::new(),
             auto: AutomationsView::not_loaded(),
+            index: SessionIndex::unknown(),
             auto_refuse: None,
             auto_calls: Vec::new(),
             skills_pane: None,
@@ -133,6 +150,8 @@ impl Inner {
             task_refuse: None,
             task_log: Vec::new(),
             close_removes: false,
+            resumes: Vec::new(),
+            resume_states: Vec::new(),
         }
     }
 }
@@ -182,6 +201,7 @@ impl Source for Fake {
         s.closed.push(session.to_owned());
         if s.close_removes {
             s.tasks.retain(|t| t.0 != session);
+            s.resume_states.retain(|t| t.0 != session);
         }
     }
 
@@ -254,7 +274,35 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push(format!("open_task {session}"));
         s.opens.push(session.to_owned());
-        s.open_answer
+        if s.open_answer.is_some() || !s.open_adds {
+            return s.open_answer;
+        }
+        if s.tasks.iter().any(|t| t.0 == session) {
+            return None;
+        }
+        if s.tasks.len() >= s.open_cap {
+            return Some(StartProblem::TooMany { max: s.open_cap });
+        }
+        s.tasks.push((session.to_owned(), None));
+        // The app's rule (`SessionIndex::wants_resume`): a pressed row that is
+        // listed and not live is asked of the serve once, when it opens, and the
+        // task has no view until the serve has answered.
+        if s.index.wants_resume(session) {
+            s.resumes.push(session.to_owned());
+            s.resume_states.push((session.to_owned(), Resume::Resuming));
+        }
+        s.changed = true;
+        None
+    }
+
+    fn session_index(&self) -> SessionIndex {
+        self.0.borrow().index.clone()
+    }
+
+    fn task_resume(&self, session: &str) -> Resume {
+        let s = self.0.borrow();
+        let found = s.resume_states.iter().find(|t| t.0 == session);
+        found.map_or(Resume::None, |t| t.1)
     }
 
     fn new_task_problem(&self) -> Option<StartProblem> {
@@ -382,59 +430,6 @@ pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView
     }
 }
 
-/// The window goes to the Approvals page, as a press on the rail does.
-pub fn open_page(host: &mut LiveHost) {
-    host.shell_mut()
-        .dispatch(Action::SelectSection(Section::Approvals));
-}
-
-/// The ids on a tab of the page's own queue.
-pub fn ids(host: &LiveHost, tab: Tab) -> Vec<String> {
-    let q = &host.shell().approvals.queue;
-    q.rows(tab, host.shell().now_ms)
-        .into_iter()
-        .map(|r| r.id)
-        .collect()
-}
-
-/// The answers among the calls the double was given.
-pub fn decides(calls: &[ApprovalsCall]) -> Vec<(String, Decision)> {
-    calls
-        .iter()
-        .filter_map(|c| match c {
-            ApprovalsCall::Decide { id, decision } => Some((id.clone(), *decision)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A window on the Approvals page with `a1` and `a2` waiting, read once.
-pub fn two_waiting() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
-    let (mut host, app, clock) = paged();
-    {
-        let mut a = app.borrow_mut();
-        a.queue = known(vec![request("a1"), request("a2")]);
-        a.approvals = Badge::Count(2);
-        a.changed = true;
-    }
-    open_page(&mut host);
-    host.pump();
-    (host, app, clock)
-}
-
-/// No character of `text`, a string the page shows, is one the owner must never
-/// be shown (the model's own predicate). Asserts on the string itself: a Debug
-/// rendering escapes exactly the characters this looks for.
-pub fn assert_clean(what: &str, text: &str) {
-    assert!(
-        !text.chars().any(is_hidden_char),
-        "{what} holds a hidden character: {text:?}"
-    );
-}
-
-/// [`assert_clean`] over several texts of one thing.
-pub fn assert_all_clean<'a>(what: &str, texts: impl IntoIterator<Item = &'a str>) {
-    for text in texts {
-        assert_clean(what, text);
-    }
-}
+mod helpers;
+#[allow(unused_imports)]
+pub use helpers::*;

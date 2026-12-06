@@ -22,8 +22,9 @@ use std::time::Duration;
 
 use tole_client::{
     Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    EntriesPage, Error, InterruptReply, InterruptRequest, NewSession, PromptReply, PromptRequest,
-    Result, SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
+    EntriesPage, Error, IndexQuery, InterruptReply, InterruptRequest, NewSession, PromptReply,
+    PromptRequest, Result, SessionIndex, SessionOpened, SessionStatus, SkillsState, StreamItem,
+    ToolsState,
 };
 
 use super::api::{Api, EventSource};
@@ -84,6 +85,8 @@ struct Script {
     cancels: Queue<CancelReply>,
     interrupts: Queue<InterruptReply>,
     decides: Queue<DecisionReply>,
+    indexes: Queue<SessionIndex>,
+    index_calls: Vec<Option<String>>,
     skills: Queue<SkillsState>,
     tools: Queue<ToolsState>,
     cron_jobs: Queue<CronJobs>,
@@ -92,6 +95,8 @@ struct Script {
     resumes: Queue<CronJobState>,
     creates: Queue<SessionOpened>,
     create_calls: Vec<Option<String>>,
+    reopens: Queue<SessionOpened>,
+    reopen_calls: Vec<String>,
     always_status: Option<SessionStatus>,
     streams: HashMap<String, VecDeque<Receiver<Frame>>>,
     /// Senders of streams nobody scripted: they stay silent, open.
@@ -144,6 +149,7 @@ macro_rules! scripted {
 // Declared after the macro so that the module can use it.
 mod create;
 mod cron;
+mod reopen;
 
 // The whole scripting surface is here for every driver's tests; one test file
 // does not use every knob.
@@ -207,6 +213,7 @@ impl FakeApi {
         gate_decide,
         panic_decide
     );
+    scripted!(indexes, SessionIndex, reply_index, gate_index, panic_index);
     scripted!(skills, SkillsState, reply_skills, gate_skills, panic_skills);
     scripted!(tools, ToolsState, reply_tools, gate_tools, panic_tools);
 
@@ -442,6 +449,16 @@ impl Api for FakeApi {
     fn create_session(&self, req: &NewSession) -> Result<SessionOpened> {
         let cwd = req.cwd.clone();
         self.call(|s| s.create_calls.push(cwd), |s| s.creates.pop_front())
+    }
+
+    fn resume_session(&self, id: &str) -> Result<SessionOpened> {
+        let id = id.to_owned();
+        self.call(|s| s.reopen_calls.push(id), |s| s.reopens.pop_front())
+    }
+
+    fn session_index(&self, q: &IndexQuery) -> Result<SessionIndex> {
+        let cursor = q.cursor.clone();
+        self.call(|s| s.index_calls.push(cursor), |s| s.indexes.pop_front())
     }
 
     fn skills(&self) -> Result<SkillsState> {

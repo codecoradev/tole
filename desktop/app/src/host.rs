@@ -311,7 +311,7 @@ impl LiveHost {
         };
         let groups = self.pages.groups(&mut frame);
         let usage = self.pages.usage(&mut frame);
-        self.shell.groups = groups;
+        self.shell.set_list(groups);
         self.shell.usage = usage;
     }
 

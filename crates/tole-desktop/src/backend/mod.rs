@@ -1,8 +1,8 @@
 //! The backend: the module that keeps the drivers true to the local serve.
 //!
 //! The window needs one thing to read and one thing to call: this. It owns the
-//! approvals, skills, automations and task drivers ([`approvals`], [`skills`],
-//! [`automations`], [`task`]) and
+//! approvals, skills, automations, index and task drivers ([`approvals`],
+//! [`skills`], [`automations`], [`index`], [`task`]) and
 //! starts and stops them as the serve comes and goes, so the window never holds
 //! a driver's handle that a restart of the serve would orphan.
 //!
@@ -49,6 +49,10 @@
 //!   driver, and what the old driver had queued when the serve went away is
 //!   lost (the task driver's own rule: a UI keeps the words it typed until the
 //!   transcript shows them).
+//! - A past task the owner pressed ([`Backend::open_past_task`]) is made live on
+//!   the serve first, once, and its driver starts when the serve has answered (see
+//!   `resume` for the rules and [`Backend::task_resume`] for the state the page
+//!   words).
 //! - It never flaps: at most one attach per second, and an attach that cannot
 //!   build an `Api` is retried after 1 s, doubling to 30 s (see `engine`).
 //!
@@ -69,7 +73,7 @@
 //!
 //! The drivers' own threads are theirs (see their module docs): the approvals
 //! driver's four fixed threads and up to four readers, the skills driver's four,
-//! the automations driver's five, and a task driver's nine for each open task. The stream budget is in `tasks`: at most
+//! the automations driver's five, the index driver's three, and a task driver's nine for each open task. The stream budget is in `tasks`: at most
 //! six of the serve's eight event streams are live (three tasks and the
 //! approvals readers of the same sessions), seven by the constants.
 //!
@@ -131,6 +135,8 @@ mod engine_tests;
 mod fake;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod index_tests;
 mod link;
 #[cfg(test)]
 mod link_tests;
@@ -139,6 +145,9 @@ mod new_task;
 #[cfg(test)]
 mod new_task_tests;
 mod reap;
+mod resume;
+#[cfg(test)]
+mod resume_tests;
 #[cfg(test)]
 mod rig;
 mod shared;
@@ -172,6 +181,7 @@ use self::worker::Worker;
 use crate::driver::approvals::{self, ApprovalsView};
 use crate::driver::automations::{self, AutomationsView};
 use crate::driver::clock::{Clock, Shutdown};
+use crate::driver::index::{self, IndexView};
 use crate::driver::runtime::{JoinReport, Threads};
 use crate::driver::shared::handle::{Busy, OnChange};
 use crate::driver::shared::thread::{spawn_ticker, stop_threads};
@@ -196,6 +206,8 @@ pub struct Config {
     pub skills_refresh: Duration,
     /// The automations driver's refresh (held between its own bounds).
     pub automations_refresh: Duration,
+    /// The session index driver's refresh (held between its own bounds).
+    pub index_refresh: Duration,
 }
 
 impl Default for Config {
@@ -205,6 +217,7 @@ impl Default for Config {
             approvals_refresh: approvals::DEFAULT_REFRESH,
             skills_refresh: skills::DEFAULT_REFRESH,
             automations_refresh: automations::DEFAULT_REFRESH,
+            index_refresh: index::DEFAULT_REFRESH,
         }
     }
 }
@@ -255,6 +268,7 @@ impl Backend {
                     approvals_refresh: cfg.approvals_refresh,
                     skills_refresh: cfg.skills_refresh,
                     automations_refresh: cfg.automations_refresh,
+                    index_refresh: cfg.index_refresh,
                 },
                 on_change: cfg.on_change,
                 live: None,
@@ -319,6 +333,23 @@ impl Backend {
         Some(f(&attached.automations))
     }
 
+    /// [`with_approvals`](Self::with_approvals) for the index driver (refresh).
+    pub fn with_index<R>(&self, f: impl FnOnce(&index::Handle) -> R) -> Option<R> {
+        let look = self.link.look();
+        let attached = self.shared.current(&look)?;
+        Some(f(&attached.index))
+    }
+
+    /// The session index as of now: what the sidebar's list of sessions is
+    /// made from. Unknown (no rows, never an empty list) while there is no
+    /// driver for the serve that is there now. Kept out of
+    /// [`snapshot`](Self::snapshot) because it holds the rows themselves, which
+    /// a read of the counts has no use for.
+    pub fn session_index(&self) -> IndexView {
+        self.with_index(|h| h.snapshot())
+            .unwrap_or_else(IndexView::unknown)
+    }
+
     /// Record `session` as an open task: a driver follows it from now on (when
     /// the serve is ready, otherwise as soon as it is), and the approvals driver
     /// follows it too. Opening a task that is open is `Ok` and takes no slot.
@@ -346,6 +377,7 @@ impl Backend {
     /// is down is not started when the serve is ready.
     pub fn close_task(&self, session: &str) -> bool {
         let was_open = self.shared.tasks.close(session);
+        self.shared.resumes.forget(session);
         if was_open {
             self.changed();
         }

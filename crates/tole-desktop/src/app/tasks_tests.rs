@@ -10,6 +10,7 @@ use crate::backend::TaskRefused;
 use crate::driver::SystemClock;
 use crate::ui::{Source, TaskCall};
 use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::task::{Resume, ResumeProblem};
 use tole_desktop_model::{Badge, ServeState};
 
 const COUNTS: Counts = Counts {
@@ -160,5 +161,71 @@ fn a_wake_up_on_the_signal_is_called_when_the_app_has_something_to_show() {
         wakes.load(Ordering::SeqCst) > before
     });
     assert!(app.take_change());
+    let _ = app.quit(Default::default());
+}
+
+/// The scripted serve lists `p-old` and `p-new` as past sessions; wait until
+/// the index driver has read them.
+fn listed(app: &App) {
+    wait_until("the session index", || app.session_index().has_rows());
+}
+
+#[test]
+fn a_press_on_a_past_row_resumes_it_once_and_the_window_reads_the_task() {
+    let (serve, app) = app_on(running());
+    attached(&app);
+    listed(&app);
+    // Listed is not asked: nothing was pressed.
+    assert!(serve.resumed.lock().unwrap().is_empty());
+    assert_eq!(app.open_task("p-old"), None);
+    assert_eq!(app.open_tasks(), ["p-old"]);
+    wait_until("its driver", || app.task_view("p-old").is_some());
+    assert_eq!(app.task_resume("p-old"), Resume::None);
+    // A second press on the open tab, and a third, ask nothing.
+    assert_eq!(app.open_task("p-old"), None);
+    assert_eq!(app.open_task("p-old"), None);
+    assert_eq!(*serve.resumed.lock().unwrap(), ["p-old"]);
+    // Closing the tab and pressing the row again is a new press.
+    app.close_task("p-old");
+    assert_eq!(app.task_resume("p-old"), Resume::None);
+    assert_eq!(app.open_task("p-old"), None);
+    wait_until("the second resume", || {
+        serve.resumed.lock().unwrap().len() == 2
+    });
+    let _ = app.quit(Default::default());
+}
+
+#[test]
+fn a_refused_resume_leaves_the_history_to_read_and_names_the_problem() {
+    let (serve, app) = app_on(running());
+    attached(&app);
+    listed(&app);
+    assert_eq!(
+        app.open_task("p-new"),
+        None,
+        "the press itself is not refused"
+    );
+    wait_until("the refusal", || {
+        app.task_resume("p-new") == Resume::Failed(ResumeProblem::NotFound)
+    });
+    // The driver is there: the history is read, as for any task.
+    wait_until("its driver", || app.task_view("p-new").is_some());
+    assert!(app.take_change(), "the window is told");
+    assert_eq!(app.open_task("p-new"), None);
+    assert_eq!(*serve.resumed.lock().unwrap(), ["p-new"], "never a retry");
+    let _ = app.quit(Default::default());
+}
+
+#[test]
+fn a_session_the_serve_has_not_listed_and_a_hostile_id_are_never_resumed() {
+    let (serve, app) = app_on(running());
+    attached(&app);
+    listed(&app);
+    assert_eq!(app.open_task("s7"), None);
+    assert_eq!(app.open_task("../p-old"), Some(StartProblem::Other));
+    assert_eq!(app.task_resume("s7"), Resume::None);
+    assert_eq!(app.open_task("p-old"), None);
+    wait_until("its resume", || !serve.resumed.lock().unwrap().is_empty());
+    assert_eq!(*serve.resumed.lock().unwrap(), ["p-old"]);
     let _ = app.quit(Default::default());
 }

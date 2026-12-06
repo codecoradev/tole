@@ -11,8 +11,9 @@ use rune::TextEdit;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
-    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, Section, ServeState,
-    ShellState, SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
+    Action, AutomationsView, FilterAction, FolderId, IndexGroups, ListNote, OwnerAction,
+    PrefsAction, Section, ServeState, ShellState, SidebarFilter, SidebarTab, SidebarView,
+    StatusFilter, TaskGroup, ViewPrefs,
 };
 
 use crate::automations::AutomationsCall;
@@ -31,6 +32,10 @@ pub struct ShellModel {
     /// The task groups as the index gave them; `None` while the index has not
     /// answered (the list is then not known, never empty).
     pub groups: Option<Vec<TaskGroup>>,
+    /// What the sidebar says under the list about how far it can be trusted
+    /// (only the open tasks, a partial index); `None` for a list read whole and
+    /// for one that is not known. Set with the groups ([`ShellModel::set_list`]).
+    pub list_note: Option<ListNote>,
     /// What the local serve is doing; `None` for a window with no serve
     /// behind it (a preview), which has no notice.
     pub serve: Option<ServeState>,
@@ -74,6 +79,18 @@ impl ShellModel {
             state,
             ..ShellModel::default()
         }
+    }
+
+    /// The sidebar's list as the model gave it: the groups and their note
+    /// together, so one is never shown without the other. `None` is a list that
+    /// is not known.
+    pub fn set_list(&mut self, list: Option<IndexGroups>) {
+        let (groups, note) = match list {
+            Some(IndexGroups { groups, note }) => (Some(groups), note),
+            None => (None, None),
+        };
+        self.groups = groups;
+        self.list_note = note;
     }
 
     /// The sidebar list under the filter, as the model builds it.
@@ -244,6 +261,19 @@ mod tests {
             .groups
             .iter()
             .all(|g| matches!(g.key, TaskGroupKey::Folder(_))));
+    }
+
+    #[test]
+    fn the_list_and_its_note_are_set_together_and_cleared_together() {
+        let mut m = ShellModel::default();
+        m.set_list(Some(IndexGroups {
+            groups: Vec::new(),
+            note: Some(ListNote::Partial),
+        }));
+        assert_eq!(m.groups, Some(Vec::new()));
+        assert_eq!(m.list_note, Some(ListNote::Partial));
+        m.set_list(None);
+        assert_eq!((m.groups.as_ref(), m.list_note), (None, None));
     }
 
     #[test]

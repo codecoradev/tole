@@ -22,7 +22,8 @@
 
 use super::composer::Composer;
 use super::event::ApprovalInfo;
-use super::status::StatusRow;
+use super::resume::Resume;
+use super::status::{Phase, SendMode, StatusRow};
 use super::tabs::title;
 use super::transcript::Item;
 use super::viewport::{visible, Visible};
@@ -83,6 +84,9 @@ pub struct TaskView {
     pub owner_rows: usize,
     /// Which driver this view is of; a new one has no viewport and no heights.
     pub driver: u64,
+    /// Whether the serve was asked to make this past task live, and how that
+    /// went. Not the driver's: the host sets it ([`TaskView::with_resume`]).
+    pub resume: Resume,
 }
 
 impl TaskView {
@@ -128,7 +132,30 @@ impl TaskView {
                 .filter(|item| matches!(item, Item::User { .. }))
                 .count(),
             driver,
+            resume: Resume::None,
         }
+    }
+
+    /// A past task the serve is being asked to make live: no driver follows it
+    /// yet, so nothing is known of its history and nothing can be sent.
+    pub fn resuming(look_only: bool) -> TaskView {
+        TaskView::empty(look_only).with_resume(Resume::Resuming)
+    }
+
+    /// This view with the state of the task's resume. While the serve is asked
+    /// nothing can be sent or stopped. A failure is told only while the task is
+    /// not connected: a task whose stream is up is live, whatever the answer
+    /// of the call was (it may have worked after the window gave up on it).
+    pub fn with_resume(mut self, resume: Resume) -> TaskView {
+        self.resume = match resume {
+            Resume::Failed(_) if self.link == LinkState::Live => Resume::None,
+            other => other,
+        };
+        if self.resume.is_resuming() {
+            self.status.can_stop = false;
+            self.status.send = SendMode::Disabled(Phase::Offline);
+        }
+        self
     }
 
     /// Whether the composer could send `text` now.
@@ -140,7 +167,7 @@ impl TaskView {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::task::{TaskEvent, UserKind};
+    use crate::task::{ResumeProblem, TaskEvent, UserKind};
 
     fn said(seq: u64, text: &str) -> TaskEvent {
         TaskEvent::UserMessage {
@@ -179,6 +206,26 @@ mod tests {
         };
         let later = TaskView::of_state(&task, far, 7).window;
         assert!(later.start > 100 && later.before > 0.0);
+    }
+
+    #[test]
+    fn a_task_being_resumed_takes_nothing_and_a_failure_is_told_only_while_it_is_not_live() {
+        let resuming = TaskView::resuming(false);
+        assert!(resuming.resume.is_resuming());
+        assert!(
+            !resuming.can_send("hello"),
+            "nothing is sent while it is asked"
+        );
+        assert!(!resuming.status.can_stop);
+        let failed = Resume::Failed(ResumeProblem::NotFound);
+        let parked = TaskView {
+            link: LinkState::Connecting,
+            ..TaskView::empty(false)
+        };
+        assert_eq!(parked.with_resume(failed).resume, failed);
+        let live = TaskView::of_state(&TaskState::new(false), VP, 1);
+        assert_eq!(live.with_resume(failed).resume, Resume::None);
+        assert_eq!(TaskView::empty(false).resume, Resume::None);
     }
 
     #[test]

@@ -8,7 +8,11 @@
 //! turned into the model's ([`model_view`]), to `TaskPage::set_view`. A task
 //! with no view (its driver is being made again) keeps the one it had: a call
 //! to it is refused, which the page words itself, and the notice above says the
-//! serve is not connected.
+//! serve is not connected. A past task the app is making live has no driver
+//! until the serve has answered: its view is the model's `TaskView::resuming`,
+//! and once it has a driver the model's `with_resume` puts the answer on the
+//! driver's view (`Source::task_resume`: nothing to say, or why the history is
+//! all there is). The words are the model's; nothing here chooses them.
 //!
 //! **Out**, on every pump (and again after a read, which can make a call): the calls the page made (`Source::task_call`: the
 //! viewport and the heights of the list, a fold, a prompt, a note, Stop) and the
@@ -58,7 +62,14 @@ impl Tasks {
         let views: Vec<(String, Option<TaskView>)> = ids
             .into_iter()
             .map(|id| {
-                let view = f.source.task_view(&id).map(|v| model_view(&v));
+                let resume = f.source.task_resume(&id);
+                let view = match f.source.task_view(&id) {
+                    Some(v) => Some(model_view(&v).with_resume(resume)),
+                    // A past task the serve is still asked to make live has no
+                    // driver yet: the page says so instead of "Ready".
+                    None if resume.is_resuming() => Some(TaskView::resuming(false)),
+                    None => None,
+                };
                 (id, view)
             })
             .collect();
