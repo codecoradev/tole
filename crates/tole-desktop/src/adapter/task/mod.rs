@@ -9,6 +9,7 @@
 //! - [`history_page`]: pages of `GET /entries`, and when the history is whole.
 //! - [`stream_item`], [`stream_result`], [`status_ready`]: the live stream and
 //!   `GET /status`.
+//! - [`panel_usage`]: `GET /status` as the side panel's Usage tab.
 //! - [`approval_requested`], [`approval_resolved`], [`approvals_refreshed`]: the
 //!   approval rows.
 //! - [`prompt_outcome`]: what the prompt call's return means.
@@ -30,6 +31,7 @@ mod plan;
 mod prompt;
 #[cfg(test)]
 mod tests;
+mod usage;
 
 pub use approval::{
     approval_info, approval_requested, approval_resolved, approvals_backoff, approvals_refreshed,
@@ -44,3 +46,4 @@ pub use entry::EntryMapper;
 pub use history::{history_page, HistoryPage, PageStep, MAX_HISTORY_PAGES};
 pub use live::{status_ready, stream_item, stream_result};
 pub use prompt::{may_have_been_received, prompt_outcome, PromptOutcome};
+pub use usage::panel_usage;

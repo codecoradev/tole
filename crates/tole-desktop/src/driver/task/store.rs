@@ -34,6 +34,9 @@ pub(super) struct Facts {
     pub undecidable: Vec<String>,
     /// Commands the engine refused, ever (see `TaskView::ignored`).
     pub ignored: u64,
+    /// What the last status answer that carried a usage report said of the
+    /// session; `None` until one has (the side panel then says "not read").
+    pub usage: Option<tole_desktop_model::task::PanelUsage>,
 }
 
 /// The rows the UI shows: scroll offset and height of its list, in pixels.

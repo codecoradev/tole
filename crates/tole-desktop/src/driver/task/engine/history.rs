@@ -81,21 +81,21 @@ impl Engine {
                 if self.hist.pages < MAX_HISTORY_PAGES {
                     self.hist.want = true;
                 } else {
-                    self.finish_history(false, out);
+                    self.finish_history(false, now, out);
                 }
             }
             PageStep::Complete => {
                 self.hist.after = page.next_after;
-                self.finish_history(true, out);
+                self.finish_history(true, now, out);
             }
-            PageStep::Stalled => self.finish_history(false, out),
+            PageStep::Stalled => self.finish_history(false, now, out),
         }
         changed
     }
 
     /// The history is in (`complete`) or cannot be read any further: open the
     /// stream from the cursor.
-    pub(super) fn finish_history(&mut self, complete: bool, out: &mut Out) {
+    pub(super) fn finish_history(&mut self, complete: bool, now: Now, out: &mut Out) {
         self.hist.reading = false;
         {
             let mut shared = self.store.lock();
@@ -104,5 +104,9 @@ impl Engine {
         }
         out.effects.push(Effect::OpenStream(self.hist.after));
         out.changed = true;
+        // A task that was used before has a usage to read; a new one has none.
+        if !self.fresh {
+            self.usage.want(now);
+        }
     }
 }

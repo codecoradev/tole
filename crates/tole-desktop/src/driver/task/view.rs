@@ -2,7 +2,7 @@
 //! model and of what the driver knows, with no toolkit type in it.
 
 use tole_desktop_model::task::{
-    title, visible, ApprovalInfo, Item, Link, Phase, SendMode, StatusRow, Visible,
+    title, visible, ApprovalInfo, Item, Link, PanelFeed, Phase, SendMode, StatusRow, Visible,
 };
 
 use super::store::Shared;
@@ -83,6 +83,11 @@ pub struct TaskView {
     /// heights: a UI that sent its viewport and heights to the old one must
     /// send them again when this changes.
     pub driver: u64,
+    /// What the side panel shows: the owner's prompts and the file changes of
+    /// the whole task (bounded), and the usage of the last status read that
+    /// carried one (`None`: not read yet). The serve cannot list a task's
+    /// files, so `files` is `None`.
+    pub panel: PanelFeed,
 }
 
 impl TaskView {
@@ -149,6 +154,10 @@ impl TaskView {
                 .filter(|item| matches!(item, Item::User { .. }))
                 .count(),
             driver: 0,
+            panel: PanelFeed {
+                usage: facts.usage,
+                ..PanelFeed::of_transcript(&task.transcript, task.history_complete)
+            },
         }
     }
 }
