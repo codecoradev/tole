@@ -49,6 +49,10 @@ pub enum Stop {
     Automation(AutomationsStop),
     /// A control of the task page, by the model's `task_stops`.
     Task(TaskStop),
+    /// The `n`-th "Copy the command" button of the Skills and tools page, in
+    /// the order of the model's `SkillsPane::copy_offers` (the model's
+    /// `FocusTarget` is `Copy` and holds no offers).
+    SkillsCopy(usize),
 }
 
 thread_local! {
@@ -96,6 +100,9 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.state.section == Section::Automations {
         stops.extend(m.automations.stops().into_iter().map(Stop::Automation));
     }
+    if m.state.section == Section::SkillsAndTools {
+        stops.extend((0..m.skills.pane.copy_offers().len()).map(Stop::SkillsCopy));
+    }
     stops
 }
 
@@ -118,6 +125,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
         Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
         Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
+        Stop::SkillsCopy(at) => crate::skills::keys::copy(*at),
         Stop::Page(_) => return None,
     })
 }

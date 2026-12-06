@@ -45,7 +45,11 @@ fn the_page_adds_its_two_tabs_and_refresh_after_the_list_in_the_models_order() {
     let model = m.state.tab_order();
     assert_eq!(model[model.len() - 3..], page_stops(&m)[..]);
     // The keys are the page's: a tab per `Tab::ALL`, then Refresh.
-    let order = focus::order(&m);
+    // The copy buttons of the cards come after them (`skills_copy.rs`).
+    let order: Vec<Stop> = focus::order(&m)
+        .into_iter()
+        .filter(|s| !matches!(s, Stop::SkillsCopy(_)))
+        .collect();
     let keys_of: Vec<String> = order
         .iter()
         .rev()
