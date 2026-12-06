@@ -36,13 +36,13 @@ pub fn rail<S: Host>(m: &Build) -> El {
         .fill(tokens::color(p.background))
         .children(Section::ALL.iter().map(|s| tile::<S>(m, *s)))
         .child(el().grow(1.0))
-        .child(bottom::group(m))
+        .child(bottom::group::<S>(m))
 }
 
 /// One tile: the section's mark, its count, its press.
 fn tile<S: Host>(m: &Build, section: Section) -> El {
     let p = tokens::palette();
-    let selected = m.state.section == section;
+    let selected = m.state.section == section && !m.settings_open();
     let name = strings::section_label(section);
     let badge = m.state.badge_text(section);
     let mark = if selected {

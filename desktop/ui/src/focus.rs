@@ -20,6 +20,7 @@
 use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
+use tole_desktop_model::settings::SettingsStop;
 use tole_desktop_model::task::TaskStop;
 use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
 
@@ -49,6 +50,10 @@ pub enum Stop {
     Automation(AutomationsStop),
     /// A control of the task page, by the model's `task_stops`.
     Task(TaskStop),
+    /// The Settings button at the foot of the rail.
+    SettingsGear,
+    /// A control of the Settings pages, by the model's `SettingsState::stops`.
+    Settings(SettingsStop),
 }
 
 thread_local! {
@@ -66,12 +71,18 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     ORDERS.with(|n| n.set(n.get() + 1));
     let mut stops = vec![Stop::Toggle];
     stops.extend(Section::ALL.iter().map(|s| Stop::Section(*s)));
+    stops.push(Stop::SettingsGear);
     if m.state.sidebar_visible() {
         let view = m.sidebar_view();
         stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
     }
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
+    }
+    if m.settings.page.is_open() {
+        // The Settings replace the page of the section and the task page.
+        stops.extend(m.settings.page.stops().into_iter().map(Stop::Settings));
+        return stops;
     }
     if m.task.shown().is_some() {
         // The task page replaces the page of the section: its controls are
@@ -118,6 +129,8 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
         Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
         Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
+        Stop::SettingsGear => crate::settings::keys::OPEN.to_owned(),
+        Stop::Settings(stop) => crate::settings::keys::of_stop(*stop),
         Stop::Page(_) => return None,
     })
 }
@@ -136,7 +149,8 @@ mod tests {
             assert_eq!(order[1 + i], Stop::Section(*s));
         }
         let n = 1 + Section::ALL.len();
-        assert_eq!(order[n], Stop::Sidebar(SidebarStop::Search));
+        assert_eq!(order[n], Stop::SettingsGear, "the gear closes the rail");
+        assert_eq!(order[n + 1], Stop::Sidebar(SidebarStop::Search));
         assert!(matches!(order.last(), Some(Stop::Page(_))));
     }
 

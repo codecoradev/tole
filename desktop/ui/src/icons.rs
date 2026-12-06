@@ -34,6 +34,17 @@ static CHAT: Icon = Icon {
     body: r#"<path d="M3 3.5h10v7H7.5L4.75 13v-2.5H3v-7Z" stroke="currentColor" stroke-linejoin="round"/>"#,
 };
 
+static GEAR: Icon = Icon {
+    name: "tole-gear",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="2.25" stroke="currentColor"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M3.6 12.4l1.05-1.05M11.35 4.65l1.05-1.05" stroke="currentColor" stroke-linecap="round"/>"#,
+};
+
+/// The mark of the Settings button at the foot of the rail.
+pub fn gear() -> &'static Icon {
+    &GEAR
+}
+
 /// The mark of a rail tile.
 pub fn section(section: Section) -> &'static Icon {
     match section {

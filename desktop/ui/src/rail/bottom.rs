@@ -9,24 +9,61 @@
 //! one at zero. Neither is a stop: the model's focus order has no stop for
 //! them, and a status indicator is not a control.
 
-use rune::{col, el, El};
+use rune::{col, el, icon, El};
+use tole_desktop_model::strings;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::tokens::size;
 
-use crate::model::ShellModel;
-use crate::{keys, tokens};
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::{Host, ShellModel};
+use crate::{icons, keys, tokens};
 
-/// The ring, and the gauge under it when there is one.
-pub fn group(m: &ShellModel) -> El {
+/// The Settings button, the ring, and the gauge under it when there is one.
+pub fn group<S: Host>(m: &Build) -> El {
     let mut group = col()
         .w_full()
         .items_center()
         .gap(size::GUTTER)
+        .child(gear::<S>(m))
         .child(ring(m));
     if let Some(usage) = m.usage.as_ref().and_then(gauge) {
         group = group.child(usage);
     }
     group
+}
+
+/// The Settings button: a stop of the rail, checked while the Settings are
+/// open; one press opens them or gives the area back.
+fn gear<S: Host>(m: &Build) -> El {
+    let p = tokens::palette();
+    let open = m.settings_open();
+    el().key(crate::settings::keys::OPEN)
+        .role("button")
+        .label(strings::settings::OPEN)
+        .checked(open)
+        .focusable(true)
+        .tab_index(m.tab_index(&Stop::SettingsGear))
+        .help(strings::settings::OPEN)
+        .size(tokens::rail_tile(), tokens::rail_tile())
+        .radius(size::RADIUS)
+        .center()
+        .fill(if open {
+            tokens::color(p.raised)
+        } else {
+            rune::Color::TRANSPARENT
+        })
+        .hover_fill(tokens::color(p.raised))
+        .on_press(move |s: &mut S| s.shell_mut().toggle_settings())
+        .child(
+            icon(icons::gear(), tokens::rail_icon())
+                .color(tokens::color(if open {
+                    p.text_primary
+                } else {
+                    p.text_muted
+                }))
+                .a11y_hidden(),
+        )
 }
 
 /// The connection ring: a circle in the status colour around a dot.

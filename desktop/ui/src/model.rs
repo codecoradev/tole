@@ -60,6 +60,8 @@ pub struct ShellModel {
     pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
     /// The open tasks and the one in the main area (board S3).
     pub task: TaskPage,
+    /// The Settings pages: open or not, the group, what the serve said.
+    pub settings: crate::settings::SettingsUi,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,
@@ -86,8 +88,10 @@ impl ShellModel {
             self.prefs.apply(PrefsAction::SelectSection(*section));
         }
         if matches!(action, Action::SelectSection(_) | Action::NewTask) {
-            // A section or the home page takes the area; the tasks stay open.
+            // A section or the home page takes the area; the tasks stay open,
+            // and so do the Settings, which only give the area back.
             self.task.leave();
+            self.settings.page.close();
         }
         self.state.apply(action);
         if self.state.section != Section::Approvals {
@@ -171,6 +175,7 @@ impl ShellModel {
         // line, on screen.
         if self.task.shown().is_some() {
             self.approvals.forget_refusal();
+            self.settings.page.close();
         }
     }
 
@@ -179,6 +184,9 @@ impl ShellModel {
     /// settled against what is shown now.
     pub fn set_open_tasks(&mut self, open: Vec<crate::task::OpenTask>) {
         self.task.set_open(open);
+        if self.task.shown().is_some() {
+            self.settings.page.close();
+        }
         self.settle_refusal();
     }
 

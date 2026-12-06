@@ -68,7 +68,7 @@ fn toggle<S: Host>(m: &Build) -> El {
 /// The app and the page: the last part is the heading, cut when too long.
 fn breadcrumb(m: &ShellModel) -> El {
     let p = tokens::palette();
-    let crumbs = m.state.breadcrumb();
+    let crumbs = m.breadcrumb();
     let last = crumbs.len().saturating_sub(1);
     let mut line = row()
         .key(keys::BREADCRUMB)
