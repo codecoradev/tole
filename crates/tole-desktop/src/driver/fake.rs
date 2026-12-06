@@ -31,25 +31,6 @@ use super::api::{Api, EventSource};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
-enum Scripted<T> {
-    Now(Result<T>),
-    Gate(Receiver<Result<T>>),
-    /// The call panics.
-    Panic,
-}
-
-impl<T> Scripted<T> {
-    fn settle(self) -> Result<T> {
-        match self {
-            Scripted::Now(r) => r,
-            Scripted::Gate(rx) => rx.recv().unwrap_or_else(|_| Err(refused())),
-            Scripted::Panic => panic!("a scripted panic in an Api call"),
-        }
-    }
-}
-
-type Queue<T> = VecDeque<Scripted<T>>;
-
 /// What a scripted stream yields next.
 pub(crate) enum Frame {
     Item(StreamItem),
@@ -147,10 +128,13 @@ macro_rules! scripted {
     };
 }
 
+use scripted::{Queue, Scripted};
+
 // Declared after the macro so that the module can use it.
 mod create;
 mod cron;
 mod reopen;
+mod scripted;
 mod settings;
 
 // The whole scripting surface is here for every driver's tests; one test file

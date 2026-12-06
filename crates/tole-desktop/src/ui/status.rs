@@ -142,18 +142,15 @@ pub trait Source {
     /// next [`skills_page`](Self::skills_page).
     fn refresh_skills(&self) {}
 
-    /// What the Settings pages last read from the serve (`GET /info`,
-    /// `GET /models`, `GET /profiles`). A source with no such read, or no
-    /// serve, has read nothing: every part is unread, which the pages draw as
-    /// "not read yet", never as an empty list.
+    /// What the Settings pages last read (`GET /info`, `/models`, `/profiles`).
+    /// A source with no read, or no serve, reads as unread, never as empty.
     fn settings_read(&self) -> SettingsFeed {
         SettingsFeed::default()
     }
 
-    /// The owner opened the Settings pages or pressed "Read again": read the
-    /// three routes now. The work is the app's, off this thread; the result
-    /// arrives as the next [`settings_read`](Self::settings_read). Any number
-    /// of calls before the read starts are one read.
+    /// The Settings pages opened or "Read again" was pressed: read the routes
+    /// now, off this thread (the result is the next `settings_read`). Calls
+    /// before the read starts are one read.
     fn refresh_settings(&self) {}
 
     /// The Approvals page as of now. Cheap and never blocks. A source with no

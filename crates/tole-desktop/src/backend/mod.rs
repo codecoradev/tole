@@ -152,6 +152,7 @@ mod resume;
 mod resume_tests;
 #[cfg(test)]
 mod rig;
+mod settings_access;
 mod shared;
 pub mod shell;
 #[cfg(test)]
@@ -185,7 +186,6 @@ use crate::driver::automations::{self, AutomationsView};
 use crate::driver::clock::{Clock, Shutdown};
 use crate::driver::index::{self, IndexView};
 use crate::driver::runtime::{JoinReport, Threads};
-use crate::driver::settings;
 use crate::driver::shared::handle::{Busy, OnChange};
 use crate::driver::shared::thread::{spawn_ticker, stop_threads};
 use crate::driver::skills::{self, SkillsPageView};
@@ -351,14 +351,6 @@ impl Backend {
     pub fn session_index(&self) -> IndexView {
         self.with_index(|h| h.snapshot())
             .unwrap_or_else(IndexView::unknown)
-    }
-
-    /// [`with_approvals`](Self::with_approvals) for the settings driver (the
-    /// read, on request).
-    pub fn with_settings<R>(&self, f: impl FnOnce(&settings::Handle) -> R) -> Option<R> {
-        let look = self.link.look();
-        let attached = self.shared.current(&look)?;
-        Some(f(&attached.settings))
     }
 
     /// Record `session` as an open task: a driver follows it from now on (when
