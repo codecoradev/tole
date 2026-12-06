@@ -61,8 +61,9 @@ continuity, infra facts.
   manifest of `desktop/`; a change to the dependencies of `crates/tole-desktop`,
   `crates/tole-client` or `crates/tole-core` therefore refreshes
   `desktop/Cargo.lock` in the same PR. Its licence consequence (webpki-roots,
-  CDLA-Permissive-2.0, through `tole-client`) needs the owner's exception entry
-  in `desktop/deny.toml`, as the root `deny.toml` has one.
+  CDLA-Permissive-2.0, through `tole-client`) is one named exception entry in
+  `desktop/deny.toml` (owner decision, 2026-12-06), as the root `deny.toml`
+  has one; no other licence was added.
   This section and sections 3 and 6 change in the PRs that make them stale.
 - `docs/` — architecture, PRD, epics (roadmap + tracking issues), threat
   model, E8 retro.

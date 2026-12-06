@@ -35,12 +35,22 @@ allow = [
     "Zlib",
     "CC0-1.0",
     "MPL-2.0",
-    # Not allowed: the graph this file checks (`[graph] targets` above) reaches
-    # neither BSL-1.0 nor CDLA-Permissive-2.0, which the Linux deny job shows.
-    # A later graph that needs one fails the check, and adding it is an OWNER
-    # decision (AGENTS.md section 6), not a step to make CI green.
+    # Not allowed: BSL-1.0, which the graph this file checks (`[graph] targets`
+    # above) does not reach. A later graph that needs one fails the check, and
+    # adding it is an OWNER decision (AGENTS.md section 6), not a step to make
+    # CI green.
 ]
 confidence-threshold = 0.8
+# Owner decision (2026-12-06): one exception, as the root deny.toml has. The
+# live host (`app/`) takes the headless app of `crates/tole-desktop` by path, so
+# `tole-client` and its rustls roots are in this graph.
+# Permissive data licence (Linux Foundation, "community data licence,
+# permissive"), not a software licence: it covers the bundled Mozilla root
+# certificate list. No attribution beyond the notice. Needed by webpki-roots
+# (rustls certificate roots); no alternative licence.
+exceptions = [
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+]
 
 [bans]
 multiple-versions = "warn"
