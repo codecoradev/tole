@@ -30,6 +30,7 @@ mod facts;
 mod group;
 mod read;
 mod redact;
+pub mod sample;
 mod state;
 mod stops;
 mod view;
