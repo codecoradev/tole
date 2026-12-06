@@ -175,7 +175,9 @@ fn what_the_app_refuses_is_told_in_the_models_words_until_the_next_press() {
         host.shell().start_problem,
         Some(StartProblem::TooMany { max: 3 })
     );
-    // It stays through the app's changes, until a press that works.
+    // It stays through the app's changes while its cause holds (three tasks
+    // are open), until a press that works.
+    app.borrow_mut().tasks = (1..=3).map(|n| (format!("t{n}"), None)).collect();
     app.borrow_mut().changed = true;
     host.pump();
     assert_eq!(
@@ -186,6 +188,75 @@ fn what_the_app_refuses_is_told_in_the_models_words_until_the_next_press() {
     host.shell_mut().request_open("s7");
     host.pump();
     assert_eq!(host.shell().start_problem, None);
+}
+
+#[test]
+fn a_refused_open_for_too_many_tasks_goes_when_a_tab_is_closed() {
+    let (mut host, app, _) = host();
+    {
+        let mut a = app.borrow_mut();
+        a.serve = running();
+        a.tasks = (1..=3).map(|n| (format!("t{n}"), None)).collect();
+        a.open_answer = Some(StartProblem::TooMany { max: 3 });
+        a.changed = true;
+    }
+    host.shell_mut().request_open("s7");
+    host.pump();
+    let too_many = Some(StartProblem::TooMany { max: 3 });
+    assert_eq!(host.shell().start_problem, too_many);
+    // Another change with all three still open: the words are still true.
+    app.borrow_mut().changed = true;
+    host.pump();
+    assert_eq!(host.shell().start_problem, too_many);
+    // The owner closes a tab: the cause is gone, and so is the notice.
+    {
+        let mut a = app.borrow_mut();
+        a.tasks.pop();
+        a.changed = true;
+    }
+    host.pump();
+    assert_eq!(host.shell().start_problem, None);
+}
+
+#[test]
+fn a_refused_open_for_a_serve_that_is_not_ready_goes_when_it_is() {
+    let (mut host, app, _) = host();
+    {
+        let mut a = app.borrow_mut();
+        a.open_answer = Some(StartProblem::NotReady);
+        a.changed = true;
+    }
+    host.shell_mut().request_open("s7");
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::NotReady));
+    // Still starting: still true.
+    app.borrow_mut().changed = true;
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::NotReady));
+    // Connected: the notice goes, and the app's own problem (none) shows.
+    {
+        let mut a = app.borrow_mut();
+        a.serve = running();
+        a.changed = true;
+    }
+    host.pump();
+    assert_eq!(host.shell().start_problem, None);
+}
+
+#[test]
+fn a_refused_open_that_is_about_the_press_stays_until_the_next_press() {
+    let (mut host, app, _) = host();
+    {
+        let mut a = app.borrow_mut();
+        a.serve = running();
+        a.open_answer = Some(StartProblem::Other);
+        a.changed = true;
+    }
+    host.shell_mut().request_open("s7");
+    host.pump();
+    app.borrow_mut().changed = true;
+    host.pump();
+    assert_eq!(host.shell().start_problem, Some(StartProblem::Other));
 }
 
 #[test]

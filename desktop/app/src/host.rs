@@ -27,7 +27,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::{Action, ConnectionStatus, FolderId, OwnerAction, ShellState};
+use tole_desktop_model::{
+    Action, ConnectionStatus, FolderId, OwnerAction, ServeState, ShellState,
+};
 use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
@@ -53,7 +55,8 @@ pub struct LiveHost {
     slot: Rc<Slot>,
     pages: Box<dyn PageHooks>,
     clock: Box<dyn Fn() -> u64>,
-    /// An open of a task row that was refused (kept until the next press).
+    /// An open of a task row that was refused: kept until the next press or
+    /// until its cause is gone (see [`cause_holds`]).
     open_problem: Option<StartProblem>,
     /// The app was read at least once.
     refreshed: bool,
@@ -68,6 +71,20 @@ impl fmt::Debug for LiveHost {
             .field("live", &self.slot.is_live())
             .field("refreshed", &self.refreshed)
             .finish_non_exhaustive()
+    }
+}
+
+/// Whether what a refused open of a task row said is still true: "at most N
+/// tasks" while N are open, "not connected" while the serve is not ready. The
+/// notice goes with its cause (the owner closed a tab, the serve came up) and
+/// is never kept past it. Any other refusal (a task that could not be opened)
+/// is about that press, not about a state to read again, so it stays until the
+/// next press.
+fn cause_holds(problem: StartProblem, serve: &ServeState, open: usize) -> bool {
+    match problem {
+        StartProblem::TooMany { max } => open >= max,
+        StartProblem::NotReady => !serve.is_ready(),
+        StartProblem::Busy | StartProblem::ServeFailed | StartProblem::Other => true,
     }
 }
 
@@ -207,6 +224,12 @@ impl LiveHost {
     fn read_app(&mut self, live: &dyn Live) {
         let source: &dyn Source = live;
         let status = source.refresh(&mut self.shell.state);
+        let open = source.open_tasks().len();
+        if let Some(problem) = self.open_problem {
+            if !cause_holds(problem, &status.serve, open) {
+                self.open_problem = None;
+            }
+        }
         self.shell.serve = Some(status.serve);
         self.shell.actionable = status.actionable;
         self.shell.start_problem = self.open_problem.or_else(|| source.new_task_problem());
