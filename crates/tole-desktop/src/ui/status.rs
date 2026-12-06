@@ -24,6 +24,7 @@ use crate::driver::approvals::ApprovalsView;
 #[cfg(unix)]
 use crate::driver::automations::AutomationsView;
 use tole_desktop_model::approvals::ApprovalsState;
+use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::Resume;
 use tole_desktop_model::tokens::Tone;
@@ -180,6 +181,23 @@ pub trait Source {
         let _ = call;
         Err(AutomationsRefused::NoServe)
     }
+
+    /// The Discussions page's data as of now (the list, the helpers, the open
+    /// discussion, and what became of the owner's last estimate, start and
+    /// action), for a host that draws from its own copy of the model (the Rune
+    /// window). Cheap and never blocks. A source with no discussions reads as
+    /// the driver does before it has read anything: not loaded, never empty.
+    fn discussions(&self) -> DiscussionsView {
+        DiscussionsView::default()
+    }
+
+    /// What the owner did on the Discussions page. Returns at once; the outcome
+    /// is the next [`discussions`](Self::discussions). `Err` says nothing was
+    /// sent: a press that spends is never sent twice.
+    fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
+        let _ = call;
+        Err(DiscussionsRefused::NoServe)
+    }
 }
 
 /// A source shared with its owner: the window holds one clone and the host
@@ -269,6 +287,14 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
     #[cfg(unix)]
     fn automations_call(&self, call: AutomationsCall) -> Result<(), AutomationsRefused> {
         (**self).automations_call(call)
+    }
+
+    fn discussions(&self) -> DiscussionsView {
+        (**self).discussions()
+    }
+
+    fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
+        (**self).discussions_call(call)
     }
 }
 
@@ -451,8 +477,8 @@ mod tests {
         );
         // The shell's own count is Unknown too, and says the same.
         assert_eq!(shell.badge_text(Section::SkillsAndTools), mark);
-        // Approvals and automations say their own unknown; no other row gains a
-        // mark.
+        // Approvals, automations and discussions say their own unknown; no other
+        // row gains a mark.
         assert_eq!(badge_text(Some(&unknown), &shell, Section::Approvals), mark);
         assert_eq!(
             badge_text(Some(&unknown), &shell, Section::Automations),
@@ -460,8 +486,9 @@ mod tests {
         );
         assert_eq!(
             badge_text(Some(&unknown), &shell, Section::Discussions),
-            None
+            mark
         );
+        assert_eq!(badge_text(Some(&unknown), &shell, Section::Search), None);
     }
 
     #[test]

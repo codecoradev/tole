@@ -35,7 +35,7 @@ mod report;
 mod standing;
 mod view;
 
-pub use call::DiscussionsCall;
+pub use call::{DiscussionsCall, DiscussionsRefused};
 pub use flow::{
     ActionKind, ActionSlot, CallResult, Estimate, EstimateSlot, Problem, RawEstimate, RawStarted,
     StartSlot,

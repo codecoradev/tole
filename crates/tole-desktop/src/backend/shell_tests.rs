@@ -7,11 +7,13 @@ use tole_desktop_model::{
     ServeState, ShellState, Target,
 };
 
-use super::shell::{actions, apply, automations_badge, skills_badge};
+use super::shell::{actions, apply, automations_badge, discussions_badge, skills_badge};
 use super::BackendView;
 use crate::driver::approvals::ApprovalsView;
 use crate::driver::automations::AutomationsView;
+use crate::driver::discussions::DiscussionsView;
 use crate::driver::skills::SkillsPageView;
+use tole_desktop_model::discussions::RawRow;
 
 fn running() -> ServeState {
     ServeState::Running {
@@ -26,6 +28,7 @@ fn view(serve: ServeState) -> BackendView {
         approvals: ApprovalsView::unknown(),
         skills: SkillsPageView::not_loaded(),
         automations: AutomationsView::not_loaded(),
+        discussions: DiscussionsView::default(),
         open_tasks: Vec::new(),
     }
 }
@@ -196,14 +199,33 @@ fn applying_the_same_view_twice_changes_nothing_the_second_time() {
 }
 
 #[test]
-fn only_what_the_backend_knows_is_touched() {
+fn the_discussions_count_is_the_lists_own_and_never_a_zero_before_it_is_read() {
     let mut shell = ShellState::placeholder();
     shell.apply(Action::SetDiscussionsNeedYou(Badge::Count(2)));
+    apply(&mut shell, &known(1, 1, 1));
+    assert_eq!(
+        shell.discussions_need_you,
+        Badge::Unknown,
+        "a driver that has read nothing says unknown, not the last number"
+    );
+    let mut v = known(1, 1, 1);
+    v.discussions.list.loaded(vec![RawRow {
+        id: "a".into(),
+        status: "closed (report)".into(),
+        ..RawRow::default()
+    }]);
+    apply(&mut shell, &v);
+    assert_eq!(shell.discussions_need_you, Badge::Count(0));
+    assert_eq!(discussions_badge(&v), Badge::Count(0));
+}
+
+#[test]
+fn only_what_the_backend_knows_is_touched() {
+    let mut shell = ShellState::placeholder();
     let before = shell.clone();
     apply(&mut shell, &known(1, 1, 1));
     assert_eq!(shell.folders, before.folders);
     assert_eq!(shell.section, before.section);
-    assert_eq!(shell.discussions_need_you, Badge::Count(2));
 }
 
 /// A job of the list as the serve gives it: `state` is `active` or `paused`.

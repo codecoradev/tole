@@ -22,3 +22,12 @@ pub enum DiscussionsCall {
     /// Continue one that nobody drives.
     Resume(DiscussionId),
 }
+
+/// Why the app did not take a [`DiscussionsCall`]: nothing was sent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DiscussionsRefused {
+    /// No serve to send it to (not ready, or its drivers are being made again).
+    NoServe,
+    /// The driver's inbox is full, or it stopped: press again.
+    Busy,
+}

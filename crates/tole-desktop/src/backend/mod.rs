@@ -73,7 +73,7 @@
 //!
 //! The drivers' own threads are theirs (see their module docs): the approvals
 //! driver's four fixed threads and up to four readers, the skills driver's four,
-//! the automations driver's five, the index driver's three, and a task driver's nine for each open task. The stream budget is in `tasks`: at most
+//! the automations driver's five, the discussions driver's four, the index driver's three, and a task driver's nine for each open task. The stream budget is in `tasks`: at most
 //! six of the serve's eight event streams are live (three tasks and the
 //! approvals readers of the same sessions), seven by the constants.
 //!
@@ -133,6 +133,7 @@ mod engine_tasks_tests;
 mod engine_tests;
 #[cfg(test)]
 mod fake;
+mod handles;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -181,7 +182,8 @@ use self::worker::Worker;
 use crate::driver::approvals::{self, ApprovalsView};
 use crate::driver::automations::{self, AutomationsView};
 use crate::driver::clock::{Clock, Shutdown};
-use crate::driver::index::{self, IndexView};
+use crate::driver::discussions::{self, DiscussionsView};
+use crate::driver::index;
 use crate::driver::runtime::{JoinReport, Threads};
 use crate::driver::shared::handle::{Busy, OnChange};
 use crate::driver::shared::thread::{spawn_ticker, stop_threads};
@@ -206,6 +208,8 @@ pub struct Config {
     pub skills_refresh: Duration,
     /// The automations driver's refresh (held between its own bounds).
     pub automations_refresh: Duration,
+    /// The discussions driver's refresh (held between its own bounds).
+    pub discussions_refresh: Duration,
     /// The session index driver's refresh (held between its own bounds).
     pub index_refresh: Duration,
 }
@@ -217,6 +221,7 @@ impl Default for Config {
             approvals_refresh: approvals::DEFAULT_REFRESH,
             skills_refresh: skills::DEFAULT_REFRESH,
             automations_refresh: automations::DEFAULT_REFRESH,
+            discussions_refresh: discussions::DEFAULT_REFRESH,
             index_refresh: index::DEFAULT_REFRESH,
         }
     }
@@ -268,6 +273,7 @@ impl Backend {
                     approvals_refresh: cfg.approvals_refresh,
                     skills_refresh: cfg.skills_refresh,
                     automations_refresh: cfg.automations_refresh,
+                    discussions_refresh: cfg.discussions_refresh,
                     index_refresh: cfg.index_refresh,
                 },
                 on_change: cfg.on_change,
@@ -302,52 +308,12 @@ impl Backend {
             automations: attached
                 .as_ref()
                 .map_or_else(AutomationsView::not_loaded, |a| a.automations.snapshot()),
+            discussions: attached
+                .as_ref()
+                .map_or_else(DiscussionsView::default, |a| a.discussions.snapshot()),
             serve: look.state,
             open_tasks: self.shared.tasks.list(),
         }
-    }
-
-    /// Call `f` with the approvals driver's handle (decide, select, tab, the
-    /// message box), if there is a driver for the serve that is there now:
-    /// `None` otherwise. The handle lives for the call only, so a restart
-    /// cannot leave the UI holding one.
-    pub fn with_approvals<R>(&self, f: impl FnOnce(&approvals::Handle) -> R) -> Option<R> {
-        let look = self.link.look();
-        let attached = self.shared.current(&look)?;
-        Some(f(&attached.approvals))
-    }
-
-    /// [`with_approvals`](Self::with_approvals) for the skills driver (refresh,
-    /// tab).
-    pub fn with_skills<R>(&self, f: impl FnOnce(&skills::Handle) -> R) -> Option<R> {
-        let look = self.link.look();
-        let attached = self.shared.current(&look)?;
-        Some(f(&attached.skills))
-    }
-
-    /// [`with_approvals`](Self::with_approvals) for the automations driver
-    /// (switch, select, refresh, dismiss).
-    pub fn with_automations<R>(&self, f: impl FnOnce(&automations::Handle) -> R) -> Option<R> {
-        let look = self.link.look();
-        let attached = self.shared.current(&look)?;
-        Some(f(&attached.automations))
-    }
-
-    /// [`with_approvals`](Self::with_approvals) for the index driver (refresh).
-    pub fn with_index<R>(&self, f: impl FnOnce(&index::Handle) -> R) -> Option<R> {
-        let look = self.link.look();
-        let attached = self.shared.current(&look)?;
-        Some(f(&attached.index))
-    }
-
-    /// The session index as of now: what the sidebar's list of sessions is
-    /// made from. Unknown (no rows, never an empty list) while there is no
-    /// driver for the serve that is there now. Kept out of
-    /// [`snapshot`](Self::snapshot) because it holds the rows themselves, which
-    /// a read of the counts has no use for.
-    pub fn session_index(&self) -> IndexView {
-        self.with_index(|h| h.snapshot())
-            .unwrap_or_else(IndexView::unknown)
     }
 
     /// Record `session` as an open task: a driver follows it from now on (when

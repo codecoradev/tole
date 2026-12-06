@@ -20,6 +20,7 @@ use super::{Backend, BackendView, Config, TICK_EVERY};
 use crate::adapter::automations::fixtures::{job_json, jobs_answer};
 use crate::driver::automations::AutomationsView;
 use crate::driver::clock::{Clock, ManualClock};
+use crate::driver::discussions::DiscussionsView;
 use crate::driver::fake::FakeApi;
 use crate::driver::shared::handle::OnChange;
 
@@ -62,6 +63,7 @@ impl Rig {
             approvals_refresh: Duration::from_secs(3_600),
             skills_refresh: Duration::from_secs(3_600),
             automations_refresh: Duration::from_secs(3_600),
+            discussions_refresh: Duration::from_secs(3_600),
             index_refresh: Duration::from_secs(3_600),
         };
         let backend = Backend::start(link.clone(), read, cfg).expect("start");
@@ -197,6 +199,20 @@ pub(super) fn cron_jobs() -> CronJobs {
     ])
 }
 
+/// An answer with one closed discussion, so no discussion waits for the owner.
+pub(super) fn discussions() -> tole_client::DiscussionList {
+    serde_json::from_value(json!({"discussions": [
+        {"id": "which-layout", "status": "closed (report)", "question": "Which layout?"}
+    ]}))
+    .expect("a discussions answer")
+}
+
+/// The helpers of the owner: one.
+pub(super) fn profiles() -> tole_client::Profiles {
+    serde_json::from_value(json!({"profiles": [{"name": "planner", "persona": "Plans"}]}))
+        .expect("a profiles answer")
+}
+
 /// An api that answers the first loads: no approvals, `drafts` skills drafts
 /// waiting, `untrusted` tools not trusted, and two automations (one on).
 pub(super) fn known_api(drafts: usize, untrusted: usize) -> Arc<FakeApi> {
@@ -205,6 +221,8 @@ pub(super) fn known_api(drafts: usize, untrusted: usize) -> Arc<FakeApi> {
     api.reply_skills(Ok(skills(drafts)));
     api.reply_tools(Ok(tools(untrusted)));
     api.reply_cron_jobs(Ok(cron_jobs()));
+    api.reply_discussions(Ok(discussions()));
+    api.reply_profiles(Ok(profiles()));
     api.reply_index(Ok(index_page(&["s2", "s1"])));
     api
 }
@@ -231,6 +249,7 @@ pub(super) fn is_known(v: &BackendView, drafts: usize, untrusted: usize) -> bool
         && v.skills.skills_waiting == Badge::Count(drafts)
         && v.skills.tools_needing_attention == Badge::Count(untrusted)
         && v.automations.counts() == Some((1, 1))
+        && v.discussions.list.needs_you() == Badge::Count(0)
 }
 
 /// Whether the view knows nothing the drivers could have told.
@@ -239,4 +258,5 @@ pub(super) fn is_unknown(v: &BackendView) -> bool {
         && v.skills.skills_waiting == Badge::Unknown
         && v.skills.tools_needing_attention == Badge::Unknown
         && v.automations == AutomationsView::not_loaded()
+        && v.discussions == DiscussionsView::default()
 }

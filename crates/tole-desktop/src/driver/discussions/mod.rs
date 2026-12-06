@@ -90,7 +90,10 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tole_desktop_model::discussions::{DiscussionId, DiscussionsCall, DiscussionsView};
+use tole_desktop_model::discussions::{DiscussionId, DiscussionsCall};
+
+/// What the UI reads: the model's own plain-data view of the page.
+pub use tole_desktop_model::discussions::DiscussionsView;
 
 use self::engine::{Act, Engine, Input, TICK_EVERY};
 use self::store::Store;

@@ -10,6 +10,7 @@ use crate::driver::api::Api;
 use crate::driver::approvals::{self, ApprovalsDriver};
 use crate::driver::automations::{self, AutomationsDriver};
 use crate::driver::clock::Clock;
+use crate::driver::discussions::{self, DiscussionsDriver};
 use crate::driver::index::{self, IndexDriver};
 use crate::driver::runtime::JoinReport;
 use crate::driver::skills::{self, SkillsDriver};
@@ -21,6 +22,7 @@ pub(super) struct Settings {
     pub approvals_refresh: Duration,
     pub skills_refresh: Duration,
     pub automations_refresh: Duration,
+    pub discussions_refresh: Duration,
     pub index_refresh: Duration,
 }
 
@@ -33,6 +35,7 @@ pub(super) struct Live {
     approvals: ApprovalsDriver,
     skills: SkillsDriver,
     automations: AutomationsDriver,
+    discussions: DiscussionsDriver,
     index: IndexDriver,
     tasks: Vec<(String, TaskDriver)>,
     attached: Arc<Attached>,
@@ -75,6 +78,14 @@ impl Live {
                 on_change: Some(fan.callback()),
             },
         )?;
+        let discussions = DiscussionsDriver::start(
+            Arc::clone(&api),
+            Arc::clone(clock),
+            discussions::Config {
+                refresh: settings.discussions_refresh,
+                on_change: Some(fan.callback()),
+            },
+        )?;
         let index = IndexDriver::start(
             Arc::clone(&api),
             Arc::clone(clock),
@@ -89,6 +100,7 @@ impl Live {
             approvals: approvals.handle(),
             skills: skills.handle(),
             automations: automations.handle(),
+            discussions: discussions.handle(),
             index: index.handle(),
             tasks: Vec::new(),
         });
@@ -101,6 +113,7 @@ impl Live {
             approvals,
             skills,
             automations,
+            discussions,
             index,
             tasks: Vec::new(),
         })
@@ -118,6 +131,7 @@ impl Live {
             approvals: self.approvals.handle(),
             skills: self.skills.handle(),
             automations: self.automations.handle(),
+            discussions: self.discussions.handle(),
             index: self.index.handle(),
             tasks: (self.tasks.iter())
                 .map(|(id, driver)| (id.clone(), driver.handle()))
@@ -125,12 +139,13 @@ impl Live {
         });
     }
 
-    /// The approvals, skills, automations and index drivers still run: none ended by
+    /// The approvals, skills, automations, discussions and index drivers still run: none ended by
     /// itself (a thread died).
     pub(super) fn alive(&self) -> bool {
         self.attached.approvals.is_running()
             && self.attached.skills.is_running()
             && self.attached.automations.is_running()
+            && self.attached.discussions.is_running()
             && self.attached.index.is_running()
     }
 
@@ -180,6 +195,7 @@ impl Live {
             approvals,
             skills,
             automations,
+            discussions,
             index,
             tasks,
             ..
@@ -188,6 +204,7 @@ impl Live {
             Box::new(move || approvals.shutdown(timeout)),
             Box::new(move || skills.shutdown(timeout)),
             Box::new(move || automations.shutdown(timeout)),
+            Box::new(move || discussions.shutdown(timeout)),
             Box::new(move || index.shutdown(timeout)),
         ];
         for (_, driver) in tasks {
