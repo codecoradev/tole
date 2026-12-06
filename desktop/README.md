@@ -113,8 +113,20 @@
 # gate numbers; the gate is the owner's, on the real Mac):
 #   cargo run --profile perf -p tole-rune-harness --bin task_r3
 #
-# Not drawn yet: the side panel (Files, Changes, History, Usage; its model is
-# `tole_desktop_model::task::TaskPanel`) and attachments.
+# The side panel (board S3, #1031; `ui/src/task/panel/`, model
+# `tole_desktop_model::task::TaskPanel`): four tabs beside the transcript
+# (Files, Changes, History, Usage), a hide/show button, the Files search box and
+# sort, and per tab the states loading, empty, "not available", failed (the
+# model's words), stale and "partial" (still being read, or cut). Its scenes,
+# all `task-panel-NAME`: changes, changes-empty, changes-partial,
+# changes-reading, changes-stale, files, files-by-path, files-cut,
+# files-no-match, files-searched, files-unavailable, hidden, history,
+# history-cut, history-empty, usage, usage-failed, usage-partly-reported,
+# usage-unknown, hostile-changes, hostile-files, hostile-history.
+#
+# Not drawn yet: attachments, a jump from a History row to its place in the
+# transcript (a History row is drawn as a line, not a button: the model has the jump,
+# nothing is wired to it), and the file list of a task (no serve route).
 
 ## Running on a live serve
 
@@ -219,11 +231,9 @@ is opened, before it is drawn):
   open tasks alone, with no empty header for the other folders). Presses are
   the host's (`LiveHost::pump` forwards a row to `Source::open_task`).
 
-What is still a placeholder: the rail's usage gauge is unknown
-(`PageHooks::usage` keeps its default), a task row has no preview and no reply
+What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
-listed has no time either). The task page's
-side panel and attachments are not drawn yet. Nothing
+listed has no time either), and attachments are not drawn. Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 
@@ -275,6 +285,39 @@ shared `--sessions-dir` answers 404 and reads "no longer in this folder's
 list"); and no scene of the harness draws the two new states (the window test
 reads their words from the accessibility tree).
 
+### The task side panel and the rail's gauge
+
+Data comes only from what the serve gives, and no route is added for it:
+
+- **History** is the owner's prompts, **Changes** the files the session wrote,
+  edited or deleted (the tools `write_file`, `edit_file`, `delete_file`, by the
+  `path` of the call; any other call that changed something is counted as "and N
+  other changes", not listed), both read from the transcript the driver already
+  holds (`PanelFeed::of_transcript`). Both say "partial" while the history is
+  still being read, and when they were cut (the latest 200 rows are kept, a
+  file edited twice is one row).
+- **Usage** is `GET /sessions/{id}/status`: `usage_report` (steps, tokens, the
+  cost of the turns) and `contextWindow` / `contextUsed`. The driver reads it
+  once the history is in (a task used before) and after every turn that ends,
+  asks again a few times with a growing wait when the serve answers no report
+  (it does while a turn holds the session), and keeps the report of any status
+  answer. Unknown stays unknown: no report, no step that reported tokens, a
+  window or a used count of 0, or no turn with a cost is "Not reported", never a
+  zero; a usage never read is "not read yet".
+- **Files** has no serve route (the serve cannot list a task's files), so the tab
+  says "Tole cannot list the files of a task yet." and has no search box; it is
+  never an empty folder. The search and sort are built and tested (scene
+  `task-panel-files`) for when a route exists.
+- **The rail's gauge** (`PageHooks::usage`, `pages/usage.rs`) is the context
+  fullness of the task in the main area, from the same status read; nothing is
+  drawn when no task is shown, the task has no view yet, or the serve gave no
+  window or used count. It never shows another task's number.
+- Text from outside (prompts, paths, the serve's failure words) goes through the
+  model's `printable` when the panel takes it, is cut to a line (80 characters a
+  prompt, 160 a path) and never becomes part of an element key; the feed is also
+  bounded by the panel (200 prompts, 200 changes, 2,000 files, 200 files drawn)
+  whatever a driver gives it.
+
 ### Hand-check on a Mac
 
 ```sh
@@ -299,3 +342,14 @@ past one opens it in a tab, which reads "Opening this task again." and then
 shows its history and takes a prompt (a past task another Tole holds open says
 so and stays read only); a task opened in a tab takes a prompt, shows Stop while
 it runs, and closing its tab leaves it running.
+
+The task page's side panel: with a task open, the panel sits at the right of
+the transcript (Tab reaches the toggle, the four tabs, then Files' search and
+sort); a prompt sent
+shows in History at once, a file the task wrote shows in Changes after its step
+finished; Usage reads "Not reported" in a new task and the figures after the
+first turn ends; Files says it is not
+available; with a VoiceOver or a screen reader the tabs read as a tab list with
+the chosen one checked; a path with a right-to-left mark or a very long name is
+drawn as one cut line. The rail's gauge follows the task shown and goes away on
+the home page or a section.
