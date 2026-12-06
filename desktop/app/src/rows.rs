@@ -11,11 +11,16 @@
 //! [`PageHooks::groups`](crate::hooks::PageHooks::groups)); until then the list
 //! is not the owner's whole history.
 //!
+//! An id that is not a session id ([`is_session_id`]) is no row: it would go
+//! into an element key and into the press that opens the task, so a host that
+//! was handed one (the backend refuses them, this is the second check) draws
+//! nothing for it.
+//!
 //! Every task is placed in the first folder of the shell: the serve's workspace,
 //! which is where "New task" starts a session when no folder is named.
 
 use tole_desktop::ui::Source;
-use tole_desktop_model::task::Phase;
+use tole_desktop_model::task::{is_session_id, Phase};
 use tole_desktop_model::{RawTaskRow, ShellState, TaskGroup};
 
 /// The groups of the tasks open now. A task whose driver is not up (the serve
@@ -25,6 +30,9 @@ pub fn open_task_groups(source: &dyn Source, state: &ShellState) -> Vec<TaskGrou
     let mut raws = Vec::new();
     let mut waiting = Vec::new();
     for id in source.open_tasks() {
+        if !is_session_id(&id) {
+            continue;
+        }
         let view = source.task_view(&id);
         let phase = view.as_ref().map(|v| v.status.phase);
         if phase == Some(Phase::WaitingApproval) {

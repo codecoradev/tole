@@ -250,6 +250,50 @@ fn a_closed_tab_lets_go_of_the_task_once_and_it_does_not_come_back() {
     assert_eq!(app.borrow().closed, ["s1"], "once");
     assert!(host.shell().task.open().is_empty());
     assert_eq!(host.shell().task.shown(), None);
+
+    // Later changes of the app (here a task of its own, then the same list
+    // again) neither bring the tab back nor let go of the task a second time.
+    {
+        let mut a = app.borrow_mut();
+        a.tasks.push(("s9".into(), Some(idle(Some("Other")))));
+        a.changed = true;
+    }
+    host.pump();
+    app.borrow_mut().changed = true;
+    host.pump();
+    host.pump();
+    let open: Vec<_> = host
+        .shell()
+        .task
+        .open()
+        .iter()
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(open, ["s9"], "only what the app lists");
+    assert_eq!(app.borrow().closed, ["s1"], "still once");
+}
+
+#[test]
+fn a_task_the_app_still_lists_after_the_close_is_the_apps_word_not_a_second_close() {
+    // The real app drops the task in `close_task`; this double does not, to
+    // show who decides: the app's list, and the tab follows it once.
+    let (mut host, app) = with_task();
+    app.borrow_mut().close_removes = false;
+    host.shell_mut().task.close("s1");
+    host.pump();
+    assert_eq!(app.borrow().closed, ["s1"]);
+    app.borrow_mut().changed = true;
+    host.pump();
+    host.pump();
+    let open: Vec<_> = host
+        .shell()
+        .task
+        .open()
+        .iter()
+        .map(|t| t.id.clone())
+        .collect();
+    assert_eq!(open, ["s1"], "the app lists it, so the page does");
+    assert_eq!(app.borrow().closed, ["s1"], "and nothing is closed again");
 }
 
 #[test]
@@ -275,6 +319,18 @@ fn an_id_outside_the_serves_form_never_becomes_a_tab_and_a_title_is_cleaned() {
         !title.chars().any(is_hidden_char) && !title.contains('\n'),
         "{title:?}"
     );
+    // The sidebar rows are built from the same list: the id is no row there
+    // either (it would be an element key and the id of a press).
+    let groups = host.shell().groups.clone().expect("a known list");
+    let rows: Vec<_> = groups.iter().flat_map(|g| g.rows.iter()).collect();
+    let row_ids: Vec<_> = rows.iter().map(|r| r.id.as_str()).collect();
+    assert_eq!(row_ids, ["s1"]);
+    for text in rows.iter().flat_map(|r| r.title.iter().chain([&r.id])) {
+        assert!(
+            !text.chars().any(is_hidden_char) && !text.contains('\n'),
+            "{text:?}"
+        );
+    }
 }
 
 #[test]

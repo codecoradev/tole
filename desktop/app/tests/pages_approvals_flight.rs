@@ -34,7 +34,10 @@ fn the_card_does_not_offer_an_answer_again_while_the_driver_has_not_applied_it()
     // "waiting": the page's own queue stands.
     host.pump();
     host.pump();
-    assert!(!answerable(&host, "a1"), "the copy is not the driver's reply");
+    assert!(
+        !answerable(&host, "a1"),
+        "the copy is not the driver's reply"
+    );
     host.shell_mut().answer_approval("a1", Decision::DontAllow);
     host.pump();
     assert_eq!(
@@ -67,7 +70,10 @@ fn a_signal_read_on_the_pump_that_hands_the_answer_over_is_not_the_reply_to_it()
     // The driver signalled (for a new request) before the answer went out.
     app.borrow_mut().changed = true;
     host.pump();
-    assert!(!answerable(&host, "a1"), "its copy cannot have seen the answer");
+    assert!(
+        !answerable(&host, "a1"),
+        "its copy cannot have seen the answer"
+    );
     // The reply: the driver applied it and failed the call; its copy says so.
     {
         let mut a = app.borrow_mut();

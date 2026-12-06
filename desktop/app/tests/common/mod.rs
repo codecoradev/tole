@@ -20,9 +20,7 @@ use tole_desktop_model::approvals::{
 };
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
-use tole_desktop_model::{
-    Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane,
-};
+use tole_desktop_model::{Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane};
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
 use tole_rune_app::pages::Pages;

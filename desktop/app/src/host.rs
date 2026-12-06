@@ -27,9 +27,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::{
-    Action, ConnectionStatus, FolderId, OwnerAction, ServeState, ShellState,
-};
+use tole_desktop_model::{Action, ConnectionStatus, FolderId, OwnerAction, ServeState, ShellState};
 use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
