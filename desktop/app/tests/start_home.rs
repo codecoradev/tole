@@ -6,13 +6,15 @@
 
 mod common;
 
-use common::{paged, task_view, Handle, NOW};
+use common::{paged, task_view, Handle};
+use rune::{Env, Runtime};
 use tole_desktop::driver::task::{LinkState as DriverLink, TaskView as DriverView};
 use tole_desktop::ui::TaskCall;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::Phase;
 use tole_desktop_model::{is_hidden_char, Action};
-use tole_rune_app::host::LiveHost;
+use tole_rune_app::host::{view, LiveHost};
+use tole_rune_app::run;
 use tole_rune_ui::Host;
 
 fn idle() -> DriverView {
@@ -323,24 +325,50 @@ fn a_start_is_refused_by_the_model_while_not_connected() {
     assert_eq!(the_box(&host), "Too early.", "nothing was taken");
 }
 
+/// A frame of the window on `host`, as the event loop draws it.
+fn window(host: LiveHost) -> Runtime<LiveHost> {
+    let mut rt = Runtime::new(host, view, (1200.0, 780.0), Env::new(true, 1.0));
+    frames(&mut rt);
+    rt
+}
+
+fn frames(rt: &mut Runtime<LiveHost>) {
+    for _ in 0..8 {
+        rt.frame(1.0 / 60.0);
+    }
+}
+
+/// The keys of every element drawn now.
+fn drawn_keys(rt: &Runtime<LiveHost>) -> Vec<String> {
+    rt.elements().into_iter().filter_map(|e| e.key).collect()
+}
+
 #[test]
-fn hostile_words_go_through_as_the_owner_wrote_them_and_into_no_element_key() {
+fn hostile_words_are_sent_as_written_once_and_are_in_no_element_key() {
     let hostile = "\u{202e}evil\0\u{1b}[31m `$(rm -rf /)` \u{200b}<b>x</b>";
     let (mut host, app) = slow();
     type_words(&mut host, hostile);
     host.shell_mut().request_start();
     host.pump();
+    let mut rt = window(host);
+    let mut seen = drawn_keys(&rt);
     app.borrow_mut().finish_new_task(Some(idle()));
-    host.pump();
+    rt.update_if(|host, tx| run::poll(host, 0.0, tx));
+    frames(&mut rt);
+    seen.extend(drawn_keys(&rt));
     assert_eq!(
         sent(&app),
         [("s1".to_owned(), TaskCall::Send(hostile.to_owned()))],
-        "the owner's own words are theirs, sent as written"
+        "the owner's own words are theirs, sent as written, once"
     );
-    // The page the host draws cleans them where they are drawn: the model's
-    // composer keeps them, and the tab and sidebar title never come from them.
-    for task in host.shell().task.open() {
-        assert!(!task.id.chars().any(is_hidden_char));
+    // The window drew the home page while the task was made and the task page
+    // after: no element is keyed by the words, or by anything hidden.
+    assert!(seen.len() > 10, "something was drawn: {seen:?}");
+    for key in &seen {
+        assert!(!key.chars().any(is_hidden_char), "{key:?}");
+        for part in ["evil", "rm -rf", "<b>", "$("] {
+            assert!(!key.contains(part), "{key:?}");
+        }
     }
 }
 
@@ -383,7 +411,6 @@ fn a_new_id_outside_the_serves_form_ends_the_start_and_gives_the_words_back() {
     host.pump();
     host.pump();
     assert_eq!(host.shell().start_problem, Some(StartProblem::Other));
-    let _ = NOW;
 }
 
 #[test]

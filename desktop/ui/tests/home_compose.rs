@@ -8,6 +8,7 @@ mod task_support;
 use common::{focus, press, runtime, Tree};
 use task_support::{enter, type_text};
 use tole_desktop_model::strings::{self, home as words, StartProblem};
+use tole_desktop_model::tokens::size;
 use tole_desktop_model::{is_hidden_char, starters, Action, ConnectionStatus, ShellState};
 use tole_rune_ui::fixtures::sampled;
 use tole_rune_ui::home::Start;
@@ -45,7 +46,15 @@ fn the_card_names_the_box_the_folder_it_works_in_and_start() {
     assert!(!tree.key(keys::HOME_START).unwrap().is_disabled());
     assert!(
         task_support::element(&rt, keys::HOME_KEYS).is_some(),
-        "the hint is drawn (and hidden from a reader)"
+        "the hint is drawn"
+    );
+    assert!(
+        tree.key(keys::HOME_KEYS).is_none(),
+        "and hidden from a reader"
+    );
+    assert!(
+        !tree.words().contains(&words::KEYS_HINT.to_owned()),
+        "its words are not in the reader's tree"
     );
 }
 
@@ -257,7 +266,7 @@ fn a_retry_shows_the_starting_note_and_not_the_old_problem() {
 }
 
 #[test]
-fn a_hostile_folder_name_is_cleaned_in_the_chip_and_the_path_is_not_the_label() {
+fn a_hostile_folder_name_is_cleaned_everywhere_it_is_drawn() {
     let mut m = connected();
     m.dispatch(Action::AddFolder {
         name: "in\u{202e}voices\u{1b}[31m\nX\u{200b}".into(),
@@ -267,26 +276,72 @@ fn a_hostile_folder_name_is_cleaned_in_the_chip_and_the_path_is_not_the_label() 
     let tree = Tree::of(&rt);
     let label = tree.name_of(keys::HOME_CHIP).expect("the chip");
     assert!(!label.chars().any(is_hidden_char), "{label:?}");
-    assert!(!label.contains('\n') && !label.contains("secret"));
     for word in tree.words() {
+        assert!(!word.chars().any(is_hidden_char), "{word:?}");
         assert!(!word.contains("secret"), "{word:?}");
     }
 }
 
 #[test]
-fn a_very_long_folder_name_does_not_widen_the_card() {
+fn a_name_that_cleans_to_nothing_shows_the_last_part_of_the_path_and_never_the_path() {
     let mut m = connected();
     m.dispatch(Action::AddFolder {
-        name: "x".repeat(400),
-        path: "/w/long".into(),
+        name: "\u{202e}\u{200b}\u{1b}".into(),
+        path: "/w/secret/ledger\u{202e}x".into(),
     });
+    let folder = m.state.folders.last().unwrap().clone();
+    m.dispatch(Action::SelectFolder(Some(folder.id)));
     let rt = runtime(m);
-    let card = task_support::rect(&rt, keys::HOME_COMPOSER);
-    let chip = task_support::rect(&rt, keys::HOME_CHIP);
+    let tree = Tree::of(&rt);
+    // The composer's chip and the folder row's button both say it.
+    let chip = tree.name_of(keys::HOME_CHIP).expect("the chip");
+    assert_eq!(chip, words::folder_chip_label("ledgerx"));
+    let button = tree
+        .name_of(&keys::home_folder(folder.id))
+        .expect("the row");
+    assert_eq!(button, "ledgerx");
+    for word in tree.words() {
+        assert!(!word.chars().any(is_hidden_char), "{word:?}");
+        assert!(
+            !word.contains("secret") && !word.contains("/w/"),
+            "{word:?}"
+        );
+    }
+}
+
+#[test]
+fn a_very_long_folder_name_does_not_widen_the_card() {
+    let page = |name: String| {
+        let mut m = connected();
+        m.dispatch(Action::AddFolder {
+            name,
+            path: "/w/long".into(),
+        });
+        let folder = m.state.folders.last().unwrap().id;
+        m.dispatch(Action::SelectFolder(Some(folder)));
+        let rt = runtime(m);
+        let card = task_support::rect(&rt, keys::HOME_COMPOSER);
+        let chip = task_support::rect(&rt, keys::HOME_CHIP);
+        let button = task_support::rect(&rt, &keys::home_folder(folder));
+        (card, chip, button)
+    };
+    let (short_card, _, _) = page("x".to_owned());
+    let (card, chip, button) = page("x".repeat(400));
     assert!(
-        chip[2] <= card[2],
-        "the chip fits in the card: {chip:?} {card:?}"
+        (card[2] - short_card[2]).abs() < 0.5,
+        "the card does not grow with the name: {card:?} against {short_card:?}"
     );
+    assert!(
+        chip[0] + chip[2] <= card[0] + card[2] + 0.5,
+        "the chip ends inside the card: {chip:?} {card:?}"
+    );
+    // The name is cut at the chip's own cap, here and on the folder's button.
+    for (what, rect) in [("chip", chip), ("button", button)] {
+        assert!(
+            rect[2] <= size::CHIP_MAX_WIDTH + 0.5,
+            "the {what} is cut at the cap: {rect:?}"
+        );
+    }
 }
 
 #[test]

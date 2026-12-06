@@ -98,5 +98,15 @@ fn words_already_in_the_box_are_kept_and_go_with_the_first_message_in_one() {
     let mut page = page();
     page.composer_mut(ID).replace_text("typed first");
     page.first_message(ID, "from home");
+    // The words from home come first: that is the order the doc promises.
     assert_eq!(page.composer_text(ID), Some("from home\ntyped first"));
+    // Both go out as ONE message, once, and neither part is sent on its own.
+    page.set_view(ID, live());
+    assert_eq!(
+        sends(&mut page),
+        [TaskCall::Send("from home\ntyped first".to_owned())]
+    );
+    assert_eq!(page.composer_text(ID), Some(""));
+    page.set_view(ID, live());
+    assert!(sends(&mut page).is_empty(), "once");
 }
