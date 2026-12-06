@@ -159,10 +159,15 @@ fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     bad_tool.version = Some(hostile("1.2"));
     bad_tool.secrets = vec![hostile("API_KEY")];
     bad_tool.sandbox = hostile("strict");
+    bad_tool.state = hostile("unapproved");
+    bad_tool.tier = hostile("user");
+    bad_tool.approved_at = Some(hostile("2026-11-20"));
     let mut bad_draft = draft("d1", &hostile("tidy up"));
     bad_draft.description = hostile("does a thing");
     bad_draft.warnings = vec![hostile("reads the network")];
     bad_draft.nearest = Some(hostile("tidy"));
+    bad_draft.created_at = hostile("2026-11-20T10:00:00Z");
+    bad_draft.hash = hostile("abc");
     {
         let mut a = app.borrow_mut();
         a.skills_pane = Some(read(vec![bad_draft], vec![bad_tool]));
@@ -176,6 +181,10 @@ fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     assert_clean("tool name", &t.name);
     assert_clean("tool source", t.source.as_deref().expect("a source"));
     assert_clean("tool version", t.version.as_deref().expect("a version"));
+    assert_clean(
+        "tool approved_at",
+        t.approved_at.as_deref().expect("a date"),
+    );
     assert_all_clean("tool secrets", t.secrets.iter().map(String::as_str));
     assert_all_clean(
         "tool text",
@@ -185,6 +194,8 @@ fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     assert_clean("draft name", &d.name);
     assert_clean("draft description", d.description.as_deref().expect("one"));
     assert_all_clean("draft warnings", d.warnings.iter().map(String::as_str));
+    assert_clean("draft created_at", d.created_at.as_deref().expect("a date"));
+    assert_clean("draft hash", d.hash.as_deref().expect("a hash"));
     assert_clean("draft nearest", d.nearest.as_deref().expect("one"));
     assert_all_clean("draft ids", d.draft_id.iter().map(String::as_str));
     assert!(
