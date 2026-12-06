@@ -33,6 +33,7 @@
 
 pub mod approvals;
 pub mod automations;
+pub mod skills;
 
 use crate::hooks::{Frame, PageHooks};
 
@@ -42,6 +43,7 @@ use crate::hooks::{Frame, PageHooks};
 pub struct Pages {
     approvals: approvals::Approvals,
     automations: automations::Automations,
+    skills: skills::Skills,
 }
 
 impl Pages {
@@ -58,5 +60,9 @@ impl PageHooks for Pages {
 
     fn automations(&mut self, frame: &mut Frame<'_>) {
         self.automations.run(frame);
+    }
+
+    fn skills(&mut self, frame: &mut Frame<'_>) {
+        self.skills.run(frame);
     }
 }
