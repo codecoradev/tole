@@ -8,8 +8,9 @@ use super::TaskPage;
 
 impl TaskPage {
     /// The words a start on the home page carried, for task `id`: they are put
-    /// in its box (after anything already there, which nothing is lost to) and
-    /// sent as soon as the task can take a prompt. Until then, and if the send
+    /// in its box, before anything already there (`Composer::restore` puts
+    /// them first; nothing is lost) and the two go out as one message as soon
+    /// as the task can take a prompt. Until then, and if the send
     /// is refused, they stay in the box. `false` when the page has no such
     /// task yet (the host asks again when it has).
     pub fn first_message(&mut self, id: &str, words: &str) -> bool {
