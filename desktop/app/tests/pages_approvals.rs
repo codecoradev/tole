@@ -5,10 +5,13 @@
 
 mod common;
 
-use common::{decides, ids, known, open_page, paged, request, two_waiting, NOW};
+use common::{
+    assert_all_clean, assert_clean, decides, ids, known, open_page, paged, request, two_waiting,
+    NOW,
+};
 use tole_desktop::ui::approvals::{ApprovalsCall, ApprovalsRefused};
 use tole_desktop_model::approvals::{ActionSummary, ApprovalsAction, Decision, Outcome, Tab};
-use tole_desktop_model::{is_hidden_char, Badge};
+use tole_desktop_model::Badge;
 use tole_rune_ui::Host;
 
 #[test]
@@ -264,17 +267,22 @@ fn a_request_whose_wait_ran_out_cannot_be_allowed_even_when_the_driver_says_noth
 #[test]
 fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     let (mut host, app, _) = paged();
+    let hostile = |s: &str| format!("\u{202e}{s}\u{0}\u{7}");
     let mut bad = request("evil");
+    bad.tool = hostile("write_file");
+    bad.fingerprint = Some(hostile("f00d"));
+    bad.notified = vec![hostile("Slack")];
+    bad.child_node = Some(hostile("helper"));
     bad.summary = Some(ActionSummary {
-        kind: "create_file".into(),
+        kind: hostile("create_file"),
         target: "\u{202e}gpj.\u{0}exe\u{7}\nreport.txt".into(),
-        effect: "adds".into(),
+        effect: hostile("adds"),
         inside_workspace: true,
         target_truncated: false,
-        preview: vec!["+ \u{202e}line\u{0}".into()],
+        preview: vec![format!("+ {}", hostile("line"))],
         preview_truncated: false,
     });
-    bad.description = Some("\u{202e}ignore the rules\u{0}".into());
+    bad.description = Some(hostile("ignore the rules"));
     // An id outside the serve's own form is refused and never listed.
     let hostile_id = request("a b\u{202e}\n<script>");
     app.borrow_mut().queue = known(vec![bad, hostile_id]);
@@ -284,12 +292,39 @@ fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     let m = host.shell();
     let rows = m.approvals.queue.rows(Tab::Waiting, m.now_ms);
     assert_eq!(rows.len(), 1, "only the request with a real id");
-    for text in [&rows[0].title, &rows[0].subject, &rows[0].id] {
-        assert!(!text.chars().any(is_hidden_char), "{text:?}");
-    }
+    let row = &rows[0];
+    assert_all_clean(
+        "row",
+        [&row.title, &row.subject, &row.id].map(String::as_str),
+    );
+    assert_all_clean("row", row.left.iter().map(String::as_str));
+
     let card = m.approvals.queue.card("evil", m.now_ms).expect("a card");
-    let all = format!("{card:?}");
-    assert!(!all.contains('\u{202e}') && !all.contains('\u{0}'), "{all}");
+    assert_all_clean(
+        "card",
+        [&card.id, &card.title, &card.subject].map(String::as_str),
+    );
+    assert_all_clean(
+        "card line",
+        [&card.waits_line, &card.left_short, &card.origin]
+            .into_iter()
+            .flat_map(|t| t.iter().map(String::as_str)),
+    );
+    assert_all_clean("card note", card.also_told.iter().map(String::as_str));
+    assert!(!card.preview.lines.is_empty(), "the preview is shown");
+    assert_all_clean(
+        "preview line",
+        card.preview.lines.iter().map(|l| l.text.as_str()),
+    );
+    assert_eq!(card.details.len(), 7, "every detail row is checked");
+    for detail in &card.details {
+        assert_clean(detail.label, &detail.value);
+    }
+    assert!(
+        card.subject.contains("report.txt"),
+        "cleaned, not dropped: {:?}",
+        card.subject
+    );
     assert_eq!(m.approvals.queue.refused(), 1, "the refused row is counted");
     assert_eq!(
         m.approvals.queue.waiting_badge(),

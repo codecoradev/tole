@@ -18,6 +18,7 @@ use tole_desktop::ui::{Source, Status, TaskCall};
 use tole_desktop_model::approvals::{
     ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, Decision, FetchId, Scope, Tab,
 };
+use tole_desktop_model::is_hidden_char;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
 use tole_desktop_model::{Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane};
@@ -386,4 +387,21 @@ pub fn two_waiting() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     open_page(&mut host);
     host.pump();
     (host, app, clock)
+}
+
+/// No character of `text`, a string the page shows, is one the owner must never
+/// be shown (the model's own predicate). Asserts on the string itself: a Debug
+/// rendering escapes exactly the characters this looks for.
+pub fn assert_clean(what: &str, text: &str) {
+    assert!(
+        !text.chars().any(is_hidden_char),
+        "{what} holds a hidden character: {text:?}"
+    );
+}
+
+/// [`assert_clean`] over several texts of one thing.
+pub fn assert_all_clean<'a>(what: &str, texts: impl IntoIterator<Item = &'a str>) {
+    for text in texts {
+        assert_clean(what, text);
+    }
 }

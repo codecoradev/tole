@@ -4,11 +4,11 @@
 
 mod common;
 
-use common::{known, paged, request};
+use common::{assert_clean, known, paged, request};
 use tole_desktop::driver::automations::{AutomationsView as DriverView, History};
 use tole_desktop::ui::automations::{AutomationsCall, AutomationsRefused};
 use tole_desktop_model::{
-    is_hidden_char, Action, AutomationId, Badge, Load, Notice, RawJob, Scheduler, Section, Switch,
+    Action, AutomationId, Badge, Load, NextRun, Notice, RawJob, Scheduler, Section, Switch,
 };
 use tole_rune_app::host::LiveHost;
 use tole_rune_ui::Host;
@@ -285,9 +285,12 @@ fn open_in_approvals_goes_to_that_page_and_picks_the_request_without_a_call_to_t
 #[test]
 fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     let (mut host, app, _) = paged();
-    let mut bad = job("x", "\u{202e}Nightly\u{0}\nbackup\u{7}", "active");
-    bad.schedule = "\u{202e}0 2 * * *\u{0}".into();
-    bad.next = "\u{0}tomorrow\u{202e}".into();
+    let hostile = |s: &str| format!("\u{202e}{s}\u{0}\u{7}");
+    let mut bad = job("x", &hostile("Nightly"), "active");
+    bad.schedule = hostile("0 2 * * *");
+    bad.next = hostile("tomorrow");
+    bad.timezone = hostile("Europe/Paris");
+    bad.folder = Some(hostile("/w/Invoices"));
     {
         let mut a = app.borrow_mut();
         a.auto = read(vec![bad]);
@@ -296,12 +299,28 @@ fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     open_page(&mut host);
     host.pump();
     let row = &host.shell().automations.page.rows[0];
-    let all = format!("{row:?}");
+    let next = match &row.next {
+        NextRun::At(text) => text.as_str(),
+        other => panic!("an active job has a next run: {other:?}"),
+    };
     assert!(
-        !all.chars().any(|c| c != '\n' && is_hidden_char(c)),
-        "{all}"
+        next.contains("tomorrow"),
+        "the text stays, cleaned: {next:?}"
     );
-    assert!(!row.name.chars().any(is_hidden_char), "{:?}", row.name);
+    let id = row.id.display();
+    let texts = [
+        ("name", row.name.as_str()),
+        ("id", id.as_str()),
+        ("schedule", row.schedule.expr()),
+        ("schedule words", row.schedule.words().unwrap_or("")),
+        ("timezone", row.timezone.as_str()),
+        ("folder", row.folder.as_deref().unwrap_or("")),
+        ("next", next),
+    ];
+    for (what, text) in texts {
+        assert_clean(what, text);
+    }
+    assert!(row.folder.is_some(), "the folder is shown, cleaned");
 }
 
 #[test]

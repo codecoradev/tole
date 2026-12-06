@@ -5,10 +5,8 @@
 
 mod common;
 
-use common::paged;
-use tole_desktop_model::{
-    is_hidden_char, Action, Badge, Load, RawDraft, RawTool, Section, SkillsPane, Tab,
-};
+use common::{assert_all_clean, assert_clean, paged};
+use tole_desktop_model::{Action, Badge, Load, RawDraft, RawTool, Section, SkillsPane, Tab};
 use tole_rune_app::host::LiveHost;
 use tole_rune_ui::Host;
 
@@ -155,28 +153,44 @@ fn refresh_reaches_the_app_once_per_press_and_never_from_a_pump_that_took_none()
 #[test]
 fn text_from_the_serve_is_clean_when_it_reaches_the_page() {
     let (mut host, app, _) = paged();
-    let mut bad_tool = tool("\u{202e}cora\u{0}\nevil\u{7}", "not_trusted");
-    bad_tool.source = Some("\u{0}https://evil\u{202e}".into());
+    let hostile = |s: &str| format!("\u{202e}{s}\u{0}\u{7}");
+    let mut bad_tool = tool(&hostile("cora"), "not_trusted");
+    bad_tool.source = Some(hostile("https://evil"));
+    bad_tool.version = Some(hostile("1.2"));
+    bad_tool.secrets = vec![hostile("API_KEY")];
+    bad_tool.sandbox = hostile("strict");
+    let mut bad_draft = draft("d1", &hostile("tidy up"));
+    bad_draft.description = hostile("does a thing");
+    bad_draft.warnings = vec![hostile("reads the network")];
+    bad_draft.nearest = Some(hostile("tidy"));
     {
         let mut a = app.borrow_mut();
-        a.skills_pane = Some(read(
-            vec![draft("d1", "\u{202e}tidy\u{0}\nup")],
-            vec![bad_tool],
-        ));
+        a.skills_pane = Some(read(vec![bad_draft], vec![bad_tool]));
         a.changed = true;
     }
     open_page(&mut host);
     host.pump();
     let page = &host.shell().skills.pane.page;
-    let tool_text = format!("{:?}", page.tools);
-    let skill_text = format!("{:?}", page.skills);
-    for text in [&tool_text, &skill_text] {
-        assert!(
-            !text.contains('\u{202e}') && !text.contains('\u{0}') && !text.contains('\u{7}'),
-            "{text}"
-        );
-    }
-    assert!(!page.tools[0].name.chars().any(is_hidden_char));
+    assert_eq!((page.tools.len(), page.skills.review.len()), (1, 1));
+    let t = &page.tools[0];
+    assert_clean("tool name", &t.name);
+    assert_clean("tool source", t.source.as_deref().expect("a source"));
+    assert_clean("tool version", t.version.as_deref().expect("a version"));
+    assert_all_clean("tool secrets", t.secrets.iter().map(String::as_str));
+    assert_all_clean(
+        "tool text",
+        [t.state.as_str(), t.tier.as_str(), t.sandbox.as_str()],
+    );
+    let d = &page.skills.review[0];
+    assert_clean("draft name", &d.name);
+    assert_clean("draft description", d.description.as_deref().expect("one"));
+    assert_all_clean("draft warnings", d.warnings.iter().map(String::as_str));
+    assert_clean("draft nearest", d.nearest.as_deref().expect("one"));
+    assert_all_clean("draft ids", d.draft_id.iter().map(String::as_str));
+    assert!(
+        t.name.contains("cora") && d.name.contains("tidy"),
+        "cleaned, not dropped"
+    );
 }
 
 #[test]
