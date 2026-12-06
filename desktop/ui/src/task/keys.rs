@@ -4,7 +4,7 @@
 //! shown; it only keeps the elements of one task apart from another's, so the
 //! scroll and the focus of a task are its own.
 
-use tole_desktop_model::task::TaskStop;
+use tole_desktop_model::task::{PanelTab, TaskStop};
 
 pub const STRIP: &str = "task-strip";
 pub const STATUS: &str = "task-status";
@@ -19,6 +19,52 @@ pub const MARK: &str = "task-mark";
 pub const FULL: &str = "task-full";
 pub const COMPOSER_NOTE: &str = "task-composer-note";
 pub const COMPOSER_KEYS: &str = "task-composer-keys";
+
+/// The side panel and the controls of its head and of the Files tab.
+pub const PANEL: &str = "task-panel";
+pub const PANEL_TABS: &str = "task-panel-tabs";
+pub const PANEL_TOGGLE: &str = "task-panel-toggle";
+pub const PANEL_BODY: &str = "task-panel-body";
+pub const PANEL_STATE: &str = "task-panel-state";
+pub const PANEL_STALE: &str = "task-panel-stale";
+pub const PANEL_PARTIAL: &str = "task-panel-partial";
+pub const PANEL_SUMMARY: &str = "task-panel-summary";
+pub const PANEL_NOTE: &str = "task-panel-note";
+pub const PANEL_SEARCH: &str = "task-panel-search";
+pub const PANEL_SEARCH_INPUT: &str = "task-panel-search-input";
+pub const PANEL_SORT: &str = "task-panel-sort";
+
+/// A tab of the panel.
+pub fn panel_tab(tab: PanelTab) -> String {
+    format!(
+        "task-panel-tab-{}",
+        match tab {
+            PanelTab::Files => "files",
+            PanelTab::Changes => "changes",
+            PanelTab::History => "history",
+            PanelTab::Usage => "usage",
+        }
+    )
+}
+
+/// A row of the panel's list, by its place in the list (never by its words,
+/// which come from files and models), and its two cells.
+pub fn panel_row(at: usize) -> String {
+    format!("task-panel-row-{at}")
+}
+
+pub fn panel_row_name(at: usize) -> String {
+    format!("task-panel-row-name-{at}")
+}
+
+pub fn panel_row_tag(at: usize) -> String {
+    format!("task-panel-row-tag-{at}")
+}
+
+/// A line of the Usage tab, by its place.
+pub fn panel_usage(at: usize) -> String {
+    format!("task-panel-usage-{at}")
+}
 
 /// The page of a task.
 pub fn page(id: &str) -> String {
@@ -112,6 +158,10 @@ pub fn of_stop(stop: TaskStop, id: &str) -> String {
         TaskStop::Jump => JUMP.to_owned(),
         TaskStop::Composer => composer_input(id),
         TaskStop::Send => send(id),
+        TaskStop::PanelToggle => PANEL_TOGGLE.to_owned(),
+        TaskStop::PanelTab(tab) => panel_tab(tab),
+        TaskStop::PanelSearch => PANEL_SEARCH_INPUT.to_owned(),
+        TaskStop::PanelSort => PANEL_SORT.to_owned(),
     }
 }
 
@@ -128,5 +178,14 @@ mod tests {
         assert_ne!(row(1), group(1));
         assert_eq!(of_stop(TaskStop::Composer, "a"), composer_input("a"));
         assert_eq!(of_stop(TaskStop::Group(4), "a"), group(4));
+        let tabs: Vec<_> = tole_desktop_model::task::PANEL_TABS
+            .iter()
+            .map(|t| panel_tab(*t))
+            .collect();
+        for (i, a) in tabs.iter().enumerate() {
+            assert!(tabs[i + 1..].iter().all(|b| a != b), "{tabs:?}");
+        }
+        assert_ne!(panel_row(1), panel_row_name(1));
+        assert_eq!(of_stop(TaskStop::PanelTab(PanelTab::Usage), "a"), tabs[3]);
     }
 }

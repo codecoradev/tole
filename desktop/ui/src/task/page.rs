@@ -19,11 +19,13 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use tole_desktop_model::printable;
 use tole_desktop_model::task::{
-    is_session_id, task_stops, Composer, Enter, EnterOutcome, Outbox, Pane, Seen, SendMode,
-    StopsOf, Tabs, TaskCall, TaskStop, TaskView, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
+    is_session_id, task_stops, Composer, Enter, EnterOutcome, Outbox, Pane, PanelShown, Seen,
+    SendMode, StopsOf, Tabs, TaskCall, TaskPanel, TaskStop, TaskView, MAX_OPEN_TASKS,
+    MAX_TITLE_CHARS,
 };
 
 mod layout;
+mod panel;
 
 use super::settle::Measured;
 use super::sim::TaskSim;
@@ -62,6 +64,11 @@ pub struct TaskPane {
     /// What the host last said of the task (nothing yet: connecting, no rows).
     pub view: TaskView,
     pub measured: Measured,
+    /// The side panel: the owner's tab, search and sort, and what the host's
+    /// views last said (`TaskView::panel`).
+    pub panel: TaskPanel,
+    /// The text of the Files search box; the panel keeps the cleaned form.
+    pub search: TextEdit,
 }
 
 impl TaskPane {
@@ -74,6 +81,8 @@ impl TaskPane {
             refused: None,
             view: TaskView::empty(false),
             measured: Measured::default(),
+            panel: TaskPanel::default(),
+            search: TextEdit::default(),
         }
     }
 
@@ -171,6 +180,10 @@ impl TaskPage {
             view: &pane.view,
             away: pane.away(),
             can_send: pane.view.can_send(&pane.composer.text),
+            panel: PanelShown {
+                open: pane.panel.is_open(),
+                controls: pane.panel.files_controls(),
+            },
         })
     }
 
@@ -235,6 +248,7 @@ impl TaskPage {
             // The new driver has no heights and no viewport of ours.
             pane.measured.last = None;
         }
+        pane.panel.adopt(&view.panel, view.loading);
         pane.view = view;
     }
 

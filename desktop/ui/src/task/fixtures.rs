@@ -3,7 +3,9 @@
 //! of the interface: every status, mark, label and colour a scene shows is what
 //! the model makes of it.
 
-use tole_desktop_model::task::{ApprovalInfo, PlanItem, PlanStatus, TaskEvent, UserKind};
+use tole_desktop_model::task::{
+    ApprovalInfo, PanelFile, PanelUsage, PlanItem, PlanStatus, TaskEvent, UserKind,
+};
 
 use super::sim::TaskSim;
 
@@ -207,4 +209,84 @@ pub fn writing() -> Script {
 /// The turn under way, after the owner sent a note to it.
 pub fn noted() -> Script {
     working().note("Use the formal tone, please.")
+}
+
+/// A task that wrote, edited and deleted files, ran a program, and had a write
+/// refused: what the Changes tab lists and what it only counts.
+pub fn edited() -> Script {
+    Script::new()
+        .said("Tidy the notes folder and write a summary.")
+        .tool("read_file", "notes/a.md", Some(true))
+        .tool("write_file", "notes/summary.md", Some(true))
+        .tool("edit_file", "notes/a.md", Some(true))
+        .tool("delete_file", "notes/old.md", Some(true))
+        .tool("write_file", "notes/refused.md", Some(false))
+        .tool("run_command", "sort notes/b.md", Some(true))
+        .said("Now add a title to the summary.")
+        .tool("edit_file", "notes/summary.md", Some(true))
+        .answer("Done.")
+        .busy(false)
+}
+
+/// File names, prompts and a change whose words from outside must read as text
+/// in the panel.
+pub fn hostile_panel() -> Script {
+    let evil = "evil \u{202e}txt.exe\u{202c} \u{0007}bell \u{200b}zero\nsecond \
+                \u{ad}soft \u{2800}braille \u{3164}filler \u{e0041}tag \u{206a}swap";
+    Script::new()
+        .said(evil)
+        .tool("write_file", evil, Some(true))
+        .tool("edit_file", "../../etc/passwd\u{202e}gnp.exe", Some(true))
+        .answer("ok")
+        .busy(false)
+}
+
+/// Sample words a failed read of the panel carries (the serve's own, which the
+/// model cleans like any other).
+pub const FAILED_READ: &str = "the serve did not answer";
+pub const NOT_CONNECTED: &str = "the serve is not connected";
+
+/// Files a serve that could list them would give the panel.
+pub fn panel_files() -> Vec<PanelFile> {
+    let named = |path: &str, bytes: u64, time_ms: u64| PanelFile {
+        path: path.to_owned(),
+        bytes: Some(bytes),
+        time_ms: Some(time_ms),
+    };
+    vec![
+        named("2026-06-invoice-01.pdf", 48_200, 6),
+        named("2026-06-invoice-02.pdf", 51_900, 5),
+        named("2026-07-invoice-01.pdf", 47_000, 4),
+        named("scan 0412.pdf", 1_250_000, 3),
+        PanelFile {
+            path: "scan 0413.pdf".to_owned(),
+            bytes: None,
+            time_ms: None,
+        },
+    ]
+}
+
+pub fn panel_usage() -> PanelUsage {
+    PanelUsage {
+        prompt_tokens: Some(41_250),
+        completion_tokens: Some(3_104),
+        context_permille: Some(480),
+        cost_micros: Some(12_345),
+    }
+}
+
+/// File names from outside that must read as text: an override, a zero-width
+/// character, a control sequence, and a name of nothing but invisible marks.
+pub fn hostile_files() -> Vec<PanelFile> {
+    [
+        "a\u{202e}b.txt",
+        "x\u{200b}y\n\u{1b}[31mz",
+        "\u{2800}\u{3164}",
+    ]
+    .map(|path| PanelFile {
+        path: path.to_owned(),
+        bytes: Some(1),
+        time_ms: Some(1),
+    })
+    .to_vec()
 }

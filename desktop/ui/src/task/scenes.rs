@@ -63,4 +63,7 @@ pub fn scenes() -> Vec<Scene> {
         ),
         page("task-three-tabs", three, "t-2", |_| {}),
     ]
+    .into_iter()
+    .chain(super::panel_scenes::scenes())
+    .collect()
 }
