@@ -20,6 +20,7 @@
 use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
+use tole_desktop_model::task::TaskStop;
 use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
 
 use crate::keys;
@@ -46,6 +47,8 @@ pub enum Stop {
     /// (`automations_stops`; its stops name a row by id, which `FocusTarget`,
     /// a `Copy` type, cannot).
     Automation(AutomationsStop),
+    /// A control of the task page, by the model's `task_stops`.
+    Task(TaskStop),
 }
 
 thread_local! {
@@ -69,6 +72,12 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     }
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
+    }
+    if m.task.shown().is_some() {
+        // The task page replaces the page of the section: its controls are
+        // the model's `task_stops`, and the section's own are not drawn.
+        stops.extend(m.task.stops().into_iter().map(Stop::Task));
+        return stops;
     }
     stops.extend(
         m.state
@@ -108,6 +117,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
         Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
+        Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
         Stop::Page(_) => return None,
     })
 }

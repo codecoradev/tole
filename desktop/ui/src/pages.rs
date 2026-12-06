@@ -21,6 +21,9 @@ pub fn body<S: Host>(m: &ShellModel) -> El {
 /// The body of the section the shell is on, in a build that is already
 /// started (the window makes its Tab order once, see [`Build`]).
 pub fn body_in<S: Host>(m: &Build) -> El {
+    if let Some(id) = m.task.shown() {
+        return crate::task::view::page::<S>(m, id);
+    }
     match m.state.section {
         Section::NewTask => home::<S>(m),
         Section::Approvals => crate::approvals::page::<S>(m),

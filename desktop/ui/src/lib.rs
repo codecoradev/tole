@@ -28,6 +28,8 @@
 //! - [`automations`]: the Automations page (board S6), its presses, scenes and
 //!   sample jobs.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
+//! - [`task`]: the task page (board S3): the strip, the transcript window and
+//!   the composer, with the model's rules and a state of its own ([`task::TaskPage`]).
 //!
 //! Every interactive element is named (`role` and `label`); decoration is
 //! hidden from the accessibility tree.
@@ -52,6 +54,7 @@ pub mod shell;
 pub mod sidebar;
 pub mod skills;
 pub mod status;
+pub mod task;
 pub mod tokens;
 
 pub use build::Build;

@@ -16,6 +16,7 @@ use tole_desktop_model::{
 
 use crate::automations::AutomationsCall;
 use crate::notice::Notice;
+use crate::task::TaskPage;
 
 /// The shell's inputs and the presses that change them.
 #[derive(Debug, Clone, Default)]
@@ -52,6 +53,8 @@ pub struct ShellModel {
     /// The owner's presses on the Automations page the host has not taken,
     /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
     pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
+    /// The open tasks and the one in the main area (board S3).
+    pub task: TaskPage,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,
@@ -76,6 +79,10 @@ impl ShellModel {
     pub fn dispatch(&mut self, action: Action) {
         if let Action::SelectSection(section) = &action {
             self.prefs.apply(PrefsAction::SelectSection(*section));
+        }
+        if matches!(action, Action::SelectSection(_) | Action::NewTask) {
+            // A section or the home page takes the area; the tasks stay open.
+            self.task.leave();
         }
         self.state.apply(action);
         if self.state.section != Section::Approvals {
@@ -149,7 +156,25 @@ impl ShellModel {
     /// A task row of the list was pressed (opening a task is the app's work:
     /// the task page is not part of the shell).
     pub fn request_open(&mut self, id: &str) {
+        // A task that is already open shows at once; the host opens the others.
+        self.task.show(id);
         self.open = Some(id.to_owned());
+        // A task that takes the main area has taken it from the Approvals
+        // page: the owner has left it as surely as a section does, and what
+        // it said about a refused press is not theirs to come back to. A task
+        // the host does not open (the cap, no serve) leaves the page, and its
+        // line, on screen.
+        if self.task.shown().is_some() {
+            self.approvals.forget_refusal();
+        }
+    }
+
+    /// The host's open tasks changed. A task that is opened for the first
+    /// time takes the main area, so the line about a refused press is
+    /// settled against what is shown now.
+    pub fn set_open_tasks(&mut self, open: Vec<crate::task::OpenTask>) {
+        self.task.set_open(open);
+        self.settle_refusal();
     }
 
     /// The owner's press of a task row, once: the session id.
