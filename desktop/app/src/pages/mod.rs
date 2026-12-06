@@ -1,5 +1,5 @@
-//! The five pages connected to the app: [`Pages`], the [`PageHooks`] of the live
-//! window.
+//! The five pages and the sidebar's list connected to the app: [`Pages`], the
+//! [`PageHooks`] of the live window.
 //!
 //! One small module per page, each a struct of its own with one `run` method
 //! that does both directions of the page (see [`crate::hooks`]):
@@ -12,7 +12,9 @@
 //! - [`skills`]: the driver's page in, Refresh out;
 //! - [`tasks`]: the open tasks and the view of each in, the calls of the task
 //!   page and the tabs that were closed out ([`task_view`] turns the driver's
-//!   view into the model's).
+//!   view into the model's);
+//! - [`groups`]: the sidebar's list of tasks, the session index with the open
+//!   tasks laid over it (the model groups and orders it).
 //!
 //! The rules are the pattern every page follows:
 //!
@@ -34,26 +36,30 @@
 
 pub mod approvals;
 pub mod automations;
+pub mod groups;
 pub mod settings;
 pub mod skills;
 pub mod task_view;
 pub mod tasks;
 
+use tole_desktop_model::IndexGroups;
+
 use crate::hooks::{Frame, PageHooks};
 
-/// The pages of the live window, each connected to the app. The sidebar's task
-/// list and the rail's gauge keep the defaults of [`PageHooks`].
+/// The pages of the live window, each connected to the app, and the sidebar's
+/// task list. The rail's gauge keeps the default of [`PageHooks`].
 #[derive(Debug, Default)]
 pub struct Pages {
     approvals: approvals::Approvals,
     automations: automations::Automations,
+    groups: groups::Groups,
     settings: settings::Settings,
     skills: skills::Skills,
     tasks: tasks::Tasks,
 }
 
 impl Pages {
-    /// All five pages, connected.
+    /// All five pages and the sidebar's list, connected.
     pub fn new() -> Pages {
         Pages::default()
     }
@@ -78,5 +84,9 @@ impl PageHooks for Pages {
 
     fn tasks(&mut self, frame: &mut Frame<'_>) {
         self.tasks.run(frame);
+    }
+
+    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<IndexGroups> {
+        self.groups.run(frame)
     }
 }

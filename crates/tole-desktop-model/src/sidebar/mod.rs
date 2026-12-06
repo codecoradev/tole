@@ -13,12 +13,18 @@ mod filter;
 #[cfg(test)]
 mod filter_tests;
 mod group;
+mod index;
+#[cfg(test)]
+mod index_tests;
 mod row;
 mod time;
 mod view;
 
 pub use filter::{FilterAction, SidebarFilter, SidebarTab, StatusFilter, MAX_SEARCH_CHARS};
 pub use group::{group_rows, TaskGroup, TaskGroupAction, TaskGroupKey};
+pub use index::{
+    IndexGroups, IndexLoad, IndexRead, ListNote, SessionIndex, MAX_FOLDER_BYTES, MAX_INDEX_ROWS,
+};
 pub use row::{needs_you, RawTaskRow, RowKind, TaskRow, MAX_PREVIEW_CHARS};
 pub use time::relative_time;
 pub use view::{SidebarStop, SidebarView};

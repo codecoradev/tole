@@ -26,8 +26,11 @@ use crate::driver::automations::AutomationsView;
 use tole_desktop_model::approvals::ApprovalsState;
 use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::task::Resume;
 use tole_desktop_model::tokens::Tone;
-use tole_desktop_model::{strings, OwnerAction, Section, ServeState, ShellState, SkillsPane};
+use tole_desktop_model::{
+    strings, OwnerAction, Section, ServeState, SessionIndex, ShellState, SkillsPane,
+};
 
 #[cfg(unix)]
 use super::task::TaskCall;
@@ -89,6 +92,15 @@ pub trait Source {
         Some(StartProblem::NotReady)
     }
 
+    /// Where the making live of a past task stands: [`Resume::Resuming`] while
+    /// the serve is asked (the task has no view yet), [`Resume::Failed`] when it
+    /// could not (the view is the history only), [`Resume::None`] otherwise. A
+    /// source that resumes nothing says none.
+    fn task_resume(&self, session: &str) -> Resume {
+        let _ = session;
+        Resume::None
+    }
+
     /// Why the last [`new_task`](Self::new_task) did not start a task
     /// (refused, or the serve could not make it); `None` when it did, or none
     /// was tried.
@@ -107,6 +119,15 @@ pub trait Source {
     fn task_call(&self, session: &str, call: TaskCall) -> Result<(), TaskRefused> {
         let _ = (session, call);
         Err(TaskRefused::NotOpen)
+    }
+
+    /// The sidebar's list of sessions, past and live, as the app knows it now:
+    /// how sure the list is (unknown, ready, partial, unreachable) and the rows
+    /// the model kept. Cheap and never blocks. A source with no index says what
+    /// the driver says before it has read anything: unknown, never an empty
+    /// list.
+    fn session_index(&self) -> SessionIndex {
+        SessionIndex::unknown()
     }
 
     /// The Skills and tools page as the app knows it now: the tabs, their
@@ -211,6 +232,10 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
         (**self).new_task_problem()
     }
 
+    fn task_resume(&self, session: &str) -> Resume {
+        (**self).task_resume(session)
+    }
+
     fn new_task_failed(&self) -> bool {
         (**self).new_task_failed()
     }
@@ -223,6 +248,10 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
     #[cfg(unix)]
     fn task_call(&self, session: &str, call: TaskCall) -> Result<(), TaskRefused> {
         (**self).task_call(session, call)
+    }
+
+    fn session_index(&self) -> SessionIndex {
+        (**self).session_index()
     }
 
     fn skills_page(&self) -> Option<SkillsPane> {

@@ -7,10 +7,12 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use super::link::Look;
 use super::reap;
+use super::resume::Resumes;
 use super::tasks::TaskSet;
 use crate::driver::api::Api;
 use crate::driver::approvals;
 use crate::driver::automations;
+use crate::driver::index;
 use crate::driver::runtime::JoinReport;
 use crate::driver::settings;
 use crate::driver::shared::handle::OnChange;
@@ -57,6 +59,7 @@ pub(super) struct Attached {
     pub skills: skills::Handle,
     pub automations: automations::Handle,
     pub settings: settings::Handle,
+    pub index: index::Handle,
     /// One per task driver that runs, in the order they were started.
     pub tasks: Vec<(String, task::Handle)>,
 }
@@ -72,6 +75,8 @@ pub(super) struct Shared {
     attached: Mutex<Option<Arc<Attached>>>,
     /// The tasks the app has open: its wish, whatever runs.
     pub tasks: TaskSet,
+    /// Where the making live of each open past task stands (`Backend::open_past_task`).
+    pub resumes: Resumes,
     /// What the drivers shut down so far reported.
     totals: Mutex<JoinReport>,
     alive: AtomicBool,
@@ -87,11 +92,21 @@ impl Shared {
         Shared {
             attached: Mutex::new(None),
             tasks: TaskSet::default(),
+            resumes: Resumes::default(),
             totals: Mutex::new(JoinReport::default()),
             alive: AtomicBool::new(true),
             new_task_failed: AtomicBool::new(false),
             new_task_busy: AtomicBool::new(false),
         }
+    }
+
+    /// The open tasks whose driver may run: those the serve is not still being
+    /// asked to make live. A held task has its tab and its slot, and gets its
+    /// driver when the serve has answered, whatever the answer was.
+    pub(super) fn wanted(&self) -> Vec<String> {
+        let mut tasks = self.tasks.list();
+        tasks.retain(|id| !self.resumes.holds(id));
+        tasks
     }
 
     pub(super) fn publish(&self, attached: Option<Arc<Attached>>) {

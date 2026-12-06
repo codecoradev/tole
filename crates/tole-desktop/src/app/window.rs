@@ -3,7 +3,7 @@
 use tole_desktop_model::approvals::ApprovalsState;
 use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::{
-    Action, Badge, ConnectionStatus, OwnerAction, Section, ShellState, SkillsPane,
+    Action, Badge, ConnectionStatus, OwnerAction, Section, SessionIndex, ShellState, SkillsPane,
 };
 
 use super::{App, Boot};
@@ -15,6 +15,7 @@ use crate::ui::approvals::{ApprovalsCall, ApprovalsRefused};
 use crate::ui::automations::{AutomationsCall, AutomationsRefused};
 use crate::ui::{Source, Status, TaskCall};
 use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::task::Resume;
 
 impl Boot {
     /// The shell the window starts from: the folder the app was started in is
@@ -104,6 +105,16 @@ impl Source for App {
 
     fn new_task_problem(&self) -> Option<StartProblem> {
         self.tasks_new_problem()
+    }
+
+    fn task_resume(&self, session: &str) -> Resume {
+        self.tasks_resume(session)
+    }
+
+    /// The index driver's list, or unknown with no driver (the serve is not
+    /// ready): never an empty list.
+    fn session_index(&self) -> SessionIndex {
+        self.backend_index().index
     }
 
     /// The skills driver's page: the same read as the view's, so the page and
@@ -287,6 +298,31 @@ mod tests {
         assert_eq!(page.skills.review.len(), 2);
         assert_eq!(page.tools.len(), 1);
         assert_eq!(page.tools[0].trust, ToolTrust::NotTrusted);
+        let _ = app.quit(Default::default());
+    }
+
+    /// The sidebar's list is the index driver's, read as it is: unknown (never
+    /// an empty list) before the serve is ready, the sessions once it answered.
+    #[test]
+    fn the_window_reads_the_session_index_as_the_driver_keeps_it() {
+        use tole_desktop_model::IndexLoad;
+
+        let counts = Counts {
+            approvals: 0,
+            drafts: 0,
+            untrusted_tools: 0,
+        };
+        let serve = FakeServe::new(ServeState::Starting, Some(counts));
+        let app = App::start_with(launcher_of(serve.clone(), None), Arc::new(SystemClock)).unwrap();
+        let before = app.session_index();
+        assert_eq!(before.load(), IndexLoad::Unknown);
+        assert!(!before.has_rows());
+        serve.set(running());
+        wait_until("the index", || app.session_index().has_rows());
+        let index = app.session_index();
+        assert_eq!(index.load(), IndexLoad::Ready);
+        let ids: Vec<_> = index.rows().iter().map(|r| r.id.as_str()).collect();
+        assert_eq!(ids, ["p-new", "p-old"]);
         let _ = app.quit(Default::default());
     }
 

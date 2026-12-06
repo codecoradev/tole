@@ -9,7 +9,7 @@ use std::rc::Rc;
 use common::{host, running, Handle};
 use tole_desktop::ui::TaskCall;
 use tole_desktop_model::task::PanelUsage;
-use tole_desktop_model::{Action, Badge, TaskGroup};
+use tole_desktop_model::{Action, Badge, IndexGroups, ListNote};
 use tole_rune_app::hooks::{Frame, NoPages, PageHooks};
 use tole_rune_app::host::LiveHost;
 use tole_rune_ui::Host;
@@ -21,7 +21,7 @@ type Calls = Rc<RefCell<Vec<String>>>;
 struct Probe {
     calls: Calls,
     act: fn(&str, &mut Frame<'_>),
-    groups: Option<Option<Vec<TaskGroup>>>,
+    groups: Option<Option<IndexGroups>>,
     usage: Option<Option<PanelUsage>>,
 }
 
@@ -56,7 +56,7 @@ impl PageHooks for Probe {
     fn tasks(&mut self, frame: &mut Frame<'_>) {
         self.note("tasks", frame);
     }
-    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<Vec<TaskGroup>> {
+    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<IndexGroups> {
         self.calls
             .borrow_mut()
             .push(format!("groups changed={}", frame.changed));
@@ -180,10 +180,18 @@ fn the_tasks_hook_reads_the_open_tasks_and_sends_the_owners_commands_and_closes(
 fn the_groups_hook_replaces_the_sidebar_list_and_runs_only_on_a_change() {
     let log = calls();
     let mut probe = Probe::new(&log, nothing);
-    probe.groups = Some(Some(Vec::new()));
+    probe.groups = Some(Some(IndexGroups {
+        groups: Vec::new(),
+        note: Some(ListNote::Partial),
+    }));
     let (mut host, app) = with(probe);
     host.pump();
     assert_eq!(host.shell().groups, Some(Vec::new()), "the hook's answer");
+    assert_eq!(
+        host.shell().list_note,
+        Some(ListNote::Partial),
+        "and its note, with it"
+    );
     host.pump();
     host.pump();
     assert_eq!(count(&log, "groups changed=true"), 1);
@@ -196,7 +204,8 @@ fn the_groups_hook_replaces_the_sidebar_list_and_runs_only_on_a_change() {
     host.pump();
     assert_eq!(count(&log, "groups changed=true"), 2);
 
-    // The default: unknown until the serve is ready, then the open tasks.
+    // The default: unknown until the serve is ready, and still unknown with no
+    // task open (no index was read: not "no tasks").
     let (mut host, app, _) = common::host();
     host.pump();
     assert!(host.shell().groups.is_none());
@@ -206,7 +215,17 @@ fn the_groups_hook_replaces_the_sidebar_list_and_runs_only_on_a_change() {
         a.changed = true;
     }
     host.pump();
+    assert!(host.shell().groups.is_none());
+    assert_eq!(host.shell().list_note, None);
+    // With a task open: that task alone, and the note says so.
+    {
+        let mut a = app.borrow_mut();
+        a.tasks = vec![("t1".into(), None)];
+        a.changed = true;
+    }
+    host.pump();
     assert!(host.shell().groups.is_some());
+    assert_eq!(host.shell().list_note, Some(ListNote::OnlyOpen));
 }
 
 #[test]

@@ -8,8 +8,9 @@ use std::time::{Duration, Instant};
 use serde_json::{json, Value};
 use tole_client::{
     Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    EntriesPage, Error, Info, InterruptReply, InterruptRequest, Models, NewSession, Profiles,
-    PromptReply, PromptRequest, SessionOpened, SessionStatus, SkillsState, ToolsState,
+    EntriesPage, Error, IndexQuery, Info, InterruptReply, InterruptRequest, Models, NewSession,
+    Profiles, PromptReply, PromptRequest, SessionIndex, SessionOpened, SessionStatus, SkillsState,
+    ToolsState,
 };
 use tole_desktop_model::ServeState;
 
@@ -79,9 +80,12 @@ pub(super) struct Counts {
 /// The answers the serve was given: (approval id, verdict).
 pub(super) type Decided = Arc<Mutex<Vec<(String, Decision)>>>;
 
-/// The counts it answers with, how many times the skills were read, and the
-/// answers it was given.
-struct Scripted(Counts, Arc<AtomicUsize>, Decided);
+/// The sessions it was asked to resume, in order.
+pub(super) type Resumed = Arc<Mutex<Vec<String>>>;
+
+/// The counts it answers with, how many times the skills were read, the
+/// answers it was given and the sessions it was asked to resume.
+struct Scripted(Counts, Arc<AtomicUsize>, Decided, Resumed);
 
 fn refused() -> Error {
     Error::Io(io::Error::from(io::ErrorKind::ConnectionRefused))
@@ -142,6 +146,36 @@ impl Api for Scripted {
             serde_json::from_value(json!({"servers": servers, "notes": [], "probed": false}))
                 .expect("a tools answer"),
         )
+    }
+
+    /// `p-old` resumes; `p-new` is refused as a session whose file is gone (404);
+    /// any other is a session the serve made live.
+    fn resume_session(&self, id: &str) -> Result<SessionOpened, Error> {
+        lock(&self.3).push(id.to_owned());
+        if id == "p-new" {
+            return Err(Error::Status {
+                status: 404,
+                message: "unknown session".into(),
+                body: Value::Null,
+            });
+        }
+        Ok(
+            serde_json::from_value(json!({"sessionId": id, "resumed": true, "alreadyLive": false}))
+                .expect("an opened session"),
+        )
+    }
+
+    /// Two past sessions in the workspace, `p-old` and `p-new`, one page.
+    fn session_index(&self, _: &IndexQuery) -> Result<SessionIndex, Error> {
+        let row = |id: &str, at: u64| {
+            json!({"id": id, "name": null, "folder": "/w", "lastActivity": at, "entries": 3,
+                   "turns": 1, "parent": null, "live": false, "busy": false})
+        };
+        Ok(serde_json::from_value(json!({
+            "sessions": [row("p-new", 2_000), row("p-old", 1_000)],
+            "nextCursor": null, "skipped": 0, "scanTruncated": false
+        }))
+        .expect("an index page"))
     }
 
     /// Every session it makes is `s1`, in the folder asked for.
@@ -240,6 +274,8 @@ pub(super) struct FakeServe {
     pub dropped: Arc<AtomicBool>,
     /// The answers the serve was given.
     pub decided: Decided,
+    /// The sessions the serve was asked to resume.
+    pub resumed: Resumed,
     /// What `close_window` reports.
     pub close_outcome: Mutex<CloseOutcome>,
 }
@@ -264,6 +300,7 @@ impl FakeServe {
             close_gate: Mutex::new(None),
             dropped: Arc::new(AtomicBool::new(false)),
             decided: Decided::default(),
+            resumed: Resumed::default(),
             close_outcome: Mutex::new(CloseOutcome::Closed),
         })
     }
@@ -304,6 +341,7 @@ impl ServeLink for FakeServe {
             counts,
             Arc::clone(&self.skills_calls),
             Arc::clone(&self.decided),
+            Arc::clone(&self.resumed),
         )))
     }
 }
