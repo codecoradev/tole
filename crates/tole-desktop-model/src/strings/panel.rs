@@ -21,6 +21,8 @@ pub const FAILED_PREFIX: &str = "Tole could not read this: ";
 
 /// The Files tab while the serve has no way to list a task's files.
 pub const FILES_UNAVAILABLE: &str = "Tole cannot list the files of a task yet.";
+/// A tab (other than Files) the serve has nothing to fill.
+pub const NOT_AVAILABLE: &str = "Not available yet.";
 /// The Files search box: its hint, and the line when nothing matches.
 pub const SEARCH_HINT: &str = "Search files";
 pub const NO_MATCH: &str = "No file matches";
@@ -62,6 +64,12 @@ pub fn partial_text(why: Partial) -> String {
         Partial::Reading => PARTIAL_READING.to_owned(),
         Partial::Cut(n) => format!("{PARTIAL_CUT} {n}"),
     }
+}
+
+/// "and 32 more files" under a list the panel did not draw whole.
+pub fn more_files_text(more: usize) -> String {
+    let unit = if more == 1 { "file" } else { "files" };
+    format!("and {more} more {unit}")
 }
 
 /// "3 prompts", "1 prompt".

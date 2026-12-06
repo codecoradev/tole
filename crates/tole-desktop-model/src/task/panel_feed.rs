@@ -24,6 +24,7 @@ use super::panel::{
     PanelChange, PanelFile, PanelHistoryEntry, PanelUsage, Partial, TabState, TaskPanel,
     MAX_HISTORY_CHARS,
 };
+use super::panel_files::MAX_FILE_ROWS;
 use super::transcript::{Item, StepState, Transcript};
 
 /// The most prompts the History tab keeps (the latest).
@@ -145,11 +146,36 @@ impl PanelFeed {
     }
 }
 
+impl PanelFeed {
+    /// The feed within the panel's bounds, whatever a driver gave: the latest
+    /// prompts and changes and the first files, and a list that was cut here
+    /// says so as one cut by the driver does. The copy costs no more than the
+    /// bounds.
+    fn bounded(&self) -> PanelFeed {
+        let history_cut = self.history.len() > MAX_HISTORY_ROWS;
+        let changes_cut = self.changes.len() > MAX_CHANGE_ROWS;
+        PanelFeed {
+            history: self.history[self.history.len().saturating_sub(MAX_HISTORY_ROWS)..].to_vec(),
+            history_cut: self.history_cut || history_cut,
+            changes: self.changes[..self.changes.len().min(MAX_CHANGE_ROWS)].to_vec(),
+            changes_cut: self.changes_cut || changes_cut,
+            changes_other: self.changes_other,
+            complete: self.complete,
+            files: self
+                .files
+                .as_ref()
+                .map(|f| f[..f.len().min(MAX_FILE_ROWS)].to_vec()),
+            usage: self.usage,
+        }
+    }
+}
+
 impl TaskPanel {
-    /// Take what a driver says. `loading` is "the history is still being
+    /// Take what a driver says (within the panel's bounds: see `bounded`). `loading` is "the history is still being
     /// read". The owner's choices (tab, search, sort, hidden) are kept; an
     /// identical feed changes nothing and costs a comparison.
     pub fn adopt(&mut self, feed: &PanelFeed, loading: bool) {
+        let feed = &feed.bounded();
         if self
             .fed
             .as_ref()

@@ -352,5 +352,54 @@ fn sizes_read_in_the_unit_that_fits() {
     assert_eq!(words::bytes_text(1_000), "1.0 kB");
     assert_eq!(words::bytes_text(1_950), "2.0 kB");
     assert_eq!(words::bytes_text(1_500_000), "1.5 MB");
-    assert_eq!(words::bytes_text(u64::MAX).ends_with("GB"), true);
+    assert!(words::bytes_text(u64::MAX).ends_with("GB"));
+}
+
+#[test]
+fn a_feed_larger_than_the_bounds_is_cut_by_the_panel_itself_and_says_so() {
+    let many = 5_000;
+    let feed = PanelFeed {
+        history: (0..many as u64)
+            .map(|seq| PanelHistoryEntry {
+                seq,
+                text: format!("prompt {seq}"),
+            })
+            .collect(),
+        changes: (0..many)
+            .map(|i| PanelChange {
+                path: format!("f{i}.txt"),
+                action: "edited".into(),
+            })
+            .collect(),
+        files: Some(
+            (0..many)
+                .map(|i| PanelFile {
+                    path: format!("f{i}"),
+                    bytes: None,
+                    time_ms: None,
+                })
+                .collect(),
+        ),
+        complete: true,
+        ..PanelFeed::default()
+    };
+    let mut panel = TaskPanel::default();
+    panel.adopt(&feed, false);
+    assert_eq!(panel.history().len(), MAX_HISTORY_ROWS);
+    assert_eq!(
+        panel.history().last().map(|h| h.seq),
+        Some(many as u64 - 1),
+        "the latest prompts are kept"
+    );
+    assert_eq!(panel.changes().len(), MAX_CHANGE_ROWS);
+    assert_eq!(panel.changes()[0].path, "f0.txt", "latest change first");
+    assert_eq!(panel.files().len(), MAX_FILE_ROWS);
+    assert_eq!(
+        panel.partial(PanelTab::History),
+        Some(Partial::Cut(MAX_HISTORY_ROWS))
+    );
+    assert_eq!(
+        panel.partial(PanelTab::Changes),
+        Some(Partial::Cut(MAX_CHANGE_ROWS))
+    );
 }
