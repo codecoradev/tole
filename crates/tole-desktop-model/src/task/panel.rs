@@ -23,6 +23,8 @@ use crate::plain::printable;
 use crate::plain::Load;
 use crate::strings;
 
+pub use super::panel_files::FilesSort;
+
 /// The tabs of the panel, in order. Fixed: the panel has exactly these four.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum PanelTab {
@@ -134,40 +136,12 @@ impl PanelUsage {
     }
 }
 
-/// How the Files tab sorts its rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum FilesSort {
-    /// Newest first (by the file's time; a row with no time last; ties by
-    /// path).
-    #[default]
-    Newest,
-    /// By path, ascending.
-    Path,
-}
-
-impl FilesSort {
-    pub fn label(self) -> &'static str {
-        match self {
-            FilesSort::Newest => strings::PANEL_SORT_NEWEST,
-            FilesSort::Path => strings::PANEL_SORT_PATH,
-        }
-    }
-
-    /// The next sort in the cycle (the header button walks this order).
-    pub fn next(self) -> Self {
-        match self {
-            FilesSort::Newest => FilesSort::Path,
-            FilesSort::Path => FilesSort::Newest,
-        }
-    }
-}
-
 /// The state of one tab: its load and the summary line of the last ready
 /// read (the words above the rows).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub(super) struct TabState {
     pub(super) load: Load,
-    summary: Option<String>,
+    pub(super) summary: Option<String>,
     /// The serve has no route for this tab (see [`PanelBody::Unavailable`]);
     /// cleared by the first rows it is given.
     pub(super) unavailable: bool,
@@ -191,7 +165,7 @@ pub enum Partial {
 pub struct TaskPanel {
     pub(super) files: TabState,
     pub(super) files_all: Vec<PanelFile>,
-    files_rows: Vec<PanelFile>,
+    pub(super) files_rows: Vec<PanelFile>,
     pub(super) changes: TabState,
     pub(super) changes_rows: Vec<PanelChange>,
     /// Calls that changed something and are not file edits (a program Tole
@@ -202,9 +176,9 @@ pub struct TaskPanel {
     pub(super) usage: TabState,
     pub(super) usage_rows: Option<PanelUsage>,
     /// The Files search text, cleaned and cut; empty means no search.
-    files_search: String,
+    pub(super) files_search: String,
     /// The Files sort, applied whenever the visible list is rebuilt.
-    files_sort: FilesSort,
+    pub(super) files_sort: FilesSort,
     /// The tab the owner chose.
     selected: PanelTab,
     /// The owner hid the panel (it is open until then).
@@ -327,63 +301,6 @@ impl TaskPanel {
         }
     }
 
-    // ---- Files -------------------------------------------------------------
-
-    /// The visible Files rows, after the search and the sort.
-    pub fn files(&self) -> &[PanelFile] {
-        &self.files_rows
-    }
-
-    /// The Files summary line: how many files the visible list holds.
-    pub fn files_summary(&self) -> String {
-        format!("{} {}", self.files_rows.len(), strings::PANEL_FILES_SUMMARY)
-    }
-
-    /// The Files search text as the model cleaned it; empty means no search.
-    pub fn files_search(&self) -> &str {
-        &self.files_search
-    }
-
-    pub fn files_sort(&self) -> FilesSort {
-        self.files_sort
-    }
-
-    /// Search text applied to the Files tab. A row the search drops is not
-    /// lost: the full list is kept and clearing the search brings it back.
-    pub fn set_files_search(&mut self, text: &str) {
-        self.files_search = printable(text, MAX_SEARCH_CHARS);
-        self.rebuild_files_rows();
-    }
-
-    /// Sort applied to the Files tab (the header button walks the cycle).
-    pub fn set_files_sort(&mut self, sort: FilesSort) {
-        self.files_sort = sort;
-        self.rebuild_files_rows();
-    }
-
-    /// The driver answers a Files read with the rows it got.
-    pub fn files_loaded(&mut self, mut rows: Vec<PanelFile>) {
-        for f in &mut rows {
-            f.path = printable(&f.path, MAX_PATH_CHARS);
-        }
-        self.files_all = rows;
-        self.files.unavailable = false;
-        self.files.load = Load::Ready;
-        self.rebuild_files_rows();
-        self.files.summary = Some(self.files_summary());
-    }
-
-    /// The Files read failed. Kept rows turn stale; a tab with no rows reads
-    /// the failure itself.
-    pub fn files_failed(&mut self, why: &str) {
-        self.files.load = Load::Failed(printable(why, MAX_WHY_CHARS));
-    }
-
-    /// The Files read is on its way.
-    pub fn files_reading(&mut self) {
-        self.files.load = Load::Loading;
-    }
-
     // ---- Changes -----------------------------------------------------------
 
     pub fn changes(&self) -> &[PanelChange] {
@@ -468,31 +385,4 @@ impl TaskPanel {
     pub fn usage_reading(&mut self) {
         self.usage.load = Load::Loading;
     }
-
-    // ---- internals ---------------------------------------------------------
-
-    /// Rebuilds the visible Files rows from the full list: the search
-    /// filters (path contains, case-insensitive) and the sort orders. The
-    /// summary line follows the visible list, so a search shows how many
-    /// rows match.
-    fn rebuild_files_rows(&mut self) {
-        let needle = self.files_search.to_lowercase();
-        let mut rows: Vec<PanelFile> = self
-            .files_all
-            .iter()
-            .filter(|f| needle.is_empty() || f.path.to_lowercase().contains(&needle))
-            .cloned()
-            .collect();
-        match self.files_sort {
-            FilesSort::Path => rows.sort_by(|a, b| a.path.cmp(&b.path)),
-            FilesSort::Newest => rows
-                .sort_by(|a, b| (Reverse(a.time_ms), &a.path).cmp(&(Reverse(b.time_ms), &b.path))),
-        }
-        self.files_rows = rows;
-        if self.files.load == Load::Ready {
-            self.files.summary = Some(self.files_summary());
-        }
-    }
 }
-
-use std::cmp::Reverse;

@@ -324,3 +324,33 @@ fn words_for_tokens_cost_and_the_other_changes() {
     assert!(words::changes_other_text(3).starts_with("3 other changes were"));
     assert_eq!(words::history_summary(1), "1 prompt");
 }
+
+#[test]
+fn the_usage_lines_say_not_reported_for_what_is_unknown_never_zero() {
+    let none = words::usage_lines(&PanelUsage::default());
+    assert!(
+        none.iter().all(|(_, v)| v == words::NOT_REPORTED),
+        "{none:?}"
+    );
+    let some = words::usage_lines(&PanelUsage {
+        prompt_tokens: Some(1_250),
+        completion_tokens: Some(0),
+        context_permille: Some(481),
+        cost_micros: Some(12_345),
+    });
+    let got: Vec<_> = some.iter().map(|(_, v)| v.as_str()).collect();
+    assert_eq!(got, ["1,250 tokens", "0 tokens", "48%", "$0.0123"]);
+    let labels: Vec<_> = some.iter().map(|(l, _)| *l).collect();
+    assert_eq!(labels.len(), 4);
+    assert!(labels.iter().all(|l| !l.is_empty()));
+}
+
+#[test]
+fn sizes_read_in_the_unit_that_fits() {
+    assert_eq!(words::bytes_text(0), "0 B");
+    assert_eq!(words::bytes_text(999), "999 B");
+    assert_eq!(words::bytes_text(1_000), "1.0 kB");
+    assert_eq!(words::bytes_text(1_950), "2.0 kB");
+    assert_eq!(words::bytes_text(1_500_000), "1.5 MB");
+    assert_eq!(words::bytes_text(u64::MAX).ends_with("GB"), true);
+}

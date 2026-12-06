@@ -20,6 +20,7 @@ mod panel;
 mod panel_feed;
 #[cfg(test)]
 mod panel_feed_tests;
+mod panel_files;
 #[cfg(test)]
 mod panel_tests;
 #[cfg(test)]
@@ -55,6 +56,7 @@ pub use panel::{
     MAX_WHY_CHARS, PANEL_TABS,
 };
 pub use panel_feed::{PanelFeed, MAX_CHANGE_ROWS, MAX_HISTORY_ROWS};
+pub use panel_files::{MAX_FILE_ROWS, VISIBLE_ROWS};
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
 pub use stops::{task_stops, PanelShown, StopsOf, TaskStop};

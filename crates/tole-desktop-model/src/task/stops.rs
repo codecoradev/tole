@@ -247,7 +247,10 @@ mod tests {
         assert!(at(TaskStop::Technical(1)) < at(TaskStop::Jump));
         assert!(at(TaskStop::Jump) < at(TaskStop::Composer));
         assert!(at(TaskStop::Composer) < at(TaskStop::Send));
-        assert!(at(TaskStop::Send) < at(TaskStop::PanelToggle), "the panel follows the page");
+        assert!(
+            at(TaskStop::Send) < at(TaskStop::PanelToggle),
+            "the panel follows the page"
+        );
     }
 
     #[test]

@@ -2,7 +2,7 @@
 //! panel already had in [`crate::strings`] (the tab names, the summaries, the
 //! sort labels). Wording is a draft, as in the rest of [`crate::strings`].
 
-use crate::task::Partial;
+use crate::task::{PanelUsage, Partial};
 
 /// The panel's own name, for the accessibility tree.
 pub const NAME: &str = "Task details";
@@ -107,4 +107,43 @@ pub fn cost_text(micros: u64) -> String {
         tenths_of_a_cent / 10_000,
         tenths_of_a_cent % 10_000
     )
+}
+
+/// A size in bytes, to one decimal in the unit that fits ("1.5 kB").
+pub fn bytes_text(n: u64) -> String {
+    const UNITS: [&str; 4] = ["B", "kB", "MB", "GB"];
+    if n < 1_000 {
+        return format!("{n} B");
+    }
+    // Tenths of the unit, rounded, so 1,950 reads "2.0 kB" and not "1.9 kB".
+    let (mut unit, mut scale) = (0, 1u128);
+    while unit + 1 < UNITS.len() && u128::from(n) >= scale * 1_000 {
+        scale *= 1_000;
+        unit += 1;
+    }
+    let tenths = (u128::from(n) * 10 + scale / 2) / scale;
+    format!("{}.{} {}", tenths / 10, tenths % 10, UNITS[unit])
+}
+
+/// "48%" for a context fullness in permille.
+pub fn percent_text(permille: u16) -> String {
+    format!("{}%", permille.min(1_000) / 10)
+}
+
+/// The lines of the Usage tab: what each figure is and its words; a figure
+/// the serve did not report reads [`NOT_REPORTED`], never zero.
+pub fn usage_lines(usage: &PanelUsage) -> [(&'static str, String); 4] {
+    let or_none = |v: Option<String>| v.unwrap_or_else(|| NOT_REPORTED.to_owned());
+    [
+        (USAGE_PROMPT, or_none(usage.prompt_tokens.map(tokens_text))),
+        (
+            USAGE_COMPLETION,
+            or_none(usage.completion_tokens.map(tokens_text)),
+        ),
+        (
+            USAGE_CONTEXT,
+            or_none(usage.context_permille.map(percent_text)),
+        ),
+        (USAGE_COST, or_none(usage.cost_micros.map(cost_text))),
+    ]
 }
