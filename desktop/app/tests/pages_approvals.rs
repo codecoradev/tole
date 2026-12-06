@@ -5,50 +5,11 @@
 
 mod common;
 
-use common::{known, paged, request, NOW};
+use common::{decides, ids, known, open_page, paged, request, two_waiting, NOW};
 use tole_desktop::ui::approvals::{ApprovalsCall, ApprovalsRefused};
 use tole_desktop_model::approvals::{ActionSummary, ApprovalsAction, Decision, Outcome, Tab};
-use tole_desktop_model::{is_hidden_char, Action, Badge, Section};
-use tole_rune_app::host::LiveHost;
+use tole_desktop_model::{is_hidden_char, Badge};
 use tole_rune_ui::Host;
-
-/// The window goes to the Approvals page, as a press on the rail does.
-fn open_page(host: &mut LiveHost) {
-    host.shell_mut()
-        .dispatch(Action::SelectSection(Section::Approvals));
-}
-
-fn ids(host: &LiveHost, tab: Tab) -> Vec<String> {
-    let q = &host.shell().approvals.queue;
-    q.rows(tab, host.shell().now_ms)
-        .into_iter()
-        .map(|r| r.id)
-        .collect()
-}
-
-fn decides(calls: &[ApprovalsCall]) -> Vec<(String, Decision)> {
-    calls
-        .iter()
-        .filter_map(|c| match c {
-            ApprovalsCall::Decide { id, decision } => Some((id.clone(), *decision)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A window on the Approvals page with `a1` and `a2` waiting, read once.
-fn two_waiting() -> (LiveHost, common::Handle, std::rc::Rc<std::cell::Cell<u64>>) {
-    let (mut host, app, clock) = paged();
-    {
-        let mut a = app.borrow_mut();
-        a.queue = known(vec![request("a1"), request("a2")]);
-        a.approvals = Badge::Count(2);
-        a.changed = true;
-    }
-    open_page(&mut host);
-    host.pump();
-    (host, app, clock)
-}
 
 #[test]
 fn the_drivers_queue_is_read_when_the_page_is_opened_and_not_while_another_page_is_shown() {

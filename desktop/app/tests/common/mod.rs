@@ -16,14 +16,17 @@ use tole_desktop::ui::approvals::{ApprovalsCall, ApprovalsRefused};
 use tole_desktop::ui::automations::{AutomationsCall, AutomationsRefused};
 use tole_desktop::ui::{Source, Status, TaskCall};
 use tole_desktop_model::approvals::{
-    ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, FetchId, Scope,
+    ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, Decision, FetchId, Scope, Tab,
 };
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
-use tole_desktop_model::{Action, Badge, OwnerAction, ServeState, ShellState, SkillsPane};
+use tole_desktop_model::{
+    Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane,
+};
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
 use tole_rune_app::pages::Pages;
+use tole_rune_ui::Host;
 
 /// The host's clock at the start of a test.
 pub const NOW: u64 = 1_700_000_000_000;
@@ -345,4 +348,44 @@ pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView
         owner_rows: 0,
         driver: 1,
     }
+}
+
+/// The window goes to the Approvals page, as a press on the rail does.
+pub fn open_page(host: &mut LiveHost) {
+    host.shell_mut()
+        .dispatch(Action::SelectSection(Section::Approvals));
+}
+
+/// The ids on a tab of the page's own queue.
+pub fn ids(host: &LiveHost, tab: Tab) -> Vec<String> {
+    let q = &host.shell().approvals.queue;
+    q.rows(tab, host.shell().now_ms)
+        .into_iter()
+        .map(|r| r.id)
+        .collect()
+}
+
+/// The answers among the calls the double was given.
+pub fn decides(calls: &[ApprovalsCall]) -> Vec<(String, Decision)> {
+    calls
+        .iter()
+        .filter_map(|c| match c {
+            ApprovalsCall::Decide { id, decision } => Some((id.clone(), *decision)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A window on the Approvals page with `a1` and `a2` waiting, read once.
+pub fn two_waiting() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
+    let (mut host, app, clock) = paged();
+    {
+        let mut a = app.borrow_mut();
+        a.queue = known(vec![request("a1"), request("a2")]);
+        a.approvals = Badge::Count(2);
+        a.changed = true;
+    }
+    open_page(&mut host);
+    host.pump();
+    (host, app, clock)
 }
