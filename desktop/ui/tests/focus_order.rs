@@ -7,8 +7,8 @@ mod common;
 
 use common::{focus as focus_on, press, runtime, tab, Tree};
 use tole_desktop_model::{
-    Action, ConnectionStatus, FocusTarget, Section, ShellState, SidebarStop, SidebarTab,
-    StatusFilter, TaskGroupKey,
+    starters, Action, ConnectionStatus, FocusTarget, HomeStop, Section, ShellState, SidebarStop,
+    SidebarTab, StatusFilter, TaskGroupKey,
 };
 use tole_rune_ui::fixtures::sampled;
 use tole_rune_ui::focus::{self, Stop};
@@ -63,12 +63,16 @@ fn the_preview_is_walked_in_the_models_order() {
 }
 
 #[test]
-fn a_connected_window_ends_on_new_task() {
+fn a_connected_window_ends_on_the_last_starter_card_after_the_box_and_start() {
     let m = connected();
+    let order = focus::order(&m);
     assert_eq!(
-        focus::order(&m).last(),
-        Some(&Stop::Page(FocusTarget::HomeStart))
+        order.last(),
+        Some(&Stop::Home(HomeStop::Starter(starters().len() - 1)))
     );
+    let at = |stop: HomeStop| order.iter().position(|s| *s == Stop::Home(stop)).unwrap();
+    assert!(at(HomeStop::Composer) < at(HomeStop::Start));
+    assert!(at(HomeStop::Start) < at(HomeStop::Starter(0)));
     check(m);
 }
 
@@ -188,7 +192,11 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             Stop::Toggle => Some(FocusTarget::SidebarToggle),
             Stop::Section(s) => Some(FocusTarget::Section(s)),
             Stop::Page(t) => Some(t),
-            Stop::Sidebar(_)
+            Stop::Home(HomeStop::Folder(id)) => Some(FocusTarget::HomeFolder(id)),
+            Stop::Home(HomeStop::Start) => Some(FocusTarget::HomeStart),
+            // The box and the cards are the Rune window's own stops.
+            Stop::Home(HomeStop::Composer | HomeStop::Starter(_))
+            | Stop::Sidebar(_)
             | Stop::Notice
             | Stop::Approvals(_)
             | Stop::Automation(_)
@@ -217,11 +225,11 @@ fn shift_tab_walks_back_and_a_press_does_not_move_the_order() {
     assert_eq!(rt.state.shell.state.section, Section::Approvals);
     let kept: Vec<Stop> = before
         .into_iter()
-        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Home(_) | Stop::Approvals(_)))
         .collect();
     let rest: Vec<Stop> = after
         .iter()
-        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Approvals(_)))
+        .filter(|s| !matches!(s, Stop::Page(_) | Stop::Home(_) | Stop::Approvals(_)))
         .cloned()
         .collect();
     assert_eq!(rest, kept, "only the page's own stops change");
@@ -331,4 +339,29 @@ fn a_shown_task_is_visited_in_the_models_task_order() {
         seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
     }
     assert_eq!(seen, want);
+}
+
+#[test]
+fn the_box_is_a_stop_and_typed_words_take_the_cards_out_of_the_order() {
+    let mut m = connected();
+    m.home.words.replace_text("my own words");
+    let order = focus::order(&m);
+    assert!(order.contains(&Stop::Home(HomeStop::Composer)));
+    assert!(order.contains(&Stop::Home(HomeStop::Start)));
+    assert!(!order
+        .iter()
+        .any(|s| matches!(s, Stop::Home(HomeStop::Starter(_)))));
+    check(m);
+}
+
+#[test]
+fn a_start_that_is_out_takes_start_out_of_the_order_and_keeps_the_box() {
+    let mut m = connected();
+    m.home.words.replace_text("go");
+    m.request_start();
+    assert!(m.starting());
+    let order = focus::order(&m);
+    assert!(!order.contains(&Stop::Home(HomeStop::Start)));
+    assert!(order.contains(&Stop::Home(HomeStop::Composer)));
+    check(m);
 }

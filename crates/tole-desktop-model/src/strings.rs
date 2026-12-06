@@ -481,4 +481,5 @@ mod tests {
 }
 
 pub mod automations;
+pub mod home;
 pub mod skills;
