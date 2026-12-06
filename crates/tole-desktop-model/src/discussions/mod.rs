@@ -32,6 +32,7 @@ mod id;
 mod list;
 mod page;
 mod report;
+mod report_check;
 mod standing;
 mod view;
 

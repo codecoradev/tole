@@ -366,3 +366,37 @@ fn the_bodies_are_what_was_read() {
     p.adopt(view, 0);
     assert!(p.report_out_of_date());
 }
+
+#[test]
+fn a_cost_check_is_shown_only_beside_the_form_it_was_made_for() {
+    let mut p = page();
+    assert!(p.shown_estimate().is_none());
+    assert!(!p.estimate_is_stale());
+    estimate_for(&mut p);
+    assert!(p.shown_estimate().is_some());
+    p.form.set_budget(250_000);
+    assert!(p.shown_estimate().is_none(), "another request");
+    assert!(p.estimate_is_stale());
+}
+
+#[test]
+fn the_list_says_when_it_may_be_out_of_date_and_what_it_left_out() {
+    let mut p = page();
+    assert!(p.list_notes().is_empty());
+    let mut view = p.view.clone();
+    view.list.failed("no route");
+    view.list.loaded_more(
+        vec![RawRow {
+            id: "a".into(),
+            status: "open".into(),
+            ..RawRow::default()
+        }],
+        2,
+    );
+    view.list.failed("no route");
+    p.adopt(view, 0);
+    let notes = p.list_notes();
+    assert_eq!(notes.len(), 2, "{notes:?}");
+    assert!(notes[0].contains("out of date"));
+    assert_eq!(notes[1], "2 discussions are not shown.");
+}

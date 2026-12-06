@@ -5,6 +5,10 @@
 //! the model has already cleaned and cut it; these functions only put the
 //! fixed words around it.
 
+mod parts;
+
+pub use parts::*;
+
 use crate::discussions::{
     ActionKind, ActionSlot, Digest, DiscussionRow, EstimateSlot, FormProblem, Gate, Group, Helper,
     HelperMode, Liveness, Note, Problem, Reason, Report, Standing, StartGate, StartSlot, Summary,

@@ -11,7 +11,7 @@
 //! discussion.
 
 use super::call::DiscussionsCall;
-use super::flow::{ActionKind, ActionSlot, EstimateSlot, StartSlot};
+use super::flow::{ActionKind, ActionSlot, Estimate, EstimateSlot, StartSlot};
 use super::form::{FormProblem, HelperMode, NewForm, StartRequest};
 use super::id::DiscussionId;
 use super::list::Group;
@@ -361,6 +361,35 @@ impl DiscussionsPage {
             Load::Failed(_) => ReportBody::Failed,
             _ => ReportBody::Reading,
         }
+    }
+
+    /// The cost check that belongs to the form as it is now: an answer for
+    /// another request is never shown beside this one.
+    pub fn shown_estimate(&self) -> Option<&Estimate> {
+        let request = self.form.request(&self.view.helpers).ok()?;
+        match &self.view.estimate {
+            EstimateSlot::Ready(e) if e.request == request => Some(e),
+            _ => None,
+        }
+    }
+
+    /// Whether a cost check is there but is for an older form.
+    pub fn estimate_is_stale(&self) -> bool {
+        matches!(self.view.estimate, EstimateSlot::Ready(_)) && self.shown_estimate().is_none()
+    }
+
+    /// What is said about the list beside the rows: a read that failed after
+    /// one that worked, and discussions it has no room for or could not name.
+    pub fn list_notes(&self) -> Vec<String> {
+        let list = &self.view.list;
+        let mut out = Vec::new();
+        if !list.rows.is_empty() && matches!(list.load, Load::Failed(_)) {
+            out.push(crate::strings::discussions::LIST_OUT_OF_DATE.to_owned());
+        }
+        if list.left_out > 0 {
+            out.push(crate::strings::discussions::not_shown(list.left_out));
+        }
+        out
     }
 
     /// Whether a read of the open report failed after one that worked: what is
