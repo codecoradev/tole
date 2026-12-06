@@ -14,7 +14,7 @@
 //! [`FakeApi::open_stream`], which returns the sender of its frames. Dropping
 //! the sender ends the stream cleanly; a stream nobody scripted stays silent.
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use std::io;
 use std::sync::mpsc::{channel, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
@@ -22,33 +22,15 @@ use std::time::Duration;
 
 use tole_client::{
     Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    EntriesPage, Error, IndexQuery, InterruptReply, InterruptRequest, NewSession, PromptReply,
-    PromptRequest, Result, SessionIndex, SessionOpened, SessionStatus, SkillsState, StreamItem,
-    ToolsState,
+    Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest, DiscussionResumed,
+    DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery, InterruptReply,
+    InterruptRequest, NewSession, Profiles, PromptReply, PromptRequest, Result, SessionIndex,
+    SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
 };
 
 use super::api::{Api, EventSource};
 
 const PATIENCE: Duration = Duration::from_secs(10);
-
-enum Scripted<T> {
-    Now(Result<T>),
-    Gate(Receiver<Result<T>>),
-    /// The call panics.
-    Panic,
-}
-
-impl<T> Scripted<T> {
-    fn settle(self) -> Result<T> {
-        match self {
-            Scripted::Now(r) => r,
-            Scripted::Gate(rx) => rx.recv().unwrap_or_else(|_| Err(refused())),
-            Scripted::Panic => panic!("a scripted panic in an Api call"),
-        }
-    }
-}
-
-type Queue<T> = VecDeque<Scripted<T>>;
 
 /// What a scripted stream yields next.
 pub(crate) enum Frame {
@@ -73,50 +55,6 @@ impl EventSource for FakeSource {
 
 pub(crate) fn refused() -> Error {
     Error::Connect(io::Error::from(io::ErrorKind::ConnectionRefused))
-}
-
-#[derive(Default)]
-struct Script {
-    lists: Queue<ApprovalList>,
-    decisions: Queue<DecisionReply>,
-    entries: Queue<EntriesPage>,
-    statuses: Queue<SessionStatus>,
-    prompts: Queue<PromptReply>,
-    cancels: Queue<CancelReply>,
-    interrupts: Queue<InterruptReply>,
-    decides: Queue<DecisionReply>,
-    indexes: Queue<SessionIndex>,
-    index_calls: Vec<Option<String>>,
-    skills: Queue<SkillsState>,
-    tools: Queue<ToolsState>,
-    cron_jobs: Queue<CronJobs>,
-    cron_runs: Queue<CronRuns>,
-    pauses: Queue<CronJobState>,
-    resumes: Queue<CronJobState>,
-    creates: Queue<SessionOpened>,
-    create_calls: Vec<Option<String>>,
-    reopens: Queue<SessionOpened>,
-    reopen_calls: Vec<String>,
-    always_status: Option<SessionStatus>,
-    streams: HashMap<String, VecDeque<Receiver<Frame>>>,
-    /// Senders of streams nobody scripted: they stay silent, open.
-    parked: Vec<Sender<Frame>>,
-    list_calls: Vec<Option<String>>,
-    decision_calls: Vec<(String, Decision, Option<String>)>,
-    entries_calls: Vec<u64>,
-    status_calls: usize,
-    prompt_calls: Vec<String>,
-    cancel_calls: usize,
-    interrupt_calls: Vec<String>,
-    decide_calls: Vec<(String, Decision)>,
-    skills_calls: usize,
-    tools_calls: usize,
-    cron_jobs_calls: usize,
-    cron_runs_calls: Vec<(String, usize)>,
-    pause_calls: Vec<String>,
-    resume_calls: Vec<String>,
-    opens: HashMap<String, usize>,
-    afters: Vec<u64>,
 }
 
 #[derive(Default)]
@@ -149,7 +87,11 @@ macro_rules! scripted {
 // Declared after the macro so that the module can use it.
 mod create;
 mod cron;
+mod discussions;
 mod reopen;
+mod script;
+
+use script::{Script, Scripted};
 
 // The whole scripting surface is here for every driver's tests; one test file
 // does not use every knob.
@@ -489,5 +431,56 @@ impl Api for FakeApi {
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState> {
         let id = id.to_owned();
         self.call(|s| s.resume_calls.push(id), |s| s.resumes.pop_front())
+    }
+
+    fn discussions(&self) -> Result<DiscussionList> {
+        self.call(
+            |s| s.discussions_calls += 1,
+            |s| s.discussion_lists.pop_front(),
+        )
+    }
+
+    fn discussion(&self, id: &str) -> Result<Discussion> {
+        let id = id.to_owned();
+        self.call(
+            |s| s.discussion_calls.push(id),
+            |s| s.discussion_reads.pop_front(),
+        )
+    }
+
+    fn profiles(&self) -> Result<Profiles> {
+        self.call(|s| s.profiles_calls += 1, |s| s.profile_lists.pop_front())
+    }
+
+    fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate> {
+        let req = req.clone();
+        self.call(
+            |s| s.estimate_calls.push(req),
+            |s| s.discussion_estimates.pop_front(),
+        )
+    }
+
+    fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted> {
+        let req = req.clone();
+        self.call(
+            |s| s.start_calls.push(req),
+            |s| s.discussion_starts.pop_front(),
+        )
+    }
+
+    fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped> {
+        let id = id.to_owned();
+        self.call(
+            |s| s.stop_calls.push(id),
+            |s| s.discussion_stops.pop_front(),
+        )
+    }
+
+    fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed> {
+        let id = id.to_owned();
+        self.call(
+            |s| s.discussion_resume_calls.push(id),
+            |s| s.discussion_resumes.pop_front(),
+        )
     }
 }

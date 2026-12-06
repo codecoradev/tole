@@ -1,0 +1,258 @@
+//! The rules of the reads: when each is asked for, what an answer does and what
+//! a loss of knowledge does. No thread, no clock but the one the test moves.
+
+use tole_desktop_model::discussions::{Group, Liveness};
+use tole_desktop_model::{Badge, Load};
+
+use super::engine::{Input, STALE};
+use super::fixtures::*;
+
+const OPEN: &str = "open";
+const DONE: &str = "closed (report)";
+
+#[test]
+fn the_list_and_the_helpers_are_asked_for_at_once_and_nothing_is_known_before_the_answer() {
+    let mut t = T::new();
+    let out = t.start();
+    let list = list_call(&out).expect("the list at once");
+    let helpers = profiles_call(&out).expect("the helpers at once");
+    assert_eq!(out.effects.len(), 2, "nothing else: no discussion is open");
+    let v = t.view();
+    assert_eq!(
+        (v.list.load.clone(), v.helpers.load.clone()),
+        (Load::Loading, Load::Loading)
+    );
+    assert_eq!(
+        v.list.needs_you(),
+        Badge::Unknown,
+        "no number before an answer"
+    );
+
+    let out = t.step(Input::List(list, Ok(list_of(&[("a", DONE)]))));
+    assert!(out.changed && out.effects.is_empty());
+    t.step(Input::Profiles(helpers, Ok(profiles_of(&["planner"]))));
+    let v = t.view();
+    assert_eq!((v.list.load.clone(), v.list.rows.len()), (Load::Ready, 1));
+    assert_eq!(v.helpers.helpers.len(), 1);
+    assert_eq!(v.list.needs_you(), Badge::Count(0));
+}
+
+#[test]
+fn open_rows_are_read_one_at_a_time_and_the_count_waits_for_all_of_them() {
+    let rows = [("a", OPEN), ("b", OPEN), ("c", DONE)];
+    let mut t = T::new();
+    let out = t.start();
+    let out = t.step(Input::List(list_call(&out).unwrap(), Ok(list_of(&rows))));
+    let first = probes_of(&out);
+    assert_eq!(first.len(), 1, "one probe at a time");
+    assert_eq!(first[0].1, "a");
+    assert_eq!(t.view().list.needs_you(), Badge::Unknown);
+
+    let out = t.step(Input::Probe(
+        first[0].0,
+        id("a"),
+        Ok(detail_of("a", OPEN, "running")),
+    ));
+    let second = probes_of(&out);
+    assert_eq!(second.len(), 1);
+    assert_eq!(second[0].1, "b", "a closed row is not read");
+    assert_eq!(
+        t.view().list.needs_you(),
+        Badge::Unknown,
+        "one is still unread"
+    );
+
+    let out = t.step(Input::Probe(
+        second[0].0,
+        id("b"),
+        Ok(detail_of("b", OPEN, "interrupted")),
+    ));
+    assert!(probes_of(&out).is_empty());
+    let v = t.view();
+    assert_eq!(v.list.needs_you(), Badge::Count(1));
+    let waiting: Vec<_> = v
+        .list
+        .rows_in(Group::NeedsYou)
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(waiting, ["b"]);
+    assert_eq!(v.list.rows[0].live, Some(Liveness::Running));
+}
+
+#[test]
+fn a_failed_probe_leaves_the_count_unknown_and_is_tried_again_with_the_next_list() {
+    let mut t = T::new();
+    let out = t.start();
+    let out = t.step(Input::List(
+        list_call(&out).unwrap(),
+        Ok(list_of(&[("a", OPEN)])),
+    ));
+    let (call, _) = probes_of(&out).remove(0);
+    let out = t.step(Input::Probe(call, id("a"), Err(io_error())));
+    assert!(probes_of(&out).is_empty(), "not retried in a loop");
+    assert_eq!(
+        t.view().list.needs_you(),
+        Badge::Unknown,
+        "never a zero in its place"
+    );
+
+    let (list, _) = t.next(20_000, list_call).expect("the list is read again");
+    let out = t.step(Input::List(list, Ok(list_of(&[("a", OPEN)]))));
+    let (call, of) = probes_of(&out).remove(0);
+    assert_eq!(of, "a");
+    t.step(Input::Probe(
+        call,
+        id("a"),
+        Ok(detail_of("a", OPEN, "interrupted")),
+    ));
+    assert_eq!(t.view().list.needs_you(), Badge::Count(1));
+}
+
+#[test]
+fn open_rows_are_read_again_every_minute_for_whether_they_run() {
+    let mut t = T::known(&[("a", OPEN)], &[]);
+    assert_eq!(t.view().list.needs_you(), Badge::Count(0));
+    let (probe, waited) = t
+        .next_answering(70_000, &[("a", OPEN)], |o| probes_of(o).into_iter().next())
+        .expect("a second round");
+    assert_eq!((probe.1.as_str(), waited), ("a", 60_000));
+    t.step(Input::Probe(
+        probe.0,
+        id("a"),
+        Ok(detail_of("a", OPEN, "interrupted")),
+    ));
+    assert_eq!(
+        t.view().list.needs_you(),
+        Badge::Count(1),
+        "a discussion whose server died shows up without being opened"
+    );
+}
+
+#[test]
+fn only_so_many_open_rows_are_read_and_the_rest_keep_the_count_unknown() {
+    let names: Vec<String> = (0..14).map(|i| format!("d{i}")).collect();
+    let rows: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), OPEN)).collect();
+    let mut t = T::new();
+    let out = t.start();
+    let first = t.step(Input::List(list_call(&out).unwrap(), Ok(list_of(&rows))));
+    t.answer_probes(first, &rows, &[]);
+    let v = t.view();
+    assert_eq!(v.list.unread_open(), 2, "twelve were read");
+    assert_eq!(v.list.needs_you(), Badge::Unknown);
+}
+
+#[test]
+fn the_list_is_read_again_after_the_refresh_interval_and_not_before() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    let (_, waited) = t.next(60_000, list_call).expect("a refresh");
+    assert_eq!(waited, 15_000);
+    assert_eq!(
+        t.view().list.load,
+        Load::Ready,
+        "a refresh in flight keeps the rows"
+    );
+}
+
+#[test]
+fn an_owner_refresh_skips_the_wait_but_not_the_pace_of_one_call_a_second() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    t.after(500);
+    let out = t.step(Input::Refresh);
+    assert!(
+        list_call(&out).is_none(),
+        "the last call began half a second ago"
+    );
+    let out = t.after(500);
+    assert!(list_call(&out).is_some());
+    assert!(profiles_call(&out).is_some(), "the helpers too");
+    let more = t.step(Input::Refresh);
+    assert!(
+        list_call(&more).is_none(),
+        "one call is out: it does not count"
+    );
+}
+
+#[test]
+fn a_failed_first_load_retries_with_a_growing_wait_and_never_gives_up() {
+    let mut t = T::new();
+    let mut call = list_call(&t.start()).expect("first");
+    let mut waits = Vec::new();
+    for _ in 0..8 {
+        t.step(Input::List(call, Err(io_error())));
+        let v = t.view();
+        assert!(matches!(v.list.load, Load::Failed(_)) && v.list.rows.is_empty());
+        let (next, waited) = t.next(60_000, list_call).expect("a retry");
+        waits.push(waited / 1_000);
+        call = next;
+    }
+    assert_eq!(waits, [1, 2, 4, 8, 16, 30, 30, 30]);
+    t.step(Input::List(call, Ok(list_of(&[("a", DONE)]))));
+    assert_eq!(t.view().list.load, Load::Ready);
+}
+
+#[test]
+fn rows_that_were_not_refreshed_in_time_stay_marked_failed() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    t.next(16_000, list_call)
+        .expect("a refresh whose answer never comes");
+    t.after(14_000);
+    assert_eq!(
+        t.view().list.load,
+        Load::Ready,
+        "not yet twice the interval"
+    );
+    t.after(1_250);
+    let v = t.view();
+    assert_eq!(v.list.load, Load::Failed(STALE.to_owned()));
+    assert_eq!(v.list.rows.len(), 1, "the rows stay, marked");
+    assert_eq!(
+        v.list.needs_you(),
+        Badge::Unknown,
+        "a count of old rows is not given"
+    );
+}
+
+#[test]
+fn a_machine_that_slept_loses_what_it_knew_and_reads_again() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    t.jump(3_600_000);
+    assert!(matches!(t.view().list.load, Load::Failed(_)));
+    let (call, _) = t.next(2_000, list_call).expect("a new read");
+    t.step(Input::List(call, Ok(list_of(&[("a", DONE)]))));
+    assert_eq!(t.view().list.load, Load::Ready);
+}
+
+#[test]
+fn an_answer_of_a_read_that_was_dropped_changes_nothing() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    let (old, _) = t.next(16_000, list_call).expect("a refresh");
+    t.jump(3_600_000);
+    assert!(matches!(t.view().list.load, Load::Failed(_)));
+    t.step(Input::List(old, Ok(list_of(&[("zzz", DONE)]))));
+    let v = t.view();
+    assert_eq!(
+        v.list.rows[0].id.as_str(),
+        "a",
+        "the old answer is not applied"
+    );
+    assert!(matches!(v.list.load, Load::Failed(_)));
+}
+
+#[test]
+fn a_poisoned_state_is_thrown_away_and_read_again() {
+    let mut t = T::known(&[("a", DONE)], &[]);
+    let store = std::sync::Arc::clone(&t.store);
+    let _ = std::thread::spawn(move || {
+        let _guard = store.lock();
+        panic!("a thread died holding the state");
+    })
+    .join();
+    let out = t.after(0);
+    assert!(out.changed);
+    let v = t.view();
+    assert!(
+        v.list.rows.is_empty() && v.list.load != Load::Ready,
+        "not a stale list"
+    );
+    assert!(t.next(2_000, list_call).is_some(), "it asks again");
+}
