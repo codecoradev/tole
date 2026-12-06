@@ -28,6 +28,7 @@ use tole_desktop_model::tokens::size;
 use crate::hooks::{NoPages, PageHooks};
 use crate::host::{view, LiveHost};
 use crate::live::Slot;
+use crate::pages::Pages;
 
 /// Start the app for `boot` and make the window's state for it. An app that
 /// cannot start gives a host that says why (see [`LiveHost::unstarted`]).
@@ -104,7 +105,13 @@ pub fn run(boot: Boot, pages: impl FnOnce() -> Box<dyn PageHooks> + 'static) -> 
     shown
 }
 
-/// [`run`] with no page connected: the shell, its sidebar and the home page.
+/// [`run`] with the four pages connected ([`Pages`]): the shell, its sidebar,
+/// the home page and the pages of the app. This is the window the binary opens.
 pub fn run_shell(boot: Boot) -> Result<(), String> {
+    run(boot, || Box::new(Pages::new()))
+}
+
+/// [`run`] with no page connected: the shell, its sidebar and the home page.
+pub fn run_bare(boot: Boot) -> Result<(), String> {
     run(boot, || Box::new(NoPages))
 }

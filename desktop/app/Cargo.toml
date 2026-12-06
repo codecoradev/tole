@@ -1,6 +1,6 @@
 [package]
 name = "tole-rune-app"
-description = "The tole desktop on Rune over a live local serve: boots the headless app of tole-desktop, feeds the shell model from it every frame and forwards the shell's presses, with a seam (PageHooks) for each page that lands later."
+description = "The tole desktop on Rune over a live local serve: boots the headless app of tole-desktop, feeds the shell model from it every frame and forwards the shell's presses, and connects the Approvals, Automations, Skills and task pages through PageHooks."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
