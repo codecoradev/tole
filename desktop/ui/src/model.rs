@@ -67,8 +67,10 @@ pub struct ShellModel {
     pub task: TaskPage,
     /// The Settings pages: open or not, the group, what the serve said.
     pub settings: crate::settings::SettingsUi,
+    /// The home page: the box where the first message is written, and the
+    /// words held while a task is made.
+    pub home: crate::home::HomeUi,
     owner_action: Option<OwnerAction>,
-    start: Option<Option<FolderId>>,
     open: Option<String>,
 }
 
@@ -166,17 +168,6 @@ impl ShellModel {
     /// The owner's press of a notice button, once.
     pub fn take_owner_action(&mut self) -> Option<OwnerAction> {
         self.owner_action.take()
-    }
-
-    /// "New task" on the home page was pressed, with the folder selected now
-    /// (the work is the app's: a session is made on a serve).
-    pub fn request_start(&mut self) {
-        self.start = Some(self.state.selected_folder);
-    }
-
-    /// The owner's press of "New task", once: the folder it was pressed in.
-    pub fn take_start(&mut self) -> Option<Option<FolderId>> {
-        self.start.take()
     }
 
     /// A task row of the list was pressed (opening a task is the app's work:

@@ -17,6 +17,7 @@
 //!   (approvals, automations, skills and tools, settings, the task page) connected to the
 //!   app.
 //! - [`rows`]: the sidebar's task list from the tasks open now.
+//! - [`start`]: a start from the home page, from the press to the task open.
 //! - [`run`]: the Rune window itself (the only part that needs a display).
 //! - [`text`]: `--help` and `--version`.
 //!
@@ -42,4 +43,6 @@ pub mod pages;
 pub mod rows;
 #[cfg(unix)]
 pub mod run;
+#[cfg(unix)]
+pub mod start;
 pub mod text;
