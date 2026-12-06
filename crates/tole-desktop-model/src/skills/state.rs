@@ -12,6 +12,12 @@ pub enum Tab {
     ConnectedTools,
 }
 
+impl Tab {
+    /// The tabs, left to right (the order of `FocusTarget::SkillsTab` in
+    /// `ShellState::tab_order`).
+    pub const ALL: [Tab; 2] = [Tab::Skills, Tab::ConnectedTools];
+}
+
 /// The page state. A tab whose last load failed shows no rows: a list that may
 /// be out of date is never drawn as the current trust state.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -87,6 +93,18 @@ impl SkillsPageState {
             )
         } else {
             Badge::Unknown
+        }
+    }
+
+    /// The count the sidebar shows for "skills and tools": what waits on both
+    /// tabs, added up, and `Unknown` as soon as either tab cannot say (nothing
+    /// loaded, failed or partial), never a zero in its place.
+    pub fn new_count(&self) -> Badge {
+        match (self.skills_waiting(), self.tools_needing_attention()) {
+            (Badge::Count(skills), Badge::Count(tools)) => {
+                Badge::Count(skills.saturating_add(tools))
+            }
+            _ => Badge::Unknown,
         }
     }
 
@@ -196,6 +214,35 @@ mod tests {
         assert_eq!(s.tools_needing_attention(), Badge::Unknown, "a failed load");
         s.tools_loaded(vec![], vec![], false);
         assert_eq!(s.tools_needing_attention(), Badge::Count(0));
+    }
+
+    /// The sidebar count adds both tabs and is unknown while either is.
+    #[test]
+    fn the_sidebar_count_is_both_tabs_added_and_unknown_when_either_is() {
+        let mut s = SkillsPageState::default();
+        assert_eq!(s.new_count(), Badge::Unknown);
+        s.skills_loaded(vec![], vec![], vec![], vec![]);
+        assert_eq!(s.new_count(), Badge::Unknown, "tools not read yet");
+        s.tools_loaded(vec![tool("a", "not_trusted", "unapproved")], vec![], false);
+        assert_eq!(s.new_count(), Badge::Count(1));
+        s.tools_failed("not reachable");
+        assert_eq!(s.new_count(), Badge::Unknown);
+    }
+
+    #[test]
+    fn the_tabs_are_listed_in_the_order_of_the_focus_targets() {
+        use crate::{FocusTarget, Section, ShellState};
+        let mut state = ShellState::placeholder();
+        state.apply(crate::Action::SelectSection(Section::SkillsAndTools));
+        let order = state.tab_order();
+        let tabs: Vec<_> = order
+            .iter()
+            .filter_map(|t| match t {
+                FocusTarget::SkillsTab(tab) => Some(*tab),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(tabs, Tab::ALL);
     }
 
     /// An empty tools list means "no connected tools" only after a complete

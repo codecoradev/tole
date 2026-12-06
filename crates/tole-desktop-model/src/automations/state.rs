@@ -3,7 +3,7 @@
 
 use super::job::{AutomationId, AutomationRow, RawJob, Switch};
 use super::run::{RawRun, RunEntry};
-use super::toggle::{Notice, ToggleIntent, ToggleRequest, ToggleResult};
+use super::toggle::{Notice, ToggleDecision, ToggleIntent, ToggleRequest, ToggleResult};
 use crate::plain::{printable, Load};
 
 /// Where the scheduler runs, from `scheduler.host` of `GET /cron/jobs`.
@@ -102,38 +102,62 @@ impl AutomationsState {
         }
     }
 
-    /// The owner used the switch of `id`. Returns the request to send, or
-    /// `None` with a [`Notice`] set when it must not be sent (a job awaiting
-    /// the owner's review, a plan-mode server that refuses resumes, a request
-    /// already in flight).
-    pub fn request_toggle(&mut self, id: &AutomationId) -> Option<ToggleRequest> {
+    /// What using the switch of `id` comes to, without changing anything: the
+    /// rules of pausing and resuming in one place. Pausing is always allowed;
+    /// a resume is blocked for a job awaiting the owner's review and on a
+    /// plan-mode server. [`Self::request_toggle`] applies it, and a host that
+    /// only records the press asks it for the state to request.
+    pub fn toggle_decision(&self, id: &AutomationId) -> ToggleDecision {
         if self.pending.is_some() {
-            return None;
+            return ToggleDecision::Ignored;
         }
-        let row = self.row(id)?;
+        let Some(row) = self.row(id) else {
+            return ToggleDecision::Ignored;
+        };
         let intent = match row.switch {
             Switch::On => ToggleIntent::Pause,
             Switch::Off => ToggleIntent::Resume,
         };
         if intent == ToggleIntent::Resume {
             if !row.can_resume_here() {
-                self.notice = Some(Notice::NeedsOwnerReview {
-                    name: row.name.clone(),
-                });
-                return None;
+                return ToggleDecision::Blocked {
+                    intent,
+                    notice: Notice::NeedsOwnerReview {
+                        name: row.name.clone(),
+                    },
+                };
             }
             if self.resume_blocked {
-                self.notice = Some(Notice::ServerPlanMode);
-                return None;
+                return ToggleDecision::Blocked {
+                    intent,
+                    notice: Notice::ServerPlanMode,
+                };
             }
         }
-        self.notice = None;
-        let request = ToggleRequest {
-            id: id.clone(),
-            intent,
-        };
-        self.pending = Some(request.clone());
-        Some(request)
+        ToggleDecision::Send(intent)
+    }
+
+    /// The owner used the switch of `id`. Returns the request to send, or
+    /// `None` with a [`Notice`] set when it must not be sent (a job awaiting
+    /// the owner's review, a plan-mode server that refuses resumes, a request
+    /// already in flight).
+    pub fn request_toggle(&mut self, id: &AutomationId) -> Option<ToggleRequest> {
+        match self.toggle_decision(id) {
+            ToggleDecision::Ignored => None,
+            ToggleDecision::Blocked { notice, .. } => {
+                self.notice = Some(notice);
+                None
+            }
+            ToggleDecision::Send(intent) => {
+                self.notice = None;
+                let request = ToggleRequest {
+                    id: id.clone(),
+                    intent,
+                };
+                self.pending = Some(request.clone());
+                Some(request)
+            }
+        }
     }
 
     /// The answer to the request returned by [`Self::request_toggle`]. The
@@ -230,6 +254,51 @@ mod tests {
         s.finish_toggle(ToggleResult::Unreachable);
         assert_eq!(s.row(&id("own")).unwrap().switch, Switch::On);
         assert_eq!(s.notice, Some(Notice::NotReached));
+    }
+
+    #[test]
+    fn the_decision_applies_the_rules_without_changing_anything() {
+        let mut s = page();
+        let before = s.clone();
+        assert_eq!(
+            s.toggle_decision(&id("own")),
+            ToggleDecision::Send(ToggleIntent::Pause)
+        );
+        assert_eq!(
+            s.toggle_decision(&id("off")),
+            ToggleDecision::Send(ToggleIntent::Resume)
+        );
+        assert_eq!(s.toggle_decision(&id("missing")), ToggleDecision::Ignored);
+        assert_eq!(
+            s.toggle_decision(&id("tole")),
+            ToggleDecision::Blocked {
+                intent: ToggleIntent::Resume,
+                notice: Notice::NeedsOwnerReview {
+                    name: "job tole".into()
+                }
+            }
+        );
+        assert_eq!(s, before, "asking changes nothing");
+        s.resume_blocked = true;
+        assert!(matches!(
+            s.toggle_decision(&id("off")),
+            ToggleDecision::Blocked {
+                notice: Notice::ServerPlanMode,
+                ..
+            }
+        ));
+        assert_eq!(
+            s.toggle_decision(&id("own")),
+            ToggleDecision::Send(ToggleIntent::Pause),
+            "a pause is never blocked"
+        );
+        s.resume_blocked = false;
+        let _ = s.request_toggle(&id("off")).unwrap();
+        assert_eq!(
+            s.toggle_decision(&id("own")),
+            ToggleDecision::Ignored,
+            "one request at a time"
+        );
     }
 
     #[test]

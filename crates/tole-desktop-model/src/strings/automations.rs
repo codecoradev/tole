@@ -11,6 +11,9 @@ pub const SUBTITLE: &str =
     "Tasks Tole does on a schedule. They stop to ask you when they need an OK.";
 pub const COLUMN_NAMES: [&str; 6] = ["Name", "When", "Folder", "Next", "Last result", "On"];
 pub const EMPTY: &str = "No automations yet";
+/// The name of an automation whose own name and id come to nothing once made
+/// safe to draw.
+pub const UNNAMED: &str = "Unnamed automation";
 pub const NO_FOLDER: &str = "Not shown";
 pub const NEVER_RAN: &str = "Never ran";
 pub const HISTORY_EMPTY: &str = "Nothing has run yet";

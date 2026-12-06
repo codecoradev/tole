@@ -11,11 +11,13 @@ use rune::TextEdit;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
-    Action, FilterAction, FolderId, OwnerAction, PrefsAction, ServeState, ShellState,
-    SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
+    Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, Section, ServeState,
+    ShellState, SidebarFilter, SidebarTab, SidebarView, StatusFilter, TaskGroup, ViewPrefs,
 };
 
+use crate::automations::AutomationsCall;
 use crate::notice::Notice;
+use crate::task::TaskPage;
 
 /// The shell's inputs and the presses that change them.
 #[derive(Debug, Clone, Default)]
@@ -38,6 +40,8 @@ pub struct ShellModel {
     /// The usage the serve reports the model can use, when it reports one.
     /// `None` is unknown: the rail draws no gauge, never a gauge at zero.
     pub usage: Option<PanelUsage>,
+    /// The Skills and Connected tools page: what it shows and its presses.
+    pub skills: crate::skills::SkillsUi,
     /// The clock the rows' relative times are made from (the host's).
     pub now_ms: u64,
     /// Why the last try to start or open a task did nothing (the host sets it
@@ -46,6 +50,16 @@ pub struct ShellModel {
     pub start_problem: Option<StartProblem>,
     /// The text of the search field; the filter keeps the cleaned form.
     pub search: TextEdit,
+    /// The Approvals page: the model's queue and the answers not yet taken.
+    pub approvals: crate::approvals::ApprovalsPage,
+    /// The Automations page: the rows, the scheduler, the selection and its
+    /// history, as the host's driver gives them (see `automations`).
+    pub automations: AutomationsView,
+    /// The owner's presses on the Automations page the host has not taken,
+    /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
+    pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
+    /// The open tasks and the one in the main area (board S3).
+    pub task: TaskPage,
     owner_action: Option<OwnerAction>,
     start: Option<Option<FolderId>>,
     open: Option<String>,
@@ -71,7 +85,16 @@ impl ShellModel {
         if let Action::SelectSection(section) = &action {
             self.prefs.apply(PrefsAction::SelectSection(*section));
         }
+        if matches!(action, Action::SelectSection(_) | Action::NewTask) {
+            // A section or the home page takes the area; the tasks stay open.
+            self.task.leave();
+        }
         self.state.apply(action);
+        if self.state.section != Section::Approvals {
+            // The owner is not on the page (a section, or "New task"): what it
+            // said about a refused press is not theirs to come back to.
+            self.approvals.forget_refusal();
+        }
         self.prefs.sync_folders(&self.state.folders);
     }
 
@@ -138,7 +161,25 @@ impl ShellModel {
     /// A task row of the list was pressed (opening a task is the app's work:
     /// the task page is not part of the shell).
     pub fn request_open(&mut self, id: &str) {
+        // A task that is already open shows at once; the host opens the others.
+        self.task.show(id);
         self.open = Some(id.to_owned());
+        // A task that takes the main area has taken it from the Approvals
+        // page: the owner has left it as surely as a section does, and what
+        // it said about a refused press is not theirs to come back to. A task
+        // the host does not open (the cap, no serve) leaves the page, and its
+        // line, on screen.
+        if self.task.shown().is_some() {
+            self.approvals.forget_refusal();
+        }
+    }
+
+    /// The host's open tasks changed. A task that is opened for the first
+    /// time takes the main area, so the line about a refused press is
+    /// settled against what is shown now.
+    pub fn set_open_tasks(&mut self, open: Vec<crate::task::OpenTask>) {
+        self.task.set_open(open);
+        self.settle_refusal();
     }
 
     /// The owner's press of a task row, once: the session id.

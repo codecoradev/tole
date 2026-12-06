@@ -19,7 +19,9 @@
 
 use std::cell::Cell;
 
-use tole_desktop_model::{FocusTarget, Section, SidebarStop};
+use tole_desktop_model::approvals::PageStop;
+use tole_desktop_model::task::TaskStop;
+use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
 
 use crate::keys;
 use crate::model::ShellModel;
@@ -37,6 +39,16 @@ pub enum Stop {
     Notice,
     /// A control of the page (the model's `FocusTarget`, as it gives it).
     Page(FocusTarget),
+    /// A control of the Approvals page or of its card (the model's `PageStop`,
+    /// from `approvals::page_stops`: the model's `FocusTarget` has no variant
+    /// for them, as the queue is not part of `ShellState`).
+    Approvals(PageStop),
+    /// A control of the Automations page, in the model's own order for it
+    /// (`automations_stops`; its stops name a row by id, which `FocusTarget`,
+    /// a `Copy` type, cannot).
+    Automation(AutomationsStop),
+    /// A control of the task page, by the model's `task_stops`.
+    Task(TaskStop),
 }
 
 thread_local! {
@@ -61,6 +73,12 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
     }
+    if m.task.shown().is_some() {
+        // The task page replaces the page of the section: its controls are
+        // the model's `task_stops`, and the section's own are not drawn.
+        stops.extend(m.task.stops().into_iter().map(Stop::Task));
+        return stops;
+    }
     stops.extend(
         m.state
             .tab_order()
@@ -72,11 +90,17 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
                 page => Some(Stop::Page(page)),
             }),
     );
+    if m.state.section == Section::Approvals {
+        stops.extend(m.approvals.stops(m.now_ms).into_iter().map(Stop::Approvals));
+    }
+    if m.state.section == Section::Automations {
+        stops.extend(m.automations.stops().into_iter().map(Stop::Automation));
+    }
     stops
 }
 
 /// The element key of a stop, as the views set it; `None` for a page control
-/// the shell does not draw (the Skills and tools page's own).
+/// the shell does not draw.
 pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
     Some(match stop {
         Stop::Toggle => keys::SIDEBAR_TOGGLE.to_owned(),
@@ -89,6 +113,11 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
         Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
+        Stop::Approvals(stop) => return crate::approvals::keys::of_stop(stop, m),
+        Stop::Automation(s) => return crate::automations::keys::stop(s, m),
+        Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
+        Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
+        Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
         Stop::Page(_) => return None,
     })
 }

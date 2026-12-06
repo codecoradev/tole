@@ -32,12 +32,13 @@ pub mod strings;
 pub use card::{ApprovalCard, Button, CardState, DetailRow, BUTTONS};
 pub use kind::{effect_care, risk_care, Care, Wording};
 pub use page::{page_stops, PageStop, Standing};
+pub(crate) use queue::valid_key;
 pub use queue::{
     AnswerError, ApprovalsAction, ApprovalsState, ComposerState, FetchId, Row, Scope, Tab,
     FETCH_TIMEOUT_SECS, MAX_DECIDED, MAX_TOMBSTONES, MAX_WAITING,
 };
 pub use request::{ApprovalRequest, Decision, DecisionIntent, Outcome};
-pub use summary::{ActionSummary, LineKind, Preview, PreviewLine, Shape};
+pub use summary::{ActionSummary, LineKind, Preview, PreviewLine, Shape, MAX_DISPLAY_CHARS};
 pub use wait::{Wait, EXPIRY_SECS};
 
 #[cfg(test)]

@@ -51,6 +51,12 @@ pub fn small() -> TextStyle {
     TextStyle::new(font::SMALL, REGULAR)
 }
 
+/// The heading of a card, at the model's card title size (`font::CARD_TITLE`):
+/// the approval card's title and the history's heading.
+pub fn card_title() -> TextStyle {
+    TextStyle::new(font::CARD_TITLE, MEDIUM)
+}
+
 /// Section captions and badges (`font::CAPTION`).
 pub fn caption() -> TextStyle {
     TextStyle::new(font::CAPTION, MEDIUM)
