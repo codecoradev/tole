@@ -253,12 +253,29 @@ fn hiding_the_panel_leaves_a_button_that_shows_it_again_and_the_keyboard_follows
     assert_eq!(said(&rt, keys::PANEL_TOGGLE).as_deref(), Some(words::SHOW));
     // The page still draws, and Tab still reaches the one button.
     assert!(element(&rt, &keys::composer_input(ID)).is_some());
+    // Real Tab presses walk the model's order, which has the one button and
+    // none of the hidden panel's stops; the press left the focus on it.
+    let shell = &rt.state.shell;
+    let want: Vec<String> = tole_rune_ui::focus::order(shell)
+        .iter()
+        .filter_map(|s| tole_rune_ui::focus::key(s, shell))
+        .collect();
+    assert!(!want.iter().any(|k| k == &keys::panel_tab(PanelTab::Files)));
+    let from = want
+        .iter()
+        .position(|k| k == keys::PANEL_TOGGLE)
+        .expect("the button");
+    let expected: Vec<String> = want[from + 1..]
+        .iter()
+        .chain(&want[..=from])
+        .cloned()
+        .collect();
     let mut seen = Vec::new();
-    for _ in 0..40 {
+    for _ in 0..want.len() {
         tab(&mut rt, false);
         seen.push(Tree::of(&rt).focused_key().unwrap_or_default());
     }
-    assert!(seen.iter().any(|k| k == keys::PANEL_TOGGLE), "{seen:?}");
+    assert_eq!(seen, expected);
     press(&mut rt, keys::PANEL_TOGGLE);
     assert!(element(&rt, keys::PANEL_BODY).is_some(), "shown again");
 }
