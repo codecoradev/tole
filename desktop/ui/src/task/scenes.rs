@@ -64,5 +64,6 @@ pub fn scenes() -> Vec<Scene> {
         page("task-three-tabs", three, "t-2", |_| {}),
     ];
     scenes.extend(super::approval_scenes::scenes());
+    scenes.extend(super::compose_scenes::scenes());
     scenes
 }
