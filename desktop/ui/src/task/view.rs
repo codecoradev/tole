@@ -24,7 +24,9 @@ pub fn page<S: Host>(m: &Build, id: &str) -> El {
     let view = &pane.view;
     let working = mark(&view.status, view.rows.last()).is_some();
     let body = if view.total_rows == 0 && !working {
-        let line = if view.loading {
+        let line = if view.resume.is_resuming() {
+            words::RESUMING_BODY
+        } else if view.loading {
             words::LOADING
         } else {
             words::EMPTY_TASK

@@ -62,6 +62,7 @@ impl Rig {
             approvals_refresh: Duration::from_secs(3_600),
             skills_refresh: Duration::from_secs(3_600),
             automations_refresh: Duration::from_secs(3_600),
+            index_refresh: Duration::from_secs(3_600),
         };
         let backend = Backend::start(link.clone(), read, cfg).expect("start");
         // The ticker is asleep before the test moves the time.
@@ -204,7 +205,24 @@ pub(super) fn known_api(drafts: usize, untrusted: usize) -> Arc<FakeApi> {
     api.reply_skills(Ok(skills(drafts)));
     api.reply_tools(Ok(tools(untrusted)));
     api.reply_cron_jobs(Ok(cron_jobs()));
+    api.reply_index(Ok(index_page(&["s2", "s1"])));
     api
+}
+
+/// A last page of the session index with these sessions, newest first.
+pub(super) fn index_page(ids: &[&str]) -> tole_client::SessionIndex {
+    let rows: Vec<_> = ids
+        .iter()
+        .enumerate()
+        .map(|(i, id)| {
+            json!({"id": id, "name": null, "folder": "/w", "lastActivity": 10 - i,
+                   "entries": 2, "turns": 1, "parent": null, "live": false, "busy": false})
+        })
+        .collect();
+    serde_json::from_value(json!({
+        "sessions": rows, "nextCursor": null, "skipped": 0, "scanTruncated": false
+    }))
+    .expect("an index page")
 }
 
 /// Whether the view knows everything `known_api(drafts, untrusted)` told.

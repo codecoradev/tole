@@ -26,6 +26,8 @@ pub const TABS: &str = "sidebar-tabs";
 pub const FILTER: &str = "sidebar-filter";
 pub const LIST: &str = "sidebar-list";
 pub const LIST_EMPTY: &str = "sidebar-list-empty";
+/// The sentence under the list about how far it can be trusted.
+pub const LIST_NOTE: &str = "sidebar-list-note";
 pub const STATUS_LINE: &str = "status-line";
 pub const NOTICE: &str = "notice";
 pub const NOTICE_TEXT: &str = "notice-text";

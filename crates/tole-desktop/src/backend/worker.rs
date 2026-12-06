@@ -72,7 +72,7 @@ impl Worker {
             epoch: look.epoch,
             drivers_alive: self.live.as_ref().is_none_or(Live::alive),
             dead_tasks: self.live.as_ref().map_or_else(Vec::new, Live::dead_tasks),
-            wanted: self.shared.tasks.list(),
+            wanted: self.shared.wanted(),
         };
         let mut queue = VecDeque::from([Input::Observe(observation)]);
         while let Some(input) = queue.pop_front() {

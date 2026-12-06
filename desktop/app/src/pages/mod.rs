@@ -1,5 +1,5 @@
-//! The four pages connected to the app: [`Pages`], the [`PageHooks`] of the live
-//! window.
+//! The four pages and the sidebar's list connected to the app: [`Pages`], the
+//! [`PageHooks`] of the live window.
 //!
 //! One small module per page, each a struct of its own with one `run` method
 //! that does both directions of the page (see [`crate::hooks`]):
@@ -11,7 +11,9 @@
 //! - [`skills`]: the driver's page in, Refresh out;
 //! - [`tasks`]: the open tasks and the view of each in, the calls of the task
 //!   page and the tabs that were closed out ([`task_view`] turns the driver's
-//!   view into the model's).
+//!   view into the model's);
+//! - [`groups`]: the sidebar's list of tasks, the session index with the open
+//!   tasks laid over it (the model groups and orders it).
 //!
 //! The rail's gauge ([`PageHooks::usage`]) is [`usage`]: the usage of the task
 //! in the main area, as the app read it from the serve; unknown when none is
@@ -37,27 +39,30 @@
 
 pub mod approvals;
 pub mod automations;
+pub mod groups;
 pub mod skills;
 pub mod task_view;
 pub mod tasks;
 pub mod usage;
 
 use tole_desktop_model::task::PanelUsage;
+use tole_desktop_model::IndexGroups;
 
 use crate::hooks::{Frame, PageHooks};
 
-/// The pages of the live window, each connected to the app, and the rail's
-/// gauge. The sidebar's task list keeps the default of [`PageHooks`].
+/// The pages of the live window, each connected to the app, the sidebar's
+/// task list and the rail's gauge.
 #[derive(Debug, Default)]
 pub struct Pages {
     approvals: approvals::Approvals,
     automations: automations::Automations,
+    groups: groups::Groups,
     skills: skills::Skills,
     tasks: tasks::Tasks,
 }
 
 impl Pages {
-    /// All four pages, connected.
+    /// All four pages and the sidebar's list, connected.
     pub fn new() -> Pages {
         Pages::default()
     }
@@ -78,6 +83,10 @@ impl PageHooks for Pages {
 
     fn tasks(&mut self, frame: &mut Frame<'_>) {
         self.tasks.run(frame);
+    }
+
+    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<IndexGroups> {
+        self.groups.run(frame)
     }
 
     fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {

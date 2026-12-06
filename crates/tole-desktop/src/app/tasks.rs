@@ -7,6 +7,7 @@ use crate::backend::{NewTaskRefused, OpenRefused, TaskRefused};
 use crate::driver::task::TaskView;
 use crate::ui::TaskCall;
 use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::task::Resume;
 
 impl App {
     /// The tasks open, in the order they were opened.
@@ -53,19 +54,26 @@ impl App {
         }
     }
 
-    /// A task that exists, opened from the list: followed from now on. `None`
-    /// when it is open (opening an open task is fine); otherwise the problem,
-    /// in the words "New task" uses. Raises the signal, so a window that waits
-    /// for it looks at the new set.
+    /// A task that exists, opened from the list by the owner's press: followed
+    /// from now on, and made live on the serve first when the index lists it as
+    /// not live (`Backend::open_past_task`: once per press that opens it, never
+    /// for a row that is only listed). `None` when it is open (opening an open
+    /// task is fine); otherwise the problem, in the words "New task" uses.
+    /// Raises the signal, so a window that waits for it looks at the new set.
     pub(super) fn tasks_open_existing(&self, session: &str) -> Option<StartProblem> {
-        let problem = match self.backend.open_task(session) {
+        let problem = match self.backend.open_past_task(session) {
             Ok(()) => None,
             Err(OpenRefused::TooMany { max }) => Some(StartProblem::TooMany { max }),
             Err(OpenRefused::InvalidId) => Some(StartProblem::Other),
-            Err(OpenRefused::Stopped) => Some(StartProblem::NotReady),
+            Err(OpenRefused::Stopped | OpenRefused::NotReady) => Some(StartProblem::NotReady),
         };
         self.signal.raise();
         problem
+    }
+
+    /// Where the making live of `session` stands (see [`Resume`]).
+    pub(super) fn tasks_resume(&self, session: &str) -> Resume {
+        self.backend.task_resume(session)
     }
 
     /// "New task": a session in `folder` (the serve's workspace when `None`),

@@ -16,7 +16,7 @@
 
 use tole_desktop::driver::task::{LinkState as DriverLink, TaskView as DriverView};
 use tole_desktop_model::printable;
-use tole_desktop_model::task::{LinkState, TaskView, MAX_TITLE_CHARS};
+use tole_desktop_model::task::{LinkState, Resume, TaskView, MAX_TITLE_CHARS};
 
 /// `view` as the model's view of the same task, field for field.
 pub fn model_view(view: &DriverView) -> TaskView {
@@ -45,5 +45,7 @@ pub fn model_view(view: &DriverView) -> TaskView {
         owner_rows: view.owner_rows,
         driver: view.driver,
         panel: view.panel.clone(),
+        // The driver knows nothing of a resume: the host says it (`Tasks::read`).
+        resume: Resume::None,
     }
 }

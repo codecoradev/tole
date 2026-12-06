@@ -239,7 +239,7 @@ impl LiveHost {
             dirty: false,
         };
         let groups = self.pages.groups(&mut frame);
-        self.shell.groups = groups;
+        self.shell.set_list(groups);
     }
 
     /// The four page hooks, in order, then the rail's gauge from what they left

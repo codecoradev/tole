@@ -22,7 +22,8 @@
 //! Every method has an empty default, so a page with no connection changes
 //! nothing and costs nothing ([`NoPages`] is all defaults, and is what a test
 //! that wants no page names). [`Pages`](crate::pages::Pages) connects the four
-//! pages, one module each, and is what the window opens with. A hook runs on the
+//! pages and the sidebar's list, one module each, and is what the window opens
+//! with. A hook runs on the
 //! window's thread and must return at once (the `Source` calls are made to), and
 //! it should read `frame.shell.state.section` to read only the page that is
 //! shown. A hook that changes the model on a pump where nothing changed says so
@@ -42,7 +43,7 @@ use std::fmt;
 
 use tole_desktop::ui::Source;
 use tole_desktop_model::task::PanelUsage;
-use tole_desktop_model::TaskGroup;
+use tole_desktop_model::IndexGroups;
 
 use tole_rune_ui::ShellModel;
 
@@ -108,14 +109,22 @@ pub trait PageHooks {
         let _ = frame;
     }
 
-    /// The sidebar's task list. `None` is "not known" (the list reads as not
+    /// The sidebar's task list, with what the list is worth (the model's
+    /// [`IndexGroups`]: the groups never come without their note, and the host
+    /// puts both in the shell). `None` is "not known" (the list reads as not
     /// known, never as empty). The default is the tasks open in this window,
     /// from `Source::open_tasks` and `Source::task_view`, once the serve is
-    /// ready: the app has no session index yet, so this is the whole of what
-    /// the app can say; override it when an index driver exists.
-    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<Vec<TaskGroup>> {
+    /// ready, as the model groups a list nobody read (only these tasks, with
+    /// the note that says so; `None` when none is open): the whole of what a
+    /// host with no session index can say. [`Pages`](crate::pages::Pages)
+    /// overrides it with the index (`Source::session_index`) and these tasks
+    /// laid over it.
+    fn groups(&mut self, frame: &mut Frame<'_>) -> Option<IndexGroups> {
         let ready = frame.shell.serve.as_ref().is_some_and(|s| s.is_ready());
-        ready.then(|| rows::open_task_groups(frame.source, &frame.shell.state))
+        if !ready {
+            return None;
+        }
+        rows::open_task_groups(frame.source, &frame.shell.state)
     }
 
     /// The usage the rail's gauge draws. `None` is unknown (no gauge, never a

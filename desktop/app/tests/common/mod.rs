@@ -20,8 +20,10 @@ use tole_desktop_model::approvals::{
 };
 use tole_desktop_model::is_hidden_char;
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
-use tole_desktop_model::{Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane};
+use tole_desktop_model::task::{status_row, Phase, Resume, Run, Transcript, Visible};
+use tole_desktop_model::{
+    Action, Badge, OwnerAction, Section, ServeState, SessionIndex, ShellState, SkillsPane,
+};
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
 use tole_rune_app::pages::Pages;
@@ -47,6 +49,11 @@ pub struct Inner {
     pub open_answer: Option<StartProblem>,
     /// What `new_task_problem` answers.
     pub new_task_answer: Option<StartProblem>,
+    /// `open_task` adds the task to the open list, as the app does (the cap
+    /// below is then the app's own), and wakes the loop.
+    pub open_adds: bool,
+    /// The most tasks `open_task` lets open when it adds them.
+    pub open_cap: usize,
     // What it was asked, in order.
     pub log: Vec<String>,
     pub owner_actions: Vec<OwnerAction>,
@@ -67,6 +74,8 @@ pub struct Inner {
     pub queue_calls: Vec<ApprovalsCall>,
     /// The automations driver's view.
     pub auto: AutomationsView,
+    /// The index driver's list (`Source::session_index`).
+    pub index: SessionIndex,
     pub auto_refuse: Option<AutomationsRefused>,
     pub auto_calls: Vec<AutomationsCall>,
     /// The skills driver's page (`None`: the source has no such page).
@@ -77,6 +86,11 @@ pub struct Inner {
     pub task_log: Vec<(String, TaskCall)>,
     /// `close_task` also drops the task from the open list, as the backend does.
     pub close_removes: bool,
+    /// The sessions `open_task` asked the serve to resume, as the app does for a
+    /// row that is listed, not live and newly opened (`open_adds`).
+    pub resumes: Vec<String>,
+    /// What `task_resume` answers, by session (none listed: nothing to say).
+    pub resume_states: Vec<(String, Resume)>,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -93,6 +107,8 @@ impl Inner {
             tasks: Vec::new(),
             open_answer: None,
             new_task_answer: None,
+            open_adds: false,
+            open_cap: 3,
             log: Vec::new(),
             owner_actions: Vec::new(),
             new_tasks: Vec::new(),
@@ -107,6 +123,7 @@ impl Inner {
             queue_refuse: None,
             queue_calls: Vec::new(),
             auto: AutomationsView::not_loaded(),
+            index: SessionIndex::unknown(),
             auto_refuse: None,
             auto_calls: Vec::new(),
             skills_pane: None,
@@ -114,6 +131,8 @@ impl Inner {
             task_refuse: None,
             task_log: Vec::new(),
             close_removes: false,
+            resumes: Vec::new(),
+            resume_states: Vec::new(),
         }
     }
 }
@@ -163,6 +182,7 @@ impl Source for Fake {
         s.closed.push(session.to_owned());
         if s.close_removes {
             s.tasks.retain(|t| t.0 != session);
+            s.resume_states.retain(|t| t.0 != session);
         }
     }
 
@@ -221,7 +241,35 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push(format!("open_task {session}"));
         s.opens.push(session.to_owned());
-        s.open_answer
+        if s.open_answer.is_some() || !s.open_adds {
+            return s.open_answer;
+        }
+        if s.tasks.iter().any(|t| t.0 == session) {
+            return None;
+        }
+        if s.tasks.len() >= s.open_cap {
+            return Some(StartProblem::TooMany { max: s.open_cap });
+        }
+        s.tasks.push((session.to_owned(), None));
+        // The app's rule (`SessionIndex::wants_resume`): a pressed row that is
+        // listed and not live is asked of the serve once, when it opens, and the
+        // task has no view until the serve has answered.
+        if s.index.wants_resume(session) {
+            s.resumes.push(session.to_owned());
+            s.resume_states.push((session.to_owned(), Resume::Resuming));
+        }
+        s.changed = true;
+        None
+    }
+
+    fn session_index(&self) -> SessionIndex {
+        self.0.borrow().index.clone()
+    }
+
+    fn task_resume(&self, session: &str) -> Resume {
+        let s = self.0.borrow();
+        let found = s.resume_states.iter().find(|t| t.0 == session);
+        found.map_or(Resume::None, |t| t.1)
     }
 
     fn new_task_problem(&self) -> Option<StartProblem> {
@@ -405,4 +453,24 @@ pub fn assert_all_clean<'a>(what: &str, texts: impl IntoIterator<Item = &'a str>
     for text in texts {
         assert_clean(what, text);
     }
+}
+
+/// A row of the index as the adapter maps it: a session of `/w/Invoices` last
+/// active at `at`, with `entries`.
+pub fn past(id: &str, at: u64) -> tole_desktop_model::RawTaskRow {
+    tole_desktop_model::RawTaskRow {
+        id: id.into(),
+        folder: "/w/Invoices".into(),
+        last_activity_ms: Some(at),
+        started: true,
+        ..tole_desktop_model::RawTaskRow::default()
+    }
+}
+
+/// An index the driver read whole: `rows`, newest first.
+pub fn listed(rows: Vec<tole_desktop_model::RawTaskRow>) -> SessionIndex {
+    SessionIndex::from_read(tole_desktop_model::IndexRead {
+        rows,
+        ..tole_desktop_model::IndexRead::default()
+    })
 }
