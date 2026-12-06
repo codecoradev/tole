@@ -36,8 +36,9 @@ artifact `tole-desktop-try-macos-aarch64` (a GitHub login is needed), or:
 gh run download <run-id> -R codecoradev/tole -n tole-desktop-try-macos-aarch64
 ```
 
-Artifacts are kept for 14 days. The download is a zip holding one
-`tole-desktop-try-macos-aarch64.tar.gz` (a tar keeps the executable bit, a zip
+Artifacts are kept for 14 days. The browser download is a zip holding one
+`tole-desktop-try-macos-aarch64.tar.gz` (`gh run download` may already have
+unpacked the zip into a folder of that name: then skip the `unzip`) (a tar keeps the executable bit, a zip
 does not).
 
 ## 2. Unpack and allow it to run
@@ -47,7 +48,7 @@ cd ~/Downloads
 unzip tole-desktop-try-macos-aarch64.zip      # skip if the browser already unzipped it
 tar -xzf tole-desktop-try-macos-aarch64.tar.gz
 cd tole-desktop-try-macos-aarch64
-shasum -a 256 -c SHA256SUMS                    # tole: OK, tole-desktop-rune: OK
+shasum -a 256 -c SHA256SUMS                    # tole: OK, tole-desktop-rune: OK (integrity only)
 cat BUILD-INFO.txt                             # the commit, rustc and versions
 ```
 
@@ -59,7 +60,11 @@ The binaries are **not signed or notarized**. A file that came from a browser
 download carries the `com.apple.quarantine` attribute, and Gatekeeper may refuse
 to run an unsigned program that has it ("cannot be opened because the developer
 cannot be verified" or "is damaged"). If that happens, remove the attribute from
-the folder, once, after checking the checksums above:
+the folder, once. `SHA256SUMS` is inside the same archive, so it shows the files
+were not damaged, not that they are the ones the run built: to check that,
+compare the hashes with the ones the run's "Package" step printed in its log.
+
+
 
 ```sh
 xattr -dr com.apple.quarantine .
@@ -98,9 +103,9 @@ cd ~/path/to/a/project
 
 - The current folder is the window's first working folder and the serve's
   workspace. It must not be `/` or your home folder: the window then opens and
-  says it cannot use the folder, and starts nothing. A double click in Finder
-  starts with a folder of the system's choosing (usually `/`), so use the
-  terminal.
+  says it cannot use the folder, and starts nothing. Start it from the terminal: a double click in Finder is not tested here
+  (expect Gatekeeper to ask first, and expect the window to refuse a folder that
+  is `/` or your home folder).
 - The serve is started by the window and inherits your shell's environment
   (the code removes only `TOLE_SERVE_TOKEN`), so the provider variables above
   reach it. A `tole serve` that is already running for your user is attached to,
@@ -111,9 +116,11 @@ cd ~/path/to/a/project
   number, use `BUILD-INFO.txt` to say which build you have.
 - Closing the window ends the app and leaves the `tole serve` running (so
   automations and running turns continue). It prints one line starting
-  `tole-desktop-rune: closed:` on stderr. Stop the serve yourself with
-  `pkill -f "tole serve"` if you want it gone (check with `ps` first that it is
-  yours).
+  `tole-desktop-rune: closed:` on stderr. To stop the serve the window
+  started, find it with `ps -eo pid,command | grep 'tole serve --socket'` (it
+  runs as `<dir>/tole serve --socket <path> --token-fd 0 --workspace <dir>`) and
+  `kill` that one pid. Do not use `pkill -f "tole serve"`: it also matches your
+  other `tole serve` processes and would end their running turns.
 
 ## 5. What to expect
 
@@ -141,7 +148,8 @@ observed in a window yet:
 
 ## 6. Not built yet
 
-From `desktop/README.md`; do not report these as bugs:
+From `desktop/README.md` (this list is not exhaustive: `docs/epics.md`, row
+"UI stack", names more parts still to build); do not report these as bugs:
 
 - the sidebar has no session index (only the tasks open in this window), so a
   past task cannot be opened from it;
@@ -157,15 +165,14 @@ toolchain.
 
 ## 7. Reporting problems
 
-Open an issue in `codecoradev/tole` (or comment on the packaging issue #1037 or
-the Rune epic #1378) and include:
+Open an issue in `codecoradev/tole` (or comment on the Rune epic #1378) and include:
 
 - `BUILD-INFO.txt` from the folder (the commit and versions),
 - your macOS version and chip,
 - the exact commands you ran and the folder you ran them from,
 - everything the window printed on stderr (run it from the terminal, as above),
 - for a window that looks wrong, a screenshot; for a window that is stuck,
-  whether the `tole serve` is running (`ps aux | grep "tole serve"`).
+  whether the `tole serve` is running (`ps -eo pid,command | grep 'tole serve --socket'`).
 
 Do not paste your `TOLE_API_KEY`.
 

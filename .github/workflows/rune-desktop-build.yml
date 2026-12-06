@@ -3,7 +3,7 @@ name: Rune Desktop Build
 # Builds the Rune desktop window (`tole-desktop-rune`, package `tole-rune-app`
 # in the second workspace `desktop/`) in release mode, with the `tole` CLI it
 # needs, and keeps the two binaries as a workflow artifact so the owner can try
-# the window without a Rust toolchain (#1037, packaging; how-to:
+# the window without a Rust toolchain (Rune epic #1378; how-to:
 # docs/desktop-try.md).
 #
 # What this is NOT: a release. Nothing is signed, notarized or published, no
@@ -127,7 +127,11 @@ jobs:
           cat "out/${dir}/BUILD-INFO.txt" "out/${dir}/SHA256SUMS"
           tar -czf "out/${dir}.tar.gz" -C out "${dir}"
           ls -l "out/${dir}.tar.gz"
-      - uses: actions/upload-artifact@v7
+      # A pull request that edits this file builds and smoke-tests, but publishes
+      # no artifact: a tester picking "latest" must not get an unreviewed build,
+      # and a PR run builds a synthetic merge commit nobody can find on a branch.
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
         with:
           name: tole-desktop-try-${{ matrix.label }}
           path: out/tole-desktop-try-${{ matrix.label }}.tar.gz
