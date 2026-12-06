@@ -217,6 +217,7 @@ fn the_usage_hook_feeds_the_gauge_and_unknown_is_the_default() {
         prompt_tokens: Some(10),
         completion_tokens: Some(5),
         context_permille: Some(480),
+        cost_micros: None,
     }));
     let (mut host, _app) = with(probe);
     host.pump();

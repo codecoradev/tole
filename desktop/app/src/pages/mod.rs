@@ -13,6 +13,10 @@
 //!   page and the tabs that were closed out ([`task_view`] turns the driver's
 //!   view into the model's).
 //!
+//! The rail's gauge ([`PageHooks::usage`]) is [`usage`]: the usage of the task
+//! in the main area, as the app read it from the serve; unknown when none is
+//! shown, when the app has not read it, or when it cannot be told.
+//!
 //! The rules are the pattern every page follows:
 //!
 //! - **Out first, every pump.** A press is taken from the shell model on the
@@ -36,11 +40,14 @@ pub mod automations;
 pub mod skills;
 pub mod task_view;
 pub mod tasks;
+pub mod usage;
+
+use tole_desktop_model::task::PanelUsage;
 
 use crate::hooks::{Frame, PageHooks};
 
-/// The pages of the live window, each connected to the app. The sidebar's task
-/// list and the rail's gauge keep the defaults of [`PageHooks`].
+/// The pages of the live window, each connected to the app, and the rail's
+/// gauge. The sidebar's task list keeps the default of [`PageHooks`].
 #[derive(Debug, Default)]
 pub struct Pages {
     approvals: approvals::Approvals,
@@ -71,5 +78,9 @@ impl PageHooks for Pages {
 
     fn tasks(&mut self, frame: &mut Frame<'_>) {
         self.tasks.run(frame);
+    }
+
+    fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {
+        usage::of_shown_task(frame)
     }
 }

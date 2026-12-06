@@ -346,6 +346,7 @@ pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView
         draft: String::new(),
         owner_rows: 0,
         driver: 1,
+        panel: tole_desktop_model::task::PanelFeed::default(),
     }
 }
 

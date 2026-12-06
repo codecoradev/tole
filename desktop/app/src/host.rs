@@ -11,9 +11,9 @@
 //!    on the home page ([`ShellModel::start_problem`]);
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
-//!    the serve and whether its buttons do anything, the sidebar's task list and
-//!    the usage gauge;
-//! 3. **the pages' hooks run** ([`PageHooks`]);
+//!    the serve and whether its buttons do anything and the sidebar's task list;
+//! 3. **the pages' hooks run** ([`PageHooks`]), then the rail's usage gauge is
+//!    asked for (every pump: it is about the page that is shown);
 //! 4. **the clock moves** to the minute, which is the finest time a row shows.
 //!
 //! The pump never blocks: every call it makes returns at once (the `Source`
@@ -239,13 +239,13 @@ impl LiveHost {
             dirty: false,
         };
         let groups = self.pages.groups(&mut frame);
-        let usage = self.pages.usage(&mut frame);
         self.shell.groups = groups;
-        self.shell.usage = usage;
     }
 
-    /// The four page hooks, in order. Whether any of them changed the model on
-    /// its own account (see [`Frame::dirty`]).
+    /// The four page hooks, in order, then the rail's gauge from what they left
+    /// in the model (the page shown is the one the gauge is about, so it is
+    /// asked on every pump and not only on a change of the app). Whether any of
+    /// them changed the model on its own account (see [`Frame::dirty`]).
     fn run_hooks(&mut self, live: &dyn Live, changed: bool) -> bool {
         let mut frame = Frame {
             source: live,
@@ -258,7 +258,10 @@ impl LiveHost {
         self.pages.automations(&mut frame);
         self.pages.skills(&mut frame);
         self.pages.tasks(&mut frame);
-        frame.dirty
+        let usage = self.pages.usage(&mut frame);
+        let moved = frame.shell.usage != usage;
+        frame.shell.usage = usage;
+        frame.dirty | moved
     }
 
     /// `now_ms` moves to the clock when the minute changed.
