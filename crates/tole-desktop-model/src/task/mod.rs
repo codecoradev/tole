@@ -8,6 +8,7 @@
 mod call;
 mod composer;
 mod event;
+mod first;
 mod follow;
 #[cfg(test)]
 mod late_tests;
@@ -40,6 +41,7 @@ pub use composer::{
     MAX_IMAGES, MAX_IMAGE_BYTES,
 };
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
+pub use first::{FirstMessage, FirstStep};
 pub use follow::{Anchor, Follow, Laid, Step as FollowStep, NEAR};
 pub use look::{ink, owner_words, plan_look, step_look, Ink, Look, COMPOSER_LINES};
 pub use mark::{mark, Mark};
