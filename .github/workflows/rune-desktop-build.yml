@@ -1,0 +1,139 @@
+name: Rune Desktop Build
+
+# Builds the Rune desktop window (`tole-desktop-rune`, package `tole-rune-app`
+# in the second workspace `desktop/`) in release mode, with the `tole` CLI it
+# needs, and keeps the two binaries as a workflow artifact so the owner can try
+# the window without a Rust toolchain (Rune epic #1378; how-to:
+# docs/desktop-try.md).
+#
+# What this is NOT: a release. Nothing is signed, notarized or published, no
+# GitHub Release is created and no secret is used (those are owner decisions,
+# see docs/desktop-try.md). The artifacts are build output of one commit, kept
+# for a few days.
+#
+# Targets: macOS (aarch64, `macos-latest`) and Linux (x86_64, `ubuntu-latest`).
+# There is no Windows job on purpose: the live host has no Windows transport
+# yet (`desktop/README.md`, "Running on a live serve": macOS and Linux only), and
+# the Windows builds that exist in desktop.yml are of the frozen GPUI window,
+# not of Rune. Add a Windows row when the supervisor gains one.
+#
+# Triggers: a manual run, a push of a `desktop-v*` tag (it does not match the
+# `v*` of release.yml, so a desktop tag never starts a tole release), and a pull
+# request that changes this file (so the PR that edits it proves it still
+# builds; nothing else on a PR starts this heavy build).
+#
+# Not a required check. Every cargo command runs with `--locked`, so the
+# lockfiles are what is built. There is deliberately no build cache: the
+# binaries are handed to a person to run, so each one is built from the checkout
+# and the registry alone, and no cache written by another run (a PR run's
+# included) can end up inside them.
+
+on:
+  pull_request:
+    branches: [develop, main]
+    paths:
+      - '.github/workflows/rune-desktop-build.yml'
+  push:
+    tags:
+      - 'desktop-v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+
+concurrency:
+  group: ${{ github.event_name == 'pull_request' && format('{0}-pr-{1}', github.workflow, github.event.pull_request.number) || format('{0}-run-{1}', github.workflow, github.run_id) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build tole-desktop-rune (${{ matrix.label }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            label: macos-aarch64
+            arch: arm64
+          - os: ubuntu-latest
+            label: linux-x86_64
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      # The artifact name says which machine the binaries are for: refuse to
+      # label a build with an architecture the runner does not have.
+      - name: Check the runner architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          actual="$(uname -m)"
+          echo "runner architecture: $actual (expected $EXPECTED_ARCH)"
+          [ "$actual" = "$EXPECTED_ARCH" ]
+      # The same window libraries rune-desktop.yml installs for its Linux job.
+      - name: Install Linux build packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libxcb1-dev libx11-xcb-dev libxcb-xkb-dev libfontconfig-dev libvulkan-dev \
+            libdrm-dev libgbm-dev libasound2-dev libssl-dev libfreetype-dev
+      # The window starts the `tole` it finds next to itself, else on PATH
+      # (crates/tole-desktop/src/supervisor/binary.rs), so `tole` ships beside
+      # it. Root workspace, default features (the same build release.yml ships).
+      - name: Build tole (root workspace)
+        run: cargo build --locked --release -p tole-cli
+      # The Rune workspace is separate: own manifest, own lockfile, own target
+      # directory (desktop/target).
+      - name: Build tole-desktop-rune (desktop workspace)
+        working-directory: desktop
+        run: cargo build --locked --release -p tole-rune-app
+      # `--version` is handled before any window or GPU is touched, so this
+      # runs on a runner without a display: it proves each binary starts and
+      # links, not that the window opens (a runner cannot show that).
+      - name: Smoke test (the binaries start; no window is opened)
+        run: |
+          ./target/release/tole --version
+          ./desktop/target/release/tole-desktop-rune --version
+      # One tar.gz per target: an artifact zip does not keep the executable
+      # bit, a tar does.
+      - name: Package
+        env:
+          LABEL: ${{ matrix.label }}
+        run: |
+          set -euo pipefail
+          dir="tole-desktop-try-${LABEL}"
+          mkdir -p "out/${dir}"
+          cp target/release/tole "out/${dir}/tole"
+          cp desktop/target/release/tole-desktop-rune "out/${dir}/tole-desktop-rune"
+          {
+            echo "commit: $(git rev-parse HEAD)"
+            echo "ref: ${GITHUB_REF}"
+            echo "target: ${LABEL} ($(uname -sm))"
+            echo "rustc: $(rustc --version)"
+            echo "tole: $(./target/release/tole --version)"
+            echo "desktop: $(./desktop/target/release/tole-desktop-rune --version)"
+          } > "out/${dir}/BUILD-INFO.txt"
+          (cd "out/${dir}" && shasum -a 256 tole tole-desktop-rune > SHA256SUMS)
+          cat "out/${dir}/BUILD-INFO.txt" "out/${dir}/SHA256SUMS"
+          tar -czf "out/${dir}.tar.gz" -C out "${dir}"
+          ls -l "out/${dir}.tar.gz"
+      # A pull request that edits this file builds and smoke-tests, but publishes
+      # no artifact: a tester picking "latest" must not get an unreviewed build,
+      # and a PR run builds a synthetic merge commit nobody can find on a branch.
+      - if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@v7
+        with:
+          name: tole-desktop-try-${{ matrix.label }}
+          path: out/tole-desktop-try-${{ matrix.label }}.tar.gz
+          if-no-files-found: error
+          retention-days: 14
