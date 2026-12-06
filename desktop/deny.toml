@@ -41,7 +41,8 @@ allow = [
     # CI green.
 ]
 confidence-threshold = 0.8
-# Owner decision (2026-12-06): one exception, as the root deny.toml has. The
+# Owner decision (2026-12-06): one exception, as the root deny.toml has (it
+# also names webpki-root-certs, which is not in this graph). The
 # live host (`app/`) takes the headless app of `crates/tole-desktop` by path, so
 # `tole-client` and its rustls roots are in this graph.
 # Permissive data licence (Linux Foundation, "community data licence,
