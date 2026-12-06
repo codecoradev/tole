@@ -33,6 +33,7 @@ pub struct Scene {
 pub fn all() -> Vec<Scene> {
     let mut scenes: Vec<Scene> = shell_captures().iter().map(capture).collect();
     scenes.extend(extra::scenes());
+    scenes.extend(crate::home::scenes::scenes());
     scenes.extend(crate::approvals::scenes::scenes());
     scenes.extend(crate::automations::scenes::scenes());
     scenes.extend(crate::skills::scenes::scenes());

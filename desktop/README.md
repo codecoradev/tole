@@ -128,6 +128,35 @@
 # transcript (a History row is drawn as a line, not a button: the model has the jump,
 # nothing is wired to it), and the file list of a task (no serve route).
 
+# The home page (board S2, #1030; `ui/src/home/`): the title, the folder chips
+# (the picker), the composer card (the folder the task will work in, the box,
+# "Enter to start", Start) and the three starter cards. The rules are the
+# model's (`tole_desktop_model::home_compose`), the words are
+# `strings::home`, the Tab stops are `home_stops` (the folders, the box, Start,
+# the cards). Start (or Enter in a box with words; Shift+Enter breaks the line)
+# takes the words OUT of the box and holds them while the host makes the task, so
+# a second press makes no second task (Start reads "Starting" and is not a
+# control); `ShellModel::take_start` hands the host a `Start { folder, words }`
+# once. The host answers with `start_failed(problem)` (the words come back into
+# the box, with what was typed since after them, and the page says why) or
+# `start_succeeded(id)` (the words go into the new task's own composer, which
+# sends them when its driver is connected: `TaskPage::first_message`, the
+# model's `FirstMessage`; until then they sit in that box, and a refused send
+# gives them back there with the task page's usual note). A blank box opens an
+# empty task. A starter card puts its words in the box for the owner to change;
+# it is offered only while the box is blank or holds a card's own words, so it
+# never overwrites the owner's. Scenes: `home-composer`, `home-typed`,
+# `home-card-picked`, `home-starting`, `home-start-refused`, `home-hostile`.
+# Tests: `ui/tests/home_compose.rs`, `task_first.rs`, `app/tests/start_home.rs`.
+#
+# Left out of the board because nothing behind it exists: the paperclip (the
+# first message carries no image; attachments are the task composer's model but
+# `POST /sessions` takes no first message, so the words go as the new task's
+# first prompt), the "Care: ask me first" level (no model for it), the folder
+# chip as a drop-down (the chips above the card are the picker), "Pick up where
+# you left off" (the app has no session index driver) and "Coming up" (no
+# schedule feed for the home page).
+
 ## Running on a live serve
 
 To try a CI-built binary on a Mac without a Rust toolchain, see [docs/desktop-try.md](../docs/desktop-try.md) (workflow `.github/workflows/rune-desktop-build.yml`).
@@ -172,9 +201,15 @@ What works with a live serve:
   supervisor once;
 - the sidebar counts (approvals, skills and tools, automations) follow the
   drivers, and read "?" until a driver has read them, never zero;
-- "New task" starts a session in the selected folder and opens it; a refusal
-  (too many open, not connected, still starting the last, the serve could not
-  make it) is said under the button, in the model's words;
+- "Start" on the home page makes a session in the selected folder and opens it
+  as a task that takes the main area; with words in the box they are that
+  task's first prompt (sent once, when its driver is connected), without any it
+  opens an empty task. A refusal (too many open, not connected, still starting
+  the last, the serve could not make it, no app) is said under the composer in
+  the model's words and the words are back in the box, never lost and never
+  sent twice (`app/src/start.rs`; the host knows the task this start made as
+  the one that was not open before, so a row the owner opens meanwhile is not
+  taken for it);
 - the sidebar lists the serve's sessions, past and live (the index driver reads
   `GET /sessions/index`, up to 500 rows, newest first, again every 30 s), grouped
   by folder with the quick chats last, with the tasks open in this window laid
@@ -183,7 +218,7 @@ What works with a live serve:
   "not known" and never "no tasks" (with tasks open here, only those are
   listed), and a list the serve could only give in part shows its rows; pressing
   a row, open or past, opens it through the app's open path (the fourth open
-  task is refused with the "too many open" line under the button; a past row is
+  task is refused with the "too many open" line under the composer; a past row is
   made live first, see "Opening a past task" below);
 - the clock of the rows moves once a minute, and nothing polls while the window
   is idle: the app's change signal wakes the Rune loop;
@@ -325,9 +360,10 @@ cd desktop && cargo run --release -p tole-rune-app --bin tole-desktop-rune
 ```
 
 from a project folder, with `tole` on `PATH`: the window opens in "starting" and
-settles to connected with the counts; "New task" adds a row to the sidebar;
-quitting from the menu or the close button prints `tole-desktop-rune: closed:`
-and leaves `ps` showing the `tole serve`; with `tole` off `PATH` the notice reads
+settles to connected with the counts; Start with a sentence in the box adds a row
+to the sidebar, opens the task and sends the sentence once; a starter card puts
+its words in the box and starts nothing; quitting from the menu or the close
+button prints `tole-desktop-rune: closed:` and leaves `ps` showing the `tole serve`; with `tole` off `PATH` the notice reads
 that no binary was found and offers no button that does nothing; run from `/`
 or from your home folder, the window opens and says it cannot use the folder.
 Check that the window does not redraw while idle (Activity Monitor, CPU near 0).

@@ -28,6 +28,7 @@
 //! - [`automations`]: the Automations page (board S6), its presses, scenes and
 //!   sample jobs.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
+//! - [`home`]: the home page (board S2): the composer and the starter cards.
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
 //!   the composer, with the model's rules and a state of its own ([`task::TaskPage`]).
 //!
@@ -43,6 +44,7 @@ pub mod fixtures;
 pub mod focus;
 pub mod frame;
 pub mod header;
+pub mod home;
 pub mod icons;
 pub mod keys;
 pub mod model;

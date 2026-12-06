@@ -33,8 +33,20 @@ pub const NOTICE: &str = "notice";
 pub const NOTICE_TEXT: &str = "notice-text";
 pub const NOTICE_ACTION: &str = "notice-action";
 pub const HOME_START: &str = "home-start";
-/// The line under "New task" that says why the last try did nothing.
+/// The line under the composer that says why the last try did nothing.
 pub const HOME_PROBLEM: &str = "home-problem";
+/// The line under the composer while a task is being made.
+pub const HOME_STARTING: &str = "home-starting";
+/// The card of the home page's composer.
+pub const HOME_COMPOSER: &str = "home-composer";
+/// The box where the first message is written.
+pub const HOME_INPUT: &str = "home-composer-input";
+/// The folder the task will work in, in the card.
+pub const HOME_CHIP: &str = "home-composer-folder";
+/// The hint beside Start.
+pub const HOME_KEYS: &str = "home-composer-keys";
+/// The group of starter cards.
+pub const HOME_STARTERS: &str = "home-starters";
 
 /// A rail tile.
 pub fn section(section: Section) -> String {
@@ -83,6 +95,11 @@ pub fn row(id: &str) -> String {
 /// A folder chip of the home page.
 pub fn home_folder(id: FolderId) -> String {
     format!("home-folder-{}", id.0)
+}
+
+/// A starter card of the home page, by its place.
+pub fn home_starter(at: usize) -> String {
+    format!("home-starter-{at}")
 }
 
 #[cfg(test)]
