@@ -14,7 +14,7 @@
 # `../docs/design/desktop/rune-spike.md` (R1, no fork beyond the pin).
 [workspace]
 resolver = "3"
-members = ["harness", "ui"]
+members = ["app", "harness", "ui"]
 
 [workspace.package]
 version = "0.0.0"

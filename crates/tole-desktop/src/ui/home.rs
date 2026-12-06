@@ -89,11 +89,7 @@ impl ShellView {
                 .children(chips)
                 .into_any_element()
         };
-        let problem = if home.can_start {
-            self.start_problem()
-        } else {
-            None
-        };
+        let problem = home.problem(self.start_problem());
         let failed = problem.map(|problem| {
             div()
                 .text_size(len(font::CAPTION))

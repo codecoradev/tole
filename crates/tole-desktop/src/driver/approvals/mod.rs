@@ -162,7 +162,7 @@ use std::sync::mpsc::{sync_channel, SyncSender, TrySendError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tole_desktop_model::approvals::{ComposerState, Decision, Tab};
+use tole_desktop_model::approvals::{ApprovalsState, ComposerState, Decision, Tab};
 
 use self::engine::{Engine, Input, TICK_EVERY};
 use self::readers::Readers;
@@ -253,6 +253,14 @@ impl Handle {
     /// The model as of now (the countdowns use the clock's time).
     pub fn snapshot(&self) -> ApprovalsView {
         self.store.view(self.clock.now_ms())
+    }
+
+    /// The queue itself as of now, copied under the lock: for a host that
+    /// keeps its own copy of the model (the Rune window draws from one) and
+    /// replaces it with this on every change. Nothing is applied to the copy
+    /// here; a stopped driver gives the fresh state, which is unknown.
+    pub fn queue(&self) -> ApprovalsState {
+        self.store.lock().clone()
     }
 
     /// Whether the message box of this task works. `Checking` until the list

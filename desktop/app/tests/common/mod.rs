@@ -1,0 +1,407 @@
+//! A double of the app behind the window, and a few helpers. Each test file
+//! includes this with `mod common;`, so an item one file does not use is not
+//! dead code.
+#![allow(dead_code)]
+
+use std::cell::RefCell;
+use std::path::Path;
+use std::rc::Rc;
+
+use tole_desktop::app::Boot;
+use tole_desktop::backend::TaskRefused;
+use tole_desktop::driver::approvals::ApprovalsView;
+use tole_desktop::driver::automations::AutomationsView;
+use tole_desktop::driver::task::{LinkState, TaskView};
+use tole_desktop::ui::approvals::{ApprovalsCall, ApprovalsRefused};
+use tole_desktop::ui::automations::{AutomationsCall, AutomationsRefused};
+use tole_desktop::ui::{Source, Status, TaskCall};
+use tole_desktop_model::approvals::{
+    ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, Decision, FetchId, Scope, Tab,
+};
+use tole_desktop_model::is_hidden_char;
+use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::task::{status_row, Phase, Run, Transcript, Visible};
+use tole_desktop_model::{Action, Badge, OwnerAction, Section, ServeState, ShellState, SkillsPane};
+use tole_rune_app::host::LiveHost;
+use tole_rune_app::live::{Live, Slot, Wake};
+use tole_rune_app::pages::Pages;
+use tole_rune_ui::Host;
+
+/// The host's clock at the start of a test.
+pub const NOW: u64 = 1_700_000_000_000;
+
+/// What the double says and what it was asked, shared between the double (which
+/// sits in the host's slot) and the test (which scripts and reads it).
+pub struct Inner {
+    // What it says.
+    pub serve: ServeState,
+    pub approvals: Badge,
+    pub skills: Badge,
+    pub automations: Badge,
+    /// There is an app to press the notice's button on.
+    pub actionable: bool,
+    /// The next `changed()` answers true (then clears, like the real signal).
+    pub changed: bool,
+    pub tasks: Vec<(String, Option<TaskView>)>,
+    /// What `open_task` answers.
+    pub open_answer: Option<StartProblem>,
+    /// What `new_task_problem` answers.
+    pub new_task_answer: Option<StartProblem>,
+    // What it was asked, in order.
+    pub log: Vec<String>,
+    pub owner_actions: Vec<OwnerAction>,
+    pub new_tasks: Vec<Option<String>>,
+    pub opens: Vec<String>,
+    pub closed: Vec<String>,
+    pub task_calls: Vec<String>,
+    pub refreshes: usize,
+    pub wake: Option<Wake>,
+    // The pages: what the drivers say and what the host asked of them.
+    /// The approvals driver's queue (`Source::approvals_state`), and the
+    /// counts its view carries.
+    pub queue: ApprovalsState,
+    pub queue_failures: u32,
+    pub queue_parked: Vec<String>,
+    /// What `approvals_call` answers (`None`: taken).
+    pub queue_refuse: Option<ApprovalsRefused>,
+    pub queue_calls: Vec<ApprovalsCall>,
+    /// The automations driver's view.
+    pub auto: AutomationsView,
+    pub auto_refuse: Option<AutomationsRefused>,
+    pub auto_calls: Vec<AutomationsCall>,
+    /// The skills driver's page (`None`: the source has no such page).
+    pub skills_pane: Option<SkillsPane>,
+    pub skills_refreshes: usize,
+    /// What `task_call` answers (`None`: taken).
+    pub task_refuse: Option<TaskRefused>,
+    pub task_log: Vec<(String, TaskCall)>,
+    /// `close_task` also drops the task from the open list, as the backend does.
+    pub close_removes: bool,
+}
+
+pub type Handle = Rc<RefCell<Inner>>;
+
+impl Inner {
+    fn new() -> Inner {
+        Inner {
+            serve: ServeState::Starting,
+            approvals: Badge::Unknown,
+            skills: Badge::Unknown,
+            automations: Badge::Unknown,
+            actionable: true,
+            changed: false,
+            tasks: Vec::new(),
+            open_answer: None,
+            new_task_answer: None,
+            log: Vec::new(),
+            owner_actions: Vec::new(),
+            new_tasks: Vec::new(),
+            opens: Vec::new(),
+            closed: Vec::new(),
+            task_calls: Vec::new(),
+            refreshes: 0,
+            wake: None,
+            queue: ApprovalsState::new(),
+            queue_failures: 0,
+            queue_parked: Vec::new(),
+            queue_refuse: None,
+            queue_calls: Vec::new(),
+            auto: AutomationsView::not_loaded(),
+            auto_refuse: None,
+            auto_calls: Vec::new(),
+            skills_pane: None,
+            skills_refreshes: 0,
+            task_refuse: None,
+            task_log: Vec::new(),
+            close_removes: false,
+        }
+    }
+}
+
+/// The double. It applies to the shell what the backend's view would
+/// (`backend::shell::actions`): the connection of the serve and the three counts.
+pub struct Fake(pub Handle);
+
+impl Source for Fake {
+    fn changed(&self) -> bool {
+        std::mem::take(&mut self.0.borrow_mut().changed)
+    }
+
+    fn refresh(&self, shell: &mut ShellState) -> Status {
+        let mut s = self.0.borrow_mut();
+        s.refreshes += 1;
+        s.log.push("refresh".into());
+        shell.apply(Action::SetConnectionStatus(s.serve.connection_status()));
+        shell.apply(Action::SetApprovalsPending(s.approvals));
+        shell.apply(Action::SetSkillsNew(s.skills));
+        shell.apply(Action::SetAutomationsOn(s.automations));
+        Status {
+            serve: s.serve.clone(),
+            skills_unknown: s.skills == Badge::Unknown,
+            actionable: s.actionable,
+        }
+    }
+
+    fn owner_action(&self, action: OwnerAction) {
+        let mut s = self.0.borrow_mut();
+        s.log.push(format!("owner_action {action:?}"));
+        s.owner_actions.push(action);
+    }
+
+    fn open_tasks(&self) -> Vec<String> {
+        self.0.borrow().tasks.iter().map(|t| t.0.clone()).collect()
+    }
+
+    fn task_view(&self, session: &str) -> Option<TaskView> {
+        let s = self.0.borrow();
+        s.tasks.iter().find(|t| t.0 == session)?.1.clone()
+    }
+
+    fn close_task(&self, session: &str) {
+        let mut s = self.0.borrow_mut();
+        s.log.push(format!("close_task {session}"));
+        s.closed.push(session.to_owned());
+        if s.close_removes {
+            s.tasks.retain(|t| t.0 != session);
+        }
+    }
+
+    fn task_call(&self, session: &str, call: TaskCall) -> Result<(), TaskRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push(format!("task_call {session}"));
+        s.task_calls.push(format!("{session} {call:?}"));
+        s.task_log.push((session.to_owned(), call));
+        s.task_refuse.map_or(Ok(()), Err)
+    }
+
+    fn approvals(&self) -> ApprovalsView {
+        let s = self.0.borrow();
+        ApprovalsView::preview(&s.queue, NOW, s.queue_failures, s.queue_parked.clone())
+    }
+
+    fn approvals_state(&self) -> ApprovalsState {
+        self.0.borrow().queue.clone()
+    }
+
+    fn approvals_call(&self, call: ApprovalsCall) -> Result<(), ApprovalsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("approvals_call".into());
+        s.queue_calls.push(call);
+        s.queue_refuse.map_or(Ok(()), Err)
+    }
+
+    fn automations(&self) -> AutomationsView {
+        self.0.borrow().auto.clone()
+    }
+
+    fn automations_call(&self, call: AutomationsCall) -> Result<(), AutomationsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("automations_call".into());
+        s.auto_calls.push(call);
+        s.auto_refuse.map_or(Ok(()), Err)
+    }
+
+    fn skills_page(&self) -> Option<SkillsPane> {
+        self.0.borrow().skills_pane.clone()
+    }
+
+    fn refresh_skills(&self) {
+        let mut s = self.0.borrow_mut();
+        s.log.push("refresh_skills".into());
+        s.skills_refreshes += 1;
+    }
+
+    fn new_task(&self, folder: Option<&str>) {
+        let mut s = self.0.borrow_mut();
+        s.log.push("new_task".into());
+        s.new_tasks.push(folder.map(str::to_owned));
+    }
+
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        let mut s = self.0.borrow_mut();
+        s.log.push(format!("open_task {session}"));
+        s.opens.push(session.to_owned());
+        s.open_answer
+    }
+
+    fn new_task_problem(&self) -> Option<StartProblem> {
+        self.0.borrow().new_task_answer
+    }
+}
+
+impl Live for Fake {
+    fn set_wake(&self, wake: Wake) -> bool {
+        let mut s = self.0.borrow_mut();
+        s.log.push("set_wake".into());
+        s.wake.replace(wake).is_none()
+    }
+
+    fn quit(self: Box<Self>) -> String {
+        self.0.borrow_mut().log.push("quit".into());
+        "fake report".into()
+    }
+}
+
+/// The shell the app boots with: one real folder, `/w/Invoices`.
+pub fn boot_shell() -> ShellState {
+    Boot::from_parts(
+        "/w/Invoices".into(),
+        None,
+        Some("/home/me".into()),
+        Path::new("/tmp"),
+        7,
+    )
+    .shell()
+}
+
+/// A double in a fresh slot, and the handle to script and read it.
+pub fn installed() -> (Handle, Rc<Slot>) {
+    let handle: Handle = Rc::new(RefCell::new(Inner::new()));
+    let slot = Slot::new();
+    slot.install(Box::new(Fake(Rc::clone(&handle))));
+    (handle, slot)
+}
+
+/// A host on a double, with a clock that reads `*clock`.
+pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
+    let (handle, slot) = installed();
+    let clock = Rc::new(std::cell::Cell::new(1_700_000_000_000));
+    let read = Rc::clone(&clock);
+    let host = LiveHost::new(boot_shell(), slot).with_clock(Box::new(move || read.get()));
+    (host, handle, clock)
+}
+
+/// A host on a double with the four pages connected, and the clock as in
+/// [`host`]. The double starts with a ready serve.
+pub fn paged() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
+    let (host, handle, clock) = host();
+    handle.borrow_mut().serve = running();
+    (host.with_pages(Box::new(Pages::new())), handle, clock)
+}
+
+/// A request that waits 900 s from `NOW`, in session `sess-1`.
+pub fn request(id: &str) -> ApprovalRequest {
+    let mut r = ApprovalRequest::new(id, "write_file", "pending");
+    r.session_id = Some("sess-1".into());
+    r.created_at_ms = Some(NOW);
+    r.expires_in_secs = Some(900);
+    r.summary = Some(ActionSummary {
+        kind: "create_file".into(),
+        target: format!("{id}.txt"),
+        effect: "adds".into(),
+        inside_workspace: true,
+        target_truncated: false,
+        preview: vec!["+ one".into()],
+        preview_truncated: false,
+    });
+    r
+}
+
+/// A queue the driver knows: the whole list was read and `requests` wait.
+pub fn known(requests: Vec<ApprovalRequest>) -> ApprovalsState {
+    let mut q = ApprovalsState::new();
+    q.apply(ApprovalsAction::FetchStarted(Scope::All, FetchId(1)));
+    q.apply(ApprovalsAction::Snapshot(
+        requests,
+        Scope::All,
+        FetchId(1),
+        NOW,
+    ));
+    q
+}
+
+pub fn running() -> ServeState {
+    ServeState::Running {
+        version: "1.2".into(),
+    }
+}
+
+/// A task view the way the driver's would read for a task in `phase`.
+pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView {
+    let mut status = status_row(&Transcript::default(), &Run::default(), false, true);
+    status.phase = phase;
+    status.started = true;
+    TaskView {
+        status,
+        link,
+        parked: false,
+        loading: false,
+        history_complete: true,
+        rows: Vec::new(),
+        active: Vec::new(),
+        title: title.map(str::to_owned),
+        window: Visible {
+            start: 0,
+            end: 0,
+            before: 0.0,
+            after: 0.0,
+        },
+        total_rows: 0,
+        approvals: Vec::new(),
+        deciding: Vec::new(),
+        undecidable: Vec::new(),
+        last_send_uncertain: false,
+        ignored: 0,
+        approvals_stale: false,
+        draft: String::new(),
+        owner_rows: 0,
+        driver: 1,
+    }
+}
+
+/// The window goes to the Approvals page, as a press on the rail does.
+pub fn open_page(host: &mut LiveHost) {
+    host.shell_mut()
+        .dispatch(Action::SelectSection(Section::Approvals));
+}
+
+/// The ids on a tab of the page's own queue.
+pub fn ids(host: &LiveHost, tab: Tab) -> Vec<String> {
+    let q = &host.shell().approvals.queue;
+    q.rows(tab, host.shell().now_ms)
+        .into_iter()
+        .map(|r| r.id)
+        .collect()
+}
+
+/// The answers among the calls the double was given.
+pub fn decides(calls: &[ApprovalsCall]) -> Vec<(String, Decision)> {
+    calls
+        .iter()
+        .filter_map(|c| match c {
+            ApprovalsCall::Decide { id, decision } => Some((id.clone(), *decision)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// A window on the Approvals page with `a1` and `a2` waiting, read once.
+pub fn two_waiting() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
+    let (mut host, app, clock) = paged();
+    {
+        let mut a = app.borrow_mut();
+        a.queue = known(vec![request("a1"), request("a2")]);
+        a.approvals = Badge::Count(2);
+        a.changed = true;
+    }
+    open_page(&mut host);
+    host.pump();
+    (host, app, clock)
+}
+
+/// No character of `text`, a string the page shows, is one the owner must never
+/// be shown (the model's own predicate). Asserts on the string itself: a Debug
+/// rendering escapes exactly the characters this looks for.
+pub fn assert_clean(what: &str, text: &str) {
+    assert!(
+        !text.chars().any(is_hidden_char),
+        "{what} holds a hidden character: {text:?}"
+    );
+}
+
+/// [`assert_clean`] over several texts of one thing.
+pub fn assert_all_clean<'a>(what: &str, texts: impl IntoIterator<Item = &'a str>) {
+    for text in texts {
+        assert_clean(what, text);
+    }
+}

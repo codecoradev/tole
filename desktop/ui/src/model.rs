@@ -8,6 +8,7 @@
 //! the views can bind their presses to it without knowing the host's state.
 
 use rune::TextEdit;
+use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
     Action, AutomationsView, FilterAction, FolderId, OwnerAction, PrefsAction, Section, ServeState,
@@ -43,6 +44,10 @@ pub struct ShellModel {
     pub skills: crate::skills::SkillsUi,
     /// The clock the rows' relative times are made from (the host's).
     pub now_ms: u64,
+    /// Why the last try to start or open a task did nothing (the host sets it
+    /// after it forwarded a press; `None` when it worked or none was tried).
+    /// The home page says it under the button, in the model's words.
+    pub start_problem: Option<StartProblem>,
     /// The text of the search field; the filter keeps the cleaned form.
     pub search: TextEdit,
     /// The Approvals page: the model's queue and the answers not yet taken.

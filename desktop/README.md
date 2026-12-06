@@ -115,3 +115,116 @@
 #
 # Not drawn yet: the side panel (Files, Changes, History, Usage; its model is
 # `tole_desktop_model::task::TaskPanel`) and attachments.
+
+## Running on a live serve
+
+The third crate, `app` (`tole-rune-app`, binary `tole-desktop-rune`, kind bin),
+is the Rune window on a real local `tole serve`: the headless app of
+`crates/tole-desktop` (supervisor, drivers, backend; default features, so never
+the GPUI toolkit) feeds the same shell model the harness fills with fixtures.
+It is the only crate of this workspace that depends on `tole-desktop` (by path),
+and through it on `tole-client` and `tole-core`; none of the three is named in a
+manifest here (`scripts/arch-check.sh desktop` refuses it).
+
+```sh
+cargo build --release -p tole-cli                  # from the repository root: target/release/tole
+export PATH="$PWD/target/release:$PATH"            # the window starts the `tole` it finds there
+cd desktop
+cargo run --release -p tole-rune-app --bin tole-desktop-rune
+```
+
+macOS and Linux only (the supervisor has no Windows transport yet). The folder
+you run it from is the first working folder and the serve's workspace; it must
+not be `/` or your home folder (the window then says so and starts nothing). The
+app finds the `tole` binary next to the desktop binary, else in an absolute
+directory of `PATH` (a relative entry is skipped): put `target/release` of the
+main workspace on `PATH` by its absolute path (or copy the binary next to
+`tole-desktop-rune`) so the window starts the build you just made. A serve that
+is already running for your user is attached to, not replaced, and closing the
+window leaves it running.
+
+Environment (what the app reads; no `TOLE_*` variable is read by the host or by
+`Boot`): the current directory (the workspace), `XDG_RUNTIME_DIR` (the serve's
+private directory is `$XDG_RUNTIME_DIR/tole-desktop`, else
+`<temp dir>/tole-desktop-<uid>`), `HOME` (to refuse the home folder), `TMPDIR`
+and `PATH` (to find `tole`). Rune reads no flag of this process: the command line
+is `--help` and `--version`, nothing else.
+
+What works with a live serve:
+
+- the window opens at once and the first frame says "starting"; the connection
+  dot, the notice and its button (Try again, or Restart Tole, whichever the
+  failure calls for) follow the serve, and a press of the button reaches the
+  supervisor once;
+- the sidebar counts (approvals, skills and tools, automations) follow the
+  drivers, and read "?" until a driver has read them, never zero;
+- "New task" starts a session in the selected folder and opens it; a refusal
+  (too many open, not connected, still starting the last, the serve could not
+  make it) is said under the button, in the model's words;
+- the sidebar lists the tasks open in this window (at most three) with their
+  title and whether they run or wait for an OK, and pressing a row opens it;
+- the clock of the rows moves once a minute, and nothing polls while the window
+  is idle: the app's change signal wakes the Rune loop;
+- closing the window ends the app in order (backend, link, serve let go of and
+  left running) and prints one line on stderr with what did not finish in time.
+
+The four pages are connected (`app/src/pages/`, one module each, installed by
+`run_shell`; `PageHooks` in `app/src/hooks.rs` is the seam and `NoPages` stays
+for a test that wants none). Each hook takes the owner's presses out on every
+pump and reads the app in only when the app said something changed and its page
+is shown (a change that came while another page was shown is read when the page
+is opened, before it is drawn):
+
+- Approvals: the driver's queue is copied into the page (`Source::approvals_state`,
+  added for this) and replaced on every change; the owner's tab and picked card
+  survive the replacement and are told to the driver; an answer is handed to
+  `Source::approvals_call` once, and one the app cannot take (no serve, inbox
+  full) is `approval_not_sent` (the card says nothing was sent). A failed or
+  conflicting answer is the driver's to apply and shows in its next queue, so
+  `approval_answer_failed` is not called. The clock the page judges time by is
+  the host's, moved on every pump while the page is shown.
+- Automations: the driver's view in (the model's `AutomationsView` is a field
+  for field mirror), each press out once and oldest first
+  (`Source::automations_call`); a switch the app cannot take puts the model's
+  "not reached" notice on the page until it is dismissed; "Open in Approvals"
+  picks the request in the Approvals queue.
+- Skills and tools: `Source::skills_page` in (`adopt_skills`), one
+  `Source::refresh_skills` per Refresh press; a source with no page is the page
+  that was not read.
+- Task page: the open tasks (`set_open_tasks`) and a view of each (the driver's
+  `TaskView` turned into the model's, without `deciding`, `undecidable` and
+  `approvals_stale`) in; the page's calls (`Source::task_call`) and closed tabs
+  (`Source::close_task`) out, a refused prompt or note giving its words back to
+  the box (`call_refused`); a task row pressed on the sidebar is opened by the
+  host. A task whose driver is being made again keeps its last view.
+
+What is still a placeholder: the sidebar has no session index driver yet (only
+the open tasks), the rail's usage gauge is unknown (`PageHooks::usage` keeps its
+default), and a task row shows no time and no preview (the app has no data for
+them). The task page's side panel and attachments are not drawn yet. Nothing
+here has been run in a window in the container that wrote it (no display): see
+"Hand-check on a Mac" below.
+
+Without a display, `cargo test -p tole-rune-app` runs the host against a double
+of the app and the real view and `poll` in a headless Rune runtime.
+
+### Hand-check on a Mac
+
+```sh
+cd desktop && cargo run --release -p tole-rune-app --bin tole-desktop-rune
+```
+
+from a project folder, with `tole` on `PATH`: the window opens in "starting" and
+settles to connected with the counts; "New task" adds a row to the sidebar;
+quitting from the menu or the close button prints `tole-desktop-rune: closed:`
+and leaves `ps` showing the `tole serve`; with `tole` off `PATH` the notice reads
+that no binary was found and offers no button that does nothing; run from `/`
+or from your home folder, the window opens and says it cannot use the folder.
+Check that the window does not redraw while idle (Activity Monitor, CPU near 0).
+
+Then, with the serve ready: Approvals lists a request a task is waiting on, and
+"Allow once" sends it once and moves it to Decided (with the serve stopped, the
+card says nothing was sent and the buttons stay); Automations shows the jobs and
+a switch pauses or resumes one only when the serve answers; Skills and tools
+reads both tabs and Refresh reads them again; a task opened in a tab takes a
+prompt, shows Stop while it runs, and closing its tab leaves it running.

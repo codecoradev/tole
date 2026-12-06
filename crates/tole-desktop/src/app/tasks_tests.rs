@@ -118,3 +118,47 @@ fn each_way_a_new_task_fails_is_reported_as_its_own_problem() {
     wait_until("the task to open", || app.open_tasks().len() == 3);
     let _ = app.quit(Default::default());
 }
+
+#[test]
+fn a_task_that_exists_opens_from_the_list_and_each_refusal_is_its_own_problem() {
+    let (_serve, app) = app_on(running());
+    attached(&app);
+    app.take_change();
+    assert_eq!(app.open_task("s7"), None);
+    assert_eq!(app.open_tasks(), ["s7"]);
+    assert!(app.take_change(), "the window is told");
+    // Opening an open task is fine and takes no place.
+    assert_eq!(app.open_task("s7"), None);
+    assert_eq!(app.open_tasks(), ["s7"]);
+    // An id the serve cannot have given.
+    assert_eq!(app.open_task("../etc"), Some(StartProblem::Other));
+    assert_eq!(app.open_task(""), Some(StartProblem::Other));
+    // The cap, said with its number.
+    assert_eq!(app.open_task("s8"), None);
+    assert_eq!(app.open_task("s9"), None);
+    assert_eq!(app.open_task("s10"), Some(StartProblem::TooMany { max: 3 }));
+    assert_eq!(app.open_tasks(), ["s7", "s8", "s9"]);
+    let _ = app.quit(Default::default());
+}
+
+#[test]
+fn a_wake_up_on_the_signal_is_called_when_the_app_has_something_to_show() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let (serve, app) = app_on(ServeState::Starting);
+    let wakes = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&wakes);
+    assert!(app.signal().set_wake(move || {
+        seen.fetch_add(1, Ordering::SeqCst);
+    }));
+    app.new_task(None); // refused at once: the serve is not ready
+    assert!(wakes.load(Ordering::SeqCst) >= 1);
+    // A change of the serve reaches the window through the backend's worker.
+    let before = wakes.load(Ordering::SeqCst);
+    serve.set(running());
+    wait_until("the backend to tell", || {
+        wakes.load(Ordering::SeqCst) > before
+    });
+    assert!(app.take_change());
+    let _ = app.quit(Default::default());
+}

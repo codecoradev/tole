@@ -101,6 +101,38 @@ fn start_is_disabled_and_out_of_the_tab_order_while_the_model_says_it_cannot_sta
 }
 
 #[test]
+fn a_try_that_did_nothing_is_told_under_the_button_in_the_models_words() {
+    use tole_desktop_model::strings::{start_problem_text, StartProblem};
+
+    for problem in [
+        StartProblem::TooMany { max: 3 },
+        StartProblem::NotReady,
+        StartProblem::Busy,
+        StartProblem::ServeFailed,
+        StartProblem::Other,
+    ] {
+        let mut m = connected();
+        m.start_problem = Some(problem);
+        let rt = runtime(m);
+        let tree = Tree::of(&rt);
+        let words = start_problem_text(problem);
+        assert_eq!(
+            tree.name_of(keys::HOME_PROBLEM).as_deref(),
+            Some(words.as_str())
+        );
+        assert!(tree.words().contains(&words));
+    }
+    // Nothing tried, nothing said; and a blocked home says why it is blocked,
+    // not the problem of an earlier try.
+    let rt = runtime(connected());
+    assert!(Tree::of(&rt).key(keys::HOME_PROBLEM).is_none());
+    let mut m = blocked();
+    m.start_problem = Some(StartProblem::NotReady);
+    let rt = runtime(m);
+    assert!(Tree::of(&rt).key(keys::HOME_PROBLEM).is_none());
+}
+
+#[test]
 fn start_is_enabled_and_has_no_blocked_note_while_the_model_says_it_can_start() {
     let rt = runtime(connected());
     let tree = Tree::of(&rt);

@@ -19,7 +19,10 @@ name: Rune Desktop
 #
 # Triggers mirror the Desktop workflow: a PR or merge-queue entry that touches
 # `desktop/**`, `crates/tole-desktop-model/**` (a path dependency of the Rune
-# workspace), the root `Cargo.toml` (that crate inherits its version from it,
+# workspace), `crates/tole-desktop/**` with `crates/tole-client/**` and
+# `crates/tole-core/**` (the live host, `desktop/app`, takes the headless app by
+# path and so builds them; a change to their dependencies makes
+# `desktop/Cargo.lock` stale), the root `Cargo.toml` (that crate inherits its version from it,
 # so a release bump makes `desktop/Cargo.lock` stale and `--locked` fails: the
 # release PR then refreshes that lockfile) or this file, pushes to develop, and
 # manual runs. A lockfile
@@ -79,7 +82,7 @@ jobs:
             exit 0
           fi
           cat changed.txt
-          if grep -qE '^(desktop/|crates/tole-desktop-model/|Cargo\.toml$|scripts/(arch-check\.sh|arch-desktop\.py|arch-lint\.py|test_arch_)|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
+          if grep -qE '^(desktop/|crates/tole-desktop-model/|crates/tole-desktop/|crates/tole-client/|crates/tole-core/|Cargo\.toml$|scripts/(arch-check\.sh|arch-desktop\.py|arch-lint\.py|test_arch_)|\.github/workflows/rune-desktop\.yml$)' changed.txt; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "run=false" >> "$GITHUB_OUTPUT"

@@ -23,6 +23,7 @@ use super::automations::{AutomationsCall, AutomationsRefused};
 use crate::driver::approvals::ApprovalsView;
 #[cfg(unix)]
 use crate::driver::automations::AutomationsView;
+use tole_desktop_model::approvals::ApprovalsState;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::tokens::Tone;
 use tole_desktop_model::{strings, OwnerAction, Section, ServeState, ShellState, SkillsPane};
@@ -78,6 +79,15 @@ pub trait Source {
         let _ = folder;
     }
 
+    /// Open a task that already exists (a row of the task list the owner
+    /// pressed): follow `session` from now on. Returns at once. `None` when it
+    /// is open now (or was); otherwise why it is not. A source with no tasks
+    /// opens none.
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        let _ = session;
+        Some(StartProblem::NotReady)
+    }
+
     /// Why the last [`new_task`](Self::new_task) did not start a task
     /// (refused, or the serve could not make it); `None` when it did, or none
     /// was tried.
@@ -116,6 +126,14 @@ pub trait Source {
     #[cfg(unix)]
     fn approvals(&self) -> ApprovalsView {
         ApprovalsView::unknown()
+    }
+
+    /// The Approvals queue itself as of now, for a host that draws from its own
+    /// copy of the model (the Rune window): the same state
+    /// [`approvals`](Self::approvals) is worked out from. A source with no
+    /// approvals gives the fresh state, which is unknown, never empty.
+    fn approvals_state(&self) -> ApprovalsState {
+        ApprovalsState::new()
     }
 
     /// What the owner did on the Approvals page. Returns at once; the outcome
@@ -170,6 +188,10 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
         (**self).new_task(folder);
     }
 
+    fn open_task(&self, session: &str) -> Option<StartProblem> {
+        (**self).open_task(session)
+    }
+
     fn new_task_problem(&self) -> Option<StartProblem> {
         (**self).new_task_problem()
     }
@@ -199,6 +221,10 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
     #[cfg(unix)]
     fn approvals(&self) -> ApprovalsView {
         (**self).approvals()
+    }
+
+    fn approvals_state(&self) -> ApprovalsState {
+        (**self).approvals_state()
     }
 
     #[cfg(unix)]

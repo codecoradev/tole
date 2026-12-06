@@ -60,6 +60,18 @@ fn home<S: Host>(m: &Build) -> El {
             .gap(size::GUTTER)
             .children(home.folders.iter().map(|f| chip::<S>(m, f)))
     };
+    // What the page tells of the last try is the model's call (`Home::problem`).
+    let problem = home
+        .problem(m.start_problem)
+        .map(strings::start_problem_text)
+        .map(|words| {
+            text(words.clone())
+                .key(keys::HOME_PROBLEM)
+                .role("status")
+                .label(words)
+                .font(tokens::caption())
+                .color(tokens::color(p.danger))
+        });
     let blocked = (!home.can_start).then(|| {
         text(strings::HOME_START_BLOCKED)
             .font(tokens::caption())
@@ -98,7 +110,8 @@ fn home<S: Host>(m: &Build) -> El {
                     .items_center()
                     .child(start::<S>(m, home.can_start))
                     .children(blocked),
-            ),
+            )
+            .children(problem),
     )
 }
 

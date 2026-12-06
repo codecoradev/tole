@@ -3,7 +3,7 @@
 //! [`Source`](crate::ui::Source); every one returns at once.
 
 use super::App;
-use crate::backend::{NewTaskRefused, TaskRefused};
+use crate::backend::{NewTaskRefused, OpenRefused, TaskRefused};
 use crate::driver::task::TaskView;
 use crate::ui::TaskCall;
 use tole_desktop_model::strings::StartProblem;
@@ -51,6 +51,21 @@ impl App {
                 set.ok_or(TaskRefused::Unavailable)
             }
         }
+    }
+
+    /// A task that exists, opened from the list: followed from now on. `None`
+    /// when it is open (opening an open task is fine); otherwise the problem,
+    /// in the words "New task" uses. Raises the signal, so a window that waits
+    /// for it looks at the new set.
+    pub(super) fn tasks_open_existing(&self, session: &str) -> Option<StartProblem> {
+        let problem = match self.backend.open_task(session) {
+            Ok(()) => None,
+            Err(OpenRefused::TooMany { max }) => Some(StartProblem::TooMany { max }),
+            Err(OpenRefused::InvalidId) => Some(StartProblem::Other),
+            Err(OpenRefused::Stopped) => Some(StartProblem::NotReady),
+        };
+        self.signal.raise();
+        problem
     }
 
     /// "New task": a session in `folder` (the serve's workspace when `None`),
