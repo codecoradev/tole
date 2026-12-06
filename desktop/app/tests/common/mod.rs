@@ -49,6 +49,14 @@ pub struct Inner {
     pub open_answer: Option<StartProblem>,
     /// What `new_task_problem` answers.
     pub new_task_answer: Option<StartProblem>,
+    /// The ids the serve gives to the tasks that are started, first first: each
+    /// `new_task` takes one (none left: the serve makes no task, as when it
+    /// answers an error and says so through `new_task_answer`).
+    pub new_ids: Vec<String>,
+    /// A task started waits here until the test calls `finish_new_task`, as a
+    /// serve that has not answered yet (`false`: it is open at once).
+    pub new_task_slow: bool,
+    pub new_task_held: Vec<String>,
     /// `open_task` adds the task to the open list, as the app does (the cap
     /// below is then the app's own), and wakes the loop.
     pub open_adds: bool,
@@ -96,6 +104,14 @@ pub struct Inner {
 pub type Handle = Rc<RefCell<Inner>>;
 
 impl Inner {
+    /// The serve answered a task that was waiting: it is open, with `view`
+    /// (`None`: its driver is not up yet), and the app says something changed.
+    pub fn finish_new_task(&mut self, view: Option<TaskView>) {
+        let id = self.new_task_held.remove(0);
+        self.tasks.push((id, view));
+        self.changed = true;
+    }
+
     fn new() -> Inner {
         Inner {
             serve: ServeState::Starting,
@@ -107,6 +123,9 @@ impl Inner {
             tasks: Vec::new(),
             open_answer: None,
             new_task_answer: None,
+            new_ids: Vec::new(),
+            new_task_slow: false,
+            new_task_held: Vec::new(),
             open_adds: false,
             open_cap: 3,
             log: Vec::new(),
@@ -235,6 +254,20 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push("new_task".into());
         s.new_tasks.push(folder.map(str::to_owned));
+        // The backend's own rule: three tasks open, nothing is asked of the serve.
+        if s.tasks.len() >= 3 {
+            s.new_task_answer = Some(StartProblem::TooMany { max: 3 });
+            return;
+        }
+        if s.new_task_answer.is_none() && !s.new_ids.is_empty() {
+            let id = s.new_ids.remove(0);
+            if s.new_task_slow {
+                s.new_task_held.push(id);
+            } else {
+                s.tasks.push((id, None));
+                s.changed = true;
+            }
+        }
     }
 
     fn open_task(&self, session: &str) -> Option<StartProblem> {
@@ -397,79 +430,6 @@ pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView
     }
 }
 
-/// The window goes to the Approvals page, as a press on the rail does.
-pub fn open_page(host: &mut LiveHost) {
-    host.shell_mut()
-        .dispatch(Action::SelectSection(Section::Approvals));
-}
-
-/// The ids on a tab of the page's own queue.
-pub fn ids(host: &LiveHost, tab: Tab) -> Vec<String> {
-    let q = &host.shell().approvals.queue;
-    q.rows(tab, host.shell().now_ms)
-        .into_iter()
-        .map(|r| r.id)
-        .collect()
-}
-
-/// The answers among the calls the double was given.
-pub fn decides(calls: &[ApprovalsCall]) -> Vec<(String, Decision)> {
-    calls
-        .iter()
-        .filter_map(|c| match c {
-            ApprovalsCall::Decide { id, decision } => Some((id.clone(), *decision)),
-            _ => None,
-        })
-        .collect()
-}
-
-/// A window on the Approvals page with `a1` and `a2` waiting, read once.
-pub fn two_waiting() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
-    let (mut host, app, clock) = paged();
-    {
-        let mut a = app.borrow_mut();
-        a.queue = known(vec![request("a1"), request("a2")]);
-        a.approvals = Badge::Count(2);
-        a.changed = true;
-    }
-    open_page(&mut host);
-    host.pump();
-    (host, app, clock)
-}
-
-/// No character of `text`, a string the page shows, is one the owner must never
-/// be shown (the model's own predicate). Asserts on the string itself: a Debug
-/// rendering escapes exactly the characters this looks for.
-pub fn assert_clean(what: &str, text: &str) {
-    assert!(
-        !text.chars().any(is_hidden_char),
-        "{what} holds a hidden character: {text:?}"
-    );
-}
-
-/// [`assert_clean`] over several texts of one thing.
-pub fn assert_all_clean<'a>(what: &str, texts: impl IntoIterator<Item = &'a str>) {
-    for text in texts {
-        assert_clean(what, text);
-    }
-}
-
-/// A row of the index as the adapter maps it: a session of `/w/Invoices` last
-/// active at `at`, with `entries`.
-pub fn past(id: &str, at: u64) -> tole_desktop_model::RawTaskRow {
-    tole_desktop_model::RawTaskRow {
-        id: id.into(),
-        folder: "/w/Invoices".into(),
-        last_activity_ms: Some(at),
-        started: true,
-        ..tole_desktop_model::RawTaskRow::default()
-    }
-}
-
-/// An index the driver read whole: `rows`, newest first.
-pub fn listed(rows: Vec<tole_desktop_model::RawTaskRow>) -> SessionIndex {
-    SessionIndex::from_read(tole_desktop_model::IndexRead {
-        rows,
-        ..tole_desktop_model::IndexRead::default()
-    })
-}
+mod helpers;
+#[allow(unused_imports)]
+pub use helpers::*;
