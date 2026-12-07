@@ -1,4 +1,11 @@
-//! The Approvals page: the driver's queue in, the owner's answers out.
+//! The Approvals page and the card of a task: the driver's queue in, the
+//! owner's answers out.
+//!
+//! The card a task shows (`ShellModel` draws it from the same queue, for the
+//! first request of that task that waits) is answered through this same path:
+//! one queue, one `take_approval_decision`, one in-flight rule, so a press in
+//! the task and a press on the page cannot both send. The queue is read while
+//! the page or a task is shown.
 //!
 //! The page draws from a queue of its own (`ShellModel::approvals`, the model's
 //! `ApprovalsState`), and the driver keeps the real one: it follows the serve's
@@ -59,7 +66,7 @@ pub struct Approvals {
     /// The host's clock when an answer was handed over that the driver has not
     /// signalled a change after yet, oldest first.
     in_flight: Vec<u64>,
-    /// The page was shown on the last pump.
+    /// The page, or a task with a card, was shown on the last pump.
     shown: bool,
     /// The tab and the pick the driver was last told.
     synced: (Tab, Option<String>),
@@ -82,10 +89,13 @@ impl Approvals {
             self.in_flight.clear();
             self.stale = true;
         }
+        // The queue is read while its cards can be seen: on the page, and in a
+        // task, which shows the card of its own request from the same queue.
         let on_page = f.shell.state.section == Section::Approvals;
-        self.stale |= f.changed || (on_page && !self.shown);
-        self.shown = on_page;
-        if !on_page {
+        let watching = on_page || f.shell.task.shown().is_some();
+        self.stale |= f.changed || (watching && !self.shown);
+        self.shown = watching;
+        if !watching {
             return;
         }
         if self.stale && self.in_flight.is_empty() {

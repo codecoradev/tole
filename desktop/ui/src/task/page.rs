@@ -19,9 +19,9 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use tole_desktop_model::printable;
 use tole_desktop_model::task::{
-    is_session_id, task_stops, Composer, Enter, EnterOutcome, FirstMessage, Outbox, Pane,
-    PanelShown, Seen, SendMode, StopsOf, Tabs, TaskCall, TaskPanel, TaskStop, TaskView,
-    MAX_OPEN_TASKS, MAX_TITLE_CHARS,
+    is_session_id, task_stops, AttachError, AttachmentId, CardStops, Composer, Enter, EnterOutcome,
+    FirstMessage, ImageRoute, Outbox, Pane, PanelShown, Seen, SendMode, StopsOf, Tabs, TaskCall,
+    TaskPanel, TaskStop, TaskView, Tray, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
 };
 
 mod first;
@@ -30,6 +30,14 @@ mod panel;
 
 use super::settle::Measured;
 use super::sim::TaskSim;
+
+/// What a task call of this window carries besides words. `TaskCall::Send`
+/// holds a `String` and the driver sends no `images` with it, so the tray is
+/// drawn and kept but a message is not sent while it holds an image (the
+/// model's `Tray::holds_back`). The serve takes images (`POST
+/// /sessions/{id}/images`, then `images` on the prompt); the day a call carries
+/// them, this is `ImageRoute::Images` and the attach button gets a file dialog.
+pub const IMAGE_ROUTE: ImageRoute = ImageRoute::TextOnly;
 
 /// An open task, as the host lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -59,6 +67,8 @@ pub struct TaskPane {
     pub technical: HashSet<usize>,
     pub composer: TextEdit,
     pub outbox: Outbox,
+    /// The images added to the message being written (names and sizes only).
+    pub tray: Tray,
     /// The words a start on the home page handed over, until they are sent
     /// or the owner changes the box.
     pub first: Option<FirstMessage>,
@@ -82,6 +92,7 @@ impl TaskPane {
             technical: HashSet::new(),
             composer: TextEdit::default(),
             outbox: Outbox::default(),
+            tray: Tray::default(),
             first: None,
             refused: None,
             view: TaskView::empty(false),
@@ -89,6 +100,12 @@ impl TaskPane {
             panel: TaskPanel::default(),
             search: TextEdit::default(),
         }
+    }
+
+    /// Whether the words in the box could be sent now: the task takes them and
+    /// the tray holds no image this window cannot send.
+    pub fn can_send(&self) -> bool {
+        self.view.can_send(&self.composer.text) && !self.tray.holds_back(IMAGE_ROUTE)
     }
 
     /// Whether the list offers "Jump to latest" as of its last frame.
@@ -175,8 +192,9 @@ impl TaskPage {
     }
 
     /// The controls Tab visits on the page, by the model's order; empty when no
-    /// task is shown or its view has not come yet.
-    pub fn stops(&self) -> Vec<TaskStop> {
+    /// task is shown or its view has not come yet. `card` is the card of the
+    /// request the task waits on, which the queue knows and the page does not.
+    pub fn stops(&self, card: Option<CardStops>) -> Vec<TaskStop> {
         let Some(pane) = self.shown().and_then(|id| self.panes.get(id)) else {
             return Vec::new();
         };
@@ -184,7 +202,9 @@ impl TaskPage {
             tabs: self.open.len(),
             view: &pane.view,
             away: pane.away(),
-            can_send: pane.view.can_send(&pane.composer.text),
+            can_send: pane.can_send(),
+            images: pane.tray.items(),
+            card,
             panel: PanelShown {
                 open: pane.panel.is_open(),
                 controls: pane.panel.files_controls(),
@@ -406,6 +426,10 @@ impl TaskPage {
         let Some(pane) = self.panes.get_mut(id) else {
             return false;
         };
+        if pane.tray.holds_back(IMAGE_ROUTE) {
+            // The words stay in the box and the composer says why.
+            return false;
+        }
         let view = &pane.view;
         let (mode, ignored, owner_rows) = (view.status.send, view.ignored, view.owner_rows);
         let draft = view.draft.clone();
@@ -429,6 +453,26 @@ impl TaskPage {
         pane.outbox.sent(sent, &seen);
         self.push(id, call);
         true
+    }
+
+    /// An image, by its file name and size (a file dialog reads both, with a
+    /// cap; nothing here reads a file), joins the message being written in `id`.
+    /// `None` when `id` is not open; else the model's answer (the image was
+    /// added, or why it was not).
+    pub fn attach(
+        &mut self,
+        id: &str,
+        name: &str,
+        bytes: u64,
+    ) -> Option<Result<AttachmentId, AttachError>> {
+        Some(self.panes.get_mut(id)?.tray.attach(name, bytes))
+    }
+
+    /// The remove button of an image of the tray of `id`.
+    pub fn remove_image(&mut self, id: &str, image: AttachmentId) {
+        if let Some(pane) = self.panes.get_mut(id) {
+            pane.tray.remove(image);
+        }
     }
 
     /// The text input of `id` to edit (a spare one for a task that is gone).

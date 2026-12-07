@@ -4,10 +4,11 @@
 //! of the driver's own view (which the Rune crates cannot name). The two have
 //! the same fields (the side panel's feed included: its text is cleaned again
 //! by the model when the page takes it) except three that only the driver's approval answers use:
-//! `deciding`, `undecidable` and `approvals_stale` are left out. The task page
-//! has no approval buttons (an approval is answered on the Approvals page, and
-//! `undecidable` has already made Stop available in the status row), so nothing
-//! the page draws depends on them.
+//! `deciding`, `undecidable` and `approvals_stale` are left out. The card a task
+//! shows is drawn from the Approvals queue the page uses (see
+//! `pages::approvals`), not from this view's `approvals` (which only say that
+//! the task waits), and `undecidable` has already made Stop available in the
+//! status row, so nothing the page draws depends on them.
 //!
 //! The name of the tab is the one thing cleaned again on the way: the driver's
 //! model made it printable already, and the page puts it in the label of a

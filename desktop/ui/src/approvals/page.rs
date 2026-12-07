@@ -6,10 +6,12 @@
 //! shell's clock: the rows, the words and the care levels are the model's.
 
 use rune::{col, row, text, El, ScrollSpec};
-use tole_desktop_model::approvals::{strings, Tab};
+use tole_desktop_model::approvals::{strings, ApprovalCard, PageStop, Tab};
+use tole_desktop_model::strings::start_problem_text;
+use tole_desktop_model::task::is_session_id;
 use tole_desktop_model::tokens::size;
 
-use super::parts::note;
+use super::parts::{note, wrapped};
 use super::{card, keys, list};
 use crate::build::Build;
 use crate::focus::Stop;
@@ -48,6 +50,53 @@ pub fn page<S: Host>(m: &Build) -> El {
     )
 }
 
+/// "Open the task": the link from a card back to its task, when the request
+/// has one (a helper's has none) in the serve's own id form. If the host could
+/// not open it, the line under the link says why, in the model's words.
+fn task_link<S: Host>(m: &Build, c: &ApprovalCard) -> Option<El> {
+    let p = tokens::palette();
+    if !c.session_id.as_deref().is_some_and(is_session_id) {
+        return None;
+    }
+    let id = c.id.clone();
+    let link = rune::el()
+        .key(keys::open_task(&c.id))
+        .role("button")
+        .label(strings::OPEN_THE_TASK)
+        .focusable(true)
+        .tab_index(m.tab_index(&Stop::Approvals(PageStop::OpenTask)))
+        .self_start()
+        .px(size::GUTTER)
+        .py(size::ROW_GAP)
+        .radius(size::RADIUS)
+        .hover_fill(tokens::color(p.raised))
+        .on_press(move |s: &mut S| s.shell_mut().open_approval_task(&id))
+        .child(
+            text(strings::OPEN_THE_TASK)
+                .font(tokens::body())
+                .color(tokens::color(p.accent))
+                .nowrap()
+                .a11y_hidden(),
+        );
+    let problem = m
+        .approvals
+        .open_asked(&c.id)
+        .then_some(m.start_problem)
+        .flatten()
+        .map(start_problem_text);
+    Some(
+        col()
+            .w_full()
+            .gap(size::ROW_GAP)
+            .child(link)
+            .children(problem.map(|words| {
+                wrapped(words, tokens::caption(), p.amber)
+                    .key(keys::open_task_problem(&c.id))
+                    .role("status")
+            })),
+    )
+}
+
 /// The card of the picked request, or what to do when none is picked.
 fn detail<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
@@ -67,6 +116,7 @@ fn detail<S: Host>(m: &Build) -> El {
             }
             let index = |stop| m.tab_index(&Stop::Approvals(stop));
             body = body.child(card::card::<S>(c, m.approvals.details_open(&c.id), &index));
+            body = body.children(task_link::<S>(m, c));
         }
         None => {
             let words = match queue.tab() {

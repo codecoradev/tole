@@ -13,7 +13,8 @@
 //!   out and what a frame of it makes the page do (the model's `Pane`).
 //! - [`view`]: the page. [`strip`] (tabs, status row, Stop), [`list`] (the
 //!   window of rows, the foot mark, "Jump to latest"), [`rows`], [`work`] and
-//!   [`prose`] (the rows), [`compose`] (the composer).
+//!   [`prose`] (the rows), [`compose`] (the composer), [`attach`] (its care
+//!   statement, the disabled image button and the tray of chosen images).
 //! - [`sim`], [`fixtures`]: a task with no serve behind it, and the sample
 //!   scripts it reads, for scenes and tests.
 //! - [`keys`]: the key of every element.
@@ -25,7 +26,11 @@
 //! own Markdown subset: a link is plain text and nothing makes an element that
 //! opens an address or fetches an image.
 
+pub mod approval;
+mod approval_scenes;
+pub mod attach;
 pub mod compose;
+mod compose_scenes;
 pub mod fixtures;
 pub mod keys;
 pub mod list;
