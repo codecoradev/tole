@@ -546,3 +546,37 @@ available; with a VoiceOver or a screen reader the tabs read as a tab list with
 the chosen one checked; a path with a right-to-left mark or a very long name is
 drawn as one cut line. The rail's gauge follows the task shown and goes away on
 the home page or a section.
+
+Accessibility (the checklist is [docs/design/desktop/accessibility.md](../docs/design/desktop/accessibility.md)):
+`ui/tests/a11y_scenes.rs` walks EVERY scene of the shell (one settled headless
+runtime each) and fails on a focusable control with no name or with a hidden
+character in it, on two nodes with one key, on a press with no keyboard stop, on
+a difference between the model's Tab order and the controls the tree lets take
+focus (two groups are listed with their reason: the status chips, one focus
+group with arrow keys, and "New task" on a folder header, which Tab skips), on a
+focusable node whose role names nothing and on a tab or switch whose state is
+only a fill; the same file checks that the document names tests and icon-only
+controls that exist, and
+`tole_desktop_model::tokens_contrast_tests` pins the contrast of every text and
+status colour at 4.5 to 1. New scenes join the rules through `scenes::all()`.
+By hand on the Mac: Tab through each page against section 2 of the document,
+read the rows of section 7 with VoiceOver, look at the focus ring on every
+surface, and check Increase Contrast and Reduce Motion.
+
+The first-setup and recovery moments (boards S1, S11, S12, #1037) are in the
+model only so far: `tole_desktop_model::moment` turns the shell's connection,
+the supervisor's `ServeState` and how each list was last read (`Reads`) into a
+title, lines, the board's setup steps (each with its state in words), a glyph
+and one next step (the owner action the notice already offers, words for a step
+only the owner can take, or nothing); where the window cannot know (an AI key,
+how a list looked before the connection went) it says "Unknown". The Rune
+window does not draw them yet: the notice line is still what says a serve is
+gone, and the page that would carry a moment is a follow-up. The words a serve
+gives in its state lines (a start failure's last words, a folder path, a
+version) are now cleaned and cut by the model before any window draws them.
+What these moments are not: board S11 (three kinds of request) is the approval
+card, already drawn, and board S12's four moments inside a task are separate
+work: its own build-status lines say the question needs a question tool in Tole
+(not built), the problem needs a shared kind for a failed turn (#1023), the end
+of a task needs a list of files read back from the history, and "Welcome back"
+needs words for a task resumed after a crash. None of the four is claimed here.

@@ -103,6 +103,15 @@ pub fn printable(s: &str, max: usize) -> String {
     cut
 }
 
+/// The longest piece of text from outside (a serve's last words, a path, a
+/// version) that a serve line carries.
+const MAX_OUTSIDE_CHARS: usize = 160;
+
+/// [`printable`] at the length a serve line gives to words from outside.
+pub(crate) fn outside(text: &str) -> String {
+    printable(text, MAX_OUTSIDE_CHARS)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
