@@ -1,5 +1,4 @@
-//! Why a turn failed because the AI service could not answer, as the window
-//! says it to the owner.
+//! Why a turn failed, as the window says it to the owner.
 //!
 //! The serve decides the cause from the HTTP status and the transport's error
 //! class and sends it as a short name (`failure_kind`); it never has the
@@ -17,18 +16,18 @@ use crate::plain::printable_text;
 /// The longest technical text kept, in characters (a cut ends in an ellipsis).
 pub const MAX_TECHNICAL_CHARS: usize = 1000;
 
-/// Why the AI service could not answer. Mirrors the serve's `failure_kind`
+/// Why a turn failed. Mirrors the serve's `failure_kind`
 /// names; keep in step with `FailureKind::ALL` of `tole-core` (a test of the
 /// adapter checks every name the serve can send).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum FailureKind {
-    /// The service could not be reached.
+    /// The connection failed: not reached, refused, or dropped part way.
     Network,
     /// The service took too long.
     Timeout,
-    /// The service did not accept the key.
+    /// The service refused the key or the access (a 401 or 403).
     AuthRefused,
-    /// A limit was used up, or requests came too fast.
+    /// The service says a limit was reached (too many requests, or no balance).
     LimitReached,
     /// The service failed on its side.
     ServerError,

@@ -2,7 +2,9 @@
 //! entry, through the client's own decoders.
 
 use super::{entry, entry_frame};
-use crate::adapter::task::{entry_failure, problem_failure, prompt_failure, EntryMapper};
+use crate::adapter::task::{
+    entry_failure, latest_failure, one_failure, problem_failure, prompt_failure, EntryMapper,
+};
 use serde_json::{json, Value};
 use tole_client::{Error, FailureKind as Wire, PromptReply, StreamItem};
 use tole_desktop_model::strings::failure as words;
@@ -214,4 +216,63 @@ fn a_failed_turns_entry_on_the_live_stream_is_read_like_one_from_the_history() {
     assert_eq!(entry_failure(&live).unwrap().kind, FailureKind::Timeout);
     // The entry still maps to no task event: nothing in the turn state changes.
     assert!(EntryMapper::new().entry(&live).is_empty());
+}
+
+fn said(text: &str) -> tole_client::Entry {
+    entry(
+        1,
+        "m",
+        None,
+        "message",
+        json!({"role": "user", "text": text}),
+    )
+}
+
+fn provider_failed(detail: &str, kind: &str) -> tole_client::Entry {
+    failed_entry(json!({"error": "provider failed", "detail": detail, "failure_kind": kind}))
+}
+
+#[test]
+fn only_the_latest_turns_failure_is_the_one_the_owner_sees() {
+    // A history page: an old turn failed, then a turn finished.
+    let history = vec![
+        said("one"),
+        provider_failed("old", "auth_refused"),
+        said("two"),
+        entry(
+            3,
+            "a",
+            None,
+            "message",
+            json!({"role": "assistant", "text": "ok"}),
+        ),
+    ];
+    assert!(latest_failure(&history).is_none(), "a later turn finished");
+    // The old failure is not attached to a newer turn that has none yet.
+    assert!(latest_failure(&history[..3]).is_none());
+    // The newest turn failed: its own cause, not the older one's.
+    let mut failed = history[..3].to_vec();
+    failed.push(provider_failed("new", "server_error"));
+    let f = latest_failure(&failed).expect("the newest turn failed");
+    assert_eq!(f.kind, FailureKind::ServerError);
+    // A newest error that is not a provider failure says nothing.
+    let mut other = failed.clone();
+    other.push(failed_entry(json!({"error": "cancelled"})));
+    assert!(latest_failure(&other).is_none());
+    assert!(latest_failure(&[]).is_none());
+}
+
+#[test]
+fn the_answer_and_the_live_entry_of_one_failure_show_once() {
+    let answer = problem_failure(
+        provider(Some("limit_reached"), Some("a"))
+            .problem
+            .as_ref()
+            .unwrap(),
+    );
+    let live = entry_failure(&provider_failed("b", "limit_reached"));
+    let one = one_failure(answer.clone(), live.clone()).expect("one failure");
+    assert_eq!(Some(one), answer, "the answer's, when there is one");
+    assert_eq!(one_failure(None, live.clone()), live, "else the entry's");
+    assert!(one_failure(None, None).is_none());
 }

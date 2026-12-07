@@ -18,6 +18,18 @@
 //!   enum and the model's cannot disagree silently (a test covers every name).
 //! - The text is the serve's `detail`; the model cleans and bounds it.
 //!
+//! Which failure the owner sees, when the driver wires this (the rule, so the
+//! drawing change does not have to guess):
+//!
+//! - The LATEST turn's only. A history page or a replay holds the provider
+//!   failures of old turns too; [`latest_failure`] takes the failure only when
+//!   no later message follows it, so an old turn's cause never shows on a newer
+//!   turn.
+//! - ONE per turn. The same failure arrives twice, as the prompt answer's
+//!   `problem` and as the live `entry` frame of its error entry;
+//!   [`one_failure`] keeps one (the answer's: the serve cleans and cuts its
+//!   text on the way out), so the window never shows it twice.
+//!
 //! This adds no event: the model's turn state does not change, and the driver
 //! decides when the window shows the failure.
 
@@ -59,4 +71,23 @@ pub fn entry_failure(e: &Entry) -> Option<Failure> {
         .and_then(Value::as_str)
         .map_or(FailureKind::Unknown, FailureKind::from_wire);
     Some(Failure::new(kind, p.get("detail").and_then(Value::as_str)))
+}
+
+/// The failure of the NEWEST turn in `entries` (oldest first): the newest
+/// `error` entry, when it is a provider failure and no message follows it. An
+/// older turn's failure, a turn that went on to finish, or a log with no error
+/// is `None`.
+pub fn latest_failure(entries: &[Entry]) -> Option<Failure> {
+    entries
+        .iter()
+        .rev()
+        .find(|e| matches!(e.kind.as_str(), "message" | "error"))
+        .and_then(entry_failure)
+}
+
+/// The one failure to show for a turn whose cause arrived as the prompt
+/// answer's (`answer`) and as its live entry frame (`live`): the answer's when
+/// there is one, else the entry's. The two describe the same turn.
+pub fn one_failure(answer: Option<Failure>, live: Option<Failure>) -> Option<Failure> {
+    answer.or(live)
 }
