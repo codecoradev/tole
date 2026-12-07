@@ -124,8 +124,8 @@
 # `tools-tab-hostile`.
 # The Settings pages (F3, issue #1035; boards S9 Safety, S10 General and S16
 # Helpers; `ui/src/settings/`): five groups (General, Safety, Helpers, Usage,
-# Advanced) opened by a gear at the foot of the rail, which sits after the
-# sections in the Tab order and is checked while the pages are open. They are
+# Advanced) opened by the rail's Settings tile (#1442), the last tile of the
+# rail in the Tab order, which is checked while the pages are open. They are
 # an overlay on the shell (`ShellModel::settings`), not a section: a section or
 # "New task" gives the area back, and an open task stays open. The page is
 # READ-ONLY: no route of the serve writes its configuration, so nothing here is
@@ -524,13 +524,13 @@ button is greyed out with its reason (no menu opens, nothing happens on a
 press). Hover the two for the tooltips (Rune's `help`) and check them with
 VoiceOver.
 
-Settings (the gear under the rail's tiles): it opens on General with the
+Settings (the rail's last tile): it opens on General with the
 serve's version and the models it lists, "Read again" reads again (the button
 says "Reading..." meanwhile); Safety shows the fixed "Tole always asks you
 before it" list and no switch; Helpers lists the profiles of your config (try
 a `[profiles.reviewer]` table in your tole config) and picking one shows
 its persona line, tiers and allow patterns; with the serve stopped every row
-says it could not read, never a number. Tab visits the gear after the last
+says it could not read, never a number. Tab visits the Settings tile as the last
 rail tile, then the list, then the groups, Read again and the helpers; the
 window should not redraw while idle. Check the board match (S9, S10, S16), the
 focus ring on a group and a helper, a very long helper name (cut with a mark),

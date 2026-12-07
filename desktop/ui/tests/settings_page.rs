@@ -8,8 +8,14 @@ use common::{press, runtime, Tree};
 use rune::accesskit::{Node, NodeId, Role};
 use tole_desktop_model::settings::Group;
 use tole_desktop_model::{strings, Section};
+use tole_rune_ui::keys as shell_keys;
 use tole_rune_ui::settings::keys;
 use tole_rune_ui::{scenes, ShellModel};
+
+/// The rail tile that opens the Settings.
+fn settings_tile() -> String {
+    shell_keys::section(Section::Settings)
+}
 
 fn scene(name: &str) -> ShellModel {
     scenes::all()
@@ -108,21 +114,21 @@ fn every_scene_draws_its_title_and_its_navigation() {
 }
 
 #[test]
-fn the_gear_opens_the_pages_and_a_second_press_gives_the_area_back() {
+fn the_settings_tile_opens_the_pages_and_a_second_press_gives_the_area_back() {
     let mut rt = runtime(closed());
     let tree = Tree::of(&rt);
     assert_eq!(
-        tree.name_of(keys::OPEN).as_deref(),
-        Some(strings::settings::OPEN)
+        tree.name_of(&settings_tile()).as_deref(),
+        Some(strings::section_label(Section::Settings))
     );
     assert!(tree.key(keys::PAGE).is_none());
-    press(&mut rt, keys::OPEN);
+    press(&mut rt, &settings_tile());
     assert!(rt.state.shell.settings_open());
     let tree = Tree::of(&rt);
     assert!(tree.key(keys::PAGE).is_some());
     // The rail marks the Settings and no section as the open one.
-    assert!(tree.key(keys::OPEN).unwrap().toggled().is_some());
-    press(&mut rt, keys::OPEN);
+    assert!(tree.key(&settings_tile()).unwrap().toggled().is_some());
+    press(&mut rt, &settings_tile());
     assert!(!rt.state.shell.settings_open());
     assert!(Tree::of(&rt).key(keys::PAGE).is_none());
 }
@@ -251,7 +257,7 @@ fn a_task_open_stays_open_while_the_settings_hold_the_area() {
     assert!(m.task.shown().is_none(), "the Settings took the area");
     let mut rt = runtime(m);
     assert!(Tree::of(&rt).key(keys::PAGE).is_some());
-    press(&mut rt, keys::OPEN);
+    press(&mut rt, &settings_tile());
     assert!(!rt.state.shell.settings_open());
     let after: Vec<String> = rt
         .state

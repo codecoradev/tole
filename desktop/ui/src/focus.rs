@@ -55,8 +55,6 @@ pub enum Stop {
     Automation(AutomationsStop),
     /// A control of the task page, by the model's `task_stops`.
     Task(TaskStop),
-    /// The Settings button at the foot of the rail.
-    SettingsGear,
     /// A control of the Settings pages, by the model's `SettingsState::stops`.
     Settings(SettingsStop),
     /// The `n`-th "Copy the command" button of the Skills and tools page, in
@@ -79,8 +77,7 @@ pub fn orders_made() -> usize {
 pub fn order(m: &ShellModel) -> Vec<Stop> {
     ORDERS.with(|n| n.set(n.get() + 1));
     let mut stops = vec![Stop::Toggle];
-    stops.extend(Section::ALL.iter().map(|s| Stop::Section(*s)));
-    stops.push(Stop::SettingsGear);
+    stops.extend(Section::RAIL.iter().map(|s| Stop::Section(*s)));
     if m.state.sidebar_visible() {
         let view = m.sidebar_view();
         stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
@@ -154,7 +151,6 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
             let card = card_id(&m.approvals.queue, task);
             crate::task::keys::of_stop(*stop, task, card.as_deref())?
         }
-        Stop::SettingsGear => crate::settings::keys::OPEN.to_owned(),
         Stop::Settings(stop) => crate::settings::keys::of_stop(*stop),
         Stop::SkillsCopy(at) => crate::skills::keys::copy(*at),
         Stop::Page(_) => return None,
@@ -171,12 +167,11 @@ mod tests {
         let m = ShellModel::new(ShellState::placeholder());
         let order = order(&m);
         assert_eq!(order[0], Stop::Toggle);
-        for (i, s) in Section::ALL.iter().enumerate() {
+        for (i, s) in Section::RAIL.iter().enumerate() {
             assert_eq!(order[1 + i], Stop::Section(*s));
         }
-        let n = 1 + Section::ALL.len();
-        assert_eq!(order[n], Stop::SettingsGear, "the gear closes the rail");
-        assert_eq!(order[n + 1], Stop::Sidebar(SidebarStop::Search));
+        let n = 1 + Section::RAIL.len();
+        assert_eq!(order[n], Stop::Sidebar(SidebarStop::Search));
         assert!(matches!(order.last(), Some(Stop::Home(_))));
     }
 

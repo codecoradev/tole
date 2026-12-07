@@ -9,8 +9,6 @@
 use crate::settings::Group;
 
 pub const TITLE: &str = "Settings";
-/// The name of the control in the rail that opens the Settings.
-pub const OPEN: &str = "Settings";
 /// The name of the navigation of the groups.
 pub const NAV_LABEL: &str = "Settings groups";
 pub const REFRESH: &str = "Read again";

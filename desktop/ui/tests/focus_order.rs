@@ -203,8 +203,6 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             | Stop::Task(_)
             | Stop::Settings(_)
             | Stop::SkillsCopy(_) => None,
-            // The gear is the shell's own stop, between the rail and the list.
-            Stop::SettingsGear => None,
         })
         .collect();
     assert_eq!(ours, model);

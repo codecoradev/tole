@@ -10,6 +10,11 @@ pub enum Section {
     Automations,
     Discussions,
     SkillsAndTools,
+    /// The app's own settings. The last rail tile by placement (the view puts
+    /// it at the bottom, under the connection ring), not by `ALL` order: the
+    /// keyboard order of the sections keeps it out of the task sections'
+    /// cycle until its page exists (#1035).
+    Settings,
 }
 
 impl Section {
@@ -23,12 +28,26 @@ impl Section {
         Section::SkillsAndTools,
     ];
 
-    /// Position in [`Section::ALL`].
+    /// Every rail tile in draw order: `ALL`, then Settings at the bottom
+    /// (owner decision of 2026-12-03: the bottom group of the rail is the
+    /// ring and the gauge, with Settings the last tile under them).
+    pub const RAIL: [Section; 7] = [
+        Section::NewTask,
+        Section::Search,
+        Section::Approvals,
+        Section::Automations,
+        Section::Discussions,
+        Section::SkillsAndTools,
+        Section::Settings,
+    ];
+
+    /// Position in the rail's draw order (`RAIL`; `ALL` is its first six).
+    /// A variant outside the rail's task cycle sits after it.
     pub fn index(self) -> usize {
-        Section::ALL
+        Section::RAIL
             .iter()
             .position(|s| *s == self)
-            .expect("every variant is listed in ALL")
+            .expect("every variant is listed in RAIL")
     }
 
     /// Whether a count on this row asks something of the owner (an approval
@@ -37,14 +56,29 @@ impl Section {
         matches!(self, Section::Approvals | Section::Discussions)
     }
 
-    /// The section after this one, wrapping around (keyboard navigation).
-    pub fn next(self) -> Section {
-        Section::ALL[(self.index() + 1) % Section::ALL.len()]
+    /// Whether selecting this section is wired to a page yet. Settings has no
+    /// page (#1035): its tile draws, its press is a no-op the view may refuse,
+    /// and the keyboard order skips it.
+    pub fn has_page(self) -> bool {
+        !matches!(self, Section::Settings)
     }
 
-    /// The section before this one, wrapping around.
+    /// The section after this one, wrapping around the task cycle (keyboard
+    /// navigation). Settings is not in the cycle: it has no page yet (#1035),
+    /// and its tile is reached by Tab, not by this order.
+    pub fn next(self) -> Section {
+        match self {
+            Section::Settings => Section::NewTask,
+            other => Section::ALL[(other.index() + 1) % Section::ALL.len()],
+        }
+    }
+
+    /// The section before this one, wrapping around the task cycle.
     pub fn prev(self) -> Section {
-        Section::ALL[(self.index() + Section::ALL.len() - 1) % Section::ALL.len()]
+        match self {
+            Section::Settings => Section::SkillsAndTools,
+            other => Section::ALL[(other.index() + Section::ALL.len() - 1) % Section::ALL.len()],
+        }
     }
 }
 

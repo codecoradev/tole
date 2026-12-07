@@ -64,10 +64,13 @@ fn tab_walks_the_models_order_on_every_group() {
 }
 
 #[test]
-fn the_gear_closes_the_rail_and_the_pages_stops_come_last() {
+fn the_settings_tile_ends_the_rail_and_the_pages_stops_come_last() {
     let m = scene("settings-helpers");
     let order = focus::order(&m);
-    let gear = order.iter().position(|s| *s == Stop::SettingsGear).unwrap();
+    let tile = order
+        .iter()
+        .position(|s| *s == Stop::Section(Section::Settings))
+        .unwrap();
     let last_section = order
         .iter()
         .rposition(|s| matches!(s, Stop::Section(_)))
@@ -76,8 +79,8 @@ fn the_gear_closes_the_rail_and_the_pages_stops_come_last() {
         .iter()
         .position(|s| matches!(s, Stop::Sidebar(SidebarStop::Search)))
         .unwrap();
-    assert_eq!(gear, last_section + 1);
-    assert_eq!(first_list, gear + 1);
+    assert_eq!(tile, last_section, "Settings is the rail's last tile");
+    assert_eq!(first_list, tile + 1);
     let page: Vec<_> = order
         .iter()
         .filter_map(|s| match s {
@@ -100,13 +103,13 @@ fn the_gear_closes_the_rail_and_the_pages_stops_come_last() {
 }
 
 #[test]
-fn a_page_that_is_closed_adds_no_stop_but_the_gear() {
+fn a_page_that_is_closed_adds_no_stop_but_the_tile() {
     let mut m = scene("settings-general");
     m.toggle_settings();
     assert!(!focus::order(&m)
         .iter()
         .any(|s| matches!(s, Stop::Settings(_))));
-    assert!(focus::order(&m).contains(&Stop::SettingsGear));
+    assert!(focus::order(&m).contains(&Stop::Section(Section::Settings)));
 }
 
 #[test]

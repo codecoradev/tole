@@ -20,9 +20,6 @@ pub const HELPER_STANDING: &str = "settings-helper-standing";
 pub const DETAIL: &str = "settings-helper-detail";
 pub const DETAIL_NAME: &str = "settings-helper-name";
 
-/// The control in the rail that opens the Settings.
-pub const OPEN: &str = "rail-settings";
-
 /// An entry of the navigation.
 pub fn group(group: Group) -> String {
     format!("settings-group-{}", group.index())
@@ -79,7 +76,7 @@ mod tests {
             }
         }
         keys.extend((0..3).map(helper));
-        keys.extend([REFRESH, OPEN, PAGE, NAV, CONTENT, TITLE].map(str::to_owned));
+        keys.extend([REFRESH, PAGE, NAV, CONTENT, TITLE].map(str::to_owned));
         let unique: HashSet<_> = keys.iter().collect();
         assert_eq!(unique.len(), keys.len());
     }
