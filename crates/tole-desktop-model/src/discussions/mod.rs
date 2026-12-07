@@ -14,11 +14,16 @@
 //!   `POST /discussions/{id}/stop` and `POST /discussions/{id}/resume` map to
 //!   [`DiscussionsCall`].
 //!
-//! Not in these routes, so not in the model: a helper's own words (the serve
-//! shows who spoke and the note-taker's digest), a proposal of helpers by
-//! Tole before a discussion exists, "use option B" and "save to memory"
-//! (the owner decides outside the discussion), time and money (the serve
-//! counts tokens and rounds). A discussion a model starts with the `discuss`
+//! Not in these routes, so not fed by them: a proposal of helpers by Tole
+//! before a discussion exists. The form has the choice ("Let Tole choose",
+//! [`HelperMode::Tole`] with `NewForm::proposal`, filled by
+//! [`DiscussionsPage::propose`]), but nothing in the serve gives a proposal, so
+//! the page says it is not available yet.
+//!
+//! Not in the model at all: a helper's own words (the serve shows who spoke
+//! and the note-taker's digest), "use option B" and "save to memory" (the
+//! owner decides outside the discussion), time and money (the serve counts
+//! tokens and rounds). A discussion a model starts with the `discuss`
 //! tool is an approval, which the Approvals page already shows.
 //!
 //! [`DiscussionsPage`] is what the window holds; [`DiscussionsView`] is what the

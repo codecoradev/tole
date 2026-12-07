@@ -5,6 +5,7 @@ use super::super::list::RawRow;
 use super::super::report::fixtures::raw;
 use super::super::standing::Liveness;
 use super::*;
+use crate::skills::Badge;
 
 pub(super) fn id(s: &str) -> DiscussionId {
     DiscussionId::new(s).unwrap()
@@ -64,10 +65,10 @@ fn a_start_needs_a_cost_check_of_exactly_this_form() {
     let mut p = page();
     assert_eq!(p.start_gate(), StartGate::NeedsEstimate);
     assert!(p.press_start(1).is_none(), "no estimate, no start");
-    let call = p.press_estimate().unwrap();
+    let call = p.press_estimate(0).unwrap();
     assert!(matches!(call, DiscussionsCall::Estimate(_)));
     assert_eq!(p.start_gate(), StartGate::Estimating);
-    assert!(p.press_estimate().is_none(), "one ask at a time");
+    assert!(p.press_estimate(0).is_none(), "one ask at a time");
     let request = estimate_for(&mut p);
     assert_eq!(p.start_gate(), StartGate::Ready);
     // Any change to the form takes the readiness back.
@@ -399,4 +400,51 @@ fn the_list_says_when_it_may_be_out_of_date_and_what_it_left_out() {
     assert_eq!(notes.len(), 2, "{notes:?}");
     assert!(notes[0].contains("out of date"));
     assert_eq!(notes[1], "2 discussions are not shown.");
+}
+
+#[test]
+fn a_proposal_names_each_listed_helper_once() {
+    let mut p = page();
+    p.propose(&["planner".into(), "planner".into(), "ghost".into()]);
+    assert_eq!(p.form.proposal, Some(vec!["planner".to_owned()]));
+}
+
+#[test]
+fn a_list_whose_every_row_was_left_out_is_not_an_empty_list() {
+    let mut p = DiscussionsPage::default();
+    let mut view = DiscussionsView::default();
+    view.list.loaded(vec![]);
+    p.adopt(view.clone(), 0);
+    assert_eq!(p.list_body(), ListBody::Empty, "read, and none there");
+    assert!(p.list_notes().is_empty());
+    view.list.loaded(vec![RawRow {
+        id: "A B".into(),
+        status: "open".into(),
+        ..RawRow::default()
+    }]);
+    p.adopt(view, 0);
+    assert_eq!(p.list_body(), ListBody::NoneShown);
+    assert_eq!(p.list_notes(), ["1 discussion is not shown."]);
+}
+
+#[test]
+fn a_list_that_may_have_been_cut_says_so_beside_the_rows() {
+    let mut p = DiscussionsPage::default();
+    let mut view = DiscussionsView::default();
+    view.list.loaded(
+        (0..200)
+            .map(|i| RawRow {
+                id: format!("d-{i}"),
+                status: "closed (report)".into(),
+                ..RawRow::default()
+            })
+            .collect(),
+    );
+    p.adopt(view, 0);
+    assert_eq!(p.badge(), Badge::Unknown);
+    assert!(
+        p.list_notes().iter().any(|n| n.contains("at most 200")),
+        "{:?}",
+        p.list_notes()
+    );
 }

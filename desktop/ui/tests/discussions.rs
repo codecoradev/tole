@@ -8,7 +8,7 @@ mod common;
 use common::{press, runtime, Tree};
 use rune::accesskit::{Role, Toggled};
 use tole_desktop_model::discussions::{
-    ActionKind, ActionSlot, DiscussionsCall, DiscussionsView, Pane, StartGate,
+    ActionKind, ActionSlot, DiscussionsCall, DiscussionsView, Pane, RawRow, StartGate,
 };
 use tole_desktop_model::strings::discussions as words;
 use tole_desktop_model::Section;
@@ -334,4 +334,69 @@ fn the_empty_right_side_says_what_to_do() {
     let tree = Tree::of(&rt);
     assert!(tree.key(keys::PANE_EMPTY).is_some());
     assert!(says(&tree, words::PANE_EMPTY));
+}
+
+#[test]
+fn the_report_region_is_named_for_what_it_holds_not_for_its_question() {
+    let rt = runtime(scenes::reporting(fixtures::read(), fixtures::paused()));
+    let tree = Tree::of(&rt);
+    assert_eq!(
+        tree.name_of(keys::REPORT).as_deref(),
+        Some(words::REPORT_LABEL)
+    );
+    assert_ne!(words::REPORT_LABEL, words::QUESTION_TITLE);
+}
+
+#[test]
+fn a_missing_report_is_promised_only_while_the_discussion_is_open() {
+    let said = |status: &str, state: &str| {
+        let mut raw = fixtures::paused();
+        raw.status = status.into();
+        raw.state = state.into();
+        let tree = Tree::of(&runtime(scenes::reporting(fixtures::read(), raw)));
+        (
+            says(&tree, words::NO_REPORT_YET),
+            says(&tree, words::NO_REPORT_CLOSED),
+        )
+    };
+    assert_eq!(said("open", "running"), (true, false));
+    assert_eq!(said("closed (report)", "closed"), (false, true));
+    assert_eq!(
+        said("unreadable", "closed"),
+        (false, false),
+        "nothing known"
+    );
+}
+
+#[test]
+fn a_list_whose_every_row_was_left_out_does_not_say_there_are_none() {
+    let mut view = DiscussionsView::default();
+    view.list.loaded(vec![RawRow {
+        id: "A B".into(),
+        status: "open".into(),
+        ..RawRow::default()
+    }]);
+    let tree = Tree::of(&runtime(scenes::shell(view)));
+    assert!(says(&tree, &words::not_shown(1)));
+    assert!(!says(&tree, words::LIST_EMPTY), "the two would contradict");
+    let tree = Tree::of(&runtime(scenes::shell(DiscussionsView::default())));
+    assert!(!says(&tree, words::LIST_EMPTY), "a list nobody read");
+}
+
+#[test]
+fn a_refused_press_is_said_beside_its_own_report_and_no_other() {
+    let mut rt = runtime(scenes::reporting(fixtures::read(), fixtures::paused()));
+    let page = &mut rt.state.shell.discussions.page;
+    page.call_refused(&DiscussionsCall::Stop(fixtures::id("pick-tool")));
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert!(
+        Tree::of(&rt).key(keys::ACTION_NOTE).is_none(),
+        "a press on another discussion is not this report's"
+    );
+    let page = &mut rt.state.shell.discussions.page;
+    page.call_refused(&DiscussionsCall::Stop(fixtures::id("which-layout")));
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert!(Tree::of(&rt).key(keys::ACTION_NOTE).is_some());
 }

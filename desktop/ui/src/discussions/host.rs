@@ -144,7 +144,7 @@ impl ShellModel {
 
     /// "Check the cost": a dry run, nothing starts.
     pub fn discussions_estimate(&mut self) {
-        let call = self.discussions.page.press_estimate();
+        let call = self.discussions.page.press_estimate(self.discussions_now());
         self.push_discussions_calls(call);
     }
 

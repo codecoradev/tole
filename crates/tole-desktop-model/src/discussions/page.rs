@@ -11,14 +11,12 @@
 //! discussion.
 
 use super::call::DiscussionsCall;
-use super::flow::{ActionKind, ActionSlot, Estimate, EstimateSlot, StartSlot};
+use super::flow::{ActionKind, ActionSlot, EstimateSlot, StartSlot};
 use super::form::{FormProblem, HelperMode, NewForm, StartRequest};
 use super::held::Held;
 use super::id::DiscussionId;
 use super::list::Group;
 use super::view::DiscussionsView;
-use crate::plain::Load;
-use crate::skills::Badge;
 
 /// How long a start or an action stays locked without an answer: longer than
 /// the client's own bounds on a call.
@@ -44,6 +42,8 @@ pub enum Note {
     NoAnswer,
     /// No answer came to a stop or a resume in time.
     NoAnswerAction,
+    /// No answer came to a cost check in time: it can be asked again.
+    NoAnswerEstimate,
 }
 
 /// Whether the owner can start the discussion the form describes.
@@ -64,7 +64,11 @@ pub enum StartGate {
 pub enum ListBody {
     Reading,
     Failed,
+    /// Read, and the serve has no discussion.
     Empty,
+    /// Read, and every discussion it listed was left out (the notes say how
+    /// many): not an empty list.
+    NoneShown,
     Rows,
 }
 
@@ -100,12 +104,16 @@ pub struct DiscussionsPage {
     pub pane: Pane,
     pub form: NewForm,
     pub note: Option<Note>,
+    /// The discussion the note is about, when it is about a stop or a resume
+    /// (it is said beside that report only); `None` for the form.
+    pub(super) note_for: Option<DiscussionId>,
     attempt: Option<(StartRequest, String)>,
     attempts: u32,
     /// The id of the start on its way, and when it was pressed.
     sending: Option<(String, Held<StartSlot>)>,
     handled_start: Option<DiscussionId>,
-    asked: Option<StartRequest>,
+    /// The request whose cost check is on its way, and when it was pressed.
+    asked: Option<(StartRequest, u64)>,
     acting: Option<(ActionKind, DiscussionId, Held<ActionSlot>)>,
 }
 
@@ -131,16 +139,19 @@ impl DiscussionsPage {
     /// on its report, once.
     pub fn adopt(&mut self, view: DiscussionsView, now_ms: u64) -> Option<DiscussionsCall> {
         self.view = view;
-        if self
-            .asked
-            .as_ref()
-            .is_some_and(|asked| match &self.view.estimate {
-                EstimateSlot::Ready(e) => e.request == *asked,
-                EstimateSlot::Failed(r, _) => r == asked,
+        if let Some((asked, since)) = self.asked.take() {
+            let answered = match &self.view.estimate {
+                EstimateSlot::Ready(e) => e.request == asked,
+                EstimateSlot::Failed(r, _) => *r == asked,
                 _ => false,
-            })
-        {
-            self.asked = None;
+            };
+            if !answered {
+                if now_ms.saturating_sub(since) > SEND_TIMEOUT_MS {
+                    self.say(Note::NoAnswerEstimate, None);
+                } else {
+                    self.asked = Some((asked, since));
+                }
+            }
         }
         if let Some((id, mut held)) = self.sending.take() {
             let answers = match &self.view.start {
@@ -152,7 +163,7 @@ impl DiscussionsPage {
                 StartSlot::Starting(r) if r.id.as_deref() == Some(id.as_str()));
             if !held.answered(&self.view.start, self.view.answers.0, flying, answers) {
                 if now_ms.saturating_sub(held.since) > SEND_TIMEOUT_MS {
-                    self.note = Some(Note::NoAnswer);
+                    self.say(Note::NoAnswer, None);
                 } else {
                     self.sending = Some((id, held));
                 }
@@ -167,7 +178,7 @@ impl DiscussionsPage {
                 ActionSlot::Working(k, i) if *k == kind && *i == id);
             if !held.answered(&self.view.action, self.view.answers.1, flying, answers) {
                 if now_ms.saturating_sub(held.since) > SEND_TIMEOUT_MS {
-                    self.note = Some(Note::NoAnswerAction);
+                    self.say(Note::NoAnswerAction, Some(id.clone()));
                 } else {
                     self.acting = Some((kind, id, held));
                 }
@@ -176,13 +187,23 @@ impl DiscussionsPage {
         if let StartSlot::Started(id) = self.view.start.clone() {
             if self.handled_start.as_ref() != Some(&id) {
                 self.handled_start = Some(id.clone());
-                self.form = NewForm::default();
-                self.attempt = None;
-                self.sending = None;
-                self.asked = None;
-                self.note = None;
-                self.pane = Pane::Report(id.clone());
-                return Some(DiscussionsCall::Select(Some(id)));
+                // Only the discussion the form's own attempt named closes the
+                // form: a late answer of an earlier start (the owner has
+                // edited the form and pressed Start again since) neither
+                // drops the lock of the start on its way nor takes the form.
+                let current = self.form.request(&self.view.helpers).ok();
+                let ours = self.attempt.as_ref().is_some_and(|(r, named)| {
+                    named.as_str() == id.as_str() && Some(r) == current.as_ref()
+                });
+                if ours {
+                    self.form = NewForm::default();
+                    self.attempt = None;
+                    self.sending = None;
+                    self.asked = None;
+                    self.hush();
+                    self.pane = Pane::Report(id.clone());
+                    return Some(DiscussionsCall::Select(Some(id)));
+                }
             }
         }
         None
@@ -191,13 +212,22 @@ impl DiscussionsPage {
     /// The app could not take `call`: nothing was sent, so what the press
     /// locked is free again.
     pub fn call_refused(&mut self, call: &DiscussionsCall) {
-        match call {
-            DiscussionsCall::Start(_) => self.sending = None,
-            DiscussionsCall::Estimate(_) => self.asked = None,
-            DiscussionsCall::Stop(_) | DiscussionsCall::Resume(_) => self.acting = None,
+        let scope = match call {
+            DiscussionsCall::Start(_) => {
+                self.sending = None;
+                None
+            }
+            DiscussionsCall::Estimate(_) => {
+                self.asked = None;
+                None
+            }
+            DiscussionsCall::Stop(id) | DiscussionsCall::Resume(id) => {
+                self.acting = None;
+                Some(id.clone())
+            }
             DiscussionsCall::Refresh | DiscussionsCall::Select(_) => return,
-        }
-        self.note = Some(Note::NotSent);
+        };
+        self.say(Note::NotSent, scope);
     }
 
     // ---- presses ----
@@ -208,7 +238,7 @@ impl DiscussionsPage {
 
     /// "New": the form takes the right of the page.
     pub fn press_new(&mut self) -> Option<DiscussionsCall> {
-        self.note = None;
+        self.hush();
         let was_report = matches!(self.pane, Pane::Report(_));
         self.pane = Pane::New;
         was_report.then_some(DiscussionsCall::Select(None))
@@ -220,7 +250,7 @@ impl DiscussionsPage {
         if !self.view.list.rows.iter().any(|r| r.id == *id) {
             return None;
         }
-        self.note = None;
+        self.hush();
         self.pane = Pane::Report(id.clone());
         Some(DiscussionsCall::Select(Some(id.clone())))
     }
@@ -233,7 +263,7 @@ impl DiscussionsPage {
         if self.sending.is_some() || matches!(self.view.start, StartSlot::Starting(_)) {
             return StartGate::Sending;
         }
-        if self.asked.as_ref() == Some(&request) {
+        if self.asked.as_ref().map(|(r, _)| r) == Some(&request) {
             return StartGate::Estimating;
         }
         match &self.view.estimate {
@@ -244,7 +274,7 @@ impl DiscussionsPage {
     }
 
     /// "Check the cost": a dry run of the form's request.
-    pub fn press_estimate(&mut self) -> Option<DiscussionsCall> {
+    pub fn press_estimate(&mut self, now_ms: u64) -> Option<DiscussionsCall> {
         if !matches!(
             self.start_gate(),
             StartGate::NeedsEstimate | StartGate::Ready
@@ -252,8 +282,8 @@ impl DiscussionsPage {
             return None;
         }
         let request = self.form.request(&self.view.helpers).ok()?;
-        self.note = None;
-        self.asked = Some(request.clone());
+        self.hush();
+        self.asked = Some((request.clone(), now_ms));
         Some(DiscussionsCall::Estimate(request))
     }
 
@@ -274,7 +304,7 @@ impl DiscussionsPage {
             }
         };
         request.id = Some(id.clone());
-        self.note = None;
+        self.hush();
         self.sending = Some((id, Held::new(now_ms, &self.view.start, self.view.answers.0)));
         Some(DiscussionsCall::Start(request))
     }
@@ -312,7 +342,7 @@ impl DiscussionsPage {
             return None;
         }
         let id = self.open_report()?.id.clone();
-        self.note = None;
+        self.hush();
         self.acting = Some((
             ActionKind::Stop,
             id.clone(),
@@ -327,7 +357,7 @@ impl DiscussionsPage {
             return None;
         }
         let id = self.open_report()?.id.clone();
-        self.note = None;
+        self.hush();
         self.acting = Some((
             ActionKind::Resume,
             id.clone(),
@@ -349,77 +379,16 @@ impl DiscussionsPage {
     /// among the helpers listed are not proposed. Nothing runs from here: the
     /// discussion starts only when the owner presses Start.
     pub fn propose(&mut self, names: &[String]) {
-        let usable: Vec<String> = names
-            .iter()
-            .filter(|n| self.view.helpers.has(n))
-            .cloned()
-            .collect();
+        let mut usable: Vec<String> = Vec::new();
+        for name in names {
+            if self.view.helpers.has(name) && !usable.contains(name) {
+                usable.push(name.clone());
+            }
+        }
         self.form.proposal = (!usable.is_empty()).then_some(usable);
         if self.form.proposal.is_none() {
             self.form.mode = HelperMode::Owner;
         }
-    }
-
-    // ---- what the page says ----
-
-    pub fn badge(&self) -> Badge {
-        self.view.list.needs_you()
-    }
-
-    pub fn list_body(&self) -> ListBody {
-        if !self.view.list.rows.is_empty() {
-            return ListBody::Rows;
-        }
-        match self.view.list.load {
-            Load::Idle | Load::Loading => ListBody::Reading,
-            Load::Failed(_) => ListBody::Failed,
-            Load::Ready => ListBody::Empty,
-        }
-    }
-
-    pub fn report_body(&self) -> ReportBody {
-        if self.open_report().is_some() {
-            return ReportBody::Show;
-        }
-        match self.view.report.load {
-            Load::Failed(_) => ReportBody::Failed,
-            _ => ReportBody::Reading,
-        }
-    }
-
-    /// The cost check that belongs to the form as it is now: an answer for
-    /// another request is never shown beside this one.
-    pub fn shown_estimate(&self) -> Option<&Estimate> {
-        let request = self.form.request(&self.view.helpers).ok()?;
-        match &self.view.estimate {
-            EstimateSlot::Ready(e) if e.request == request => Some(e),
-            _ => None,
-        }
-    }
-
-    /// Whether a cost check is there but is for an older form.
-    pub fn estimate_is_stale(&self) -> bool {
-        matches!(self.view.estimate, EstimateSlot::Ready(_)) && self.shown_estimate().is_none()
-    }
-
-    /// What is said about the list beside the rows: a read that failed after
-    /// one that worked, and discussions it has no room for or could not name.
-    pub fn list_notes(&self) -> Vec<String> {
-        let list = &self.view.list;
-        let mut out = Vec::new();
-        if !list.rows.is_empty() && matches!(list.load, Load::Failed(_)) {
-            out.push(crate::strings::discussions::LIST_OUT_OF_DATE.to_owned());
-        }
-        if list.left_out > 0 {
-            out.push(crate::strings::discussions::not_shown(list.left_out));
-        }
-        out
-    }
-
-    /// Whether a read of the open report failed after one that worked: what is
-    /// drawn may be out of date.
-    pub fn report_out_of_date(&self) -> bool {
-        self.open_report().is_some() && matches!(self.view.report.load, Load::Failed(_))
     }
 
     pub fn is_sending(&self) -> bool {

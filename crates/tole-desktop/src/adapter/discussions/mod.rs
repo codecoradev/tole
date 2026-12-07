@@ -28,8 +28,9 @@ use tole_desktop_model::discussions::{CallResult, RawProfile, RawRow, StartReque
 
 use text::{bounded, TEXT_MAX};
 
-/// Most rows handed to the model (the serve lists at most 200; the model keeps
-/// that many).
+/// Most rows handed to the model. The serve lists at most 200 ids (sorted by
+/// id, then cut, with no marker): the model treats an answer of 200 rows as
+/// possibly cut.
 pub const MAX_ROWS: usize = 200;
 /// Most profiles handed to the model.
 pub const MAX_PROFILES: usize = 200;

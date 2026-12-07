@@ -149,9 +149,15 @@ impl StartSlot {
     pub fn answered(request: StartRequest, result: CallResult<RawStarted>) -> StartSlot {
         let named = request.id.as_deref().and_then(DiscussionId::new);
         match result {
-            CallResult::Done(raw) => match DiscussionId::new(&raw.id).or(named) {
-                Some(id) => StartSlot::Started(id),
-                None => StartSlot::Failed(request, Problem::Failed),
+            // The start named its own id and the serve echoes it, so that is
+            // the discussion it made. An answer naming another one cannot be
+            // tied to this press: it is not read as a start (pressing again
+            // names the same id, and the serve's 409 settles it).
+            CallResult::Done(raw) => match (named, DiscussionId::new(&raw.id)) {
+                (Some(n), Some(said)) if said != n => StartSlot::Failed(request, Problem::Failed),
+                (Some(n), _) => StartSlot::Started(n),
+                (None, Some(said)) => StartSlot::Started(said),
+                (None, None) => StartSlot::Failed(request, Problem::Failed),
             },
             // The id was taken: by the first try of this very start, whose
             // answer never came back. It is running; open it.
@@ -307,6 +313,15 @@ mod tests {
             bad_id,
             StartSlot::Started(DiscussionId::new("d-1-1").unwrap()),
             "the id the owner's start named stands in for a hostile answer"
+        );
+        let other = StartSlot::answered(
+            req.clone(),
+            CallResult::Done(RawStarted { id: "d-2-2".into() }),
+        );
+        assert_eq!(
+            other,
+            StartSlot::Failed(req.clone(), Problem::Failed),
+            "an id this start did not name is not this start"
         );
         let plan = StartSlot::answered(req.clone(), refused(409, "this server runs in plan mode"));
         assert_eq!(plan, StartSlot::Failed(req.clone(), Problem::PlanMode));

@@ -86,14 +86,19 @@ fn the_keys_hold_no_text_from_outside() {
 
 #[test]
 fn no_line_is_longer_than_the_model_cuts_it() {
-    let rt = hostile_report();
-    for w in all_words(&rt) {
-        assert!(
-            w.chars().count() <= 4_200,
-            "a line of {} characters",
-            w.chars().count()
-        );
-    }
+    // About 5,000 characters in every text, so each cut of the model is reached.
+    let (view, raw) = fixtures::hostile_of(40);
+    assert!(raw.question.chars().count() > 5_000, "the input is long");
+    let rt = runtime(scenes::reporting(view, raw));
+    let longest = all_words(&rt)
+        .iter()
+        .map(|w| w.chars().count())
+        .max()
+        .unwrap_or(0);
+    assert!(
+        (3_000..=4_200).contains(&longest),
+        "the longest drawn line is cut near 4,000 characters, not {longest}"
+    );
 }
 
 #[test]

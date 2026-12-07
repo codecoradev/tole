@@ -82,13 +82,15 @@ fn full<S: Host>(m: &Build, r: &Report) -> El {
     let mut out = col()
         .key(keys::REPORT)
         .role("region")
-        .label(words::QUESTION_TITLE)
+        .label(words::REPORT_LABEL)
         .w_full()
         .max_w(size::PAGE_MAX_WIDTH)
         .padding(size::PADDING)
         .gap(size::PADDING)
         .child(head);
-    if let Some(line) = words::action_note(&page.view.action, r.id.as_str(), page.note) {
+    if let Some(line) =
+        words::action_note(&page.view.action, r.id.as_str(), page.report_note(&r.id))
+    {
         out = out.child(
             text(line)
                 .key(keys::ACTION_NOTE)
@@ -103,7 +105,7 @@ fn full<S: Host>(m: &Build, r: &Report) -> El {
         out = out.child(note(words::REPORT_OUT_OF_DATE).key(keys::REPORT_NOTE));
     }
     out.child(question(r))
-        .child(found(r))
+        .children(found(r))
         .children(criteria(r))
         .child(rounds(r))
         .child(side(r))
@@ -125,11 +127,11 @@ fn question(r: &Report) -> El {
 }
 
 /// What the note-taker wrote when the discussion ended, or that nothing is
-/// written yet.
-fn found(r: &Report) -> El {
+/// written yet (said only as far as the standing says it).
+fn found(r: &Report) -> Option<El> {
     let p = tokens::palette();
     let Some(o) = &r.outcome else {
-        return caption(words::NO_REPORT_YET);
+        return words::no_report_line(r).map(caption);
     };
     let mut card = col()
         .key(keys::FOUND)
@@ -152,7 +154,7 @@ fn found(r: &Report) -> El {
     if o.text_cut {
         card = card.child(caption(words::REPORT_CUT));
     }
-    card
+    Some(card)
 }
 
 /// The owner's list, with how the latest round that checked it judged each.

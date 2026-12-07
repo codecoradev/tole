@@ -28,6 +28,8 @@ pub const LIST_FAILED: &str = "Tole could not read your discussions.";
 pub const LIST_EMPTY: &str = "No discussions yet. Press New to ask your first question.";
 pub const LIST_OUT_OF_DATE: &str =
     "Tole could not read the list just now. What is shown may be out of date.";
+pub const LIST_MAY_BE_CUT: &str =
+    "Tole's server lists at most 200 discussions, so there may be more than these. The number that needs you is not given.";
 pub const NO_QUESTION_SHOWN: &str = "Discussion without a question";
 pub const PANE_EMPTY: &str =
     "Pick a discussion to read what the helpers found, or press New to ask a question.";
@@ -96,10 +98,8 @@ pub fn row_line(row: &DiscussionRow) -> String {
         }
         _ => {}
     }
-    match row.rounds {
-        Some(1) => parts.push("1 round".to_owned()),
-        Some(n) => parts.push(format!("{n} rounds")),
-        None => {}
+    if let Some(n) = row.rounds {
+        parts.push(rounds_text(n));
     }
     if let (Some(used), Some(budget)) = (row.tokens_used, row.budget) {
         parts.push(format!("{} of {} tokens", number(used), number(budget)));
@@ -109,15 +109,15 @@ pub fn row_line(row: &DiscussionRow) -> String {
 
 /// A number with a comma between thousands.
 pub fn number(n: u64) -> String {
-    let digits = n.to_string();
-    let mut out = String::new();
-    for (at, c) in digits.chars().enumerate() {
-        if at > 0 && (digits.len() - at).is_multiple_of(3) {
-            out.push(',');
-        }
-        out.push(c);
+    super::panel::thousands(n)
+}
+
+/// "1 round", "3 rounds".
+fn rounds_text(n: u64) -> String {
+    match n {
+        1 => "1 round".to_owned(),
+        n => format!("{n} rounds"),
     }
-    out
 }
 
 // ---- the new-discussion form ----
@@ -215,6 +215,7 @@ pub fn form_problem(problem: FormProblem) -> &'static str {
         FormProblem::UnknownHelper => {
             "A helper you picked is no longer in your configuration. Pick again."
         }
+        FormProblem::RepeatedHelper => "A helper is named twice. Each helper takes part once.",
         FormProblem::NoProposal => "Tole has not proposed any helpers.",
     }
 }
@@ -277,6 +278,9 @@ pub fn form_notes(
             let more = if id_kept { SAFE } else { "" };
             out.push(format!("Tole did not hear back in time.{more}"));
         }
+        Some(Note::NoAnswerEstimate) => {
+            out.push("Tole did not hear back about the cost check. Check it again.".to_owned());
+        }
         // A stop or a resume that was not answered is said beside the report.
         Some(Note::NoAnswerAction) | None => {}
     }
@@ -294,6 +298,22 @@ pub const RESUME_BUTTON: &str = "Resume";
 pub const FOUND_TITLE: &str = "What the helpers found";
 pub const FOUND_NOTE: &str = "Written by the note-taker. You decide; this is not a vote.";
 pub const NO_REPORT_YET: &str = "There is no report yet. It is written when the discussion ends.";
+pub const NO_REPORT_CLOSED: &str = "This discussion closed, and no report was found for it.";
+/// The name of the whole report region (the question, the findings, the list,
+/// the rounds and the limits).
+pub const REPORT_LABEL: &str = "Report of this discussion";
+
+/// What is said where the findings would be when there are none: a report is
+/// promised only for a discussion that is still open; for one that closed it
+/// is said that none was found, and for one whose state is not known nothing
+/// is promised or denied.
+pub fn no_report_line(report: &Report) -> Option<&'static str> {
+    match report.standing {
+        Standing::Open => Some(NO_REPORT_YET),
+        Standing::Closed(_) => Some(NO_REPORT_CLOSED),
+        Standing::Unreadable | Standing::Unknown => None,
+    }
+}
 pub const CHECKED_TITLE: &str = "Your list, checked";
 pub const HELPERS_TITLE: &str = "Helpers";
 pub const LIMITS_TITLE: &str = "Limits you set";
@@ -312,7 +332,8 @@ pub fn report_status(report: &Report) -> String {
         Standing::Open => match report.live {
             Liveness::Running => format!("Running. {of}."),
             Liveness::Interrupted => format!(
-                "Paused after {done} rounds. Nobody is running it. You can resume it or stop it."
+                "Paused after {}. Nobody is running it. You can resume it or stop it.",
+                rounds_text(u64::try_from(done).unwrap_or(u64::MAX))
             ),
             _ => "Not finished. Tole could not tell whether it is running.".to_owned(),
         },
@@ -320,7 +341,8 @@ pub fn report_status(report: &Report) -> String {
             format!("Done. The helpers' answer meets your list. {of}.")
         }
         Standing::Closed(Gate::Escalate(reason)) => format!(
-            "Stopped after {done} rounds: {}. Tole is reporting to you.",
+            "Stopped after {}: {}. Tole is reporting to you.",
+            rounds_text(u64::try_from(done).unwrap_or(u64::MAX)),
             reason_words(reason)
         ),
         Standing::Closed(_) => format!("Closed. {of}."),
@@ -435,10 +457,14 @@ pub fn action_note(action: &ActionSlot, shown: &str, note: Option<Note>) -> Opti
             },
             problem(why)
         )),
-        _ => note.map(|n| match n {
-            Note::NotSent => "Nothing was sent: Tole is not connected to its server.".to_owned(),
-            Note::NoAnswer | Note::NoAnswerAction => "Tole did not hear back in time.".to_owned(),
-        }),
+        _ => match note? {
+            Note::NotSent => {
+                Some("Nothing was sent: Tole is not connected to its server.".to_owned())
+            }
+            Note::NoAnswerAction => Some("Tole did not hear back in time.".to_owned()),
+            // About the form, never beside a report (`report_note`).
+            Note::NoAnswer | Note::NoAnswerEstimate => None,
+        },
     }
 }
 
@@ -481,5 +507,48 @@ mod tests {
         let odd = row("something new", None);
         assert_eq!(row_tag(&odd), "Not known");
         assert_eq!(row_tag(&row("open", None)), "Open", "liveness not read");
+    }
+
+    fn report_of(status: &str, state: &str, rounds: usize) -> Report {
+        use crate::discussions::{RawDiscussion, RawRound};
+        let round = |n: u32| RawRound {
+            round: n,
+            gate: Some("continue".into()),
+            ..RawRound::default()
+        };
+        Report::new(RawDiscussion {
+            id: "a".into(),
+            status: status.into(),
+            state: state.into(),
+            question: "Which?".into(),
+            max_rounds: 4,
+            rounds: (1..=u32::try_from(rounds).unwrap_or(0))
+                .map(round)
+                .collect(),
+            ..RawDiscussion::default()
+        })
+        .expect("a report")
+    }
+
+    #[test]
+    fn one_round_is_a_round() {
+        let paused = report_of("open", "interrupted", 1);
+        assert!(report_status(&paused).starts_with("Paused after 1 round."));
+        let stopped = report_of("closed (escalate: budget)", "closed", 1);
+        assert!(report_status(&stopped).starts_with("Stopped after 1 round:"));
+        let two = report_of("open", "interrupted", 2);
+        assert!(report_status(&two).starts_with("Paused after 2 rounds."));
+    }
+
+    #[test]
+    fn a_report_is_promised_only_for_a_discussion_that_is_still_open() {
+        let open = report_of("open", "running", 1);
+        assert_eq!(no_report_line(&open), Some(NO_REPORT_YET));
+        let closed = report_of("closed (report)", "closed", 1);
+        assert_eq!(no_report_line(&closed), Some(NO_REPORT_CLOSED));
+        for status in ["unreadable", "something new"] {
+            let said = report_of(status, "closed", 1);
+            assert_eq!(no_report_line(&said), None, "{status}");
+        }
     }
 }

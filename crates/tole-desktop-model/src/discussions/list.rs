@@ -6,7 +6,9 @@ use super::standing::{Liveness, Standing};
 use crate::plain::{printable, Load};
 use crate::skills::Badge;
 
-/// Most rows kept (the serve lists at most 200).
+/// Most rows kept. The serve lists at most this many ids (sorted, then cut,
+/// with no marker that it cut): an answer of this size may be a part of the
+/// owner's discussions.
 pub const MAX_ROWS: usize = 200;
 /// Longest question drawn on a row, in characters.
 pub const MAX_QUESTION_CHARS: usize = 140;
@@ -113,6 +115,10 @@ pub struct ListState {
     /// Rows of the answer that are not among `rows`: an id the serve cannot
     /// have given, a repeated id, or past [`MAX_ROWS`].
     pub left_out: usize,
+    /// The answer held [`MAX_ROWS`] rows or more: the serve cuts its list at
+    /// that size without saying so, so there may be discussions it did not
+    /// send, and no count is given for a list that may be partial.
+    pub maybe_cut: bool,
 }
 
 impl ListState {
@@ -128,6 +134,7 @@ impl ListState {
     pub fn loaded_more(&mut self, raws: Vec<RawRow>, more: usize) {
         let mut rows: Vec<DiscussionRow> = Vec::new();
         let mut left_out = more;
+        self.maybe_cut = raws.len().saturating_add(more) >= MAX_ROWS;
         for raw in raws {
             match DiscussionRow::new(raw) {
                 Some(row) if rows.len() < MAX_ROWS && !rows.iter().any(|r| r.id == row.id) => {
@@ -185,12 +192,15 @@ impl ListState {
     /// Whether the rows are all of the discussions, current, with each open
     /// one's liveness read: the only list a count may be given for.
     pub fn known(&self) -> bool {
-        self.load == Load::Ready && self.left_out == 0 && self.unread_open() == 0
+        self.load == Load::Ready && self.left_out == 0 && !self.maybe_cut && self.unread_open() == 0
     }
 
     /// The count of the rail: discussions that wait for the owner (open and
     /// not driven by anything). `Unknown` while the list cannot say it, never
-    /// a zero in its place.
+    /// a zero in its place. A reading of whether a discussion runs is as old
+    /// as the driver's last probe of it (at most about a minute: the driver
+    /// reads each open row again every minute, and a new list keeps what the
+    /// last probe said until its own probe says it again).
     pub fn needs_you(&self) -> Badge {
         if self.known() {
             Badge::Count(self.rows_in(Group::NeedsYou).count())
@@ -321,5 +331,29 @@ mod tests {
         assert_eq!(l.needs_you(), Badge::Unknown);
         l.loaded_more(vec![raw("a", "closed (report)")], 0);
         assert_eq!(l.needs_you(), Badge::Count(0));
+    }
+
+    #[test]
+    fn a_list_of_the_size_the_serve_cuts_at_is_never_counted() {
+        let rows = |n: usize| {
+            (0..n)
+                .map(|i| raw(&format!("d-{i:03}"), "closed (report)"))
+                .collect()
+        };
+        let mut l = ListState::default();
+        l.loaded(rows(MAX_ROWS - 1));
+        assert_eq!(l.needs_you(), Badge::Count(0), "199 rows are all there is");
+        l.loaded(rows(MAX_ROWS));
+        assert_eq!(l.rows.len(), MAX_ROWS);
+        assert!(l.maybe_cut && !l.known());
+        assert_eq!(l.needs_you(), Badge::Unknown, "200 may be a part of them");
+        l.loaded(rows(MAX_ROWS - 1));
+        assert_eq!(
+            l.needs_you(),
+            Badge::Count(0),
+            "a shorter list is whole again"
+        );
+        l.loaded_more(rows(MAX_ROWS), 5);
+        assert_eq!(l.needs_you(), Badge::Unknown);
     }
 }

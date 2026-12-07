@@ -60,6 +60,8 @@ pub enum FormProblem {
     TooManyHelpers,
     /// A helper that is chosen is not among the helpers listed.
     UnknownHelper,
+    /// A helper is named twice (the serve refuses a repeated participant).
+    RepeatedHelper,
     /// "Let Tole choose" with no proposal to confirm.
     NoProposal,
 }
@@ -174,11 +176,20 @@ impl NewForm {
         if participants.len() > MAX_PARTICIPANTS {
             return Err(FormProblem::TooManyHelpers);
         }
-        if self.mode == HelperMode::Owner && !participants.iter().all(|p| helpers.has(p)) {
+        // The owner's pick and Tole's proposal are held to the same list: a
+        // proposal outlives the helpers it was made from.
+        if !participants
+            .iter()
+            .all(|p| helpers.has(p) && is_discussion_id(p))
+        {
             return Err(FormProblem::UnknownHelper);
         }
-        if !participants.iter().all(|p| is_discussion_id(p)) {
-            return Err(FormProblem::UnknownHelper);
+        if participants
+            .iter()
+            .enumerate()
+            .any(|(at, p)| participants[..at].contains(p))
+        {
+            return Err(FormProblem::RepeatedHelper);
         }
         Ok(StartRequest {
             question: question.to_owned(),
@@ -294,5 +305,25 @@ mod tests {
         assert_eq!(f.request(&h).unwrap().participants, ["planner"]);
         f.proposal = Some(vec!["Bad Name".into()]);
         assert_eq!(f.request(&h), Err(FormProblem::UnknownHelper));
+    }
+
+    #[test]
+    fn a_proposal_is_held_to_the_helpers_and_to_once_each() {
+        let h = helpers(&["planner", "skeptic"]);
+        let mut f = form();
+        f.mode = HelperMode::Tole;
+        f.proposal = Some(vec!["planner".into(), "ghost".into()]);
+        assert_eq!(
+            f.request(&h),
+            Err(FormProblem::UnknownHelper),
+            "not a profile"
+        );
+        f.proposal = Some(vec!["planner".into(), "planner".into()]);
+        assert_eq!(f.request(&h), Err(FormProblem::RepeatedHelper));
+        f.proposal = Some(vec!["planner".into(), "skeptic".into()]);
+        assert!(f.request(&h).is_ok());
+        f.mode = HelperMode::Owner;
+        f.chosen = vec!["skeptic".into(), "skeptic".into()];
+        assert_eq!(f.request(&h), Err(FormProblem::RepeatedHelper));
     }
 }

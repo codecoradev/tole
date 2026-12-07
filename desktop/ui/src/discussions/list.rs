@@ -35,6 +35,9 @@ pub fn pane<S: Host>(m: &Build) -> El {
             status_line(keys::LIST_STATUS, words::LIST_FAILED, why)
         }
         ListBody::Empty => status_line(keys::LIST_STATUS, words::LIST_EMPTY, None),
+        // Everything listed was left out: the notes say how many, and "no
+        // discussions yet" would contradict them.
+        ListBody::NoneShown => el().key(keys::LIST_STATUS),
         ListBody::Rows => rows::<S>(m),
     };
     let notes = page

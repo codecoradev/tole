@@ -208,24 +208,31 @@ pub const HOSTILE: &str = "Evil\u{202E}gnp.exe \u{200B}zero\u{0007}bell \u{1b}[3
 
 /// A list, helpers and a report made of [`HOSTILE`] text.
 pub fn hostile() -> (DiscussionsView, RawDiscussion) {
+    hostile_of(1)
+}
+
+/// As [`hostile`], with each text `times` over: long enough to reach every cut
+/// the model makes.
+pub fn hostile_of(times: usize) -> (DiscussionsView, RawDiscussion) {
+    let hostile = HOSTILE.repeat(times);
     let mut view = DiscussionsView::default();
     view.helpers.loaded(vec![RawProfile {
         name: "planner".into(),
-        persona: Some(HOSTILE.into()),
+        persona: Some(hostile.clone()),
         error: None,
     }]);
-    let mut hostile_row = row("hostile", "open", HOSTILE, 1, 1_000);
+    let mut hostile_row = row("hostile", "open", &hostile, 1, 1_000);
     hostile_row.error = None;
     view.list.loaded(vec![hostile_row]);
     view.list.live_read(
         &id("hostile"),
         tole_desktop_model::discussions::Liveness::Interrupted,
     );
-    let lines = || vec![HOSTILE.to_owned()];
+    let lines = || vec![hostile.clone()];
     let raw = RawDiscussion {
         id: "hostile".into(),
         status: "closed (report)".into(),
-        question: HOSTILE.into(),
+        question: hostile.clone(),
         criteria: lines(),
         participants: vec!["planner".into()],
         budget: 60_000,
@@ -238,13 +245,13 @@ pub fn hostile() -> (DiscussionsView, RawDiscussion) {
             summary: RawSummary::Digest(RawDigest {
                 decisions: lines(),
                 claims: lines(),
-                disagreements: vec![(HOSTILE.into(), lines())],
+                disagreements: vec![(hostile.clone(), lines())],
                 open_questions: lines(),
                 actions: lines(),
             }),
             checklist: vec![RawCheck {
                 met: true,
-                evidence: HOSTILE.into(),
+                evidence: hostile.clone(),
             }],
             gate: Some("report".into()),
             tokens: 1_000,
@@ -252,8 +259,8 @@ pub fn hostile() -> (DiscussionsView, RawDiscussion) {
         }],
         outcome: Some(RawOutcome {
             gate: "report".into(),
-            why: HOSTILE.into(),
-            text: HOSTILE.into(),
+            why: hostile.clone(),
+            text: hostile.clone(),
         }),
         state: "closed".into(),
     };

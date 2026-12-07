@@ -160,7 +160,8 @@ pub trait Api: Send + Sync + 'static {
     // Provided, like the session calls above: an `Api` that cannot says so,
     // and a test double only writes what it uses.
 
-    /// `GET /discussions`: every discussion the owner has, newest ledger last.
+    /// `GET /discussions`: the discussions the owner has, sorted by id and cut at
+    /// 200 by the serve with no marker (so 200 rows may be a part of them).
     fn discussions(&self) -> Result<DiscussionList, Error> {
         Err(unsupported("list discussions"))
     }
