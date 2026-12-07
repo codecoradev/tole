@@ -131,7 +131,9 @@ impl PanelUsage {
     /// The composer's context line ("Context 48% full"); `None` when the
     /// fraction is unknown.
     pub fn context_text(&self) -> Option<String> {
-        let p = self.context_permille?;
+        // Never above full: a figure past 1000 from a hostile serve is a full
+        // context, not "6553%".
+        let p = self.context_permille?.min(1000);
         Some(format!("{}{}%", strings::PANEL_CONTEXT_PREFIX, p / 10))
     }
 }

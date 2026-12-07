@@ -231,3 +231,18 @@ fn a_list_hidden_text_in_a_file_name_is_cleaned_before_it_is_drawn() {
         Some(StaleWhy::Failed("xy [31m".into()))
     );
 }
+
+#[test]
+fn the_context_line_never_reads_past_full() {
+    let said = |permille| {
+        PanelUsage {
+            context_permille: Some(permille),
+            ..PanelUsage::default()
+        }
+        .context_text()
+    };
+    assert_eq!(said(0).as_deref(), Some("Context 0%"));
+    assert_eq!(said(1000).as_deref(), Some("Context 100%"));
+    assert_eq!(said(1001).as_deref(), Some("Context 100%"));
+    assert_eq!(said(u16::MAX).as_deref(), Some("Context 100%"));
+}
