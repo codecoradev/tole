@@ -204,7 +204,10 @@ fn a6(s: &Snap) -> Vec<String> {
         .collect()
 }
 
-fn run(rule: fn(&Snap) -> Vec<String>) {
+/// A rule: what is wrong in one scene.
+type Rule = fn(&Snap) -> Vec<String>;
+
+fn run(rule: Rule) {
     let mut bad = Vec::new();
     for s in snaps() {
         bad.extend(
@@ -306,7 +309,7 @@ fn clean_snap() -> Snap {
 
 #[test]
 fn a7_every_rule_is_quiet_on_a_clean_fixture_and_loud_on_its_fault() {
-    let rules: [(&str, fn(&Snap) -> Vec<String>); 6] = [
+    let rules: [(&str, Rule); 6] = [
         ("a1", a1),
         ("a2", a2),
         ("a3", a3),
