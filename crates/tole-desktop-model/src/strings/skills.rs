@@ -323,6 +323,7 @@ mod tests {
     fn a_skill_line_says_when_it_was_approved_and_where_it_came_from() {
         let mut skill = ApprovedSkill {
             name: "a".into(),
+            name_word: Some("a".into()),
             approved_at: Some("2026-11-01".into()),
             source: Some("source x".into()),
             unrecorded: false,
@@ -336,6 +337,8 @@ mod tests {
     fn item(draft: bool) -> ReviewItem {
         ReviewItem {
             name: "x".into(),
+            name_word: Some("x".into()),
+            id_word: draft.then(|| "d1".to_owned()),
             reason: if draft {
                 ReviewReason::SuggestedByTole
             } else {

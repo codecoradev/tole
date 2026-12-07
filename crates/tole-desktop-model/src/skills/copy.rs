@@ -6,7 +6,10 @@
 //! The command names a skill, a draft or a tool, and those names come from
 //! outside (a model can write a draft's name; a tool's name is a config key),
 //! so a word is put into a command only when it is one plain word of
-//! [`is_command_word`]. A name that is not (cut, with a space, a quote, a
+//! [`is_command_word`], and that is decided on the RAW value as the serve gave
+//! it ([`plain_word`], kept on the row), never on the cleaned text: cleaning
+//! drops hidden characters and trims, so `good<U+200B>` would clean to the
+//! word `good`, which is another skill. A name that is not (cut, with a space, a quote, a
 //! `;` or `$(`...) gets no offer at all: nothing is quoted or escaped, because
 //! nothing unsafe is ever let in. The commands are the ones that read first:
 //! `tole skills approve` and `tole plugin approve` show every file and tool
@@ -33,6 +36,15 @@ pub fn is_command_word(word: &str) -> bool {
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
 }
 
+/// `raw` itself when it is one plain word. Called on the value as it came from
+/// the serve, BEFORE any cleaning: the cleaned text drops hidden characters and
+/// trims, so `good<U+200B>`, ` good` and `good\n` would clean to `good`, a
+/// different skill than the one named. The result is kept on the row
+/// (`name_word`, `id_word`) and is the only text that reaches a command.
+pub(crate) fn plain_word(raw: &str) -> Option<String> {
+    is_command_word(raw).then(|| raw.to_owned())
+}
+
 /// Where on the page the card of an offer is (the place in its own list).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CopyPlace {
@@ -54,8 +66,8 @@ pub struct CopyOffer {
     pub command: String,
 }
 
-fn offer(place: CopyPlace, subject: &str, verb: &str, word: &str) -> Option<CopyOffer> {
-    is_command_word(word).then(|| CopyOffer {
+fn offer(place: CopyPlace, subject: &str, verb: &str, word: Option<&str>) -> Option<CopyOffer> {
+    word.map(|word| CopyOffer {
         place,
         subject: subject.to_owned(),
         command: format!("{verb} {word}"),
@@ -73,18 +85,18 @@ impl SkillsPageState {
                     // changed is approved by its name. A draft whose id is not
                     // one plain word has no offer (its name is not a skill's).
                     match (&i.draft_id, i.reason) {
-                        (Some(id), _) => offer(
+                        (Some(_), _) => offer(
                             CopyPlace::Review(at),
                             &i.name,
                             words::SHOW_DRAFT_COMMAND,
-                            id,
+                            i.id_word.as_deref(),
                         ),
                         (None, ReviewReason::SuggestedByTole) => None,
                         (None, _) => offer(
                             CopyPlace::Review(at),
                             &i.name,
                             words::APPROVE_SKILL_COMMAND,
-                            &i.name,
+                            i.name_word.as_deref(),
                         ),
                     }
                 });
@@ -99,7 +111,7 @@ impl SkillsPageState {
                             CopyPlace::Approved(at),
                             &s.name,
                             words::APPROVE_SKILL_COMMAND,
-                            &s.name,
+                            s.name_word.as_deref(),
                         )
                     });
                 review.chain(unrecorded).collect()
@@ -113,13 +125,13 @@ impl SkillsPageState {
                         CopyPlace::Tool(at),
                         &t.name,
                         words::DIFF_TOOL_COMMAND,
-                        &t.name,
+                        t.name_word.as_deref(),
                     ),
                     ToolTrust::NotTrusted => offer(
                         CopyPlace::Tool(at),
                         &t.name,
                         words::APPROVE_TOOL_COMMAND,
-                        &t.name,
+                        t.name_word.as_deref(),
                     ),
                     ToolTrust::Trusted | ToolTrust::Removed => None,
                 })
@@ -322,5 +334,84 @@ mod tests {
         );
         let unread = SkillsPane::default();
         assert!(unread.copy_offers().is_empty());
+    }
+
+    /// Raw values that clean (`printable`) to a plain word but are not one: the
+    /// card would show `good` and the command would name a skill or tool that
+    /// is not the card's. Each must give no offer, on every kind of card.
+    const CLEANS_TO_GOOD: [&str; 9] = [
+        "good\u{200b}",
+        "\u{200b}good",
+        "good\u{202e}",
+        "\u{202e}good",
+        " good",
+        "good ",
+        "good\n",
+        "\tgood",
+        "go\u{feff}od",
+    ];
+
+    #[test]
+    fn a_raw_name_that_only_cleans_to_a_plain_word_gets_no_offer_on_any_card() {
+        for raw in CLEANS_TO_GOOD {
+            assert_eq!(
+                crate::plain::printable(raw, 80),
+                "good",
+                "{raw:?} is a case that cleans to a word"
+            );
+            let mut page = SkillsPageState::default();
+            page.skills_loaded(
+                vec![
+                    skill(raw, "not_approved", "not approved"),
+                    skill(raw, "changed", "changed since approval"),
+                    skill(raw, "approved", "approved, unrecorded in the ledger (x)"),
+                ],
+                vec![draft(raw, "ok")],
+                vec![],
+                vec![],
+            );
+            page.tools_loaded(
+                vec![
+                    tool(raw, "not_trusted", "unapproved"),
+                    tool(raw, "changed", "changed (another command or URL)"),
+                ],
+                vec![],
+                false,
+            );
+            assert!(page.copy_offers(Tab::Skills).is_empty(), "{raw:?}");
+            assert!(page.copy_offers(Tab::ConnectedTools).is_empty(), "{raw:?}");
+        }
+        // The plain word itself, in the same places, does get its offers.
+        let mut page = SkillsPageState::default();
+        page.skills_loaded(
+            vec![skill("good", "not_approved", "not approved")],
+            vec![draft("good", "ok")],
+            vec![],
+            vec![],
+        );
+        page.tools_loaded(
+            vec![tool("good", "not_trusted", "unapproved")],
+            vec![],
+            false,
+        );
+        assert_eq!(page.copy_offers(Tab::Skills).len(), 2);
+        assert_eq!(page.copy_offers(Tab::ConnectedTools).len(), 1);
+    }
+
+    #[test]
+    fn the_other_rejects_still_hold_on_the_raw_value() {
+        for raw in [
+            "-good",
+            "--help",
+            ".good",
+            "..",
+            ".",
+            "g\u{43e}od",
+            "\u{ff47}ood",
+            &"a".repeat(65),
+        ] {
+            assert!(plain_word(raw).is_none(), "{raw:?}");
+        }
+        assert_eq!(plain_word("good-1.2_x").as_deref(), Some("good-1.2_x"));
     }
 }
