@@ -68,6 +68,8 @@ pub struct ShellModel {
     pub discussions: crate::discussions::DiscussionsUi,
     /// The open tasks and the one in the main area (board S3).
     pub task: TaskPage,
+    /// The Settings pages: open or not, the group, what the serve said.
+    pub settings: crate::settings::SettingsUi,
     /// The home page: the box where the first message is written, and the
     /// words held while a task is made.
     pub home: crate::home::HomeUi,
@@ -108,8 +110,10 @@ impl ShellModel {
             self.prefs.apply(PrefsAction::SelectSection(*section));
         }
         if matches!(action, Action::SelectSection(_) | Action::NewTask) {
-            // A section or the home page takes the area; the tasks stay open.
+            // A section or the home page takes the area; the tasks stay open,
+            // and so do the Settings, which only give the area back.
             self.task.leave();
+            self.settings.page.close();
         }
         self.state.apply(action);
         if self.state.section != Section::Approvals && self.task.shown().is_none() {
@@ -182,6 +186,9 @@ impl ShellModel {
         // the host's open tasks change; a task the host does not open (the cap,
         // no serve) leaves the page, and its line, on screen.
         self.settle_refusal();
+        if self.task.shown().is_some() {
+            self.settings.page.close();
+        }
     }
 
     /// The host's open tasks changed. A task that is opened for the first
@@ -189,6 +196,9 @@ impl ShellModel {
     /// settled against what is shown now.
     pub fn set_open_tasks(&mut self, open: Vec<crate::task::OpenTask>) {
         self.task.set_open(open);
+        if self.task.shown().is_some() {
+            self.settings.page.close();
+        }
         self.settle_refusal();
     }
 

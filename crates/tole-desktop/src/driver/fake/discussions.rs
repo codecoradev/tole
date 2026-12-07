@@ -6,7 +6,7 @@ use std::sync::mpsc::{channel, Sender};
 
 use tole_client::{
     Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest, DiscussionResumed,
-    DiscussionStarted, DiscussionStopped, Profiles, Result,
+    DiscussionStarted, DiscussionStopped, Result,
 };
 
 use super::{FakeApi, Scripted};
@@ -27,13 +27,6 @@ impl FakeApi {
         reply_discussion,
         gate_discussion,
         panic_discussion
-    );
-    scripted!(
-        profile_lists,
-        Profiles,
-        reply_profiles,
-        gate_profiles,
-        panic_profiles
     );
     scripted!(
         discussion_estimates,
@@ -74,10 +67,6 @@ impl FakeApi {
         self.script().discussion_calls.clone()
     }
 
-    pub(crate) fn profiles_calls(&self) -> usize {
-        self.script().profiles_calls
-    }
-
     /// The body of every dry run.
     pub(crate) fn estimate_calls(&self) -> Vec<DiscussionRequest> {
         self.script().estimate_calls.clone()
@@ -106,10 +95,6 @@ impl FakeApi {
         self.wait("GET /discussions/{id} calls", n, |s| {
             s.discussion_calls.len()
         });
-    }
-
-    pub(crate) fn wait_profiles(&self, n: usize) {
-        self.wait("GET /profiles calls", n, |s| s.profiles_calls);
     }
 
     pub(crate) fn wait_estimates(&self, n: usize) {

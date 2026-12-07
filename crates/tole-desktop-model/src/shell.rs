@@ -257,7 +257,7 @@ impl ShellState {
             Section::Automations => self.automations_on.shown().unwrap_or(0),
             Section::Discussions => self.discussions_need_you.shown().unwrap_or(0),
             Section::SkillsAndTools => self.skills_new.shown().unwrap_or(0),
-            Section::NewTask | Section::Search => 0,
+            Section::NewTask | Section::Search | Section::Settings => 0,
         };
         (count > 0).then_some(count)
     }

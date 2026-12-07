@@ -19,7 +19,7 @@ pub fn page<S: Host>(m: &ShellModel) -> El {
 /// (the harness's transcript).
 pub fn page_with<S: Host>(m: &Build, body: El) -> El {
     let p = tokens::palette();
-    let title = m.state.breadcrumb().pop().unwrap_or_default();
+    let title = m.breadcrumb().pop().unwrap_or_default();
     col()
         .grow(1.0)
         .h_full()

@@ -26,8 +26,8 @@ use std::time::Duration;
 use tole_client::{
     Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
     DecisionReply, Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest,
-    DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery,
-    InterruptReply, InterruptRequest, NewSession, Profiles, PromptReply, PromptRequest,
+    DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery, Info,
+    InterruptReply, InterruptRequest, Models, NewSession, Profiles, PromptReply, PromptRequest,
     ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened, SessionStatus, SkillsState,
     StreamItem, ToolsState,
 };
@@ -172,11 +172,6 @@ pub trait Api: Send + Sync + 'static {
         Err(unsupported("read a discussion"))
     }
 
-    /// `GET /profiles`: the helpers a discussion can name.
-    fn profiles(&self) -> Result<Profiles, Error> {
-        Err(unsupported("list profiles"))
-    }
-
     /// `POST /discussions/estimate`: the dry run. Writes nothing.
     fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
         let _ = req;
@@ -200,6 +195,25 @@ pub trait Api: Send + Sync + 'static {
     fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
         let _ = id;
         Err(unsupported("resume discussions"))
+    }
+
+    // ---- the Settings pages (read-only) and the helpers both pages show ----
+
+    /// `GET /info`: the version, the wire contract, the features and what the
+    /// token may do.
+    fn info(&self) -> Result<Info, Error> {
+        Err(unsupported("read info"))
+    }
+
+    /// `GET /models`: the models a task may use and the default.
+    fn models(&self) -> Result<Models, Error> {
+        Err(unsupported("read models"))
+    }
+
+    /// `GET /profiles`: the helpers (profiles of the user config), as display
+    /// rows: the Settings pages show them and a discussion can name them.
+    fn profiles(&self) -> Result<Profiles, Error> {
+        Err(unsupported("list profiles"))
     }
 }
 
@@ -319,6 +333,14 @@ impl Api for ClientApi {
 
     fn discussion(&self, id: &str) -> Result<Discussion, Error> {
         self.short.discussion(id)
+    }
+
+    fn info(&self) -> Result<Info, Error> {
+        self.short.info()
+    }
+
+    fn models(&self) -> Result<Models, Error> {
+        self.short.models()
     }
 
     fn profiles(&self) -> Result<Profiles, Error> {

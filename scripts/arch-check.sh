@@ -33,7 +33,8 @@
 # size      (#1251, standard rule D1)
 #             - every .rs file of a crate's src/, tests/, examples/ and benches/
 #               and its build.rs has at most 500 lines, and the src/ of a crate
-#               at most 50,000 lines (the cap the desktop crates already have);
+#               at most 50,000 lines (60,000 for tole-desktop and tole-desktop-model,
+#               owner decision 2026-12-07);
 #             - today's violations are in scripts/arch-size-allow.txt and that
 #               list can only go down: a file or crate over its cap and not
 #               listed fails; an entry that is smaller or larger than the
@@ -86,7 +87,7 @@
 #             scripts/arch-desktop.py runs the kind rules (every crate declares
 #             a kind, the matrix, a toolkit below a ui, feature-ui or bin crate
 #             is refused: crossterm, ratatui, gpui*, zed* and the Rune crates),
-#             the file and crate size caps (500 and 50,000 lines) with NO
+#             the file and crate size caps (500 and 60,000 lines) with NO
 #             allow-list, and a few desktop rules (tole-rune-ui is kind ui and
 #             depends only on tole-desktop-model and the toolkit; no crate lists
 #             the session host; every cargo target is under a measured directory;

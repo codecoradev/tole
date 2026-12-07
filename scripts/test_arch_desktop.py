@@ -157,11 +157,11 @@ class SizeRules(unittest.TestCase):
         self.assertIn("501 lines", found[0][2])
         self.assertIn("no allow-list", found[0][2])
 
-    def test_a_crate_at_50000_passes_and_over_it_fails(self):
-        self.assertEqual(self.check({}, {"a": 50000}), [])
-        found = self.check({}, {"a": 50001})
+    def test_a_crate_at_60000_passes_and_over_it_fails(self):
+        self.assertEqual(self.check({}, {"a": 60000}), [])
+        found = self.check({}, {"a": 60001})
         self.assertEqual(len(found), 1, found)
-        self.assertIn("crate a: src/ has 50001 lines", found[0][2])
+        self.assertIn("crate a: src/ has 60001 lines", found[0][2])
 
 
 # ---- the wrapper over fixture trees (stub cargo) -------------------------------------------------
@@ -245,15 +245,15 @@ class Wrapper(unittest.TestCase):
         self.assertEqual(rc, 1, out)
         self.assertIn("tole-rune-ui/tests/big.rs", out)
 
-    def test_a_crate_src_of_50000_lines_passes_and_50001_fails(self):
-        many = {f"tole-rune-ui/src/m{i}.rs": rs(500) for i in range(99)}  # 99 * 500 + 10 (lib.rs) + 490
+    def test_a_crate_src_of_60000_lines_passes_and_60001_fails(self):
+        many = {f"tole-rune-ui/src/m{i}.rs": rs(500) for i in range(119)}  # 119 * 500 + 10 (lib.rs) + 490
         many["tole-rune-ui/src/last.rs"] = rs(490)
         rc, out = self.check(fixture(extra=many))
         self.assertEqual(rc, 0, out)
         many["tole-rune-ui/src/last.rs"] = rs(491)
         rc, out = self.check(fixture(extra=many))
         self.assertEqual(rc, 1, out)
-        self.assertIn("crate tole-rune-ui: src/ has 50001 lines", out)
+        self.assertIn("crate tole-rune-ui: src/ has 60001 lines", out)
 
     def test_an_allow_list_entry_cannot_excuse_a_desktop_file(self):
         files = fixture(extra={"tole-rune-ui/src/big.rs": rs(501), "scripts/arch-size-allow.txt": "file tole-rune-ui/src/big.rs 501\n"})

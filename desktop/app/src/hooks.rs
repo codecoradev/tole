@@ -106,6 +106,12 @@ pub trait PageHooks {
         let _ = frame;
     }
 
+    /// The Settings pages: the three reads in, Read again out
+    /// (`Source::settings_read`, `Source::refresh_settings`).
+    fn settings(&mut self, frame: &mut Frame<'_>) {
+        let _ = frame;
+    }
+
     /// The task page: the view of each open task in (`Source::open_tasks`,
     /// `Source::task_view`, which is what the model of the task page is derived
     /// from), the owner's commands out (`Source::task_call`: send, steer, stop,

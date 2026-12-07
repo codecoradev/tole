@@ -8,11 +8,33 @@ use std::sync::mpsc::{Receiver, Sender};
 use tole_client::{
     ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
     Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest, DiscussionResumed,
-    DiscussionStarted, DiscussionStopped, EntriesPage, InterruptReply, Profiles, PromptReply,
-    Result, SessionIndex, SessionOpened, SessionStatus, SkillsState, ToolsState,
+    DiscussionStarted, DiscussionStopped, EntriesPage, Error, InterruptReply, PromptReply, Result,
+    SessionIndex, SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
 };
 
-use super::{refused, Frame};
+use super::super::api::EventSource;
+use super::refused;
+
+/// What a scripted stream yields next.
+pub(crate) enum Frame {
+    Item(StreamItem),
+    Fail(Error),
+    /// The source panics.
+    Panic,
+}
+
+pub(super) struct FakeSource(pub(super) Receiver<Frame>);
+
+impl EventSource for FakeSource {
+    fn next_item(&mut self) -> Result<Option<StreamItem>> {
+        match self.0.recv() {
+            Ok(Frame::Item(item)) => Ok(Some(item)),
+            Ok(Frame::Fail(e)) => Err(e),
+            Ok(Frame::Panic) => panic!("a scripted panic in a stream"),
+            Err(_) => Ok(None),
+        }
+    }
+}
 
 pub(super) enum Scripted<T> {
     Now(Result<T>),
@@ -53,19 +75,18 @@ pub(super) struct Script {
     pub(super) resumes: Queue<CronJobState>,
     pub(super) discussion_lists: Queue<DiscussionList>,
     pub(super) discussion_reads: Queue<Discussion>,
-    pub(super) profile_lists: Queue<Profiles>,
     pub(super) discussion_estimates: Queue<DiscussionEstimate>,
     pub(super) discussion_starts: Queue<DiscussionStarted>,
     pub(super) discussion_stops: Queue<DiscussionStopped>,
     pub(super) discussion_resumes: Queue<DiscussionResumed>,
     pub(super) discussions_calls: usize,
     pub(super) discussion_calls: Vec<String>,
-    pub(super) profiles_calls: usize,
     pub(super) estimate_calls: Vec<DiscussionRequest>,
     pub(super) start_calls: Vec<DiscussionRequest>,
     pub(super) stop_calls: Vec<String>,
     pub(super) discussion_resume_calls: Vec<String>,
     pub(super) creates: Queue<SessionOpened>,
+    pub(super) settings: super::settings::Script,
     pub(super) create_calls: Vec<Option<String>>,
     pub(super) reopens: Queue<SessionOpened>,
     pub(super) reopen_calls: Vec<String>,

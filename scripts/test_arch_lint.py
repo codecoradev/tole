@@ -282,6 +282,10 @@ class SizeRules(unittest.TestCase):
 
     def test_the_crate_cap_has_the_same_rules(self):
         self.assertIn("not in", size({}, {"a": 50001}, "")[0][2])
+        # The two desktop crates have their own cap (owner decision 2026-12-07).
+        self.assertEqual(size({}, {"tole-desktop": 60000, "tole-desktop-model": 60000}, "# nothing listed\n"), [])
+        self.assertIn("not in", size({}, {"tole-desktop": 60001}, "")[0][2])
+        self.assertIn("not in", size({}, {"tole-desktop-model": 60001}, "")[0][2])
         self.assertIn("grew past", size({}, {"a": 50002}, "crate a 50001\n")[0][2])
         self.assertIn("lower it to 50001", size({}, {"a": 50001}, "crate a 60000\n")[0][2])
         self.assertIn("remove this entry", size({}, {"a": 40000}, "crate a 60000\n")[0][2])

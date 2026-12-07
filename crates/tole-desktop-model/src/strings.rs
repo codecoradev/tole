@@ -24,6 +24,7 @@ pub fn section_label(section: Section) -> &'static str {
         Section::Automations => "Automations",
         Section::Discussions => "Discussions",
         Section::SkillsAndTools => "Skills and tools",
+        Section::Settings => "Settings",
     }
 }
 
@@ -484,4 +485,5 @@ pub mod automations;
 pub mod discussions;
 pub mod home;
 pub mod panel;
+pub mod settings;
 pub mod skills;

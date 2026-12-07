@@ -202,6 +202,7 @@ fn the_toggle_the_sections_and_the_page_are_the_models_own_list_in_the_models_ow
             | Stop::Automation(_)
             | Stop::Discussion(_)
             | Stop::Task(_)
+            | Stop::Settings(_)
             | Stop::SkillsCopy(_) => None,
         })
         .collect();

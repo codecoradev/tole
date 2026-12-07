@@ -22,6 +22,7 @@ use tole_desktop_model::approvals::{
 };
 use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
 use tole_desktop_model::is_hidden_char;
+use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Resume, Run, Transcript, Visible};
 use tole_desktop_model::{
@@ -97,6 +98,9 @@ pub struct Inner {
     /// The skills driver's page (`None`: the source has no such page).
     pub skills_pane: Option<SkillsPane>,
     pub skills_refreshes: usize,
+    /// What the settings reads last said, and how many reads were asked for.
+    pub settings_feed: SettingsFeed,
+    pub settings_refreshes: usize,
     /// What `task_call` answers (`None`: taken).
     pub task_refuse: Option<TaskRefused>,
     pub task_log: Vec<(String, TaskCall)>,
@@ -157,6 +161,8 @@ impl Inner {
             auto_calls: Vec::new(),
             skills_pane: None,
             skills_refreshes: 0,
+            settings_feed: SettingsFeed::default(),
+            settings_refreshes: 0,
             task_refuse: None,
             task_log: Vec::new(),
             close_removes: false,
@@ -271,6 +277,16 @@ impl Source for Fake {
         let mut s = self.0.borrow_mut();
         s.log.push("refresh_skills".into());
         s.skills_refreshes += 1;
+    }
+
+    fn settings_read(&self) -> SettingsFeed {
+        self.0.borrow().settings_feed.clone()
+    }
+
+    fn refresh_settings(&self) {
+        let mut s = self.0.borrow_mut();
+        s.log.push("refresh_settings".into());
+        s.settings_refreshes += 1;
     }
 
     fn new_task(&self, folder: Option<&str>) {

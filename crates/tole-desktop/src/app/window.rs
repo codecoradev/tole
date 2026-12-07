@@ -2,6 +2,7 @@
 
 use tole_desktop_model::approvals::ApprovalsState;
 use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
+use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::{
     Action, Badge, ConnectionStatus, OwnerAction, Section, SessionIndex, ShellState, SkillsPane,
 };
@@ -134,6 +135,20 @@ impl Source for App {
     /// not read, and the next attach reads it.
     fn refresh_skills(&self) {
         let _ = self.backend.with_skills(|skills| skills.refresh());
+    }
+
+    /// The settings driver's feed, or the unread one with no driver (the serve
+    /// is not ready): the pages then say "not read yet".
+    fn settings_read(&self) -> SettingsFeed {
+        self.backend
+            .with_settings(|settings| settings.snapshot())
+            .unwrap_or_default()
+    }
+
+    /// One read of the three routes, when the driver's inbox has room. Nothing
+    /// when there is no driver; the pages are read when they are next opened.
+    fn refresh_settings(&self) {
+        let _ = self.backend.with_settings(|settings| settings.refresh());
     }
 
     fn approvals(&self) -> ApprovalsView {
@@ -355,6 +370,37 @@ mod tests {
         wait_until("a second read", || {
             serve.skills_calls.load(Ordering::SeqCst) > first
         });
+        let _ = app.quit(Default::default());
+    }
+
+    /// The Settings pages read nothing until asked: unread before the serve is
+    /// ready and while no one asked, the three routes after one request, and
+    /// harmless without a driver.
+    #[test]
+    fn the_settings_are_read_when_asked_and_not_before() {
+        let counts = Counts {
+            approvals: 0,
+            drafts: 0,
+            untrusted_tools: 0,
+        };
+        let serve = FakeServe::new(ServeState::Starting, Some(counts));
+        let app = App::start_with(launcher_of(serve.clone(), None), Arc::new(SystemClock)).unwrap();
+        app.refresh_settings();
+        assert_eq!(app.settings_read(), SettingsFeed::default(), "no serve yet");
+        serve.set(running());
+        // The driver is published a moment after the serve is ready: ask until
+        // the read is under way, then wait for it.
+        wait_until("the settings read", || {
+            app.refresh_settings();
+            app.settings_read().helpers.ready().is_some()
+        });
+        let feed = app.settings_read();
+        assert_eq!(feed.serve.ready().map(|s| s.protocol_version), Some(3));
+        assert_eq!(feed.models.ready().map(|m| m.models.len()), Some(2));
+        assert_eq!(
+            feed.helpers.ready().map(|h| h[0].name.clone()),
+            Some("reviewer".to_owned())
+        );
         let _ = app.quit(Default::default());
     }
 }

@@ -329,6 +329,7 @@ impl LiveHost {
         self.pages.automations(&mut frame);
         self.pages.discussions(&mut frame);
         self.pages.skills(&mut frame);
+        self.pages.settings(&mut frame);
         self.pages.tasks(&mut frame);
         let usage = self.pages.usage(&mut frame);
         let moved = frame.shell.usage != usage;

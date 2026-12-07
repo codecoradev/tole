@@ -34,6 +34,12 @@ static CHAT: Icon = Icon {
     body: r#"<path d="M3 3.5h10v7H7.5L4.75 13v-2.5H3v-7Z" stroke="currentColor" stroke-linejoin="round"/>"#,
 };
 
+static GEAR: Icon = Icon {
+    name: "tole-gear",
+    view: 16.0,
+    body: r#"<circle cx="8" cy="8" r="2.1" stroke="currentColor"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4" stroke="currentColor" stroke-linecap="round"/>"#,
+};
+
 /// The mark of a rail tile.
 pub fn section(section: Section) -> &'static Icon {
     match section {
@@ -43,6 +49,7 @@ pub fn section(section: Section) -> &'static Icon {
         Section::Automations => &CLOCK,
         Section::Discussions => &CHAT,
         Section::SkillsAndTools => &glyphs::STAR,
+        Section::Settings => &GEAR,
     }
 }
 

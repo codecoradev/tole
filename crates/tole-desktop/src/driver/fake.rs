@@ -16,7 +16,7 @@
 
 use std::collections::VecDeque;
 use std::io;
-use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::mpsc::{channel, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -24,34 +24,13 @@ use tole_client::{
     Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
     Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest, DiscussionResumed,
     DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery, InterruptReply,
-    InterruptRequest, NewSession, Profiles, PromptReply, PromptRequest, Result, SessionIndex,
-    SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
+    InterruptRequest, NewSession, PromptReply, PromptRequest, Result, SessionIndex, SessionOpened,
+    SessionStatus, SkillsState, ToolsState,
 };
 
 use super::api::{Api, EventSource};
 
 const PATIENCE: Duration = Duration::from_secs(10);
-
-/// What a scripted stream yields next.
-pub(crate) enum Frame {
-    Item(StreamItem),
-    Fail(Error),
-    /// The source panics.
-    Panic,
-}
-
-struct FakeSource(Receiver<Frame>);
-
-impl EventSource for FakeSource {
-    fn next_item(&mut self) -> Result<Option<StreamItem>> {
-        match self.0.recv() {
-            Ok(Frame::Item(item)) => Ok(Some(item)),
-            Ok(Frame::Fail(e)) => Err(e),
-            Ok(Frame::Panic) => panic!("a scripted panic in a stream"),
-            Err(_) => Ok(None),
-        }
-    }
-}
 
 pub(crate) fn refused() -> Error {
     Error::Connect(io::Error::from(io::ErrorKind::ConnectionRefused))
@@ -90,8 +69,10 @@ mod cron;
 mod discussions;
 mod reopen;
 mod script;
+mod settings;
 
-use script::{Script, Scripted};
+pub(crate) use script::Frame;
+use script::{FakeSource, Queue, Script, Scripted};
 
 // The whole scripting surface is here for every driver's tests; one test file
 // does not use every knob.
@@ -448,10 +429,6 @@ impl Api for FakeApi {
         )
     }
 
-    fn profiles(&self) -> Result<Profiles> {
-        self.call(|s| s.profiles_calls += 1, |s| s.profile_lists.pop_front())
-    }
-
     fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate> {
         let req = req.clone();
         self.call(
@@ -481,6 +458,27 @@ impl Api for FakeApi {
         self.call(
             |s| s.discussion_resume_calls.push(id),
             |s| s.discussion_resumes.pop_front(),
+        )
+    }
+
+    fn info(&self) -> Result<tole_client::Info> {
+        self.call(
+            |s| s.settings.info_calls += 1,
+            |s| s.settings.infos.pop_front(),
+        )
+    }
+
+    fn models(&self) -> Result<tole_client::Models> {
+        self.call(
+            |s| s.settings.models_calls += 1,
+            |s| s.settings.models.pop_front(),
+        )
+    }
+
+    fn profiles(&self) -> Result<tole_client::Profiles> {
+        self.call(
+            |s| s.settings.profiles_calls += 1,
+            |s| s.settings.profiles.pop_front(),
         )
     }
 }

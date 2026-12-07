@@ -29,6 +29,8 @@
 //!   sample jobs.
 //! - [`discussions`]: the Discussions page and the report of a discussion
 //!   (boards S15 and S14), with the costly start behind one confirmed press.
+//! - [`settings`]: the Settings pages (boards S9, S10 and S16, and the Usage and
+//!   Advanced groups), read-only.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
 //! - [`home`]: the home page (board S2): the composer and the starter cards.
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
@@ -55,6 +57,7 @@ pub mod notice;
 pub mod pages;
 pub mod rail;
 pub mod scenes;
+pub mod settings;
 pub mod shell;
 pub mod sidebar;
 pub mod skills;

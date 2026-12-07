@@ -24,6 +24,7 @@
 //! - [`discussions`]: the Discussions page and the report of one discussion: the
 //!   list, the helpers, the open discussion, and the estimate, start, stop and
 //!   resume of the owner, one call per press.
+//! - [`settings`]: the Settings pages (read-only, read when asked: no timer).
 //! - [`index`]: the sidebar's list of sessions, past and live (read-only).
 //! - [`skills`]: the Skills and Connected tools pages (read-only).
 //! - [`task`]: one task, that is one session: its history, live stream, prompt,
@@ -51,6 +52,7 @@ pub mod discussions;
 pub mod guard;
 pub mod index;
 pub mod runtime;
+pub mod settings;
 pub(crate) mod shared;
 pub mod skills;
 pub mod task;

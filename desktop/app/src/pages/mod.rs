@@ -10,6 +10,7 @@
 //!   notice's dismissal out;
 //! - [`discussions`]: the driver's view in, the list, the cost check, the start,
 //!   stop and resume out, once each;
+//! - [`settings`]: the three reads in, Read again out;
 //! - [`skills`]: the driver's page in, Refresh out;
 //! - [`tasks`]: the open tasks and the view of each in, the calls of the task
 //!   page and the tabs that were closed out ([`task_view`] turns the driver's
@@ -43,6 +44,7 @@ pub mod approvals;
 pub mod automations;
 pub mod discussions;
 pub mod groups;
+pub mod settings;
 pub mod skills;
 pub mod task_view;
 pub mod tasks;
@@ -61,6 +63,7 @@ pub struct Pages {
     automations: automations::Automations,
     discussions: discussions::Discussions,
     groups: groups::Groups,
+    settings: settings::Settings,
     skills: skills::Skills,
     tasks: tasks::Tasks,
 }
@@ -83,6 +86,10 @@ impl PageHooks for Pages {
 
     fn discussions(&mut self, frame: &mut Frame<'_>) {
         self.discussions.run(frame);
+    }
+
+    fn settings(&mut self, frame: &mut Frame<'_>) {
+        self.settings.run(frame);
     }
 
     fn skills(&mut self, frame: &mut Frame<'_>) {
