@@ -70,7 +70,11 @@ pub fn wire(outcome: &TurnOutcome, secrets: &SecretSet) -> Option<WireProblem> {
 
 /// [`wire`] for a host that holds the session log: a provider failure also
 /// carries the `failure_kind` its error entry recorded (a log from before the
-/// key reads as `unknown`), so every face says the same cause.
+/// key reads as `unknown`), so every face that builds its problem here says the
+/// same cause. The cause is the NEWEST turn's: [`FailureKind::recorded`] takes
+/// the newest error entry only when no message follows it, and a provider that
+/// wraps another must hand on `last_failure_kind` (the turn records what the
+/// provider reports), else the entry reads `unknown`.
 pub fn wire_in(outcome: &TurnOutcome, storage: &dyn Storage) -> Option<WireProblem> {
     let mut problem = wire(outcome, &storage.egress_secrets())?;
     if problem.kind == ProblemKind::Provider {

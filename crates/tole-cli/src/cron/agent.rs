@@ -207,24 +207,7 @@ impl Provider for TokenMeter {
         self.count();
         out
     }
-    fn last_usage(&self) -> Option<serde_json::Value> {
-        self.inner.last_usage()
-    }
-    fn last_reasoning(&self) -> Option<String> {
-        self.inner.last_reasoning()
-    }
-    fn last_extra_tool_calls(&self) -> Vec<(String, serde_json::Value)> {
-        self.inner.last_extra_tool_calls()
-    }
-    fn last_wire_stats(&self) -> Option<serde_json::Value> {
-        self.inner.last_wire_stats()
-    }
-    fn last_degraded(&self) -> Option<serde_json::Value> {
-        self.inner.last_degraded()
-    }
-    fn last_route(&self) -> Option<serde_json::Value> {
-        self.inner.last_route()
-    }
+    tole_core::forward_provider_reads!(self => self.inner);
 }
 
 /// The outcome of one agent run.
@@ -517,3 +500,7 @@ pub fn run_agent(
         tokens,
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/unit/cron_agent_meter_tests.rs"]
+mod meter_tests;
