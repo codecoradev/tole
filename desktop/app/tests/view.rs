@@ -12,6 +12,7 @@ use tole_desktop_model::{OwnerAction, ServeFailure, ServeState};
 use tole_rune_app::host::{view, LiveHost};
 use tole_rune_app::run;
 use tole_rune_ui::keys;
+use tole_rune_ui::moment::keys as moment;
 
 const VIEWPORT: (f32, f32) = (1200.0, 780.0);
 
@@ -114,13 +115,16 @@ fn a_failure_draws_the_button_the_model_calls_for_and_pressing_it_retries_once()
     }
     poll(&mut rt);
     let tree = rt.accessibility_tree();
-    let button = node(&tree, keys::NOTICE_ACTION).expect("a button");
+    // The moment of a failed serve draws the button; the notice, which says
+    // the same in words, does not draw a second one for the same action.
+    let button = node(&tree, moment::ACTION).expect("a button");
     assert_eq!(
         button.label(),
         Some(strings::owner_action_label(OwnerAction::Retry))
     );
+    assert!(node(&tree, keys::NOTICE_ACTION).is_none(), "one button");
 
-    click(&mut rt, keys::NOTICE_ACTION);
+    click(&mut rt, moment::ACTION);
     assert!(poll(&mut rt));
     poll(&mut rt);
     poll(&mut rt);
@@ -132,7 +136,9 @@ fn a_failure_draws_the_button_the_model_calls_for_and_pressing_it_retries_once()
         a.changed = true;
     }
     poll(&mut rt);
-    assert!(node(&rt.accessibility_tree(), keys::NOTICE_ACTION).is_none());
+    let tree = rt.accessibility_tree();
+    assert!(node(&tree, keys::NOTICE_ACTION).is_none());
+    assert!(node(&tree, moment::ACTION).is_none(), "starting has none");
 }
 
 #[test]

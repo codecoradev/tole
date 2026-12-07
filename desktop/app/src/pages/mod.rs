@@ -15,6 +15,8 @@
 //! - [`tasks`]: the open tasks and the view of each in, the calls of the task
 //!   page and the tabs that were closed out ([`task_view`] turns the driver's
 //!   view into the model's);
+//! - [`reads`]: how each list was last read, for the first-setup and recovery
+//!   moments (taken only when the app said something changed);
 //! - [`groups`]: the sidebar's list of tasks, the session index with the open
 //!   tasks laid over it (the model groups and orders it).
 //!
@@ -44,6 +46,7 @@ pub mod approvals;
 pub mod automations;
 pub mod discussions;
 pub mod groups;
+pub mod reads;
 pub mod settings;
 pub mod skills;
 pub mod task_view;
@@ -51,7 +54,7 @@ pub mod tasks;
 pub mod usage;
 
 use tole_desktop_model::task::PanelUsage;
-use tole_desktop_model::IndexGroups;
+use tole_desktop_model::{IndexGroups, Reads};
 
 use crate::hooks::{Frame, PageHooks};
 
@@ -106,5 +109,9 @@ impl PageHooks for Pages {
 
     fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {
         usage::of_shown_task(frame)
+    }
+
+    fn reads(&mut self, frame: &mut Frame<'_>) -> Reads {
+        reads::of(frame)
     }
 }

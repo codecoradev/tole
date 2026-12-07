@@ -12,6 +12,7 @@ use tole_desktop_model::{
     Badge, ConnectionStatus, ListNote, OwnerAction, ServeFailure, ServeState, TaskGroupKey,
 };
 use tole_rune_app::host::LiveHost;
+use tole_rune_ui::moment::press_of;
 use tole_rune_ui::Host;
 
 #[test]
@@ -82,8 +83,12 @@ fn a_failure_offers_the_button_the_model_calls_for_and_a_press_goes_out_once() {
             a.changed = true;
         }
         host.pump();
+        // The moment draws the button; the notice keeps its words and does not
+        // offer a second button for the same action.
         let notice = host.shell().notice().expect("a failure has a notice");
-        assert_eq!(notice.offer.expect("a button").action, want);
+        assert_eq!(notice.offer, None, "one button for one action");
+        let moment = host.shell().moment_view().expect("a failure has a moment");
+        assert_eq!(press_of(Some(&moment), true).expect("a button").0, want);
         assert_eq!(
             host.shell().state.connection.status,
             ConnectionStatus::Unreachable

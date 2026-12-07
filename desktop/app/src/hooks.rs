@@ -37,13 +37,15 @@
 //! pump, after the page hooks, because the gauge is about the page that is shown
 //! and a tab pressed changes that without the app saying anything; an answer
 //! that differs from the shell's value replaces it and draws again.
-//! Both answers replace the shell's value.
+//! Both answers replace the shell's value. [`PageHooks::reads`] (how each list
+//! was last read, for the moments) runs only when the app said something
+//! changed.
 
 use std::fmt;
 
 use tole_desktop::ui::Source;
 use tole_desktop_model::task::PanelUsage;
-use tole_desktop_model::IndexGroups;
+use tole_desktop_model::{IndexGroups, Reads};
 
 use tole_rune_ui::ShellModel;
 
@@ -146,6 +148,17 @@ pub trait PageHooks {
     fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {
         let _ = frame;
         None
+    }
+
+    /// How each list was last read, for the first-setup and recovery moments
+    /// (the model's [`Reads`]). Called only on a pump where the app said
+    /// something changed, never on a quiet one, so it may ask the drivers for
+    /// what they hold. A source the host cannot report is left out of the
+    /// answer, never guessed. The default reports nothing, which no moment
+    /// reads as a failure.
+    fn reads(&mut self, frame: &mut Frame<'_>) -> Reads {
+        let _ = frame;
+        Reads::none()
     }
 }
 
