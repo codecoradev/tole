@@ -344,6 +344,13 @@ is opened, before it is drawn):
   open tasks alone, with no empty header for the other folders). Presses are
   the host's (`LiveHost::pump` forwards a row to `Source::open_task`).
 
+Boards drawn in Rune so far: the home page (S2), the task page (S3) with its
+approval card (S4), Approvals (S5), Automations (S6), Skills and Connected tools
+(S7, S8) and the Settings pages (S9, S10, S16; read-only, see the Settings
+paragraph above). Not built yet: Discussions (S14, S15), the first setup (S1)
+and the recovery moments (S11, S12), the task page's side panel, and the
+accessibility checklist.
+
 What is still a placeholder: the rail's usage gauge is unknown
 (`PageHooks::usage` keeps its default), a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
