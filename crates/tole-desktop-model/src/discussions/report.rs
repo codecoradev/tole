@@ -186,6 +186,17 @@ fn lines(raw: &[String]) -> Vec<String> {
         .collect()
 }
 
+/// One criterion, cleaned. It keeps its place even when nothing readable is
+/// left, because the checker's verdicts are paired with the criteria by place.
+fn criterion(raw: &str) -> String {
+    let said = printable(raw, MAX_LINE_CHARS);
+    if said.is_empty() {
+        crate::strings::discussions::NO_READABLE_TEXT.to_owned()
+    } else {
+        said
+    }
+}
+
 impl Summary {
     fn new(raw: RawSummary) -> Summary {
         match raw {
@@ -260,7 +271,12 @@ impl Report {
             standing: Standing::parse(&raw.status),
             live: Liveness::parse(&raw.state),
             question: printable_text(&raw.question, MAX_TEXT_CHARS).0,
-            criteria: lines(&raw.criteria),
+            criteria: raw
+                .criteria
+                .iter()
+                .take(MAX_ITEMS)
+                .map(|c| criterion(c))
+                .collect(),
             helpers: names(&raw.participants),
             budget: raw.budget,
             max_rounds: raw.max_rounds,

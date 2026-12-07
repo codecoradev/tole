@@ -54,7 +54,8 @@ pub fn block<S: Host>(m: &Build) -> El {
         StartGate::Sending => disabled_button(keys::START, words::START_SENDING),
         _ => disabled_button(keys::START, words::START_BUTTON),
     };
-    let notes = words::form_notes(&page.view.estimate, &page.view.start, page.note)
+    let notes = page
+        .form_notes()
         .into_iter()
         .enumerate()
         .map(|(at, line)| note(line).key(keys::form_note(at)));

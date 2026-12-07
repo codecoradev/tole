@@ -13,6 +13,7 @@
 use super::call::DiscussionsCall;
 use super::flow::{ActionKind, ActionSlot, Estimate, EstimateSlot, StartSlot};
 use super::form::{FormProblem, HelperMode, NewForm, StartRequest};
+use super::held::Held;
 use super::id::DiscussionId;
 use super::list::Group;
 use super::view::DiscussionsView;
@@ -38,9 +39,11 @@ pub enum Note {
     /// The app could not take the press (not connected, its inbox full):
     /// nothing was sent.
     NotSent,
-    /// No answer came to a start or an action in time. The start is safe to
-    /// press again.
+    /// No answer came to a start in time. Pressing it again is safe only when
+    /// the form is unchanged (the same id is sent).
     NoAnswer,
+    /// No answer came to a stop or a resume in time.
+    NoAnswerAction,
 }
 
 /// Whether the owner can start the discussion the form describes.
@@ -100,10 +103,10 @@ pub struct DiscussionsPage {
     attempt: Option<(StartRequest, String)>,
     attempts: u32,
     /// The id of the start on its way, and when it was pressed.
-    sending: Option<(String, u64)>,
+    sending: Option<(String, Held<StartSlot>)>,
     handled_start: Option<DiscussionId>,
     asked: Option<StartRequest>,
-    acting: Option<(ActionKind, DiscussionId, u64)>,
+    acting: Option<(ActionKind, DiscussionId, Held<ActionSlot>)>,
 }
 
 fn base36(mut n: u64) -> String {
@@ -139,29 +142,35 @@ impl DiscussionsPage {
         {
             self.asked = None;
         }
-        if let Some((id, since)) = self.sending.clone() {
-            let answered = match &self.view.start {
+        if let Some((id, mut held)) = self.sending.take() {
+            let answers = match &self.view.start {
                 StartSlot::Failed(r, _) => r.id.as_deref() == Some(id.as_str()),
                 StartSlot::Started(started) => started.as_str() == id,
                 _ => false,
             };
-            if answered {
-                self.sending = None;
-            } else if now_ms.saturating_sub(since) > SEND_TIMEOUT_MS {
-                self.sending = None;
-                self.note = Some(Note::NoAnswer);
+            let flying = matches!(&self.view.start,
+                StartSlot::Starting(r) if r.id.as_deref() == Some(id.as_str()));
+            if !held.answered(&self.view.start, self.view.answers.0, flying, answers) {
+                if now_ms.saturating_sub(held.since) > SEND_TIMEOUT_MS {
+                    self.note = Some(Note::NoAnswer);
+                } else {
+                    self.sending = Some((id, held));
+                }
             }
         }
-        if let Some((kind, id, since)) = self.acting.clone() {
-            let answered = match &self.view.action {
+        if let Some((kind, id, mut held)) = self.acting.take() {
+            let answers = match &self.view.action {
                 ActionSlot::Done(k, i) | ActionSlot::Failed(k, i, _) => *k == kind && *i == id,
                 _ => false,
             };
-            if answered {
-                self.acting = None;
-            } else if now_ms.saturating_sub(since) > SEND_TIMEOUT_MS {
-                self.acting = None;
-                self.note = Some(Note::NoAnswer);
+            let flying = matches!(&self.view.action,
+                ActionSlot::Working(k, i) if *k == kind && *i == id);
+            if !held.answered(&self.view.action, self.view.answers.1, flying, answers) {
+                if now_ms.saturating_sub(held.since) > SEND_TIMEOUT_MS {
+                    self.note = Some(Note::NoAnswerAction);
+                } else {
+                    self.acting = Some((kind, id, held));
+                }
             }
         }
         if let StartSlot::Started(id) = self.view.start.clone() {
@@ -266,8 +275,15 @@ impl DiscussionsPage {
         };
         request.id = Some(id.clone());
         self.note = None;
-        self.sending = Some((id, now_ms));
+        self.sending = Some((id, Held::new(now_ms, &self.view.start, self.view.answers.0)));
         Some(DiscussionsCall::Start(request))
+    }
+
+    /// Whether the next Start of `current` names the id of the last attempt.
+    pub(super) fn id_is_kept(&self, current: Option<&StartRequest>) -> bool {
+        self.attempt
+            .as_ref()
+            .is_some_and(|(r, _)| Some(r) == current)
     }
 
     /// The report that is open, when it is the one that was picked.
@@ -297,7 +313,11 @@ impl DiscussionsPage {
         }
         let id = self.open_report()?.id.clone();
         self.note = None;
-        self.acting = Some((ActionKind::Stop, id.clone(), now_ms));
+        self.acting = Some((
+            ActionKind::Stop,
+            id.clone(),
+            Held::new(now_ms, &self.view.action, self.view.answers.1),
+        ));
         Some(DiscussionsCall::Stop(id))
     }
 
@@ -308,7 +328,11 @@ impl DiscussionsPage {
         }
         let id = self.open_report()?.id.clone();
         self.note = None;
-        self.acting = Some((ActionKind::Resume, id.clone(), now_ms));
+        self.acting = Some((
+            ActionKind::Resume,
+            id.clone(),
+            Held::new(now_ms, &self.view.action, self.view.answers.1),
+        ));
         Some(DiscussionsCall::Resume(id))
     }
 
@@ -459,3 +483,7 @@ impl DiscussionsPage {
 #[cfg(test)]
 #[path = "page_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "page_lock_tests.rs"]
+mod lock_tests;

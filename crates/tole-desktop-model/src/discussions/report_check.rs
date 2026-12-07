@@ -52,4 +52,26 @@ mod tests {
         assert_eq!(status[1].1.map(|c| c.met), Some(false));
         assert!(status[2].1.is_none(), "no judgement for the third");
     }
+
+    #[test]
+    fn a_criterion_with_nothing_readable_keeps_its_place_and_its_own_verdict() {
+        use super::super::report::RawCheck;
+        let check = |met| RawCheck {
+            met,
+            evidence: String::new(),
+        };
+        let mut raw = fixtures::raw("a");
+        raw.criteria = vec!["\u{200B}\u{1b}".into(), "A".into(), "B".into()];
+        raw.rounds[1].checklist = vec![check(true), check(false), check(true)];
+        let report = Report::new(raw).expect("a report");
+        let status = report.criteria_status();
+        assert_eq!(status.len(), 3, "no criterion is dropped");
+        assert_eq!(status[0].0, crate::strings::discussions::NO_READABLE_TEXT);
+        let met = |at: usize| status[at].1.map(|c| c.met);
+        assert_eq!(
+            (met(0), met(1), met(2)),
+            (Some(true), Some(false), Some(true))
+        );
+        assert_eq!((status[1].0, status[2].0), ("A", "B"));
+    }
 }

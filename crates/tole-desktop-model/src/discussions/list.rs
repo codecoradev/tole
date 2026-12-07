@@ -89,6 +89,12 @@ impl DiscussionRow {
         })
     }
 
+    /// Whether the serve has not said, in a way the page knows, if anything
+    /// drives this open discussion.
+    pub fn live_unread(&self) -> bool {
+        self.standing.is_open() && matches!(self.live, None | Some(Liveness::Unknown))
+    }
+
     pub fn group(&self) -> Group {
         match (self.standing, self.live) {
             (Standing::Open, Some(Liveness::Interrupted)) => Group::NeedsYou,
@@ -163,12 +169,17 @@ impl ListState {
         self.rows.iter().filter(move |r| r.group() == group)
     }
 
-    /// Open rows whose liveness has not been read.
+    /// A probe of this open discussion failed: its last reading is no longer
+    /// trusted (the count is unknown until it is read again).
+    pub fn live_forget(&mut self, id: &DiscussionId) {
+        if let Some(row) = self.rows.iter_mut().find(|r| r.id == *id) {
+            row.live = None;
+        }
+    }
+
+    /// Open rows whose liveness has not been read (or was not understood).
     pub fn unread_open(&self) -> usize {
-        self.rows
-            .iter()
-            .filter(|r| r.standing.is_open() && r.live.is_none())
-            .count()
+        self.rows.iter().filter(|r| r.live_unread()).count()
     }
 
     /// Whether the rows are all of the discussions, current, with each open
@@ -273,6 +284,21 @@ mod tests {
         assert_eq!(l.rows.len(), 2, "the rows stay, marked by the load");
         l.loaded(vec![raw("a", "open"), raw("bad id", "open")]);
         assert_eq!(l.needs_you(), Badge::Unknown, "a row was left out");
+    }
+
+    #[test]
+    fn a_state_nobody_recognised_is_not_a_reading() {
+        let mut l = ListState::default();
+        l.loaded(vec![raw("a", "open")]);
+        let a = DiscussionId::new("a").unwrap();
+        l.live_read(&a, Liveness::Unknown);
+        assert!(l.rows[0].live_unread());
+        assert_eq!(l.unread_open(), 1);
+        assert_eq!(l.needs_you(), Badge::Unknown, "no confident count for it");
+        l.live_read(&a, Liveness::Running);
+        assert!(!l.rows[0].live_unread());
+        l.live_forget(&a);
+        assert_eq!(l.needs_you(), Badge::Unknown, "a failed probe is unknown");
     }
 
     #[test]

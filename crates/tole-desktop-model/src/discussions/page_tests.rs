@@ -6,13 +6,13 @@ use super::super::report::fixtures::raw;
 use super::super::standing::Liveness;
 use super::*;
 
-fn id(s: &str) -> DiscussionId {
+pub(super) fn id(s: &str) -> DiscussionId {
     DiscussionId::new(s).unwrap()
 }
 
 /// A page whose view has two helpers, a list of two discussions and a form that
 /// makes a request.
-fn page() -> DiscussionsPage {
+pub(super) fn page() -> DiscussionsPage {
     let mut p = DiscussionsPage::default();
     let mut view = DiscussionsView::default();
     view.helpers.loaded(
@@ -43,7 +43,7 @@ fn page() -> DiscussionsPage {
     p
 }
 
-fn estimate_for(p: &mut DiscussionsPage) -> StartRequest {
+pub(super) fn estimate_for(p: &mut DiscussionsPage) -> StartRequest {
     let request = p.form.request(&p.view.helpers).unwrap();
     let mut view = p.view.clone();
     view.estimate =
@@ -52,7 +52,7 @@ fn estimate_for(p: &mut DiscussionsPage) -> StartRequest {
     request
 }
 
-fn start_request(call: Option<DiscussionsCall>) -> StartRequest {
+pub(super) fn start_request(call: Option<DiscussionsCall>) -> StartRequest {
     match call {
         Some(DiscussionsCall::Start(r)) => r,
         other => panic!("a start, got {other:?}"),
@@ -110,7 +110,7 @@ fn a_start_that_failed_unlocks_and_the_retry_names_the_same_id() {
     estimate_for(&mut p);
     let first = start_request(p.press_start(1_000));
     let mut view = p.view.clone();
-    view.start = StartSlot::answered(first.clone(), CallResult::Unreachable);
+    view.start_answered(first.clone(), CallResult::Unreachable);
     assert_eq!(p.adopt(view, 2_000), None);
     assert!(!p.is_sending());
     assert_eq!(p.start_gate(), StartGate::Ready);
@@ -121,7 +121,7 @@ fn a_start_that_failed_unlocks_and_the_retry_names_the_same_id() {
     );
     // An edit is a different request: a different id.
     let mut view = p.view.clone();
-    view.start = StartSlot::answered(again, CallResult::Unreachable);
+    view.start_answered(again, CallResult::Unreachable);
     p.adopt(view, 4_000);
     p.form.set_rounds(6);
     estimate_for(&mut p);
@@ -205,7 +205,7 @@ fn a_refused_start_keeps_the_form_and_says_why() {
     p.adopt(view, 2_000);
     assert_eq!(p.pane, Pane::New);
     assert_eq!(p.form.question, "Which tool?");
-    let notes = crate::strings::discussions::form_notes(&p.view.estimate, &p.view.start, p.note);
+    let notes = p.form_notes();
     assert!(notes.iter().any(|n| n.contains("participant")), "{notes:?}");
     assert!(matches!(
         p.view.start,

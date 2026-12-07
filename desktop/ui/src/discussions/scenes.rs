@@ -4,7 +4,9 @@
 //! a start that did not arrive) and a hostile one. A scene is the shell on the
 //! Discussions section, connected, with the view the host's driver would give.
 
-use tole_desktop_model::discussions::{CallResult, DiscussionsView, Pane, RawStarted, StartSlot};
+use tole_desktop_model::discussions::{
+    CallResult, DiscussionsCall, DiscussionsView, Pane, RawStarted,
+};
 use tole_desktop_model::{Action, ConnectionStatus, Section, ShellState};
 
 use super::fixtures;
@@ -88,9 +90,6 @@ pub fn scenes() -> Vec<Scene> {
     let mut unreadable = read();
     unreadable.select(Some(fixtures::id(fixtures::OPEN_ID)));
     unreadable.report_failed(&fixtures::id(fixtures::OPEN_ID), fixtures::NO_ANSWER);
-    let mut not_arrived = read();
-    not_arrived.start =
-        StartSlot::answered(fixtures::request(), CallResult::<RawStarted>::Unreachable);
     let (hostile_view, hostile_raw) = fixtures::hostile();
     vec![
         scene("discussions-new", LIST_BOARD, filling(read(), true)),
@@ -105,11 +104,17 @@ pub fn scenes() -> Vec<Scene> {
             m.set_discussions(read());
             m
         }),
-        scene(
-            "discussions-new-not-sent",
-            LIST_BOARD,
-            filling(not_arrived, false),
-        ),
+        scene("discussions-new-not-sent", LIST_BOARD, {
+            // Start was pressed for this very form and the answer never came.
+            let mut m = filling(read(), true);
+            m.discussions_start();
+            if let Some(DiscussionsCall::Start(sent)) = m.take_discussions_call() {
+                let mut view = m.discussions.page.view.clone();
+                view.start_answered(sent, CallResult::<RawStarted>::Unreachable);
+                m.set_discussions(view);
+            }
+            m
+        }),
         scene("discussions-new-helpers-failed", LIST_BOARD, {
             let mut m = base();
             m.discussions.page.pane = Pane::New;

@@ -10,8 +10,8 @@ mod parts;
 pub use parts::*;
 
 use crate::discussions::{
-    ActionKind, ActionSlot, Digest, DiscussionRow, EstimateSlot, FormProblem, Gate, Group, Helper,
-    HelperMode, Liveness, Note, Problem, Reason, Report, Standing, StartGate, StartSlot, Summary,
+    ActionKind, ActionSlot, Digest, DiscussionRow, FormProblem, Gate, Group, Helper, HelperMode,
+    Liveness, Note, Problem, Reason, Report, Standing, StartGate, Summary,
 };
 
 pub const TITLE: &str = "Discussions";
@@ -247,18 +247,25 @@ pub fn problem(problem: &Problem) -> String {
 }
 
 /// What the form says about the cost check, the start and the last press.
-pub fn form_notes(estimate: &EstimateSlot, start: &StartSlot, note: Option<Note>) -> Vec<String> {
+/// `estimate` and `start` are the failures that belong to the form on screen
+/// (the caller drops the others); the reassurance that pressing Start again is
+/// safe is given only when `id_kept`, that is, when the next Start names the
+/// same discussion as the one that may have arrived.
+pub fn form_notes(
+    estimate: Option<&Problem>,
+    start: Option<&Problem>,
+    note: Option<Note>,
+    id_kept: bool,
+) -> Vec<String> {
+    const SAFE: &str = " Pressing Start again is safe: it starts at most once.";
     let mut out = Vec::new();
-    match estimate {
-        EstimateSlot::Failed(_, why) => {
-            out.push(format!("Could not check the cost. {}", problem(why)))
-        }
-        EstimateSlot::None | EstimateSlot::Asking(_) | EstimateSlot::Ready(_) => {}
+    if let Some(why) = estimate {
+        out.push(format!("Could not check the cost. {}", problem(why)));
     }
-    if let StartSlot::Failed(_, why) = start {
+    if let Some(why) = start {
         let mut said = format!("The discussion did not start. {}", problem(why));
-        if *why == Problem::NotReached {
-            said.push_str(" Pressing Start again is safe: it starts at most once.");
+        if *why == Problem::NotReached && id_kept {
+            said.push_str(SAFE);
         }
         out.push(said);
     }
@@ -266,11 +273,12 @@ pub fn form_notes(estimate: &EstimateSlot, start: &StartSlot, note: Option<Note>
         Some(Note::NotSent) => {
             out.push("Nothing was sent: Tole is not connected to its server.".to_owned());
         }
-        Some(Note::NoAnswer) => out.push(
-            "Tole did not hear back in time. Pressing Start again is safe: it starts at most once."
-                .to_owned(),
-        ),
-        None => {}
+        Some(Note::NoAnswer) => {
+            let more = if id_kept { SAFE } else { "" };
+            out.push(format!("Tole did not hear back in time.{more}"));
+        }
+        // A stop or a resume that was not answered is said beside the report.
+        Some(Note::NoAnswerAction) | None => {}
     }
     out
 }
@@ -429,7 +437,7 @@ pub fn action_note(action: &ActionSlot, shown: &str, note: Option<Note>) -> Opti
         )),
         _ => note.map(|n| match n {
             Note::NotSent => "Nothing was sent: Tole is not connected to its server.".to_owned(),
-            Note::NoAnswer => "Tole did not hear back in time.".to_owned(),
+            Note::NoAnswer | Note::NoAnswerAction => "Tole did not hear back in time.".to_owned(),
         }),
     }
 }

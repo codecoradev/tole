@@ -6,6 +6,8 @@ use super::{number, row_line, row_tag};
 use crate::discussions::{Digest, DiscussionRow, Estimate, Gate, Liveness, Round, Standing};
 use crate::tokens::Tone;
 
+/// Stands in a report for a criterion of which nothing readable is left.
+pub const NO_READABLE_TEXT: &str = "(no readable text)";
 pub const ESTIMATE_TITLE: &str = "What it will cost";
 pub const ESTIMATE_STALE: &str = "The form changed. Check the cost again before you start.";
 pub const ROUNDS_TITLE: &str = "Rounds";

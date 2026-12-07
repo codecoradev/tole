@@ -248,7 +248,8 @@ impl ShellState {
 
     /// The count shown next to a sidebar row: only the four rows that have
     /// one, and only when it is above zero. A list that is not known (the
-    /// approvals, the automations, the skills and tools) has no count: see
+    /// approvals, the automations, the discussions, the skills and tools) has
+    /// no count: see
     /// [`ShellState::badge_unknown`].
     pub fn badge(&self, section: Section) -> Option<usize> {
         let count = match section {
@@ -264,8 +265,8 @@ impl ShellState {
 
 impl ShellState {
     /// The row has no count because it cannot be known now (approvals,
-    /// automations, skills and tools): the sidebar shows a mark, not a nothing
-    /// that reads as zero.
+    /// automations, discussions, skills and tools): the sidebar shows a mark,
+    /// not a nothing that reads as zero.
     pub fn badge_unknown(&self, section: Section) -> bool {
         (section == Section::Approvals && self.approvals_pending == Badge::Unknown)
             || (section == Section::Automations && self.automations_on == Badge::Unknown)
