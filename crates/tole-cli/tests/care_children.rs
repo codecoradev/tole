@@ -66,6 +66,20 @@ fn kill_children(dir: &Path) {
         .status();
 }
 
+/// End the stand-in children and wait until none is left, so that a write lease
+/// a child held cannot refuse the next one (the host settles a child whose
+/// process is gone before it starts another).
+fn stop_children(dir: &Path) {
+    kill_children(dir);
+    common::wait_until(common::WAIT, "the stand-in children to end", || {
+        !std::process::Command::new("pgrep")
+            .args(["-f", "--"])
+            .arg(dir.join("fake-tole"))
+            .status()
+            .is_ok_and(|s| s.success())
+    });
+}
+
 #[test]
 fn a_child_of_a_configured_session_inherits_the_owners_allow_list() {
     let dir = TestDir::new("tole-care-child-cfg");
@@ -89,6 +103,7 @@ fn a_child_of_an_ask_first_session_gets_no_allow_entry_only_the_denies() {
     ] {
         let out = delegate(&h, input.clone());
         assert_eq!(out["allow"], json!(["!run_command rm*"]), "{input}: {out}");
+        stop_children(&dir);
     }
     kill_children(&dir);
 }
@@ -105,9 +120,44 @@ fn a_child_started_after_the_tightening_asks_and_one_started_before_is_seen() {
     let before = delegate(&h, json!({"task": "before"}));
     assert_eq!(before["allow"], json!(OWNER));
     assert!(care.children_unsettled(), "a child is running or queued");
+    stop_children(&dir);
     care.narrow(Care::AskFirst).unwrap();
     let after = delegate(&h, json!({"task": "after"}));
     assert_eq!(after["allow"], json!(["!run_command rm*"]), "{after}");
+    kill_children(&dir);
+}
+
+/// The first file called `name` under `dir`, however deep.
+fn find(dir: &Path, name: &str) -> Option<std::path::PathBuf> {
+    for e in std::fs::read_dir(dir).ok()?.flatten() {
+        let p = e.path();
+        if p.file_name().is_some_and(|n| n == name) {
+            return Some(p);
+        }
+        if p.is_dir() {
+            if let Some(f) = find(&p, name) {
+                return Some(f);
+            }
+        }
+    }
+    None
+}
+
+/// When the delegation log cannot be read the route cannot tell that a helper
+/// has finished, so it must say a helper may be running, never that none is.
+#[test]
+fn an_unreadable_delegation_log_counts_as_a_running_helper() {
+    let dir = TestDir::new("tole-care-child-log");
+    let care = CareHandle::default();
+    let h = host(&dir, &care);
+    delegate(&h, json!({"task": "before"}));
+    let log = find(&dir.join("data"), tole_cli::delegate::LOG_FILE).expect("the delegation log");
+    std::fs::remove_file(&log).unwrap();
+    std::fs::create_dir(&log).unwrap();
+    assert!(
+        care.children_unsettled(),
+        "an unreadable log reads as running"
+    );
     kill_children(&dir);
 }
 
