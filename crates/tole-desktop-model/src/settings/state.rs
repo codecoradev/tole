@@ -16,9 +16,10 @@ use super::read::{Read, SettingsFeed};
 pub struct SettingsState {
     open: bool,
     group: Group,
-    /// The name of the helper picked (a name, not a place, so a read that
-    /// reorders the list keeps the pick).
-    picked: Option<String>,
+    /// The helper picked: its place and its cleaned name. The place tells two
+    /// helpers apart whose names are the same once cleaned (or both hidden);
+    /// the name keeps the pick on the same helper when a read reorders the list.
+    picked: Option<(usize, String)>,
     pub(super) serve: Read<ServeFacts>,
     pub(super) models: Read<ModelFacts>,
     pub(super) helpers: Read<Vec<Helper>>,
@@ -66,7 +67,7 @@ impl SettingsState {
     pub fn pick_helper(&mut self, index: usize) -> bool {
         match self.helper_list().get(index) {
             Some(helper) => {
-                self.picked = Some(helper.name.clone());
+                self.picked = Some((index, helper.name.clone()));
                 true
             }
             None => false,
@@ -84,12 +85,14 @@ impl SettingsState {
         if list.is_empty() {
             return None;
         }
-        Some(
-            self.picked
-                .as_ref()
-                .and_then(|name| list.iter().position(|h| &h.name == name))
-                .unwrap_or(0),
-        )
+        let at = self.picked.as_ref().and_then(|(at, name)| {
+            if list.get(*at).is_some_and(|h| &h.name == name) {
+                Some(*at)
+            } else {
+                list.iter().position(|h| &h.name == name)
+            }
+        });
+        Some(at.unwrap_or(0))
     }
 
     /// Helpers the answer had that the page has no room for.

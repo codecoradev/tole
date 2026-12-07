@@ -130,6 +130,36 @@ fn the_pick_is_kept_by_name_across_reads_and_a_missing_place_is_ignored() {
 }
 
 #[test]
+fn helpers_whose_names_are_the_same_once_cleaned_are_picked_apart() {
+    // Two names that are both credentials (hidden), two that differ only past
+    // the cut, and two that are the same name: each press picks its own row.
+    let long = |tail: &str| format!("{}{tail}", "n".repeat(MAX_NAME_CHARS + 5));
+    for names in [
+        [
+            "`sk-aaaaaaaaaaaaaaaaaaaa`".to_owned(),
+            "`sk-bbbbbbbbbbbbbbbbbbbb`".to_owned(),
+        ],
+        [long("1"), long("2")],
+        ["twin".to_owned(), "twin".to_owned()],
+    ] {
+        let mut s = state(names.iter().map(|n| helper(n)).collect());
+        assert_eq!(
+            s.helper_list()[0].name,
+            s.helper_list()[1].name,
+            "{names:?}"
+        );
+        assert!(s.pick_helper(1));
+        assert_eq!(s.picked_helper(), Some(1), "{names:?}");
+        assert!(s.helper_entries()[1].picked && !s.helper_entries()[0].picked);
+        // The same read again keeps the second one.
+        s.adopt(&read_all(names.iter().map(|n| helper(n)).collect()));
+        assert_eq!(s.picked_helper(), Some(1), "{names:?}");
+        assert!(s.pick_helper(0));
+        assert_eq!(s.picked_helper(), Some(0), "{names:?}");
+    }
+}
+
+#[test]
 fn a_route_that_was_not_read_says_so_and_never_shows_a_value() {
     let shell = ShellState::new();
     let s = SettingsState::new();
