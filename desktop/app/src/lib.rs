@@ -13,8 +13,8 @@
 //!   [`pump`](host::LiveHost::pump): presses out, state in, hooks, clock.
 //! - [`hooks`]: [`PageHooks`](hooks::PageHooks), one method per page, so a page
 //!   plugs in without touching the host.
-//! - [`pages`]: [`Pages`](pages::Pages), the hooks of the four pages
-//!   (approvals, automations, skills and tools, the task page) connected to the
+//! - [`pages`]: [`Pages`](pages::Pages), the hooks of the five pages
+//!   (approvals, automations, skills and tools, settings, the task page) connected to the
 //!   app.
 //! - [`rows`]: the sidebar's task list from the tasks open now.
 //! - [`start`]: a start from the home page, from the press to the task open.

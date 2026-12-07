@@ -20,6 +20,7 @@
 use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
+use tole_desktop_model::settings::SettingsStop;
 use tole_desktop_model::task::{card_id, task_card, TaskStop};
 use tole_desktop_model::{
     home_stops, AutomationsStop, FocusTarget, HomeStop, Section, SidebarStop,
@@ -54,6 +55,8 @@ pub enum Stop {
     Automation(AutomationsStop),
     /// A control of the task page, by the model's `task_stops`.
     Task(TaskStop),
+    /// A control of the Settings pages, by the model's `SettingsState::stops`.
+    Settings(SettingsStop),
     /// The `n`-th "Copy the command" button of the Skills and tools page, in
     /// the order of the model's `SkillsPane::copy_offers` (the model's
     /// `FocusTarget` is `Copy` and holds no offers).
@@ -81,6 +84,11 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     }
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
+    }
+    if m.settings.page.is_open() {
+        // The Settings replace the page of the section and the task page.
+        stops.extend(m.settings.page.stops().into_iter().map(Stop::Settings));
+        return stops;
     }
     if let Some(shown) = m.task.shown() {
         // The task page replaces the page of the section: its controls are
@@ -143,6 +151,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
             let card = card_id(&m.approvals.queue, task);
             crate::task::keys::of_stop(*stop, task, card.as_deref())?
         }
+        Stop::Settings(stop) => crate::settings::keys::of_stop(*stop),
         Stop::SkillsCopy(at) => crate::skills::keys::copy(*at),
         Stop::Page(_) => return None,
     })

@@ -190,10 +190,10 @@ fn shutdown_stops_every_thread_and_leaves_the_serve_alone() {
     let backend = rig.backend.take().expect("running");
     let report = backend.shutdown(secs(5));
     // The worker and the ticker, the approvals driver's four threads, the
-    // skills driver's four, the automations driver's five and the index
-    // driver's three.
+    // skills driver's four, the automations driver's five, the index
+    // driver's three and the settings driver's one.
     assert_eq!((report.panicked, report.detached), (0, 0), "{report:?}");
-    assert_eq!(report.joined, 18, "{report:?}");
+    assert_eq!(report.joined, 19, "{report:?}");
     assert_eq!(link.state(), running("1"), "the serve is not touched");
 }
 

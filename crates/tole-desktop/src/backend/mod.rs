@@ -28,8 +28,8 @@
 //! # What it does
 //!
 //! - While the serve is ready ([`ServeState::is_ready`](tole_desktop_model::ServeState::is_ready))
-//!   it keeps the approvals, skills and automations drivers running over one
-//!   [`Api`](crate::driver::Api).
+//!   it keeps the approvals, skills, automations and settings drivers running
+//!   over one [`Api`](crate::driver::Api).
 //! - When the serve stops being ready (restarting, failed, stopping, stopped,
 //!   another protocol version), or is replaced, it stops them, and the view
 //!   reads `Unknown` from that moment. When the serve is ready again it builds
@@ -73,7 +73,9 @@
 //!
 //! The drivers' own threads are theirs (see their module docs): the approvals
 //! driver's four fixed threads and up to four readers, the skills driver's four,
-//! the automations driver's five, the index driver's three, and a task driver's nine for each open task. The stream budget is in `tasks`: at most
+//! the automations driver's five, the index driver's three, the settings
+//! driver's one (it reads only on request), and a task driver's nine for each
+//! open task. The stream budget is in `tasks`: at most
 //! six of the serve's eight event streams are live (three tasks and the
 //! approvals readers of the same sessions), seven by the constants.
 //!
@@ -150,6 +152,7 @@ mod resume;
 mod resume_tests;
 #[cfg(test)]
 mod rig;
+mod settings_access;
 mod shared;
 pub mod shell;
 #[cfg(test)]

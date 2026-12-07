@@ -104,7 +104,7 @@ fn the_ring_and_the_status_line_say_the_indicator_in_words_in_every_scene() {
 #[test]
 fn the_header_title_is_the_models_last_crumb_in_every_scene() {
     each(|scene, tree, m| {
-        let title = m.state.breadcrumb().pop().unwrap();
+        let title = m.breadcrumb().pop().unwrap();
         assert_eq!(
             tree.name_of(keys::PAGE_TITLE),
             Some(title),

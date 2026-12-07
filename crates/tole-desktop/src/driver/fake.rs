@@ -31,25 +31,6 @@ use super::api::{Api, EventSource};
 
 const PATIENCE: Duration = Duration::from_secs(10);
 
-enum Scripted<T> {
-    Now(Result<T>),
-    Gate(Receiver<Result<T>>),
-    /// The call panics.
-    Panic,
-}
-
-impl<T> Scripted<T> {
-    fn settle(self) -> Result<T> {
-        match self {
-            Scripted::Now(r) => r,
-            Scripted::Gate(rx) => rx.recv().unwrap_or_else(|_| Err(refused())),
-            Scripted::Panic => panic!("a scripted panic in an Api call"),
-        }
-    }
-}
-
-type Queue<T> = VecDeque<Scripted<T>>;
-
 /// What a scripted stream yields next.
 pub(crate) enum Frame {
     Item(StreamItem),
@@ -94,6 +75,7 @@ struct Script {
     pauses: Queue<CronJobState>,
     resumes: Queue<CronJobState>,
     creates: Queue<SessionOpened>,
+    settings: settings::Script,
     create_calls: Vec<Option<String>>,
     reopens: Queue<SessionOpened>,
     reopen_calls: Vec<String>,
@@ -146,10 +128,14 @@ macro_rules! scripted {
     };
 }
 
+use scripted::{Queue, Scripted};
+
 // Declared after the macro so that the module can use it.
 mod create;
 mod cron;
 mod reopen;
+mod scripted;
+mod settings;
 
 // The whole scripting surface is here for every driver's tests; one test file
 // does not use every knob.
@@ -489,5 +475,26 @@ impl Api for FakeApi {
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState> {
         let id = id.to_owned();
         self.call(|s| s.resume_calls.push(id), |s| s.resumes.pop_front())
+    }
+
+    fn info(&self) -> Result<tole_client::Info> {
+        self.call(
+            |s| s.settings.info_calls += 1,
+            |s| s.settings.infos.pop_front(),
+        )
+    }
+
+    fn models(&self) -> Result<tole_client::Models> {
+        self.call(
+            |s| s.settings.models_calls += 1,
+            |s| s.settings.models.pop_front(),
+        )
+    }
+
+    fn profiles(&self) -> Result<tole_client::Profiles> {
+        self.call(
+            |s| s.settings.profiles_calls += 1,
+            |s| s.settings.profiles.pop_front(),
+        )
     }
 }

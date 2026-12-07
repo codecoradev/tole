@@ -27,6 +27,8 @@
 //! - [`approvals`]: the Approvals page and the approval card (boards S5, S4).
 //! - [`automations`]: the Automations page (board S6), its presses, scenes and
 //!   sample jobs.
+//! - [`settings`]: the Settings pages (boards S9, S10 and S16, and the Usage and
+//!   Advanced groups), read-only.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
 //! - [`home`]: the home page (board S2): the composer and the starter cards.
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
@@ -52,6 +54,7 @@ pub mod notice;
 pub mod pages;
 pub mod rail;
 pub mod scenes;
+pub mod settings;
 pub mod shell;
 pub mod sidebar;
 pub mod skills;

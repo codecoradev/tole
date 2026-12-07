@@ -13,11 +13,12 @@ use rune::{col, el, El};
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::tokens::size;
 
+use crate::build::Build;
 use crate::model::ShellModel;
 use crate::{keys, tokens};
 
 /// The ring, and the gauge under it when there is one.
-pub fn group(m: &ShellModel) -> El {
+pub fn group(m: &Build) -> El {
     let mut group = col()
         .w_full()
         .items_center()

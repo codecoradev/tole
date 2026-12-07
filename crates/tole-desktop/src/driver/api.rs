@@ -25,9 +25,9 @@ use std::time::Duration;
 
 use tole_client::{
     Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
-    DecisionReply, EntriesPage, Error, IndexQuery, InterruptReply, InterruptRequest, NewSession,
-    PromptReply, PromptRequest, ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened,
-    SessionStatus, SkillsState, StreamItem, ToolsState,
+    DecisionReply, EntriesPage, Error, IndexQuery, Info, InterruptReply, InterruptRequest, Models,
+    NewSession, Profiles, PromptReply, PromptRequest, ReconnectPolicy, ResumingStream,
+    SessionIndex, SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
 };
 
 /// One session's event stream, as a source of items. It reconnects by itself
@@ -147,6 +147,32 @@ pub trait Api: Send + Sync + 'static {
     /// `POST /cron/jobs/{id}/resume`. A `403` is an agent's job the owner has
     /// not reviewed (done at a terminal), a `409` a server in plan mode.
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState, Error>;
+
+    // ---- the settings driver: the Settings pages (read-only) ----
+    //
+    // The three reads have a default that fails, like `create_session`, so a
+    // test double only writes what it uses.
+
+    /// `GET /info`: the version, the wire contract, the features and what the
+    /// token may do.
+    fn info(&self) -> Result<Info, Error> {
+        Err(not_here("info"))
+    }
+
+    /// `GET /models`: the models a task may use and the default.
+    fn models(&self) -> Result<Models, Error> {
+        Err(not_here("models"))
+    }
+
+    /// `GET /profiles`: the helpers (profiles of the user config), as display
+    /// rows.
+    fn profiles(&self) -> Result<Profiles, Error> {
+        Err(not_here("profiles"))
+    }
+}
+
+fn not_here(call: &str) -> Error {
+    Error::InvalidConfig(format!("this api does not read {call}"))
 }
 
 /// The longest one blocking read of a call, and one answer's body, may take.
@@ -257,5 +283,17 @@ impl Api for ClientApi {
 
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState, Error> {
         self.short.resume_cron_job(id)
+    }
+
+    fn info(&self) -> Result<Info, Error> {
+        self.short.info()
+    }
+
+    fn models(&self) -> Result<Models, Error> {
+        self.short.models()
+    }
+
+    fn profiles(&self) -> Result<Profiles, Error> {
+        self.short.profiles()
     }
 }
