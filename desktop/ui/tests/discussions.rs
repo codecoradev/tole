@@ -7,7 +7,9 @@ mod common;
 
 use common::{press, runtime, Tree};
 use rune::accesskit::{Role, Toggled};
-use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsView, Pane, StartGate};
+use tole_desktop_model::discussions::{
+    ActionKind, ActionSlot, DiscussionsCall, DiscussionsView, Pane, StartGate,
+};
 use tole_desktop_model::strings::discussions as words;
 use tole_desktop_model::Section;
 use tole_rune_ui::discussions::{fixtures, keys, scenes};
@@ -244,6 +246,7 @@ fn the_report_says_where_it_stands_and_offers_what_the_model_allows() {
     let tree = Tree::of(&done);
     assert!(tree.key(keys::STOP).is_none() && tree.key(keys::RESUME).is_none());
     assert_eq!(tree.key(keys::FOUND).unwrap().role(), Role::Region);
+    assert!(!says(&tree, words::NO_REPORT_YET), "it has its report");
     assert!(says(&tree, words::FOUND_TITLE));
     assert!(says(&tree, "Option A: sort by year.\nIt is how the owner already looks for photos.\n\nOption B: sort by event, with years inside."));
 }
@@ -271,7 +274,10 @@ fn the_report_lists_the_rounds_the_checked_list_the_helpers_and_the_limits() {
     assert!(says(&tree, "Rounds 2 of up to 5"));
     assert!(says(&tree, "Tokens 24,000 of 60,000"));
     assert!(says(&tree, words::LIMITS_NOTE));
-    assert!(!says(&tree, words::NO_REPORT_YET) || tree.key(keys::FOUND).is_none());
+    assert!(
+        says(&tree, words::NO_REPORT_YET) && tree.key(keys::FOUND).is_none(),
+        "a discussion without an outcome says there is no report yet"
+    );
 }
 
 #[test]
@@ -303,7 +309,17 @@ fn stop_and_resume_hand_over_the_open_discussion_once() {
     // The page is waiting for the answer: both buttons are gone.
     let tree = Tree::of(&rt);
     assert!(tree.key(keys::STOP).is_none() && tree.key(keys::RESUME).is_none());
-    assert!(tree.key(keys::ACTION_NOTE).is_none() || tree.name_of(keys::ACTION_NOTE).is_some());
+    assert!(tree.key(keys::ACTION_NOTE).is_none(), "nothing to say yet");
+    // The driver takes it up: the page says so, in the model's word.
+    let mut view = rt.state.shell.discussions.page.view.clone();
+    view.action = ActionSlot::Working(ActionKind::Stop, fixtures::id("which-layout"));
+    rt.state.shell.set_discussions(view);
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert_eq!(
+        Tree::of(&rt).name_of(keys::ACTION_NOTE).as_deref(),
+        Some("Stopping.")
+    );
     let mut rt = runtime(scenes::reporting(fixtures::read(), fixtures::paused()));
     press(&mut rt, keys::RESUME);
     assert_eq!(
