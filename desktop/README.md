@@ -118,7 +118,7 @@
 # (Files, Changes, History, Usage), a hide/show button, the Files search box and
 # sort, and per tab the states loading, empty, "not available", failed (the
 # model's words), stale and "partial" (still being read, or cut). Its scenes,
-# all `task-panel-NAME`: changes, changes-empty, changes-partial,
+# all `task-panel-NAME`: changes, changes-programs-only, changes-empty, changes-partial,
 # changes-reading, changes-stale, files, files-by-path, files-cut,
 # files-no-match, files-searched, files-unavailable, hidden, history,
 # history-cut, history-empty, usage, usage-failed, usage-partly-reported,

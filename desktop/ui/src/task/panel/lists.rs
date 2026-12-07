@@ -64,18 +64,24 @@ pub fn line(at: usize, name: &str, tag: Option<&str>) -> El {
 /// line about changes that are not file edits.
 pub fn changes(inner: El, pane: &TaskPane) -> El {
     let panel = &pane.panel;
-    let list = col()
-        .role("list")
-        .label(PanelTab::Changes.label())
-        .w_full()
-        .children(
-            panel
-                .changes()
-                .iter()
-                .enumerate()
-                .map(|(at, c)| line(at, &c.path, Some(&c.action))),
+    let mut inner = inner.child(summary(panel.changes_summary()));
+    // No file edits, only changes by programs: the count below is the whole
+    // tab, not an empty list over it.
+    if !panel.changes().is_empty() {
+        inner = inner.child(
+            col()
+                .role("list")
+                .label(PanelTab::Changes.label())
+                .w_full()
+                .children(
+                    panel
+                        .changes()
+                        .iter()
+                        .enumerate()
+                        .map(|(at, c)| line(at, &c.path, Some(&c.action))),
+                ),
         );
-    let inner = inner.child(summary(panel.changes_summary())).child(list);
+    }
     match panel.changes_other() {
         0 => inner,
         n => {

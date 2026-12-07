@@ -95,6 +95,22 @@ fn changes_list_the_files_with_what_was_done_and_count_the_rest() {
 }
 
 #[test]
+fn changes_made_only_by_programs_are_counted_never_read_as_nothing() {
+    let rt = scene("task-panel-changes-programs-only");
+    assert!(rows(&rt).is_empty(), "no file to list");
+    assert!(
+        said(&rt, keys::PANEL_STATE).is_none(),
+        "not 'nothing here yet'"
+    );
+    let note = said(&rt, keys::PANEL_NOTE).expect("the count of the other changes");
+    assert!(note.starts_with("2 other changes were made"), "{note}");
+    assert_eq!(
+        said(&rt, keys::PANEL_SUMMARY).as_deref(),
+        Some("0 changed files")
+    );
+}
+
+#[test]
 fn each_state_of_a_tab_says_what_it_is_in_the_models_words() {
     let state = |name: &str| said(&scene(name), keys::PANEL_STATE);
     assert_eq!(

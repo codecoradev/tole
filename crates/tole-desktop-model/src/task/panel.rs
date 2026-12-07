@@ -215,7 +215,13 @@ impl TaskPanel {
         }
         let (load, has_rows) = match tab {
             PanelTab::Files => (&self.files.load, !self.files_rows.is_empty()),
-            PanelTab::Changes => (&self.changes.load, !self.changes_rows.is_empty()),
+            // Changes that are not file edits are something to say too: a task
+            // that only ran programs did change things, and the tab must not
+            // read as "nothing here".
+            PanelTab::Changes => (
+                &self.changes.load,
+                !self.changes_rows.is_empty() || self.changes_other > 0,
+            ),
             PanelTab::History => (&self.history.load, !self.history_rows.is_empty()),
             PanelTab::Usage => (&self.usage.load, self.usage_rows.is_some()),
         };
@@ -291,7 +297,13 @@ impl TaskPanel {
     pub fn stale(&self, tab: PanelTab) -> Option<StaleWhy> {
         let (load, has_rows) = match tab {
             PanelTab::Files => (&self.files.load, !self.files_rows.is_empty()),
-            PanelTab::Changes => (&self.changes.load, !self.changes_rows.is_empty()),
+            // Changes that are not file edits are something to say too: a task
+            // that only ran programs did change things, and the tab must not
+            // read as "nothing here".
+            PanelTab::Changes => (
+                &self.changes.load,
+                !self.changes_rows.is_empty() || self.changes_other > 0,
+            ),
             PanelTab::History => (&self.history.load, !self.history_rows.is_empty()),
             PanelTab::Usage => (&self.usage.load, self.usage_rows.is_some()),
         };

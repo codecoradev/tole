@@ -6,8 +6,8 @@ use tole_desktop_model::task::{PanelFile, PanelTab, PanelUsage};
 use tole_desktop_model::ShellState;
 
 use super::fixtures::{
-    edited, finished, hostile_files, hostile_panel, long, panel_files, panel_usage, working,
-    FAILED_READ, NOT_CONNECTED,
+    edited, finished, hostile_files, hostile_panel, long, only_read, panel_files, panel_usage,
+    ran_programs, working, FAILED_READ, NOT_CONNECTED,
 };
 use super::sim::TaskSim;
 use crate::scenes::{model_of, Scene};
@@ -95,8 +95,14 @@ pub fn scenes() -> Vec<Scene> {
             |_| {},
         ),
         scene(
+            "task-panel-changes-programs-only",
+            ran_programs().sim(false),
+            PanelTab::Changes,
+            |_| {},
+        ),
+        scene(
             "task-panel-changes-empty",
-            finished().sim(false),
+            only_read().sim(false),
             PanelTab::Changes,
             |_| {},
         ),

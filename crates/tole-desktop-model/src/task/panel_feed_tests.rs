@@ -407,3 +407,22 @@ fn a_feed_larger_than_the_bounds_is_cut_by_the_panel_itself_and_says_so() {
         Some(Partial::Cut(MAX_CHANGE_ROWS))
     );
 }
+
+#[test]
+fn a_task_that_only_ran_programs_has_something_to_say_not_an_empty_tab() {
+    let mut events = vec![said(1, "go")];
+    events.extend(call(2, "run_command", Some("rm -rf x"), true));
+    let mut panel = TaskPanel::default();
+    panel.adopt(&feed_of(&state(events)), false);
+    assert!(panel.changes().is_empty());
+    assert_eq!(panel.changes_other(), 1);
+    assert_eq!(
+        panel.body(PanelTab::Changes, false),
+        PanelBody::Rows,
+        "the count is the tab; it is not 'nothing here yet'"
+    );
+    // A task that changed nothing is empty, and a failed read stays failed.
+    let mut quiet = TaskPanel::default();
+    quiet.adopt(&feed_of(&state([said(1, "go")])), false);
+    assert_eq!(quiet.body(PanelTab::Changes, false), PanelBody::Empty);
+}

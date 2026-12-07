@@ -134,6 +134,15 @@ pub fn finished() -> Script {
         .busy(false)
 }
 
+/// A task that only read: nothing changed, so the Changes tab is truly empty.
+pub fn only_read() -> Script {
+    Script::new()
+        .said("What is in the inbox?")
+        .tool("read_file", "inbox/march/0001.pdf", Some(true))
+        .answer("Twelve invoices.")
+        .busy(false)
+}
+
 /// A turn under way: a plan, a group of steps and an answer being written.
 pub fn working() -> Script {
     Script::new()
@@ -209,6 +218,17 @@ pub fn writing() -> Script {
 /// The turn under way, after the owner sent a note to it.
 pub fn noted() -> Script {
     working().note("Use the formal tone, please.")
+}
+
+/// A task whose only changes were made by programs: nothing to list, two to
+/// count.
+pub fn ran_programs() -> Script {
+    Script::new()
+        .said("Sort the lines of the notes.")
+        .tool("run_command", "sort notes/b.md", Some(true))
+        .tool("run_command", "rm notes/c.md", Some(true))
+        .answer("Done.")
+        .busy(false)
 }
 
 /// A task that wrote, edited and deleted files, ran a program, and had a write
