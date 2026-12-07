@@ -10,10 +10,12 @@ use rune::{el, row, text, El};
 use tole_desktop_model::strings::skills as words;
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::tokens::Tone;
-use tole_desktop_model::{trust_tone, SkillsPageState, ToolRow, ToolTrust};
+use tole_desktop_model::{trust_tone, CopyOffer, CopyPlace, SkillsPageState, ToolRow, ToolTrust};
 
 use super::keys;
-use super::parts::{caption, card, line, list, mono, plain, small, title_row};
+use super::parts::{caption, card, copy_for, line, list, mono, plain, small, title_row};
+use crate::build::Build;
+use crate::model::Host;
 use crate::tokens;
 
 /// The mark and the words of a trust state. The mark is filled for a tool
@@ -45,7 +47,13 @@ fn trust_cell(tool: &ToolRow) -> El {
         )
 }
 
-fn tool_card(at: usize, tool: &ToolRow, probed: bool) -> El {
+fn tool_card<S: Host>(
+    m: &Build,
+    offers: &[CopyOffer],
+    at: usize,
+    tool: &ToolRow,
+    probed: bool,
+) -> El {
     let mut rows = vec![
         title_row(&tool.name, trust_cell(tool)),
         line(words::trust_line(tool.trust, probed)),
@@ -55,6 +63,7 @@ fn tool_card(at: usize, tool: &ToolRow, probed: bool) -> El {
     }
     rows.push(caption(words::tool_details(tool)));
     rows.push(mono(tool.state.clone()));
+    rows.extend(copy_for::<S>(m, offers, CopyPlace::Tool(at)));
     card(
         keys::tool_card(at),
         matches!(tool.trust, ToolTrust::Changed | ToolTrust::NotTrusted),
@@ -86,7 +95,8 @@ fn columns() -> El {
 
 /// The servers, or the empty line when the model says the answer was complete
 /// and there are none: a partial read never says "none".
-pub fn cards(page: &SkillsPageState) -> El {
+pub fn cards<S: Host>(m: &Build, page: &SkillsPageState) -> El {
+    let offers = m.skills.pane.copy_offers();
     let mut rows: Vec<El> = Vec::new();
     // Said first, above the cards: the state is the saved approval.
     if !page.tools_probed {
@@ -102,7 +112,7 @@ pub fn cards(page: &SkillsPageState) -> El {
             page.tools
                 .iter()
                 .enumerate()
-                .map(|(at, t)| tool_card(at, t, page.tools_probed))
+                .map(|(at, t)| tool_card::<S>(m, &offers, at, t, page.tools_probed))
                 .collect(),
         ));
     }
