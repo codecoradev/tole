@@ -28,7 +28,7 @@ pub const SERVER_ERROR_SAYS: &str = "The AI service is having trouble on its sid
 pub const SERVER_ERROR_TRY: &str = "Wait a few minutes, then send your message again.";
 pub const BAD_REQUEST_SAYS: &str = "The AI service did not accept the request.";
 pub const BAD_REQUEST_TRY: &str =
-    "Check the model name and address in settings, and try a shorter message.";
+    "Check the model name and address your Tole is set up with, and try a shorter message.";
 pub const UNKNOWN_SAYS: &str = "Something went wrong and Tole cannot tell what.";
 pub const UNKNOWN_TRY: &str = "Try again. The technical details may say more.";
 
@@ -129,7 +129,10 @@ mod tests {
         assert!(!says(FailureKind::Network).contains("reach"));
         // A 404 is a wrong model or address, which "other words" cannot fix.
         let try_bad = try_this(FailureKind::BadRequest);
-        assert!(try_bad.contains("model") && try_bad.contains("settings"));
+        assert!(try_bad.contains("model") && try_bad.contains("address"));
+        // The window is a client of the serve: the model and address live in
+        // the serve host's setup, and this window may have no screen for them.
+        assert!(!try_bad.contains("settings"));
         assert!(!try_bad.contains("other words"));
         // Unknown also covers a refusal that never reached the service.
         assert!(!says(FailureKind::Unknown).contains("AI service"));

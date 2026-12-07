@@ -263,16 +263,21 @@ fn only_the_latest_turns_failure_is_the_one_the_owner_sees() {
 }
 
 #[test]
-fn the_answer_and_the_live_entry_of_one_failure_show_once() {
+fn the_answers_failure_wins_over_the_live_entrys_and_nothing_is_merged() {
+    // The two readings disagree on purpose: the pick is whole, never a mix.
     let answer = problem_failure(
-        provider(Some("limit_reached"), Some("a"))
+        provider(Some("auth_refused"), Some("from the answer"))
             .problem
             .as_ref()
             .unwrap(),
     );
-    let live = entry_failure(&provider_failed("b", "limit_reached"));
-    let one = one_failure(answer.clone(), live.clone()).expect("one failure");
-    assert_eq!(Some(one), answer, "the answer's, when there is one");
-    assert_eq!(one_failure(None, live.clone()), live, "else the entry's");
+    let live = entry_failure(&provider_failed("from the entry", "limit_reached"));
+    let one = one_failure(answer, live.clone()).expect("one failure");
+    assert_eq!(one.kind, FailureKind::AuthRefused);
+    assert_eq!(one.technical, "from the answer");
+    // Without an answer the entry's is the one, as it is.
+    let one = one_failure(None, live).expect("the entry's");
+    assert_eq!(one.kind, FailureKind::LimitReached);
+    assert_eq!(one.technical, "from the entry");
     assert!(one_failure(None, None).is_none());
 }

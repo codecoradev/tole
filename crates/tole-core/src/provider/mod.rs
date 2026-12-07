@@ -149,29 +149,29 @@ pub use serde_json as __serde_json;
 /// have defaults, so a wrapper that forgets one compiles and silently reports
 /// nothing (the cause of a failure read as `unknown`); this one list is kept
 /// complete next to the trait (a test checks it names every `last_*` method),
-/// so a wrapper that uses it cannot fall behind a new read.
+/// so a wrapper that uses it cannot fall behind a new read. Paths are absolute.
 #[macro_export]
 macro_rules! forward_provider_reads {
     ($this:ident => $inner:expr) => {
-        fn last_usage(&$this) -> Option<$crate::provider::__serde_json::Value> {
+        fn last_usage(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
             $inner.last_usage()
         }
-        fn last_reasoning(&$this) -> Option<String> {
+        fn last_reasoning(&$this) -> ::core::option::Option<::std::string::String> {
             $inner.last_reasoning()
         }
-        fn last_extra_tool_calls(&$this) -> Vec<(String, $crate::provider::__serde_json::Value)> {
+        fn last_extra_tool_calls(&$this) -> ::std::vec::Vec<(::std::string::String, $crate::provider::__serde_json::Value)> {
             $inner.last_extra_tool_calls()
         }
-        fn last_wire_stats(&$this) -> Option<$crate::provider::__serde_json::Value> {
+        fn last_wire_stats(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
             $inner.last_wire_stats()
         }
-        fn last_degraded(&$this) -> Option<$crate::provider::__serde_json::Value> {
+        fn last_degraded(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
             $inner.last_degraded()
         }
-        fn last_route(&$this) -> Option<$crate::provider::__serde_json::Value> {
+        fn last_route(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
             $inner.last_route()
         }
-        fn last_failure_kind(&$this) -> Option<$crate::provider::failure::FailureKind> {
+        fn last_failure_kind(&$this) -> ::core::option::Option<$crate::provider::failure::FailureKind> {
             $inner.last_failure_kind()
         }
     };

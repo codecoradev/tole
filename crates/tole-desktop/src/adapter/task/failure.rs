@@ -27,8 +27,9 @@
 //!   turn.
 //! - ONE per turn. The same failure arrives twice, as the prompt answer's
 //!   `problem` and as the live `entry` frame of its error entry;
-//!   [`one_failure`] keeps one (the answer's: the serve cleans and cuts its
-//!   text on the way out), so the window never shows it twice.
+//!   [`one_failure`] picks one of them (the answer's, whose text the
+//!   serve cleans and cuts on the way out, else the entry's) and the window
+//!   shows that one.
 //!
 //! This adds no event: the model's turn state does not change, and the driver
 //! decides when the window shows the failure.
@@ -85,9 +86,10 @@ pub fn latest_failure(entries: &[Entry]) -> Option<Failure> {
         .and_then(entry_failure)
 }
 
-/// The one failure to show for a turn whose cause arrived as the prompt
-/// answer's (`answer`) and as its live entry frame (`live`): the answer's when
-/// there is one, else the entry's. The two describe the same turn.
+/// Picks one of the two readings of a turn's failure: `answer`, the cause in
+/// the prompt answer's `problem`, when there is one, else `live`, the cause of
+/// the entry frame. It does not compare, merge or deduplicate them: it returns
+/// the one to show, and the caller shows that one and no other.
 pub fn one_failure(answer: Option<Failure>, live: Option<Failure>) -> Option<Failure> {
     answer.or(live)
 }
