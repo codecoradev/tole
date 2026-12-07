@@ -70,6 +70,7 @@ fn usage() -> ShellModel {
     model.usage = Some(PanelUsage {
         prompt_tokens: Some(12_400),
         completion_tokens: Some(3_100),
+        cost_micros: None,
         context_permille: Some(480),
     });
     model

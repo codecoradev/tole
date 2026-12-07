@@ -369,6 +369,7 @@ fn usage_is_known_only_where_the_host_gave_it() {
             usage: Some(crate::task::PanelUsage {
                 prompt_tokens: Some(1200),
                 completion_tokens: None,
+                cost_micros: None,
                 context_permille: Some(480),
             }),
         },
