@@ -6,6 +6,7 @@
 //! (E4) implements the same trait — the turn loop cannot tell them apart.
 
 pub mod failover;
+pub mod failure;
 pub mod image;
 pub mod mock;
 pub mod openai;
@@ -130,6 +131,13 @@ pub trait Provider {
     fn last_route(&self) -> Option<Value> {
         None
     }
+
+    /// Why the LAST `complete()` call failed, decided from structured facts
+    /// only (see [`failure`]); read by the turn loop right after an `Err`.
+    /// Describes THIS call only. Default None, read as `Unknown`.
+    fn last_failure_kind(&self) -> Option<failure::FailureKind> {
+        None
+    }
 }
 
 /// A boxed provider is a provider (hosts pick the concrete type at runtime,
@@ -163,5 +171,8 @@ impl<P: Provider + ?Sized> Provider for Box<P> {
     }
     fn last_degraded(&self) -> Option<Value> {
         (**self).last_degraded()
+    }
+    fn last_failure_kind(&self) -> Option<failure::FailureKind> {
+        (**self).last_failure_kind()
     }
 }
