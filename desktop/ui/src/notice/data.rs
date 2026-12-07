@@ -30,6 +30,16 @@ pub struct Notice {
 }
 
 impl Notice {
+    /// This notice without its button when a moment draws the button of the
+    /// same action (see `moment::state`): one button on screen for one action.
+    /// A different action, or none drawn, leaves the button as it was.
+    pub fn unless_drawn_as(mut self, drawn: Option<OwnerAction>) -> Notice {
+        if self.offer.is_some_and(|o| Some(o.action) == drawn) {
+            self.offer = None;
+        }
+        self
+    }
+
     /// The notice for `serve`; none when it is ready.
     pub fn of(serve: &ServeState, actionable: bool) -> Option<Notice> {
         if serve.is_ready() {
@@ -100,6 +110,26 @@ mod tests {
         assert_eq!(offer.label, strings::owner_action_label(offer.action));
         assert_eq!(Notice::of(&gave_up, false).unwrap().offer, None);
         assert_eq!(Notice::of(&ServeState::Starting, true).unwrap().offer, None);
+    }
+
+    #[test]
+    fn a_button_that_a_moment_draws_is_dropped_and_any_other_stays() {
+        let gave_up = ServeState::Failed(ServeFailure::GaveUp {
+            attempts: 6,
+            detail: "exit 1".into(),
+        });
+        let own = gave_up.owner_action().unwrap();
+        let other = [OwnerAction::Retry, OwnerAction::RestartServe]
+            .into_iter()
+            .find(|a| *a != own)
+            .unwrap();
+        let notice = Notice::of(&gave_up, true).unwrap();
+        assert_eq!(notice.clone().unless_drawn_as(Some(own)).offer, None);
+        assert_eq!(notice.clone().unless_drawn_as(Some(other)), notice);
+        assert_eq!(notice.clone().unless_drawn_as(None), notice);
+        // The words and the tone never change.
+        let dropped = notice.clone().unless_drawn_as(Some(own));
+        assert_eq!((dropped.text, dropped.tone), (notice.text, notice.tone));
     }
 
     #[test]

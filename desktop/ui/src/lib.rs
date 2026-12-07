@@ -32,6 +32,8 @@
 //! - [`settings`]: the Settings pages (boards S9, S10 and S16, and the Usage and
 //!   Advanced groups), read-only.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
+//! - [`moment`]: the first-setup and recovery moments (boards S1, S11 and S12): a
+//!   page in the place of the page, or a card above it, from the model's moment.
 //! - [`home`]: the home page (board S2): the composer and the starter cards.
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
 //!   the composer, with the model's rules and a state of its own ([`task::TaskPage`]).
@@ -53,6 +55,7 @@ pub mod home;
 pub mod icons;
 pub mod keys;
 pub mod model;
+pub mod moment;
 pub mod notice;
 pub mod pages;
 pub mod rail;

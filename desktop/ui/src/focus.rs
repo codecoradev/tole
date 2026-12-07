@@ -6,10 +6,14 @@
 //! rows of the list). The Rune shell draws both, the sections in the rail and
 //! the folders as group headers of the list, so the order Tab must follow is
 //! the toggle, the rail, the list, then the page. This module joins them; the
-//! page's stops are the model's, untouched. The one stop it adds is the
-//! notice's button while there is one: the model has no stop for it, and the
-//! GPUI window gives it one by its place in the tree (above the page, below
-//! the list), which is the place it has here too.
+//! page's stops are the model's, untouched. The stops it adds are the notice's
+//! button while there is one and a moment's button while there is one (a
+//! moment draws the button of the same action, the notice then does not, so
+//! there is one stop for one action): the model has no stop for them, and the
+//! GPUI window gives the notice's one by its place in the tree (above the
+//! page, below the list), which is the place both have here too. A moment
+//! that takes the page (`Placement::Page`) leaves none of the page's own stops
+//! in the order, as the page is not drawn.
 //!
 //! The model has no single list for that join (its `FocusTarget` has no
 //! variant for a list stop, and `tab_order` drops the sections when the
@@ -24,11 +28,13 @@ use tole_desktop_model::discussions::DiscussionStop;
 use tole_desktop_model::settings::SettingsStop;
 use tole_desktop_model::task::{card_id, task_card, TaskStop};
 use tole_desktop_model::{
-    home_stops, AutomationsStop, FocusTarget, HomeStop, Section, SidebarStop,
+    home_stops, AutomationsStop, FocusTarget, HomeStop, MomentView, Placement, Section, SidebarStop,
 };
 
 use crate::keys;
 use crate::model::ShellModel;
+use crate::moment::press_of;
+use crate::notice::Notice;
 
 /// One stop of the shell.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -41,6 +47,9 @@ pub enum Stop {
     Sidebar(SidebarStop),
     /// The button of the notice (not in the model's order).
     Notice,
+    /// The button of a moment (not in the model's order; the notice's is not
+    /// drawn while it is, see `moment::state`).
+    Moment,
     /// A control of the page (the model's `FocusTarget`, as it gives it).
     Page(FocusTarget),
     /// A control of the home page, by the model's `home_stops` (the box and the
@@ -80,6 +89,19 @@ pub fn orders_made() -> usize {
 
 /// The stops Tab visits, first to last.
 pub fn order(m: &ShellModel) -> Vec<Stop> {
+    let moment = m.moment_view();
+    let notice = m.notice_with(moment.as_ref());
+    order_with(m, moment.as_ref(), notice.as_ref())
+}
+
+/// [`order`] for a moment and a notice already made (a build makes them once).
+/// A moment that takes the page leaves no control of the page in the order;
+/// its own button, when it draws one, is the one stop it adds.
+pub(crate) fn order_with(
+    m: &ShellModel,
+    moment: Option<&MomentView>,
+    notice: Option<&Notice>,
+) -> Vec<Stop> {
     ORDERS.with(|n| n.set(n.get() + 1));
     let mut stops = vec![Stop::Toggle];
     stops.extend(Section::RAIL.iter().map(|s| Stop::Section(*s)));
@@ -87,8 +109,15 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
         let view = m.sidebar_view();
         stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
     }
-    if m.notice().is_some_and(|n| n.offer.is_some()) {
+    if notice.is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
+    }
+    if press_of(moment, m.actionable).is_some() {
+        stops.push(Stop::Moment);
+    }
+    if moment.is_some_and(|v| v.placement() == Placement::Page) {
+        // The moment is the page: none of the page's own controls is drawn.
+        return stops;
     }
     if m.settings.page.is_open() {
         // The Settings replace the page of the section and the task page.
@@ -150,6 +179,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Home(HomeStop::Start) => keys::HOME_START.to_owned(),
         Stop::Home(HomeStop::Starter(at)) => keys::home_starter(*at),
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
+        Stop::Moment => crate::moment::keys::ACTION.to_owned(),
         Stop::Approvals(stop) => return crate::approvals::keys::of_stop(stop, m),
         Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),

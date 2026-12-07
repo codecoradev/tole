@@ -5,7 +5,7 @@
 //! section whose module is not there yet says so, in the model's words.
 
 use rune::{col, text, El};
-use tole_desktop_model::{strings, Section};
+use tole_desktop_model::{strings, Placement, Section};
 
 use crate::build::Build;
 use crate::model::{Host, ShellModel};
@@ -19,6 +19,11 @@ pub fn body<S: Host>(m: &ShellModel) -> El {
 /// The body of the section the shell is on, in a build that is already
 /// started (the window makes its Tab order once, see [`Build`]).
 pub fn body_in<S: Host>(m: &Build) -> El {
+    // A moment that takes the page (Tole is not there) leaves the section's own
+    // page nothing true to show: it is drawn instead of it.
+    if let Some(view) = m.moment().filter(|v| v.placement() == Placement::Page) {
+        return crate::moment::page::page::<S>(m, view);
+    }
     if m.settings.page.is_open() {
         return crate::settings::page::<S>(m);
     }

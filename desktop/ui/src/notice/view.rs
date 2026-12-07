@@ -42,7 +42,7 @@ pub fn line<S: Host>(m: &Build) -> Option<El> {
                 .min_w(0.0)
                 .a11y_hidden(),
         );
-    if let Some(button) = button::<S>(m, &notice) {
+    if let Some(button) = button::<S>(m, notice) {
         line = line.child(button);
     }
     Some(line)
