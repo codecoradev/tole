@@ -109,6 +109,10 @@ fn the_other_non_final_outcomes_are_still_refusals() {
             kind == "provider",
             "{what}: {body}"
         );
+        // The mock refuses the request with HTTP 400: the cause is typed from
+        // the status, and only a provider failure carries one.
+        let want = (kind == "provider").then(|| json!("bad_request"));
+        assert_eq!(p.get("failure_kind"), want.as_ref(), "{what}: {body}");
     }
     // None of them queued an approval.
     let (_, list) = serve.http("GET", "/approvals", None);

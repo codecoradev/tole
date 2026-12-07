@@ -42,6 +42,7 @@
   "prompt_provider_failed": {
     "problem": {
       "detail": "http status: 400 Bad Request — {\"error\":{\"message\":\"scripted failure\"}}",
+      "failure_kind": "bad_request",
       "kind": "provider",
       "retryable": true,
       "subject": null
