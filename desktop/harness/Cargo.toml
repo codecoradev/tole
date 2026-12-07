@@ -16,6 +16,7 @@ kind = "bin"
 workspace = true
 
 [dependencies]
+
 # The frame phases and the thread CPU clock (`rune::take_frame_phases`,
 # `rune::thread_cpu_ms`) live behind `frame-profile`; the gates' timings are
 # its users.
