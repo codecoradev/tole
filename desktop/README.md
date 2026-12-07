@@ -98,6 +98,18 @@
 # `tools-tab-reading`, `tools-tab-refreshing`, `skills-count-shown`,
 # `skills-count-zero` and the hostile corpus `skills-tab-hostile`,
 # `tools-tab-hostile`.
+# The Discussions page and the "Get opinions" report (boards S15 and S14, #1036;
+# `ui/src/discussions/`): the list (needs you, running, open, finished), the new
+# discussion form (question, criteria, helpers, rounds, budget, the cost check)
+# and the report of one discussion (state, rounds, criteria, the digest). Every
+# rule is `tole_desktop_model::discussions`; the page draws it and records the
+# owner's presses (`ShellModel::discussions_*`), which the host takes one at a time
+# with `ShellModel::take_discussions_call`. Scenes (`--scene NAME`): the form
+# `discussions-new`, `-new-unchecked`, `-new-empty`, `-new-not-sent`,
+# `-new-helpers-failed`; the list `discussions-list`, `-unknown`, `-empty`,
+# `-failed`, `-stale`; the report `discussions-report`, `-report-running`,
+# `-report-done`, `-report-reading`, `-report-failed`; and `discussions-hostile`
+# (every word from outside). Tests: `ui/tests/discussions*.rs`.
 # The task page (board S3, WP-S3; `ui/src/task/`): the tabs of up to three
 # open tasks, the status row (sentence, "Look only" chip, Stop), the window of
 # transcript rows, the "Working" groups, the composer and "Jump to latest".
@@ -178,7 +190,7 @@ What works with a live serve:
 - closing the window ends the app in order (backend, link, serve let go of and
   left running) and prints one line on stderr with what did not finish in time.
 
-The four pages are connected (`app/src/pages/`, one module each, installed by
+The five pages are connected (`app/src/pages/`, one module each, installed by
 `run_shell`; `PageHooks` in `app/src/hooks.rs` is the seam and `NoPages` stays
 for a test that wants none). Each hook takes the owner's presses out on every
 pump and reads the app in only when the app said something changed and its page
@@ -207,6 +219,14 @@ is opened, before it is drawn):
   (`Source::close_task`) out, a refused prompt or note giving its words back to
   the box (`call_refused`); a task row pressed on the sidebar is opened by the
   host. A task whose driver is being made again keeps its last view.
+- Discussions (`pages/discussions.rs`): `Source::discussions` in (the driver's
+  view, mirrored into the model's `DiscussionsView`) and the page's presses out
+  through `Source::discussions_call`, once each and oldest first; a press the app
+  cannot take (no serve, inbox full) goes back as `call_refused`, which words it
+  on the page, and nothing is retried. The host tells the driver which report is
+  open (`Select(Some(id))`) and `Select(None)` when the owner leaves the page, so
+  an open discussion is read only while its report is on screen. See "The
+  Discussions page" below.
 - Sidebar list (`pages/groups.rs`, the `groups` hook): `Source::session_index`
   (the index driver's list, `tole_desktop_model::SessionIndex`: unknown, ready,
   partial or unreachable) and the open tasks go to `SessionIndex::groups`, the
@@ -275,6 +295,58 @@ shared `--sessions-dir` answers 404 and reads "no longer in this folder's
 list"); and no scene of the harness draws the two new states (the window test
 reads their words from the accessibility tree).
 
+### The Discussions page
+
+Routes of the local serve that the page uses (all through `tole-client`, in
+`crates/tole-desktop/src/adapter/discussions/` and `driver/discussions/`):
+
+| Use | Route |
+|-----|-------|
+| the list, read at open and again every 15 s | `GET /discussions` |
+| one discussion (state `running`, `closed` or `interrupted`), every 5 s while open and 30 s once closed, only while its report is shown | `GET /discussions/{id}` |
+| the cost check, a dry run, never starts anything | `POST /discussions/estimate` |
+| Start, the one costly and outward call | `POST /discussions` (202) |
+| Stop, Resume | `POST /discussions/{id}/stop`, `POST /discussions/{id}/resume` |
+| the helpers the owner can pick, every 120 s | `GET /profiles` |
+
+Rules:
+
+- The owner chooses the helpers, or Tole proposes them and the owner confirms
+  before anything runs (docs/design/desktop/README.md, "Intended differences").
+  The serve has no proposal route, so "Let Tole choose" is a quiet card that says
+  it is not available yet; the owner's own pick is the only way to start. A
+  discussion that a model started is an approval (the Approvals page's job; this page starts none on its own).
+- Start is a real button only when the cost was checked for exactly this form
+  (`StartGate::Ready`); an edit makes the estimate stale and the button a label
+  with a hint until the check is run again. One press sends once: the page holds
+  `sending` until an answer for that attempt or 90 s (`SEND_TIMEOUT_MS`), a second
+  Start, Stop or Resume of the same discussion meanwhile is dropped, and the
+  driver sends no twin either. A start names its own id (`d-<base36 ms>-<base36
+  counter>`), so a reply that was lost is repaired by the serve's 409 "already has
+  a contract" for that id, which counts as started. Plan mode also answers 409 and
+  is worded as such. There is no retry; a failure is worded on the page.
+- Limits are the serve's, checked by the model before anything is sent: a question
+  of at most 12,000 characters, 1 to 12 criteria of at most 400 characters, 1 to
+  16 helpers, 1 to 10 rounds, ids of `[a-z0-9-]` up to 48 bytes. The form asks for
+  criteria because the serve requires them.
+- The rail's "needs you" count is the open discussions that are interrupted. It is
+  "?" until the list was read, is current and complete and the liveness of every
+  open row is known (the driver probes up to 12 open rows, again every 60 s); it
+  is never zero by default.
+- The pump clock: the shell's `now_ms` moves once a minute, so the host sets
+  `ShellModel::discussions_clock` on every pump and presses and `adopt` use it.
+- Every word from the serve or a model (question, criteria, helper names, the
+  digest, ids in messages) goes through the model's `printable` and a length cut
+  and is never an element key (keys are positions).
+
+Not available, and not drawn rather than faked: a helper's own words (the report
+carries the digest and the rounds only), a Tole proposal of helpers, "use option
+B" and "save to memory", money and time (the report counts tokens and rounds),
+the `tools` and `tool_approvals` fields of a discussion (#1039), and the event
+stream `GET /discussions/{id}/events`, which the driver does not use (it polls,
+so a discussion on screen is up to 5 s old, and says "may be out of date" after a
+missed read).
+
 ### Hand-check on a Mac
 
 ```sh
@@ -299,3 +371,14 @@ past one opens it in a tab, which reads "Opening this task again." and then
 shows its history and takes a prompt (a past task another Tole holds open says
 so and stays read only); a task opened in a tab takes a prompt, shows Stop while
 it runs, and closing its tab leaves it running.
+
+Discussions: the rail shows "?" and then the number of interrupted discussions
+(compare with `tole audit --discussions`); the list groups needs you, running, open and
+finished and the open report follows a running one within a few seconds; the new
+form needs its cost check before Start is a button, an edit puts the check back,
+and one press of Start (try a double click) makes exactly one discussion
+(`tole audit --discussions`); Stop and Resume send once; with the serve stopped the page
+says nothing was sent; "Let Tole choose" is a quiet card with no Tab stop; Tab
+walks the form in reading order, a helper is a checkbox, rounds and budget are a
+radio group (VoiceOver reads them as such), and the text boxes take IME input.
+

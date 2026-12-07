@@ -2,7 +2,7 @@
 //! (board S2: the folders and "New task") and a section whose page is not
 //! built yet. The pages of the sections (approvals, automations, skills and
 //! tools, discussions, settings) are their own modules, written model first;
-//! until each exists its section says so, in the model's words.
+//! a section whose module is not there yet says so, in the model's words.
 
 use rune::{col, el, row, text, El};
 use tole_desktop_model::tokens::size;
