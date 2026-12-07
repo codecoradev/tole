@@ -239,14 +239,14 @@ pub fn skills_scenes() -> Vec<SkillsScene> {
         scene(
             "skills-focus-first-tab",
             S7,
-            "tab tab tab tab tab tab tab tab tab tab tab",
+            "tab tab tab tab tab tab tab tab tab tab tab tab",
             full_skills(),
             false,
         ),
         scene(
             "skills-focus-refresh",
             S7,
-            "tab tab tab tab tab tab tab tab tab tab tab tab tab",
+            "tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
             full_skills(),
             false,
         ),

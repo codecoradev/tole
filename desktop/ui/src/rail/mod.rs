@@ -34,7 +34,7 @@ pub fn rail<S: Host>(m: &Build) -> El {
         .py(size::GUTTER)
         .gap(size::ROW_GAP)
         .fill(tokens::color(p.background))
-        .children(Section::ALL.iter().map(|s| tile::<S>(m, *s)))
+        .children(Section::RAIL.iter().map(|s| tile::<S>(m, *s)))
         .child(el().grow(1.0))
         .child(bottom::group(m))
 }

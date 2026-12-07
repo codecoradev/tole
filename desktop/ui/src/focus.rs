@@ -74,7 +74,7 @@ pub fn orders_made() -> usize {
 pub fn order(m: &ShellModel) -> Vec<Stop> {
     ORDERS.with(|n| n.set(n.get() + 1));
     let mut stops = vec![Stop::Toggle];
-    stops.extend(Section::ALL.iter().map(|s| Stop::Section(*s)));
+    stops.extend(Section::RAIL.iter().map(|s| Stop::Section(*s)));
     if m.state.sidebar_visible() {
         let view = m.sidebar_view();
         stops.extend(view.stops(&m.prefs).into_iter().map(Stop::Sidebar));
@@ -158,10 +158,10 @@ mod tests {
         let m = ShellModel::new(ShellState::placeholder());
         let order = order(&m);
         assert_eq!(order[0], Stop::Toggle);
-        for (i, s) in Section::ALL.iter().enumerate() {
+        for (i, s) in Section::RAIL.iter().enumerate() {
             assert_eq!(order[1 + i], Stop::Section(*s));
         }
-        let n = 1 + Section::ALL.len();
+        let n = 1 + Section::RAIL.len();
         assert_eq!(order[n], Stop::Sidebar(SidebarStop::Search));
         assert!(matches!(order.last(), Some(Stop::Home(_))));
     }
