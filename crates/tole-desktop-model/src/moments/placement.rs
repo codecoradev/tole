@@ -140,6 +140,7 @@ mod tests {
                 state,
                 serve,
                 reads,
+                ai: None,
             })
             .placement()
         };

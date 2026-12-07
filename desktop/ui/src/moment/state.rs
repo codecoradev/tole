@@ -48,6 +48,9 @@ impl ShellModel {
             state: &self.state,
             serve: self.serve.as_ref(),
             reads,
+            // The key's setup is the host's to report (`App::ai_setup`); the
+            // shell model does not carry it yet, so the step says "Unknown".
+            ai: None,
         });
         (view.placement() != Placement::None).then_some(view)
     }

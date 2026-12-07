@@ -18,6 +18,7 @@ fn serve_moment(serve: ServeState) -> MomentView {
         state: &state(),
         serve: Some(&serve),
         reads: &Reads::none(),
+        ai: None,
     })
 }
 
@@ -62,6 +63,7 @@ fn the_other_pages_may_not_be_current_is_said_only_where_a_page_stays() {
             state: &state(),
             serve: None,
             reads: &Reads::none(),
+            ai: None,
         }),
     ];
     let mut unreachable = state();
@@ -73,6 +75,7 @@ fn the_other_pages_may_not_be_current_is_said_only_where_a_page_stays() {
         state: &unreachable,
         serve: None,
         reads: &Reads::none(),
+        ai: None,
     });
     assert_eq!(unreachable.moment, Moment::Unreachable);
     for v in page_moments.iter().chain([&unreachable]) {
