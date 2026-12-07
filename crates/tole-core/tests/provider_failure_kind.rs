@@ -193,3 +193,158 @@ fn a_boxed_provider_and_a_failover_chain_report_the_last_links_kind() {
     single.complete(&user("hi")).unwrap_err();
     assert_eq!(single.last_failure_kind(), Some(K::LimitReached));
 }
+
+/// A server that sends `head_and_part` (a chunked reply cut inside a chunk) and
+/// then either closes the socket (`hold == false`) or keeps it open and silent
+/// until the returned sender fires or drops (`hold == true`).
+fn serve_part(head_and_part: String, hold: bool) -> (String, std::sync::mpsc::Sender<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/v1", listener.local_addr().unwrap());
+    let (stop_tx, stop_rx) = std::sync::mpsc::channel::<()>();
+    std::thread::spawn(move || {
+        let Ok((mut s, _)) = listener.accept() else {
+            return;
+        };
+        let mut buf = [0u8; 16384];
+        let _ = s.read(&mut buf);
+        let _ = s.write_all(head_and_part.as_bytes());
+        let _ = s.flush();
+        if hold {
+            // Bounded: gives up on its own even if the test never signals.
+            let _ = stop_rx.recv_timeout(Duration::from_secs(10));
+        }
+    });
+    (url, stop_tx)
+}
+
+const CHUNKED_HEAD: &str =
+    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n";
+
+/// One whole chunk of a chunked body.
+fn chunk(data: &str) -> String {
+    format!("{:x}\r\n{data}\r\n", data.len())
+}
+
+/// A chunk that promises 0x80 bytes and carries 20: cut or stalled inside it.
+fn short_chunk() -> String {
+    "80\r\n{\"choices\":[{\"messa".to_string()
+}
+
+#[test]
+fn a_chunked_reply_cut_in_the_body_is_a_network_failure() {
+    // Promises a 0x80 byte chunk, sends 20 bytes, closes: no Content-Length, so
+    // the body is read through the chunked decoder.
+    let (url, _stop) = serve_part(format!("{CHUNKED_HEAD}{}", short_chunk()), false);
+    let mut p = provider(url, false);
+    p.complete(&user("hi")).unwrap_err();
+    assert_eq!(p.last_failure_kind(), Some(K::Network));
+}
+
+#[test]
+fn a_chunked_reply_that_stalls_in_the_body_is_a_timeout() {
+    let (url, stop) = serve_part(format!("{CHUNKED_HEAD}{}", short_chunk()), true);
+    let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"))
+        .with_streaming(false)
+        .with_timeout(Duration::from_millis(400));
+    let started = std::time::Instant::now();
+    p.complete(&user("hi")).unwrap_err();
+    assert!(started.elapsed() < Duration::from_secs(8), "bounded");
+    assert_eq!(p.last_failure_kind(), Some(K::Timeout));
+    let _ = stop.send(());
+}
+
+#[test]
+fn a_stream_that_stalls_after_its_first_event_is_a_timeout() {
+    let head =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
+    let event = chunk("data: {\"choices\":[{\"delta\":{}}]}\n\n");
+    let (url, stop) = serve_part(format!("{head}{event}"), true);
+    let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"))
+        .with_streaming(true)
+        .with_timeout(Duration::from_millis(400));
+    p.complete(&user("hi")).unwrap_err();
+    assert_eq!(p.last_failure_kind(), Some(K::Timeout));
+    let _ = stop.send(());
+}
+
+#[test]
+fn a_chunked_reply_that_is_not_json_has_no_structured_cause() {
+    // A whole, well-formed chunked body that is not JSON: a parse failure is
+    // not a transport fact, whatever its prose says.
+    let body = format!("{}0\r\n\r\n", chunk("401 rate limit timeout 503 x"));
+    let (url, _stop) = serve_part(format!("{CHUNKED_HEAD}{body}"), false);
+    let mut p = provider(url, false);
+    p.complete(&user("hi")).unwrap_err();
+    assert_eq!(p.last_failure_kind(), None);
+}
+
+#[test]
+fn a_failover_chain_forgets_a_failure_once_a_later_call_answers() {
+    let ok = r#"{"choices":[{"message":{"role":"assistant","content":"fine"}}]}"#;
+    // One link that fails once and then answers.
+    let url = serve_in_turn(vec![
+        reply("429 Too Many Requests", ""),
+        reply("200 OK", ok),
+    ]);
+    let mut chain = FailoverProvider::new(vec![Link {
+        label: "only".into(),
+        provider: Box::new(provider(url, false)),
+    }]);
+    chain.complete(&user("hi")).unwrap_err();
+    assert_eq!(chain.last_failure_kind(), Some(K::LimitReached));
+    assert!(chain.complete(&user("hi")).is_ok());
+    assert_eq!(
+        chain.last_failure_kind(),
+        None,
+        "no stale kind after success"
+    );
+    // And failing again reports the new cause, not the first one.
+    let url = serve_in_turn(vec![
+        reply("429 Too Many Requests", ""),
+        reply("200 OK", ok),
+        reply("503 Service Unavailable", ""),
+    ]);
+    let mut chain = FailoverProvider::new(vec![Link {
+        label: "only".into(),
+        provider: Box::new(provider(url, false)),
+    }]);
+    chain.complete(&user("hi")).unwrap_err();
+    assert!(chain.complete(&user("hi")).is_ok());
+    chain.complete(&user("hi")).unwrap_err();
+    assert_eq!(chain.last_failure_kind(), Some(K::ServerError));
+}
+
+#[test]
+fn a_primary_that_fails_while_the_reserve_answers_leaves_no_kind() {
+    let ok = r#"{"choices":[{"message":{"role":"assistant","content":"fine"}}]}"#;
+    let mut chain = FailoverProvider::new(vec![
+        Link {
+            label: "primary".into(),
+            provider: Box::new(provider(serve(reply("503 Service Unavailable", "")), false)),
+        },
+        Link {
+            label: "reserve".into(),
+            provider: Box::new(provider(serve(reply("200 OK", ok)), false)),
+        },
+    ]);
+    assert!(chain.complete(&user("hi")).is_ok(), "the reserve answers");
+    assert_eq!(chain.last_failure_kind(), None);
+}
+
+#[test]
+fn a_last_link_with_no_structured_cause_reports_none_not_the_primarys_kind() {
+    // The primary is down (503); the reserve answers 200 with something that is
+    // not a completion: the step failed with a cause nobody structured.
+    let mut chain = FailoverProvider::new(vec![
+        Link {
+            label: "primary".into(),
+            provider: Box::new(provider(serve(reply("503 Service Unavailable", "")), false)),
+        },
+        Link {
+            label: "reserve".into(),
+            provider: Box::new(provider(serve(reply("200 OK", r#"{"odd":1}"#)), false)),
+        },
+    ]);
+    chain.complete(&user("hi")).unwrap_err();
+    assert_eq!(chain.last_failure_kind(), None);
+}

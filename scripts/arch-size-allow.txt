@@ -37,7 +37,7 @@
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
 crate tole-cli 80980
-crate tole-core 62524
+crate tole-core 62348
 file crates/tole-cli/src/approvals.rs 1304
 file crates/tole-cli/src/config/apply.rs 1539
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -128,7 +128,7 @@ file crates/tole-core/src/mcp.rs 1700
 file crates/tole-core/src/mcp_server.rs 898
 file crates/tole-core/src/plugin_lock.rs 1095
 file crates/tole-core/src/plugin_lock_tests.rs 933
-file crates/tole-core/src/provider/openai.rs 2746
+file crates/tole-core/src/provider/openai.rs 2541
 file crates/tole-core/src/sandbox.rs 872
 file crates/tole-core/src/sandbox/command.rs 1770
 file crates/tole-core/src/sandbox/command_tests.rs 2240

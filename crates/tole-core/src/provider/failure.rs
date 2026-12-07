@@ -2,7 +2,7 @@
 //!
 //! A [`FailureKind`] is decided from STRUCTURED facts only: the HTTP status
 //! code, the transport's own error class (a timeout, a failed connect or
-//! lookup, a TLS failure) or the `io::ErrorKind` of a cut stream. It is never
+//! lookup) or the `io::ErrorKind` of a cut stream. It is never
 //! read out of error text: a provider's reply body, however hostile or odd, is
 //! prose, and prose cannot pick the kind. Anything the facts do not settle is
 //! [`FailureKind::Unknown`].
@@ -15,55 +15,58 @@ use crate::entry::{Entry, EntryType};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::io::ErrorKind;
 
-/// Why a provider call failed, in terms a front end can word for its owner.
-/// `#[non_exhaustive]`: new kinds will come, so a match outside this crate
-/// keeps a fallback arm. The wire name is [`FailureKind::as_str`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
-#[non_exhaustive]
-pub enum FailureKind {
-    /// The provider could not be reached: a failed connect or lookup, a TLS
-    /// failure, a connection that dropped.
-    Network,
+/// Declares [`FailureKind`] together with its list of every kind
+/// ([`FailureKind::ALL`]) and its wire names ([`FailureKind::as_str`]) in ONE
+/// place, so a kind cannot be added to the enum and left out of the list or
+/// the names (a kind missing from the list would read back as `Unknown`).
+macro_rules! failure_kinds {
+    ($($(#[$m:meta])* $v:ident => $name:literal,)+) => {
+        /// Why a provider call failed, in terms a front end can word for its
+        /// owner. `#[non_exhaustive]`: new kinds will come, so a match outside
+        /// this crate keeps a fallback arm. The wire name is
+        /// [`FailureKind::as_str`].
+        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+        #[non_exhaustive]
+        pub enum FailureKind {
+            $($(#[$m])* $v,)+
+        }
+
+        impl FailureKind {
+            /// Every kind, for a host that checks its own mapping covers each one.
+            pub const ALL: [FailureKind; [$(stringify!($v)),+].len()] =
+                [$(FailureKind::$v),+];
+
+            /// The wire name (snake_case).
+            pub fn as_str(self) -> &'static str {
+                match self {
+                    $(FailureKind::$v => $name,)+
+                }
+            }
+        }
+    };
+}
+
+failure_kinds! {
+    /// The provider could not be reached or the connection dropped: a failed
+    /// connect or lookup, a refused or reset connection, a stream cut short.
+    /// A TLS fault is not here: see [`FailureKind::from_transport`].
+    Network => "network",
     /// The call ran out of time (the transport's timeout, or HTTP 408).
-    Timeout,
-    /// The provider refused the credential (HTTP 401 or 403).
-    AuthRefused,
+    Timeout => "timeout",
+    /// The provider refused the credential or the access (HTTP 401 or 403).
+    AuthRefused => "auth_refused",
     /// A limit was reached: too many requests (429) or no balance left (402).
-    LimitReached,
+    LimitReached => "limit_reached",
     /// The provider failed on its side (HTTP 5xx).
-    ServerError,
+    ServerError => "server_error",
     /// The provider refused the request itself (any other HTTP 4xx).
-    BadRequest,
+    BadRequest => "bad_request",
     /// Nothing structured says why. Also what an old log without the key reads as.
     #[default]
-    Unknown,
+    Unknown => "unknown",
 }
 
 impl FailureKind {
-    /// Every kind, for a host that checks its own mapping covers each one.
-    pub const ALL: [FailureKind; 7] = [
-        FailureKind::Network,
-        FailureKind::Timeout,
-        FailureKind::AuthRefused,
-        FailureKind::LimitReached,
-        FailureKind::ServerError,
-        FailureKind::BadRequest,
-        FailureKind::Unknown,
-    ];
-
-    /// The wire name (snake_case).
-    pub fn as_str(self) -> &'static str {
-        match self {
-            FailureKind::Network => "network",
-            FailureKind::Timeout => "timeout",
-            FailureKind::AuthRefused => "auth_refused",
-            FailureKind::LimitReached => "limit_reached",
-            FailureKind::ServerError => "server_error",
-            FailureKind::BadRequest => "bad_request",
-            FailureKind::Unknown => "unknown",
-        }
-    }
-
     /// The kind of a wire name; a name this version does not know (written by a
     /// newer one) is `Unknown`, never an error.
     pub fn from_wire(name: &str) -> Self {
@@ -105,14 +108,16 @@ impl FailureKind {
         }
     }
 
-    /// The kind of an error of the HTTP transport, by its class.
+    /// The kind of an error of the HTTP transport, by its class. A TLS fault
+    /// is `Unknown` on purpose: a failed certificate check arrives as an
+    /// `io` error of kind `InvalidData` and `ureq`'s own `Tls` and `Rustls`
+    /// errors are local faults (a bad server name, a broken client config),
+    /// none of which says the provider could not be reached.
     pub fn from_transport(e: &ureq::Error) -> Self {
         use ureq::Error as E;
         match e {
             E::Timeout(_) => FailureKind::Timeout,
-            E::HostNotFound | E::ConnectionFailed | E::Tls(_) | E::Rustls(_) => {
-                FailureKind::Network
-            }
+            E::HostNotFound | E::ConnectionFailed => FailureKind::Network,
             E::Io(io) => Self::from_io(io),
             E::StatusCode(code) => Self::from_status(*code),
             _ => FailureKind::Unknown,
@@ -122,11 +127,18 @@ impl FailureKind {
     /// The kind the log recorded for the provider failure that settled the
     /// newest turn: `None` when the newest `error` entry is not a provider
     /// failure; `Some(Unknown)` for one written before the key existed.
+    ///
+    /// A turn appends its error entry last and builds its problem right
+    /// after, so the entry this reads is the one of the turn that just failed.
+    /// The scan does not rely on that alone: a `message` entry after the
+    /// newest error entry means a later turn began (and was not a provider
+    /// failure), so an older turn's cause is never attached to it.
     pub fn recorded(entries: &[Entry]) -> Option<Self> {
-        let last = entries
-            .iter()
-            .rev()
-            .find(|e| e.kind.as_str() == EntryType::ERROR)?;
+        let last = entries.iter().rev().find_map(|e| match e.kind.as_str() {
+            EntryType::MESSAGE => Some(None),
+            EntryType::ERROR => Some(Some(e)),
+            _ => None,
+        })??;
         (last.payload["error"] == "provider failed").then(|| {
             last.payload["failure_kind"]
                 .as_str()

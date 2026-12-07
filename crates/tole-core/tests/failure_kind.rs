@@ -8,10 +8,10 @@ use serde_json::json;
 use std::io::ErrorKind;
 use test_dir::TestDir;
 use tole_core::cancel::CancelToken;
-use tole_core::entry::{Entry, EntryType};
+use tole_core::entry::{Entry, EntryType, NewEntry};
 use tole_core::provider::failure::FailureKind as K;
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
-use tole_core::storage::{JsonlStorage, Storage};
+use tole_core::storage::{Commit, JsonlStorage, Storage};
 use tole_core::tool::ToolRegistry;
 use tole_core::turn::{run_turn, TurnOutcome};
 
@@ -54,7 +54,11 @@ fn a_transport_error_decides_the_kind_by_its_class() {
         (E::Timeout(ureq::Timeout::RecvResponse), K::Timeout),
         (E::HostNotFound, K::Network),
         (E::ConnectionFailed, K::Network),
-        (E::Tls("handshake"), K::Network),
+        // A TLS fault is a local one (a bad server name, a broken client
+        // config) or arrives as InvalidData (a failed certificate check):
+        // neither says the provider could not be reached.
+        (E::Tls("handshake"), K::Unknown),
+        (io(ErrorKind::InvalidData), K::Unknown),
         (io(ErrorKind::ConnectionRefused), K::Network),
         (io(ErrorKind::ConnectionReset), K::Network),
         (io(ErrorKind::UnexpectedEof), K::Network),
@@ -84,6 +88,23 @@ fn the_wire_names_round_trip_and_a_name_from_the_future_is_unknown() {
         assert_eq!(K::from_wire(k.as_str()), k);
         assert_eq!(serde_json::to_value(k).unwrap(), json!(k.as_str()));
         assert_eq!(serde_json::from_value::<K>(json!(k.as_str())).unwrap(), k);
+    }
+    // The list is declared with the enum (one macro), so it holds every
+    // kind; the wire name is the variant's name in snake_case.
+    assert_eq!(K::ALL.len(), 7);
+    for k in K::ALL {
+        let snake = format!("{k:?}")
+            .chars()
+            .flat_map(|c| {
+                let lower = c.to_ascii_lowercase();
+                if c.is_ascii_uppercase() {
+                    vec!['_', lower]
+                } else {
+                    vec![lower]
+                }
+            })
+            .collect::<String>();
+        assert_eq!(snake.trim_start_matches('_'), k.as_str());
     }
     let names: Vec<_> = K::ALL.iter().map(|k| k.as_str()).collect();
     let mut dedup = names.clone();
@@ -204,13 +225,22 @@ fn an_old_session_file_without_the_key_replays_and_reads_as_unknown() {
         })
         .collect();
     assert!(text.contains("failure_kind") && !old.contains("failure_kind"));
-    std::fs::write(&path, old).unwrap();
-    let s = JsonlStorage::open(&path).expect("an old file replays");
+    std::fs::write(&path, &old).unwrap();
+    let mut s = JsonlStorage::open(&path).expect("an old file replays");
     assert_eq!(K::recorded(s.entries()), Some(K::Unknown));
-    // The file was not rewritten by opening it (append-only).
-    assert!(!std::fs::read_to_string(&path)
-        .unwrap()
-        .contains("failure_kind"));
+    // Opening does not rewrite the file, and a later append leaves every old
+    // byte where it was (append-only): the old file is a prefix of the new.
+    assert_eq!(std::fs::read(&path).unwrap(), old.as_bytes());
+    let mut p = Failing {
+        text: "again",
+        kind: Some(K::Timeout),
+    };
+    run_turn(&mut s, &mut p, &ToolRegistry::new(), "next").unwrap();
+    let after = std::fs::read(&path).unwrap();
+    assert!(after.len() > old.len());
+    assert_eq!(&after[..old.len()], old.as_bytes(), "old bytes unchanged");
+    assert!(String::from_utf8(after).unwrap().contains("failure_kind"));
+    assert_eq!(K::recorded(s.entries()), Some(K::Timeout));
 }
 
 #[test]
@@ -224,14 +254,18 @@ fn recorded_reads_only_a_provider_failure() {
     }]);
     run_turn(&mut s, &mut ok, &ToolRegistry::new(), "hi").unwrap();
     assert_eq!(K::recorded(s.entries()), None);
-    // A newest error entry that is not a provider failure says nothing, even
-    // when it carries the key.
     let mut p = Failing {
         text: "rejected",
         kind: Some(K::Network),
     };
     run_turn(&mut s, &mut p, &ToolRegistry::new(), "again").unwrap();
     assert_eq!(K::recorded(s.entries()), Some(K::Network));
+    // A newest error entry that is not a provider failure says nothing, even
+    // when it carries the key.
+    let other = json!({"error": "cancelled", "failure_kind": "network"});
+    s.commit(Commit::new().entry(NewEntry::root(EntryType::new(EntryType::ERROR), other)))
+        .unwrap();
+    assert_eq!(K::recorded(s.entries()), None);
     let mut cancelled = tole_core::mock::MockProvider::scripted(vec![]);
     let cancel = CancelToken::default();
     cancel.cancel();
@@ -244,4 +278,30 @@ fn recorded_reads_only_a_provider_failure() {
     )
     .unwrap();
     assert_eq!(K::recorded(s.entries()), None);
+}
+
+#[test]
+fn an_earlier_turns_cause_is_never_attached_to_a_later_turn() {
+    let dir = TestDir::new("tole-fk-scope");
+    let mut s = JsonlStorage::create(&dir, "scope", None).unwrap();
+    let mut p = Failing {
+        text: "rejected",
+        kind: Some(K::AuthRefused),
+    };
+    run_turn(&mut s, &mut p, &ToolRegistry::new(), "first").unwrap();
+    assert_eq!(K::recorded(s.entries()), Some(K::AuthRefused));
+    // The next turn finishes: the first turn's error entry is still the
+    // newest `error` entry of the log, but it is not this turn's.
+    let mut ok = tole_core::mock::MockProvider::scripted(vec![ProviderOutput::Final {
+        text: "done".into(),
+    }]);
+    run_turn(&mut s, &mut ok, &ToolRegistry::new(), "second").unwrap();
+    assert_eq!(K::recorded(s.entries()), None);
+    // And a new failure reports its own cause, not the first one's.
+    let mut p = Failing {
+        text: "rejected",
+        kind: Some(K::ServerError),
+    };
+    run_turn(&mut s, &mut p, &ToolRegistry::new(), "third").unwrap();
+    assert_eq!(K::recorded(s.entries()), Some(K::ServerError));
 }
