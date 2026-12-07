@@ -101,14 +101,15 @@ fn the_copied_mark_goes_with_a_tab_a_refresh_or_a_page_that_no_longer_offers_it(
         .state
         .shell
         .skills_copied_is(&offers(&rt.state.shell)[0].command));
-    // A read that no longer offers the command.
+    // A read that no longer offers the command: the mark goes with it. The
+    // command is the one the button really copied, not a string typed here.
+    let copied = offers(&rt.state.shell)[0].command.clone();
+    assert_eq!(copied, "tole skills drafts show d-weekly-report-format");
     let mut gone = rt.state.shell.skills.pane.clone();
     gone.page.skills_loaded(vec![], vec![], vec![], vec![]);
+    assert!(!gone.copy_offers().iter().any(|o| o.command == copied));
     rt.state.shell.adopt_skills(gone);
-    assert!(!rt
-        .state
-        .shell
-        .skills_copied_is("tole skills drafts show weekly-report-format"));
+    assert!(!rt.state.shell.skills_copied_is(&copied));
     // A tab and a refresh.
     let mut m = scene("skills-tab-review");
     let c = offers(&m)[0].command.clone();
