@@ -13,6 +13,7 @@
 //! - [`approval_requested`], [`approval_resolved`], [`approvals_refreshed`]: the
 //!   approval rows.
 //! - [`prompt_outcome`]: what the prompt call's return means.
+//! - [`prompt_failure`], [`problem_failure`], [`entry_failure`]: why a turn failed.
 //! - [`ResumePolling`], [`stop_step`]: the decisions after an allow and a Stop.
 //!
 //! **Text passes through raw**; the model makes it printable and cuts it.
@@ -25,6 +26,7 @@
 mod approval;
 mod effects;
 mod entry;
+mod failure;
 mod history;
 mod live;
 mod plan;
@@ -43,6 +45,7 @@ pub use effects::{
     MAX_STOP_POLLS, RESUME_POLL, RESUME_TIMEOUT, SLOW_BUSY_POLL,
 };
 pub use entry::EntryMapper;
+pub use failure::{entry_failure, problem_failure, prompt_failure};
 pub use history::{history_page, HistoryPage, PageStep, MAX_HISTORY_PAGES};
 pub use live::{status_ready, stream_item, stream_result};
 pub use prompt::{may_have_been_received, prompt_outcome, PromptOutcome};
