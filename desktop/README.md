@@ -228,8 +228,9 @@
 #   holds an image the message is NOT sent (the words stay in the box and a line
 #   says so) rather than going without it. Nothing reads a file, and a chip's
 #   key holds the task and a counter, never a name or a path.
-# - The S12 "moments" (what a task did, offered again) need serve and tool work
-#   that does not exist; they are not drawn.
+# - The four S12 "moments" inside a task (question, problem, done, welcome back)
+#   need serve and tool work that does not exist; they are not drawn. The
+#   connection part of S12 is drawn, see "First moments".
 #
 # R3 for this page, not for a stand-in view (a debug build's numbers are not
 # gate numbers; the gate is the owner's, on the real Mac):
@@ -247,7 +248,7 @@
 # usage-unknown, hostile-changes, hostile-files, hostile-history, unnamed-changes,
 # unnamed-history.
 #
-# Not drawn yet: sending images (see above), the S12 moments, a jump from a History row to its place in the
+# Not drawn yet: sending images (see above), the S12 moments inside a task, a jump from a History row to its place in the
 # transcript (a History row is drawn as a line, not a button: the model has the jump,
 # nothing is wired to it), and the file list of a task (no serve route).
 
@@ -413,8 +414,9 @@ Boards drawn in Rune so far: the home page (S2), the task page (S3) with its
 approval card (S4), Approvals (S5), Automations (S6), Skills and Connected tools
 (S7, S8), the Settings pages (S9, S10, S16; read-only, opened by the rail's
 Settings tile, see the Settings paragraph above) and Discussions with its report
-(S14, S15). Not drawn: the first setup (S1), the recovery moments (S11, S12) and
-the accessibility checklist (in review as #1037 work).
+(S14, S15), and the connection part of the first setup (S1) and of the recovery
+moments (S11, S12), see "First moments" below. Not drawn: the key form of S1 and
+the four moments inside a task of S12.
 
 What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
@@ -664,17 +666,36 @@ By hand on the Mac: Tab through each page against section 2 of the document,
 read the rows of section 7 with VoiceOver, look at the focus ring on every
 surface, and check Increase Contrast and Reduce Motion.
 
-The first-setup and recovery moments (boards S1, S11, S12, #1037) are in the
-model only so far: `tole_desktop_model::moment` turns the shell's connection,
-the supervisor's `ServeState` and how each list was last read (`Reads`) into a
-title, lines, the board's setup steps (each with its state in words), a glyph
-and one next step (the owner action the notice already offers, words for a step
-only the owner can take, or nothing); where the window cannot know (an AI key,
-how a list looked before the connection went) it says "Unknown". The Rune
-window does not draw them yet: the notice line is still what says a serve is
-gone, and the page that would carry a moment is a follow-up. The words a serve
-gives in its state lines (a start failure's last words, a folder path, a
-version) are now cleaned and cut by the model before any window draws them.
+The first-setup and recovery moments (boards S1, S11, S12, #1037): the model,
+`tole_desktop_model::moment`, turns the shell's connection, the supervisor's
+`ServeState` and how each list was last read (`Reads`) into a title, lines, the
+board's setup steps (each with its state in words), a glyph and one next step
+(the owner action the notice already offers, words for a step only the owner can
+take, or nothing); where the window cannot know (an AI key, how a list looked
+before the connection went) it says "Unknown". Where a moment is drawn is the
+model's rule too, `Moment::placement`: the whole page for Starting, Connecting,
+Stopping, Stopped, NotSignedIn, Failed, Unreachable and NothingConfigured; a card
+above the page that is open for Reconnecting and Stale; nothing new for a preview
+and for a ready window. `desktop/ui/src/moment` draws them: the page follows
+board S1 (a centred title, a mark that is never the only sign, the model's lines,
+the checklist with each step's state as a word, and the one next step). A
+`Next::Press` is one button that sends the same owner action as the notice's
+button (`ShellModel::press_owner_action`), and while it is drawn the notice does
+not draw a second one, so there is one button, one Tab stop and one send. A
+`Next::Words` is plain text and `Next::Nothing` shows nothing. The key step stays
+"Unknown": there is no key form, no "Check my key" button and no AI-service
+chooser, because the serve has no route to save a key and the window cannot read
+whether one is saved. The host (`desktop/app`, `LiveHost::run_hooks`) builds the
+`Reads` from the pages' own state (`pages::reads`: approvals, automations, skills
+and tools, the sessions index), only while the serve is ready and only when
+something changed in the pump, and it leaves a source it cannot report out of
+`Reads` instead of guessing; a quiet pump asks no driver and rebuilds no view.
+A list the index cut after many sessions is a partial read, so the card for a
+stale list can show for an index with many sessions (a known limit: the model
+treats a partial list as not complete). Scenes: `moment-page-*` and
+`moment-card-*` (twelve, hostile text included). The words a serve gives in its
+state lines (a start failure's last words, a folder path, a version) are cleaned
+and cut by the model before any window draws them.
 What these moments are not: board S11 (three kinds of request) is the approval
 card, already drawn, and board S12's four moments inside a task are separate
 work: its own build-status lines say the question needs a question tool in Tole
