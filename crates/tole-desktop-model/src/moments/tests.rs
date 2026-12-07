@@ -255,7 +255,7 @@ fn a_folder_step_names_the_chosen_folder_and_never_a_sample() {
 }
 
 #[test]
-fn a_list_that_failed_or_came_in_part_is_stale_and_one_still_loading_is_not() {
+fn only_a_list_that_failed_is_stale_one_in_part_or_still_loading_is_not() {
     let reads = Reads::none()
         .with(ReadSource::Tasks, Read::Partial)
         .with(ReadSource::Approvals, Read::Failed)
@@ -266,17 +266,31 @@ fn a_list_that_failed_or_came_in_part_is_stale_and_one_still_loading_is_not() {
         v.moment,
         Moment::Stale {
             failed: vec![ReadSource::Approvals],
-            partial: vec![ReadSource::Tasks],
         }
     );
+    // The partial read is still known to the model, and says nothing here.
+    assert_eq!(reads.of(Read::Partial), [ReadSource::Tasks]);
     assert_eq!(v.glyph, Glyph::Warning);
     assert!(v.steps.is_empty());
     assert_eq!(
         v.lines[0],
         format!("{}Approvals", words::STALE_FAILED_PREFIX)
     );
-    assert_eq!(v.lines[1], format!("{}Tasks", words::STALE_PARTIAL_PREFIX));
-    assert_eq!(v.lines[2], words::STALE_NOTE);
+    assert_eq!(
+        v.lines.len(),
+        2,
+        "the failed lists and the note, no partial line"
+    );
+    assert_eq!(v.lines[1], words::STALE_NOTE);
+    assert!(!v.lines.iter().any(|l| l.contains("Tasks")));
+    // A partial read alone, however many lists, is not stale.
+    let partial = Reads::none()
+        .with(ReadSource::Tasks, Read::Partial)
+        .with(ReadSource::Automations, Read::Partial);
+    assert_eq!(
+        of(&real(), Some(&running()), &partial).moment,
+        Moment::Ready
+    );
     // Reading and not read are not stale: nothing failed.
     let quiet = Reads::none()
         .with(ReadSource::Automations, Read::Reading)

@@ -96,7 +96,7 @@ pub fn scenes() -> Vec<Scene> {
         version: "1.2".to_owned(),
     };
     let stale = Reads::none()
-        .with(ReadSource::Tasks, Read::Partial)
+        .with(ReadSource::Tasks, Read::Current)
         .with(ReadSource::Approvals, Read::Failed)
         .with(ReadSource::SkillsAndTools, Read::Failed);
     let mut stale_card = approvals_page(window(

@@ -690,9 +690,10 @@ whether one is saved. The host (`desktop/app`, `LiveHost::run_hooks`) builds the
 and tools, the sessions index), only while the serve is ready and only when
 something changed in the pump, and it leaves a source it cannot report out of
 `Reads` instead of guessing; a quiet pump asks no driver and rebuilds no view.
-A list the index cut after many sessions is a partial read, so the card for a
-stale list can show for an index with many sessions (a known limit: the model
-treats a partial list as not complete). Scenes: `moment-page-*` and
+Only a read that failed raises the stale card (it names those lists and says
+each page tells what it could not read); a list read in part, such as an index
+cut after many sessions, stays a fact the model knows (`Read::Partial`) and the
+page that shows it says so (`ListNote::Partial`), but it raises no card. Scenes: `moment-page-*` and
 `moment-card-*` (twelve, hostile text included). The words a serve gives in its
 state lines (a start failure's last words, a folder path, a version) are cleaned
 and cut by the model before any window draws them.

@@ -70,7 +70,6 @@ mod tests {
             Moment::Unreachable,
             Moment::Stale {
                 failed: vec![ReadSource::Tasks],
-                partial: Vec::new(),
             },
             Moment::NothingConfigured,
             Moment::Ready,
@@ -102,7 +101,6 @@ mod tests {
         assert_eq!(reconnecting.placement(), Placement::Card);
         let stale = Moment::Stale {
             failed: vec![ReadSource::Approvals],
-            partial: vec![ReadSource::Tasks],
         };
         assert_eq!(stale.placement(), Placement::Card);
     }

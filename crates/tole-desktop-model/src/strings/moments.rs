@@ -49,13 +49,11 @@ pub const FAILED_TITLE: &str = "Tole cannot be used";
 pub const UNREACHABLE_TITLE: &str = "Tole is not reachable";
 pub const UNREACHABLE_LINE: &str = "The window cannot reach Tole right now.";
 
-/// Connected, but some lists were not read or not read whole.
+/// Connected, but the last read of some lists failed.
 pub const STALE_TITLE: &str = "Some of what you see may be out of date";
 pub const STALE_NOTE: &str = "Each page says what it could not read.";
 /// The words before the pages whose last read failed.
 pub const STALE_FAILED_PREFIX: &str = "Could not be read just now: ";
-/// The words before the pages that were read in part.
-pub const STALE_PARTIAL_PREFIX: &str = "Read in part, more may exist: ";
 
 /// Tole runs and no working folder is set.
 pub const NOTHING_TITLE: &str = WELCOME;

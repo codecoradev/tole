@@ -112,7 +112,8 @@ search and sort when they are shown).
 The moment of `tole_desktop_model::moment` is drawn by `desktop/ui/src/moment`,
 either as the whole page (`Placement::Page`: Starting, Connecting, Stopping,
 Stopped, NotSignedIn, Failed, Unreachable, NothingConfigured) or as a card above
-the page (`Placement::Card`: Reconnecting, Stale); a preview and a ready window
+the page (`Placement::Card`: Reconnecting, and Stale, which only a failed read
+raises, never a list read in part); a preview and a ready window
 draw nothing. It adds at most one stop: the button of its `Next::Press` (the
 same owner action as the notice's button, drawn only while an app can press it),
 and none for `Next::Words` or `Next::Nothing`. While a moment draws that button

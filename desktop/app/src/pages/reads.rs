@@ -1,7 +1,8 @@
 //! How each list was last read, for the first-setup and recovery moments.
 //!
 //! The moments say "some of what you see may be out of date" only about a list
-//! the app knows it read badly: a read that failed, or came in part. This asks
+//! the app knows it read badly: a read that failed (a read that came in part is
+//! reported too, as a fact, and raises no card). This asks
 //! each driver what it already holds (`Source::session_index`,
 //! `Source::approvals`, `Source::automations`, `Source::skills_page`) and maps
 //! it with the model's own rules ([`Read::from`]); it asks nothing of the serve.

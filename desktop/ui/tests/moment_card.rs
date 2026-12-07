@@ -54,7 +54,7 @@ fn a_reconnecting_card_sits_above_a_page_that_keeps_its_rows() {
 fn a_stale_card_names_the_lists_in_the_models_words() {
     let m = model("moment-card-stale");
     let view = m.moment_view().unwrap();
-    assert_eq!(view.lines.len(), 3, "failed, partial and the note");
+    assert_eq!(view.lines.len(), 2, "the failed lists and the note");
     let rt = runtime(m);
     let tree = Tree::of(&rt);
     assert_eq!(
@@ -63,12 +63,11 @@ fn a_stale_card_names_the_lists_in_the_models_words() {
         "the title and the first line are the label"
     );
     let said = tree.words();
-    // The failed lists are the first line, so they are in the label; the
-    // partial one and the note are read as lines.
+    // The failed lists are the first line, so they are in the label; the note
+    // is read as a line.
     let failed = format!("{}Approvals, Skills and tools", words::STALE_FAILED_PREFIX);
     assert_eq!(view.lines[0], failed);
     assert!(view.label().ends_with(&failed), "{}", view.label());
-    assert!(said.contains(&format!("{}Tasks", words::STALE_PARTIAL_PREFIX)));
     assert!(said.iter().any(|w| w == words::STALE_NOTE));
     // The checklist is for setup: a card has none.
     assert!(tree.key(keys::STEPS).is_none());

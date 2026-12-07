@@ -220,10 +220,14 @@ fn a_stale_card_names_the_lists_in_the_models_words_and_goes_when_they_are_read_
             words::STALE_FAILED_PREFIX
         )
     );
+    // The automations were read in part (two jobs left out): the model knows
+    // it, and the card does not name them.
     assert_eq!(
-        view.lines[1],
-        format!("{}Automations", words::STALE_PARTIAL_PREFIX)
+        view.lines,
+        [view.lines[0].clone(), words::STALE_NOTE.to_owned()]
     );
+    let reads = rt.state.shell().moments.clone().expect("reads");
+    assert_eq!(reads.of(Read::Partial), [ReadSource::Automations]);
     let tree = rt.accessibility_tree();
     let card = node(&tree, keys::CARD).expect("the card");
     assert_eq!(card.label(), Some(view.label().as_str()));
