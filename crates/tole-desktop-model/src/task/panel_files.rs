@@ -12,9 +12,7 @@ use std::cmp::Reverse;
 use crate::plain::{printable, Load};
 use crate::strings;
 
-use super::panel::{
-    PanelFile, Partial, TaskPanel, MAX_PATH_CHARS, MAX_SEARCH_CHARS, MAX_WHY_CHARS,
-};
+use super::panel::{PanelFile, Partial, TaskPanel, MAX_SEARCH_CHARS, MAX_WHY_CHARS};
 
 /// The most files a read keeps (the first, in the order the source gave).
 pub const MAX_FILE_ROWS: usize = 2_000;
