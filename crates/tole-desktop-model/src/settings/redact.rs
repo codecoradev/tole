@@ -90,7 +90,7 @@ pub fn is_secret_name(name: &str) -> bool {
 /// The starts of the credentials the well-known services hand out, and how
 /// many characters of token body must follow for it to count: a name such as
 /// `npm_install` starts like a token and is not one.
-const PREFIXES: [(&str, usize); 20] = [
+const PREFIXES: [(&str, usize); 25] = [
     ("sk-", 16),
     ("sk_", 16),
     ("pk_", 16),
@@ -106,6 +106,11 @@ const PREFIXES: [(&str, usize); 20] = [
     ("xoxp-", 10),
     ("xoxa-", 10),
     ("xoxs-", 10),
+    ("xoxe-", 10),
+    ("xoxr-", 10),
+    ("xapp-", 10),
+    ("SG.", 20),
+    ("dop_v1_", 40),
     ("AKIA", 12),
     ("ASIA", 12),
     ("AIza", 30),
@@ -113,25 +118,113 @@ const PREFIXES: [(&str, usize); 20] = [
     ("npm_", 30),
 ];
 
-/// Names that, written bare before a colon (`password:x`), say what follows is
-/// a credential. A longer name (`mcp:oauth:*`) is not enough there: an allow
-/// pattern is a review list, and hiding it hides what the owner came to see.
-const STRONG_NAMES: [&str; 14] = [
+/// A name, lowercased with `_ - .` and spaces removed, that ENDS in one of
+/// these says its value is a credential (`client_secret`, `X-Auth-Token`,
+/// `db_password`, `openai_api_key`).
+const NAME_ENDINGS: [&str; 15] = [
     "token",
     "secret",
     "password",
     "passwd",
     "pwd",
+    "passphrase",
     "apikey",
-    "api_key",
-    "api-key",
-    "apitoken",
     "authorization",
     "credential",
     "credentials",
     "cookie",
-    "private_key",
+    "privatekey",
+    "secretkey",
+    "accesskey",
+    "bearer",
 ];
+
+/// Whole segments of a name (split on `_ - .` and camelCase boundaries) that
+/// say so on their own, wherever they stand in the name (`token_count` too).
+const NAME_SEGMENTS: [&str; 12] = [
+    "token",
+    "tokens",
+    "secret",
+    "secrets",
+    "password",
+    "passwords",
+    "passwd",
+    "passphrase",
+    "credential",
+    "credentials",
+    "cookie",
+    "authorization",
+];
+
+/// Words that make a bare `key` segment a credential (`api_key`, `secretKey`).
+const KEY_QUALIFIERS: [&str; 8] = [
+    "api",
+    "secret",
+    "access",
+    "private",
+    "signing",
+    "encryption",
+    "master",
+    "client",
+];
+
+/// Names that are credentials only as a query parameter of a URL.
+const QUERY_NAMES: [&str; 6] = [
+    "key",
+    "sig",
+    "signature",
+    "code",
+    "xamzsignature",
+    "xamzcredential",
+];
+
+/// The segments of a name: split on anything that is not a letter or digit and
+/// at camelCase boundaries (`apiKey`, `ClientSecret`, `APIKey`), lowercased.
+fn segments(name: &str) -> Vec<String> {
+    let chars: Vec<char> = name.chars().collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut cur = String::new();
+    for (i, c) in chars.iter().enumerate() {
+        if !c.is_ascii_alphanumeric() {
+            if !cur.is_empty() {
+                out.push(std::mem::take(&mut cur));
+            }
+            continue;
+        }
+        let prev = i.checked_sub(1).map(|p| chars[p]);
+        let next = chars.get(i + 1).copied();
+        let boundary = c.is_ascii_uppercase()
+            && prev.is_some_and(|p| {
+                p.is_ascii_lowercase()
+                    || p.is_ascii_digit()
+                    || (p.is_ascii_uppercase() && next.is_some_and(|n| n.is_ascii_lowercase()))
+            });
+        if boundary && !cur.is_empty() {
+            out.push(std::mem::take(&mut cur));
+        }
+        cur.push(c.to_ascii_lowercase());
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
+}
+
+/// Whether the name of an assignment (`name=value`, `name: value`) says its
+/// value is a credential. Whole segments, not substrings: `Keywords`,
+/// `Author`, `Monkey`, `keychain` and `Unauthorized` are plain words. A bare
+/// `key` is not enough (`api key: missing` is a sentence); `api_key` is.
+/// `Shown::named` keeps the wider substring check ([`is_secret_name`]): there
+/// the name is a config key, not a word of a sentence.
+fn name_is_credential(name: &str) -> bool {
+    let segs = segments(name);
+    let glued: String = segs.concat();
+    NAME_ENDINGS.iter().any(|e| glued.ends_with(e))
+        || segs.iter().any(|s| NAME_SEGMENTS.contains(&s.as_str()))
+        || segs
+            .windows(2)
+            .any(|w| w[1] == "key" && KEY_QUALIFIERS.contains(&w[0].as_str()))
+}
 
 /// The characters a token is made of (base64, base64url and the dots of a
 /// JWT); every other character, a quote, a bracket, a backtick, a comma, ends
@@ -141,18 +234,63 @@ fn token_char(c: char) -> bool {
 }
 
 /// Whether `text` holds a credential: a known prefix after any non-letter, a
-/// JSON web token, a long run of hex, a long mixed-case base64 run, `Bearer`,
-/// a PEM header, a user and password in a URL, or a `name=value` pair whose
-/// name says it holds one (in a query string, a config line or JSON).
+/// JSON web token, a long unbroken base64 run, a lone hex string, `Bearer`, a
+/// PEM header, a user and password (or a token) in a URL, or a `name=value`
+/// pair whose name says it holds one (in a query string, a config line, JSON,
+/// escaped JSON or a percent-encoded query).
+///
+/// This is a heuristic, and these are its accepted limits: free text such as
+/// `the password is hunter2`, a bare `Basic <base64>` header and a short
+/// credential with no known prefix under a name that does not say so are not
+/// found; a hex string inside a sentence or a path (a git SHA) is shown, a hex
+/// string that is the whole value is hidden; a `name: value` whose name ends in
+/// a credential word is hidden even in an allow pattern (`mcp:token:*`).
 pub fn looks_secret(text: &str) -> bool {
+    if secret_in(text) {
+        return true;
+    }
+    // A percent-encoded query (`password%3Dhunter2`) is read as it is meant.
+    text.contains('%') && secret_in(&percent_decode(text))
+}
+
+fn secret_in(text: &str) -> bool {
     let lower = text.to_lowercase();
     if lower.contains("bearer ") || lower.contains("-----begin") {
         return true;
     }
-    has_prefixed_token(text)
+    is_lone_hex(text)
+        || has_prefixed_token(text)
         || text.split(|c: char| !token_char(c)).any(piece_looks_secret)
         || url_has_userinfo(text)
         || assigns_a_secret(text)
+}
+
+/// `%XX` escapes decoded (an invalid one is left as it is).
+fn percent_decode(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let hex = |b: u8| (b as char).to_digit(16);
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(h), Some(l)) = (hex(bytes[i + 1]), hex(bytes[i + 2])) {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The whole value is one hex string of 32 or more digits (a key, a token, a
+/// dashless id), whatever quotes or brackets surround it. A hex string inside
+/// a sentence, a path or a URL is not looked at: a git SHA there is a SHA.
+fn is_lone_hex(text: &str) -> bool {
+    let core = text.trim_matches(|c: char| !c.is_ascii_alphanumeric());
+    core.len() >= 32 && core.chars().all(|c| c.is_ascii_hexdigit())
 }
 
 /// A known prefix that does not continue a longer word, with a token body.
@@ -172,7 +310,8 @@ fn has_prefixed_token(text: &str) -> bool {
     })
 }
 
-/// `scheme://user:password@host`: the password is in the text.
+/// `scheme://user:password@host`, or `scheme://<token>@host` when the user
+/// part is itself shaped like a token: a credential is in the text.
 fn url_has_userinfo(text: &str) -> bool {
     text.match_indices("://").any(|(at, _)| {
         let rest = &text[at + 3..];
@@ -180,30 +319,34 @@ fn url_has_userinfo(text: &str) -> bool {
             .split(|c: char| matches!(c, '/' | '?' | '#') || c.is_whitespace())
             .next()
             .unwrap_or("");
-        authority
-            .rsplit_once('@')
-            .is_some_and(|(userinfo, _)| userinfo.contains(':'))
+        authority.rsplit_once('@').is_some_and(|(userinfo, _)| {
+            userinfo.contains(':')
+                || is_lone_hex(userinfo)
+                || has_prefixed_token(userinfo)
+                || word_looks_secret(userinfo)
+        })
     })
 }
 
-/// `name=value`, `name: value`, `"name": "value"`, with any spaces and quotes
-/// around the name and the separator, where the name says it holds a
-/// credential. A colon with nothing after it but the value (`password:x`)
-/// counts only for a name that is itself a credential word.
+/// `name=value`, `name: value`, `"name": "value"` and the same escaped
+/// (`\"name\": \"value\"`), with any spaces, quotes and backslashes around the
+/// name and the separator, where the name says it holds a credential. A query
+/// parameter (after `?` or `&`) is also a credential when it is a signature
+/// or a code.
 fn assigns_a_secret(text: &str) -> bool {
     let chars: Vec<char> = text.chars().collect();
-    let quote = |c: char| matches!(c, '"' | '\'' | '`');
+    let quote = |c: char| matches!(c, '"' | '\'' | '`' | '\\');
     (0..chars.len()).any(|at| {
         let sep = chars[at];
         if sep != '=' && sep != ':' {
             return false;
         }
-        // The name: back over spaces and quotes, then name characters.
+        // The name: back over spaces, quotes and backslashes, then name
+        // characters.
         let mut i = at;
         while i > 0 && (chars[i - 1].is_whitespace() || quote(chars[i - 1])) {
             i -= 1;
         }
-        let quoted = i < at && chars[i..at].iter().any(|c| quote(*c));
         let end = i;
         while i > 0
             && (chars[i - 1].is_ascii_alphanumeric() || matches!(chars[i - 1], '_' | '-' | '.'))
@@ -211,20 +354,17 @@ fn assigns_a_secret(text: &str) -> bool {
             i -= 1;
         }
         let name: String = chars[i..end].iter().collect();
-        // The value: past spaces and quotes, something is there.
+        // The value: past spaces, quotes and backslashes, something is there.
         let mut j = at + 1;
         while j < chars.len() && (chars[j].is_whitespace() || quote(chars[j])) {
             j += 1;
         }
-        let spaced = j > at + 1;
         if name.is_empty() || j >= chars.len() {
             return false;
         }
-        if sep == '=' || quoted || spaced {
-            is_secret_name(&name)
-        } else {
-            STRONG_NAMES.contains(&name.to_lowercase().as_str())
-        }
+        let in_query = sep == '=' && i > 0 && matches!(chars[i - 1], '?' | '&');
+        name_is_credential(&name)
+            || (in_query && QUERY_NAMES.contains(&segments(&name).concat().as_str()))
     })
 }
 
@@ -246,193 +386,20 @@ fn word_looks_secret(word: &str) -> bool {
     if word.starts_with("eyJ") && n >= 20 {
         return true;
     }
-    if n >= 32 && word.chars().all(|c| c.is_ascii_hexdigit()) {
-        return true;
-    }
+    // An unbroken run of 40 or more base64 characters with all three kinds. A
+    // dot is not base64 (a file name has one), and a path (a leading `/` or
+    // three slashes) is a path.
+    let base64 = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '/' | '_' | '-' | '=');
+    let path = word.starts_with('/') || word.matches('/').count() >= 3;
     n >= 40
-        && word.chars().all(token_char)
+        && !path
+        && word.chars().all(base64)
         && word.chars().any(|c| c.is_ascii_digit())
         && word.chars().any(|c| c.is_ascii_uppercase())
         && word.chars().any(|c| c.is_ascii_lowercase())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn well_known_credential_shapes_are_hidden() {
-        for secret in [
-            "sk-abcdefghijklmnop",
-            "ghp_0123456789abcdef0123",
-            "github_pat_11AAAAAAAAAA",
-            "xoxb-123-456-abc",
-            "AKIAIOSFODNN7EXAMPLE",
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.abc",
-            "0123456789abcdef0123456789abcdef",
-            "Zm9vYmFyQmF6MTIzNDU2Nzg5MEFiQ2RlRmdIaUprTG1O",
-            "Bearer abc",
-            "-----BEGIN PRIVATE KEY-----",
-        ] {
-            assert!(looks_secret(secret), "{secret}");
-            assert_eq!(Shown::of(secret, 80), Shown::Secret, "{secret}");
-        }
-    }
-
-    #[test]
-    fn ordinary_words_and_model_names_are_drawn() {
-        for plain in [
-            "read_file",
-            "mcp:nginjen:*",
-            "mcp:oauth:*",
-            "mcp:keycloak:read",
-            "mcp:authzed:*",
-            "npm_install",
-            "npm_install_dependencies",
-            "task-force-assessment-plan",
-            "https://example.com/docs?page=2&sort=asc",
-            "ssh://git@github.com/org/repo",
-            "claude-sonnet-4-5-20250929",
-            "meta-llama/llama-3.1-70b-instruct",
-            "profile-reviewer",
-            "Checks the result before it goes out",
-        ] {
-            assert!(!looks_secret(plain), "{plain}");
-            assert_eq!(Shown::of(plain, 80), Shown::Text(plain.to_owned()));
-        }
-    }
-
-    #[test]
-    fn a_secret_inside_a_sentence_hides_the_whole_value() {
-        assert_eq!(
-            Shown::of("use key sk-abcdefghijklmnop please", 80),
-            Shown::Secret
-        );
-        assert_eq!(Shown::of("api_key=abcdef123456", 80), Shown::Secret);
-        assert_eq!(Shown::of("password: hunter2", 80), Shown::Secret);
-        assert_eq!(Shown::of("mcp:nginjen:*", 80).text(), Some("mcp:nginjen:*"));
-    }
-
-    #[test]
-    fn a_credential_is_found_behind_any_delimiter() {
-        let key = "sk-abcdefghijklmnop";
-        let ghp = "ghp_0123456789abcdef0123";
-        let aws = "AKIAIOSFODNN7EXAMPLE";
-        for text in [
-            format!("`{key}`"),
-            format!("<{ghp}>"),
-            format!("{{{{{aws}}}}}"),
-            format!("key/{key}"),
-            format!("\"{key}\""),
-            format!("'{key}'"),
-            format!("[{key}]"),
-            format!("{{{key}}}"),
-            format!("a,{key},b"),
-            format!("a;{key};b"),
-            format!("a|{key}|b"),
-            format!("a>{key}<b"),
-            format!("*{key}*"),
-            format!("({key})"),
-            format!("x={key}"),
-            format!("path/to/{ghp}/more"),
-            "https://user:pw@example.com/repo".to_owned(),
-            "postgres://admin:hunter2@db:5432/app".to_owned(),
-            "https://example.com/cb?token=abc123".to_owned(),
-            "https://example.com/cb?a=1&key=abc123".to_owned(),
-            "https://example.com/?access_token=abc123".to_owned(),
-            "`0123456789abcdef0123456789abcdef`".to_owned(),
-            "<eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.e30.abc>".to_owned(),
-        ] {
-            assert!(looks_secret(&text), "{text}");
-            assert_eq!(Shown::of(&text, 200), Shown::Secret, "{text}");
-        }
-    }
-
-    #[test]
-    fn an_assignment_is_found_with_any_spaces_and_quotes() {
-        for text in [
-            "api_key = x1",
-            "api_key=x1",
-            "api_key =x1",
-            "password : hunter2",
-            "password: hunter2",
-            "password:hunter2",
-            "\"token\" : \"abc\"",
-            "\"token\": \"abc\"",
-            "{\"api-key\":\"abc\"}",
-            "'secret' = 'abc'",
-            "`password`: `abc`",
-            "export CLIENT_SECRET = abc",
-            "Authorization: abc",
-            "token=abc",
-        ] {
-            assert!(looks_secret(text), "{text}");
-        }
-        for text in [
-            "token",
-            "api_key =",
-            "password:",
-            "key",
-            "name: Bob",
-            "a = b",
-        ] {
-            assert!(!looks_secret(text), "{text}");
-        }
-    }
-
-    #[test]
-    fn a_name_that_only_starts_like_a_token_is_not_one() {
-        assert!(!looks_secret("npm_install"));
-        assert!(!looks_secret("sk-short"));
-        assert!(!looks_secret("risk-assessment-for-the-whole-team"));
-        // The same prefix with a real token body is.
-        assert!(looks_secret("npm_abcdefghijklmnopqrstuvwxyz0123456789"));
-        assert!(looks_secret("hf_abcdefghijklmnopqrstuvwxyz0123456789"));
-    }
-
-    #[test]
-    fn plain_words_hide_a_credential_and_cut_the_rest() {
-        assert_eq!(Shown::plain("`sk-abcdefghijklmnop`", 80), "Set (hidden)");
-        assert_eq!(Shown::plain("fine\u{202e}", 80), "fine");
-        assert_eq!(Shown::plain(&"y".repeat(500), 10).chars().count(), 10);
-    }
-
-    #[test]
-    fn a_name_that_says_credential_hides_its_value_whatever_it_is() {
-        for name in [
-            "api_key",
-            "API-TOKEN",
-            "client_secret",
-            "password",
-            "Authorization",
-        ] {
-            assert_eq!(Shown::named(name, "hello", 80), Shown::Secret, "{name}");
-        }
-        assert_eq!(
-            Shown::named("light", "gpt-4o-mini", 80).text(),
-            Some("gpt-4o-mini")
-        );
-    }
-
-    #[test]
-    fn hidden_characters_cannot_split_a_key_out_of_the_check() {
-        // Cleaned first, then looked at: the zero-width marks do not hide it.
-        assert_eq!(Shown::of("s\u{200B}k-abcdefghijklmnop", 80), Shown::Secret);
-        assert_eq!(Shown::of("sk-\u{202E}abcdefghijklmnop", 80), Shown::Secret);
-    }
-
-    #[test]
-    fn the_cut_cannot_hide_a_key_either() {
-        let long = format!("{} sk-abcdefghijklmnop", "x".repeat(200));
-        assert_eq!(Shown::of(&long, 40), Shown::Secret);
-        let plain = Shown::of(&"y".repeat(500), 40);
-        assert_eq!(plain.text().map(|t| t.chars().count()), Some(40));
-    }
-
-    #[test]
-    fn hostile_text_is_cleaned_before_it_is_drawn() {
-        let shown = Shown::of("a\nb\u{202E}c\u{1b}[31m", 80);
-        let text = shown.text().expect("plain");
-        assert!(!text.chars().any(crate::is_hidden_char), "{text:?}");
-    }
-}
+mod tests;
+#[cfg(test)]
+mod tests_shapes;
