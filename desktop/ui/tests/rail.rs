@@ -33,26 +33,27 @@ fn the_rail_is_a_navigation_landmark_with_one_button_per_section_in_the_models_o
     let rail = tree.key(keys::RAIL).expect("the rail");
     assert_eq!(rail.role(), Role::Navigation);
     assert_eq!(tree.name(rail).as_deref(), Some(strings::APP_NAME));
-    let tiles: Vec<_> = Section::ALL
+    let tiles: Vec<_> = Section::RAIL
         .iter()
         .map(|s| tree.key(&keys::section(*s)).expect("a tile"))
         .collect();
-    assert_eq!(tiles.len(), 6);
-    for (tile, section) in tiles.iter().zip(Section::ALL) {
+    assert_eq!(tiles.len(), Section::RAIL.len());
+    for (tile, section) in tiles.iter().zip(Section::RAIL) {
         assert_eq!(tile.role(), Role::Button);
         assert_eq!(
             tree.name(tile).as_deref(),
             Some(strings::section_label(section))
         );
     }
-    // The tiles are read in Section::ALL order.
+    // The tiles are read in the rail's draw order: the six task sections,
+    // then Settings at the bottom.
     let read: Vec<_> = tree
         .walk()
         .into_iter()
         .filter_map(|n| n.author_id())
         .filter(|k| k.starts_with("rail-section-"))
         .collect();
-    let expected: Vec<_> = Section::ALL.iter().map(|s| keys::section(*s)).collect();
+    let expected: Vec<_> = Section::RAIL.iter().map(|s| keys::section(*s)).collect();
     assert_eq!(read, expected);
 }
 

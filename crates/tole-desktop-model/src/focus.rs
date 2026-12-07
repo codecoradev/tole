@@ -31,6 +31,9 @@ impl ShellState {
         if self.sidebar_visible() {
             order.extend(Section::ALL.iter().map(|s| FocusTarget::Section(*s)));
             order.extend(self.folders.iter().map(|f| FocusTarget::Folder(f.id)));
+            // Settings is the rail's last tile; it is reachable but out of the
+            // section cycle (its page does not exist yet, #1035).
+            order.push(FocusTarget::Section(Section::Settings));
         }
         if self.section == Section::NewTask {
             order.extend(self.folders.iter().map(|f| FocusTarget::HomeFolder(f.id)));
@@ -64,12 +67,16 @@ mod tests {
         for (i, folder) in state.folders.iter().enumerate() {
             assert_eq!(order[1 + n + i], FocusTarget::Folder(folder.id));
         }
+        // Settings follows the sidebar's folders, before the home page's own
+        // folder list (the tab order is the model's).
+        let settings_at = 1 + n + state.folders.len();
+        assert_eq!(order[settings_at], FocusTarget::Section(Section::Settings));
         for (i, folder) in state.folders.iter().enumerate() {
-            let at = 1 + n + state.folders.len() + i;
+            let at = settings_at + 1 + i;
             assert_eq!(order[at], FocusTarget::HomeFolder(folder.id));
         }
         // A preview is not connected, so "New task" is not a stop.
-        assert_eq!(order.len(), 1 + n + 2 * state.folders.len());
+        assert_eq!(order.len(), 1 + n + 2 * state.folders.len() + 1);
     }
 
     #[test]
@@ -117,7 +124,8 @@ mod tests {
     }
 
     #[test]
-    fn a_shell_without_folders_tabs_through_the_toggle_and_the_sections_only() {
-        assert_eq!(ShellState::new().tab_order().len(), 1 + Section::ALL.len());
+    fn a_shell_without_folders_tabs_through_the_toggle_the_sections_and_settings() {
+        // The toggle, the six sections, then Settings (the rail's last tile).
+        assert_eq!(ShellState::new().tab_order().len(), 2 + Section::ALL.len());
     }
 }

@@ -24,6 +24,7 @@ pub fn section_label(section: Section) -> &'static str {
         Section::Automations => "Automations",
         Section::Discussions => "Discussions",
         Section::SkillsAndTools => "Skills and tools",
+        Section::Settings => "Settings",
     }
 }
 
