@@ -101,6 +101,7 @@ impl Engine {
             let mut shared = self.store.lock();
             shared.facts.loading = false;
             shared.task.history_complete = complete;
+            shared.facts.history_gave_up = !complete;
         }
         out.effects.push(Effect::OpenStream(self.hist.after));
         out.changed = true;

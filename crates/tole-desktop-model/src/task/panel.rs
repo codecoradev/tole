@@ -154,6 +154,8 @@ pub(super) struct TabState {
 pub enum Partial {
     /// The task is still being read: more rows may come.
     Reading,
+    /// The history read gave up before the end: the rows are all there will be.
+    Stopped,
     /// The list was cut to this many rows.
     Cut(usize),
 }

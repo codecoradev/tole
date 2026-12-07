@@ -11,7 +11,9 @@
 //! [`MAX_HISTORY_ROWS`] prompts (the latest) and [`MAX_CHANGE_ROWS`] changed
 //! files (the latest), each cut one-sided, never rewritten; a cut list says so
 //! (`Partial::Cut`), and so does a list of a task still being read
-//! (`Partial::Reading`). A file edited twice is one row, with its latest
+//! (`Partial::Reading`) or whose read gave up (`Partial::Stopped`: the driver
+//! stopped at its page cap or a cursor that did not move, so the rows are all
+//! there will be and the words say so, not "still reading"). A file edited twice is one row, with its latest
 //! action. A prompt is cut to a few times the longest line the
 //! panel draws before it is cleaned, so a prompt the size of a book costs
 //! no more than a short one.
@@ -54,6 +56,9 @@ pub struct PanelFeed {
     /// The whole history of the task was read: only then are `history` and
     /// `changes` all there is.
     pub complete: bool,
+    /// The read of the history gave up before the end (`complete` stays
+    /// false): the rows are all there will be, which is not "still reading".
+    pub gave_up: bool,
     /// The task's files, when the serve can list them. `None`: it cannot.
     pub files: Option<Vec<PanelFile>>,
     /// The session's usage, once a read of the serve's status has brought it.
@@ -140,6 +145,7 @@ impl PanelFeed {
             changes_cut,
             changes_other: other,
             complete,
+            gave_up: false,
             files: None,
             usage: None,
         }
@@ -162,6 +168,7 @@ impl PanelFeed {
             changes_cut: self.changes_cut || changes_cut,
             changes_other: self.changes_other,
             complete: self.complete,
+            gave_up: self.gave_up,
             files: self
                 .files
                 .as_ref()
@@ -200,17 +207,22 @@ impl TaskPanel {
     /// History and Changes: both come from the transcript, so both share how
     /// far it was read.
     fn adopt_derived(&mut self, feed: &PanelFeed, loading: bool) {
-        let reading = !feed.complete;
+        let stopped = !feed.complete && feed.gave_up;
+        let reading = !feed.complete && !stopped;
         let open = |rows: usize, cut: bool| -> (Load, Option<Partial>) {
             let partial = if reading {
                 Some(Partial::Reading)
+            } else if stopped {
+                Some(Partial::Stopped)
             } else if cut {
                 Some(Partial::Cut(rows))
             } else {
                 None
             };
             let load = match (reading, loading, rows > 0) {
-                (false, ..) => Load::Ready,
+                (false, ..) if !stopped || rows > 0 => Load::Ready,
+                // Gave up with nothing read: not "nothing here", not "reading".
+                (false, ..) => Load::Failed(words::STOPPED.to_owned()),
                 (true, true, false) => Load::Loading,
                 (true, _, true) => Load::Ready,
                 (true, false, false) => Load::Idle,

@@ -156,6 +156,7 @@ impl TaskView {
             driver: 0,
             panel: PanelFeed {
                 usage: facts.usage,
+                gave_up: facts.history_gave_up,
                 ..PanelFeed::of_transcript(&task.transcript, task.history_complete)
             },
         }

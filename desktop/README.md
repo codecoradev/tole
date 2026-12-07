@@ -329,7 +329,7 @@ Data comes only from what the serve gives, and no route is added for it:
   `path` of the call; any other call that changed something is counted as "and N
   other changes", not listed), both read from the transcript the driver already
   holds (`PanelFeed::of_transcript`). Both say "partial" while the history is
-  still being read, and when they were cut (the latest 200 rows are kept, a
+  still being read (its own words when the read gave up at its page bound: "stopped", and with no rows "could not read this"), and when they were cut (the latest 200 rows are kept, a
   file edited twice is one row).
 - **Usage** is `GET /sessions/{id}/status`: `usage_report` (steps, tokens, the
   cost of the turns) and `contextWindow` / `contextUsed`. The driver reads it

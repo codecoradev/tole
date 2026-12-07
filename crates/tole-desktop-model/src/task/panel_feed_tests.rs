@@ -233,6 +233,52 @@ fn a_task_still_being_read_says_so_instead_of_claiming_nothing_happened() {
 }
 
 #[test]
+fn a_history_read_that_gave_up_says_stopped_not_still_reading() {
+    let incomplete = |events: Vec<TaskEvent>| {
+        let mut t = state(events);
+        t.history_complete = false;
+        PanelFeed {
+            gave_up: true,
+            ..feed_of(&t)
+        }
+    };
+    let mut panel = TaskPanel::default();
+    // Rows read before it gave up: they are all there will be.
+    panel.adopt(&incomplete(vec![said(1, "go")]), false);
+    for tab in [PanelTab::History, PanelTab::Changes] {
+        assert_eq!(panel.partial(tab), Some(Partial::Stopped), "{tab:?}");
+    }
+    assert_eq!(panel.body(PanelTab::History, false), PanelBody::Rows);
+    assert_eq!(
+        words::partial_text(Partial::Stopped),
+        words::PARTIAL_STOPPED,
+        "its own words, not the reading ones"
+    );
+    assert_ne!(words::PARTIAL_STOPPED, words::PARTIAL_READING);
+    // Nothing read at all: not 'not read yet', not 'nothing here'.
+    let mut none = TaskPanel::default();
+    none.adopt(&incomplete(vec![]), false);
+    assert_eq!(
+        none.body(PanelTab::History, false),
+        PanelBody::Failed(words::STOPPED.to_owned())
+    );
+    assert_eq!(
+        none.body(PanelTab::Changes, false),
+        PanelBody::Failed(words::STOPPED.to_owned())
+    );
+    // A task that is only being read is still "reading".
+    let mut reading = TaskPanel::default();
+    reading.adopt(
+        &PanelFeed {
+            gave_up: false,
+            ..incomplete(vec![said(1, "go")])
+        },
+        true,
+    );
+    assert_eq!(reading.partial(PanelTab::History), Some(Partial::Reading));
+}
+
+#[test]
 fn files_the_serve_cannot_list_are_unavailable_never_an_empty_folder() {
     let mut panel = TaskPanel::default();
     panel.adopt(&feed_of(&state([said(1, "go")])), false);

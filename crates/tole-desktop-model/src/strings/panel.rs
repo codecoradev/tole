@@ -45,6 +45,10 @@ pub const HISTORY_SUMMARY_ONE: &str = "prompt";
 
 /// The rows are not all there is.
 pub const PARTIAL_READING: &str = "Still reading this task. The list may grow.";
+/// The history read gave up: said under the rows there are, or alone when
+/// there are none (after the failure prefix).
+pub const PARTIAL_STOPPED: &str = "Tole stopped reading this task. The list may be incomplete.";
+pub const STOPPED: &str = "the history was not read to the end.";
 /// "Showing the latest 200" (the count is appended).
 pub const PARTIAL_CUT: &str = "Partial: showing the latest";
 
@@ -62,6 +66,7 @@ pub const TOKENS: &str = "tokens";
 pub fn partial_text(why: Partial) -> String {
     match why {
         Partial::Reading => PARTIAL_READING.to_owned(),
+        Partial::Stopped => PARTIAL_STOPPED.to_owned(),
         Partial::Cut(n) => format!("{PARTIAL_CUT} {n}"),
     }
 }
