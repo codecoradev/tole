@@ -38,6 +38,9 @@ struct Info {
     key: Option<String>,
     role: Role,
     name: String,
+    /// The node's own label: what a text input must have (a placeholder or a
+    /// value is not a name).
+    label: String,
     focusable: bool,
     clickable: bool,
     states: bool,
@@ -77,6 +80,7 @@ fn info(tree: &Tree, n: &Node) -> Info {
         key: n.author_id().map(str::to_owned),
         role: n.role(),
         name: name(tree, n),
+        label: n.label().unwrap_or_default().to_owned(),
         focusable: n.supports_action(Action::Focus),
         clickable: n.supports_action(Action::Click),
         states: n.toggled().is_some() || n.is_selected().is_some(),
@@ -114,11 +118,21 @@ fn describe(n: &Info) -> String {
 
 // ---- the rules, each over one snapshot, returning what is wrong ----
 
+fn is_input(role: Role) -> bool {
+    matches!(role, Role::TextInput | Role::MultilineTextInput)
+}
+
 fn a1(s: &Snap) -> Vec<String> {
     let mut bad = Vec::new();
     for n in s.nodes.iter().filter(|n| n.focusable) {
         if n.name.trim().is_empty() {
             bad.push(format!("a focusable {} has no name", describe(n)));
+        }
+        if is_input(n.role) && n.label.trim().is_empty() {
+            bad.push(format!(
+                "a text input {} has no label (its placeholder or value is not a name)",
+                describe(n)
+            ));
         }
         if n.name.chars().any(is_hidden_char) {
             bad.push(format!(
@@ -293,6 +307,7 @@ fn clean_snap() -> Snap {
         key: Some(key.to_owned()),
         role,
         name: name.to_owned(),
+        label: name.to_owned(),
         focusable: true,
         clickable: true,
         states: true,
@@ -329,6 +344,15 @@ fn a7_every_rule_is_quiet_on_a_clean_fixture_and_loud_on_its_fault() {
     let mut hidden = clean_snap();
     hidden.nodes[0].name = "Al\u{202e}low".into();
     assert_eq!(a1(&hidden).len(), 1);
+    // A text input with only a placeholder or a value is not named.
+    let mut input = clean_snap();
+    input.nodes[0].role = Role::TextInput;
+    assert!(a1(&input).is_empty(), "a labelled input is fine");
+    input.nodes[0].label = String::new();
+    input.nodes[0].name = "Describe the task".into();
+    assert_eq!(a1(&input).len(), 1);
+    input.nodes[0].role = Role::MultilineTextInput;
+    assert_eq!(a1(&input).len(), 1);
     let mut twice = clean_snap();
     twice.nodes[1].key = Some("a".into());
     assert_eq!(a2(&twice).len(), 1);
@@ -355,6 +379,22 @@ fn repo(path: &str) -> std::path::PathBuf {
     std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../..")
         .join(path)
+}
+
+/// Whether `text` has a live `fn <name>(` with `#[test]` among the attribute
+/// lines right above it: a commented-out function, or one that is not a test,
+/// does not count.
+fn names_a_test(text: &str, name: &str) -> bool {
+    let lines: Vec<&str> = text.lines().map(str::trim).collect();
+    let head = format!("fn {name}(");
+    lines.iter().enumerate().any(|(i, l)| {
+        l.starts_with(&head)
+            && lines[..i]
+                .iter()
+                .rev()
+                .take_while(|a| a.starts_with("#["))
+                .any(|a| *a == "#[test]")
+    })
 }
 
 /// A row of the rules table: "| A1 |" or "| C2 |".
@@ -394,13 +434,13 @@ fn a8_the_checklist_names_what_exists() {
         let text =
             std::fs::read_to_string(repo(file)).unwrap_or_else(|_| panic!("{row}: no file {file}"));
         assert!(
-            text.contains(&format!("fn {test}(")),
-            "{row}: no test {test} in {file}"
+            names_a_test(&text, test),
+            "{row}: no #[test] fn {test} in {file}"
         );
     }
     // Every page has a focus-order section, by the words of the string table.
     let order = section(&doc, "2. Focus order per page");
-    for s in tole_desktop_model::Section::ALL {
+    for s in tole_desktop_model::Section::RAIL {
         let heading = format!("### {}", tole_desktop_model::strings::section_label(s));
         assert!(
             order.contains(&heading),
@@ -428,4 +468,21 @@ fn a8_the_checklist_names_what_exists() {
         });
         assert!(found, "no scene draws a named {key}");
     }
+}
+
+#[test]
+fn a8_a_named_test_must_be_a_live_test_function() {
+    let live = "#[test]\nfn a_rule() {}\n";
+    assert!(names_a_test(live, "a_rule"));
+    // Other attributes between the test attribute and the function are fine.
+    assert!(names_a_test("#[test]\n#[ignore]\nfn a_rule() {}", "a_rule"));
+    // Not a test, commented out, only named in a comment, or another function.
+    assert!(!names_a_test("fn a_rule() {}\n", "a_rule"));
+    assert!(!names_a_test("// #[test]\n// fn a_rule() {}\n", "a_rule"));
+    assert!(!names_a_test("#[test]\n// fn a_rule() {}\n", "a_rule"));
+    assert!(!names_a_test("#[test]\nfn a_rule_two() {}\n", "a_rule"));
+    assert!(!names_a_test(
+        "#[test]\nfn other() {}\nfn a_rule() {}\n",
+        "a_rule"
+    ));
 }
