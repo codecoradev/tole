@@ -71,3 +71,12 @@ fn an_unknown_discussions_count_shows_the_mark_and_never_a_zero() {
     assert_eq!(s.badge(Section::Discussions), None);
     assert!(s.badge_unknown(Section::Discussions));
 }
+
+#[test]
+fn counts_read_as_on_the_board() {
+    use crate::strings::badge_label;
+    assert_eq!(badge_label(Section::Approvals, 1), "1");
+    assert_eq!(badge_label(Section::Automations, 2), "2 on");
+    assert_eq!(badge_label(Section::Discussions, 1), "1 needs you");
+    assert_eq!(badge_label(Section::SkillsAndTools, 2), "2 new");
+}

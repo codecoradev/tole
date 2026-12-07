@@ -482,14 +482,6 @@ mod tests {
         });
         assert!(label.contains("Office") && label.contains("remote"));
     }
-
-    #[test]
-    fn counts_read_as_on_the_board() {
-        assert_eq!(badge_label(Section::Approvals, 1), "1");
-        assert_eq!(badge_label(Section::Automations, 2), "2 on");
-        assert_eq!(badge_label(Section::Discussions, 1), "1 needs you");
-        assert_eq!(badge_label(Section::SkillsAndTools, 2), "2 new");
-    }
 }
 
 pub mod automations;
