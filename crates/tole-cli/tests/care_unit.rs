@@ -1,4 +1,4 @@
-//! The care of a served session (#1378): a total order by strictness, a level a
+//! The care of a served session: a total order by strictness, a level a
 //! session can only move up, an approver that stops applying the owner's allow
 //! list when the level is above `configured`, and a record in the log that a
 //! resumed session reads as a floor. Destructive stays outside all of it.
@@ -244,12 +244,16 @@ fn destructive_asks_at_every_level_and_is_still_never_allowlistable() {
     for level in Care::ALL {
         let handle = CareHandle::new(level);
         // Layer 3, the host approver: a pattern that names it, or a lone `*`, allows nothing.
-        let (a, _) = approver(&["delete_everything", "*"], &handle);
+        let (a, queue) = approver(&["delete_everything", "*"], &handle);
         assert_eq!(
             a.decide(&req("delete_everything", Risk::Destructive, &input)),
             Verdict::Deny,
             "{level:?}"
         );
+        // It asked: one entry for the owner, not a bare refusal.
+        let rows = queue.list(Some("s-1"));
+        assert_eq!(rows.len(), 1, "{level:?}: {rows:?}");
+        assert_eq!(rows[0].tool, "delete_everything");
         // Layer 1, the registry: a non-interactive approver cannot host a Destructive tool.
         let (a, _) = approver(&["*"], &handle);
         let mut reg = ToolRegistry::with_approver(a);
@@ -310,32 +314,87 @@ fn a_log_without_the_record_replays_as_configured_and_the_record_is_a_floor() {
     }
 }
 
-/// A log that holds something else under `fact/care` (a hand edit) can only
-/// make the session stricter: an unknown word, a wrong type and `look_only`
-/// all read as `ask_first`, and a recorded `configured` is no loosening.
+/// The register is last-write-wins, so no value of it may lower anything: in a
+/// log that already holds a recorded `ask_first`, every later hand edit (an
+/// unknown word, a wrong type, `look_only`, a recorded `configured`) still reads
+/// as at least `ask_first`; and each value alone, in a fresh log, does too.
 #[test]
 fn a_tampered_record_can_only_tighten() {
-    let (_dir, mut s) = scratch("tamper");
-    let at_ms = 1;
-    for (value, expect) in [
-        (json!({"care": "everything", "atMs": at_ms}), Care::AskFirst),
-        (json!({"care": 7}), Care::AskFirst),
-        (json!({"care": null}), Care::AskFirst),
-        (json!("ask_first"), Care::AskFirst),
-        (json!({"care": "look_only"}), Care::AskFirst),
-        (json!({}), Care::AskFirst),
-        (json!({"care": "configured"}), Care::Configured),
-    ] {
-        let w = tole_core::register::RegisterWrite::set(
-            care::REGISTER.0,
-            care::REGISTER.1,
-            value.clone(),
-        );
+    let values = [
+        json!({"care": "everything", "atMs": 1}),
+        json!({"care": 7}),
+        json!({"care": null}),
+        json!("ask_first"),
+        json!({"care": "look_only"}),
+        json!({}),
+        json!({"care": "configured"}),
+    ];
+    let write = |s: &mut JsonlStorage, v: &Value| {
+        let w =
+            tole_core::register::RegisterWrite::set(care::REGISTER.0, care::REGISTER.1, v.clone());
         s.commit(Commit::new().register(w)).unwrap();
-        assert_eq!(care::recorded_floor(&s), expect, "{value}");
-        // Whatever it holds, the floor never takes a session below its baseline.
-        let h = CareHandle::new(Care::AskFirst);
-        let _ = h.narrow(care::recorded_floor(&s));
-        assert!(h.get() >= Care::AskFirst);
+    };
+    for value in &values {
+        let (_d, mut fresh) = scratch("tamper-fresh");
+        write(&mut fresh, value);
+        assert!(
+            care::recorded_floor(&fresh) >= Care::AskFirst,
+            "alone: {value}"
+        );
+        let (_d, mut after) = scratch("tamper-after");
+        after
+            .commit(Commit::new().register(care::record_write(Care::AskFirst)))
+            .unwrap();
+        write(&mut after, value);
+        assert!(
+            care::recorded_floor(&after) >= Care::AskFirst,
+            "after ask_first: {value}"
+        );
     }
+}
+
+/// A helper (a delegated child, a cron job) is given the owner's allow list
+/// only while the session is at `configured`; below it only the deny entries
+/// stay, so nothing the helper does is pre-allowed.
+#[test]
+fn a_helpers_ceiling_is_the_owners_list_only_at_configured() {
+    let owner: Vec<String> = ["write_*", "run_command", "!run_command rm*", "!git push*"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let denies = vec!["!run_command rm*".to_string(), "!git push*".to_string()];
+    assert_eq!(CareHandle::new(Care::Configured).restrict(&owner), owner);
+    for level in [Care::AskFirst, Care::LookOnly] {
+        assert_eq!(CareHandle::new(level).restrict(&owner), denies, "{level:?}");
+        assert!(CareHandle::new(level).restrict(&[]).is_empty());
+    }
+    // It tracks the live level: tightening the one handle changes what comes next.
+    let h = CareHandle::new(Care::Configured);
+    assert_eq!(h.restrict(&owner), owner);
+    h.narrow(Care::AskFirst).unwrap();
+    assert_eq!(h.restrict(&owner), denies);
+}
+
+/// The handle asks the registered host whether a helper is unsettled, and holds
+/// it weakly: a host that is gone is no helper.
+#[test]
+fn the_handle_sees_unsettled_helpers_through_a_weak_probe() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct Probe(AtomicBool);
+    impl care::ChildProbe for Probe {
+        fn unsettled(&self) -> bool {
+            self.0.load(Ordering::SeqCst)
+        }
+    }
+    let h = CareHandle::default();
+    assert!(!h.children_unsettled(), "no host registered");
+    let probe = Arc::new(Probe(AtomicBool::new(true)));
+    let weak: std::sync::Weak<dyn care::ChildProbe> = Arc::downgrade(&probe) as _;
+    h.set_probe(weak);
+    assert!(h.children_unsettled());
+    probe.0.store(false, Ordering::SeqCst);
+    assert!(!h.children_unsettled());
+    probe.0.store(true, Ordering::SeqCst);
+    drop(probe);
+    assert!(!h.children_unsettled(), "the host is gone");
 }

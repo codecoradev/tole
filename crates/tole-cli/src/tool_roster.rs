@@ -74,6 +74,8 @@ pub struct Roster {
     pub mcp_resources: bool,
     /// Plan publishing (#196): only for a transport that renders plans.
     pub plan_emitter: Option<PlanEmitter>,
+    /// The session's care: the helpers and cron jobs it makes follow it.
+    pub care: crate::approvals::care::CareHandle,
     /// Where finished background jobs nudge the session (#217).
     pub job_notices: Option<tole_core::interrupt::InterruptQueue>,
     /// The session's id when the face knows it before building the roster
@@ -97,6 +99,7 @@ impl Roster {
             #[cfg(feature = "mcp")]
             mcp_resources: true,
             plan_emitter: None,
+            care: Default::default(),
             job_notices: None,
             session: None,
         }
@@ -381,11 +384,11 @@ fn build_with_data_dir(
                 setup.clone(),
                 &crate::config_apply::real_env,
             )
+            .map(|d| d.with_care(roster.care.clone()))
         }
         _ => None,
     };
     if let Some(host) = delegator {
-        let host = std::sync::Arc::new(host);
         for (start, poll) in [("delegate", "delegate_poll"), ("agent_start", "agent_poll")] {
             add(
                 &mut reg,
@@ -473,11 +476,14 @@ fn build_with_data_dir(
     if let (Some(agents), 0, false) = (&roster.agents, depth, plan) {
         add(
             &mut reg,
-            Box::new(crate::cron::tool::CronCreateTool::new(
-                None,
-                root.clone(),
-                agents.parent_allows.clone(),
-            )),
+            Box::new(
+                crate::cron::tool::CronCreateTool::new(
+                    None,
+                    root.clone(),
+                    agents.parent_allows.clone(),
+                )
+                .with_care(roster.care.clone()),
+            ),
         )?;
     }
     // Skill growth (#592): a session face's tool, never a child's or a
@@ -1348,42 +1354,5 @@ pub fn github_repo_from_remote_url(url: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-mod plan_tests {
-    use super::*;
-
-    #[test]
-    fn normalize_plan_validates_enums_and_defaults() {
-        let plan = normalize_plan(&serde_json::json!({
-            "entries": [
-                {"content": "step one", "status": "in_progress"},
-                {"content": "step two", "priority": "high"},
-            ]
-        }))
-        .unwrap();
-        assert_eq!(
-            plan,
-            serde_json::json!([
-                {"content": "step one", "priority": "medium", "status": "in_progress"},
-                {"content": "step two", "priority": "high", "status": "pending"},
-            ])
-        );
-    }
-
-    #[test]
-    fn normalize_plan_rejects_malformed_input_loudly() {
-        // Missing array.
-        assert!(normalize_plan(&serde_json::json!({})).is_err());
-        // Empty content.
-        assert!(normalize_plan(&serde_json::json!({"entries": [{"content": " "}]})).is_err());
-        // Out-of-enum values are refused, not silently coerced — the
-        // model sees the error text and self-corrects.
-        assert!(normalize_plan(
-            &serde_json::json!({"entries": [{"content": "x", "priority": "urgent"}]})
-        )
-        .is_err());
-        assert!(normalize_plan(
-            &serde_json::json!({"entries": [{"content": "x", "status": "done"}]})
-        )
-        .is_err());
-    }
-}
+#[path = "../tests/unit/roster_plan_tests.rs"]
+mod plan_tests;

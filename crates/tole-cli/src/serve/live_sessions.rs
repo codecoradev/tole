@@ -43,7 +43,7 @@ pub(super) fn open_serve_session(
         ),
         None => state.memory.clone(),
     };
-    // The session's care (#1378): the baseline is what the config and profile
+    // The session's care: the baseline is what the config and profile
     // give it, or look only when it is a plan-mode session. The approver and the
     // session share the one handle, so a tightening reaches the very next call.
     let care = CareHandle::new(if state.plan_mode || plan_mode {
@@ -83,7 +83,7 @@ pub(super) fn open_serve_session(
         },
     ) {
         Ok(session_state) => {
-            // A resumed session starts no looser than its log says (#1378):
+            // A resumed session starts no looser than its log says:
             // the recorded level is a floor on the baseline, never a way below
             // it, and the session is not in the live map yet, so no call can
             // run before it applies.

@@ -1,4 +1,4 @@
-//! `POST /sessions/{id}/care {"care": "<level>"}` (#1378): make an open session
+//! `POST /sessions/{id}/care {"care": "<level>"}`: make an open session
 //! stricter than its owner's config left it, never looser.
 //!
 //! The levels and their order are `tole_cli::approvals::care`. The route moves
@@ -18,8 +18,7 @@
 //! approval off. A read-only device token never reaches the route (`scope`).
 //! The body is one small object with one known key; the value is never echoed.
 
-use super::live_sessions::live;
-use super::session_routes::with_idle_session;
+use super::session_routes::with_idle_state;
 use super::State;
 use serde_json::{json, Value};
 use tole_cli::approvals::care::{self, Care};
@@ -56,13 +55,13 @@ pub(super) fn route(state: &State, id: &str, body: &str) -> (u16, Value) {
         Ok(c) => c,
         Err(e) => return (400, json!({"error": e})),
     };
-    let handle = match live(state, id) {
-        Ok(st) => st.care,
-        Err(unknown) => return unknown,
-    };
-    let mut changed = false;
-    let done = with_idle_session(state, id, |storage| {
+    let (mut changed, mut level) = (false, None);
+    let done = with_idle_state(state, id, |st, storage| {
+        let Some(handle) = st.care.as_ref() else {
+            return Err((409, "this session has no care control".into()));
+        };
         let now = handle.get();
+        level = Some(now);
         if want < now {
             return Err((
                 409,
@@ -83,6 +82,16 @@ pub(super) fn route(state: &State, id: &str, body: &str) -> (u16, Value) {
                 "look_only is chosen when a task starts: this task's tools are fixed".into(),
             ));
         }
+        // A helper that is running or queued keeps the allow list it was given
+        // when it started, and nothing can tighten it afterwards.
+        if handle.children_unsettled() {
+            return Err((
+                409,
+                "a helper this task started is still running or queued, and it keeps what it \
+                 was given when it started: ask again when it has finished"
+                    .into(),
+            ));
+        }
         // The log first: a log that cannot take the entry leaves the level as it was.
         tole_core::storage::Storage::commit(
             storage,
@@ -95,18 +104,21 @@ pub(super) fn route(state: &State, id: &str, body: &str) -> (u16, Value) {
                 "the care moved while it was being recorded".to_string(),
             )
         })?;
+        level = Some(handle.get());
         Ok(())
     });
-    let level = handle.get().as_str();
     match done {
         Ok(()) => {
+            let level = level.map_or("", Care::as_str);
             if changed {
                 eprintln!("tole: session/{id} care is now {level} (serve)");
             }
             (200, json!({"id": id, "care": level, "changed": changed}))
         }
         Err((status, mut error)) => {
-            error["care"] = json!(level);
+            if let Some(level) = level {
+                error["care"] = json!(level.as_str());
+            }
             (status, error)
         }
     }

@@ -64,6 +64,22 @@ pub(super) fn fork_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
             }
             Err(e) => return (500, json!({"error": format!("forking {id}: {e}")})),
         };
+    // A fork keeps the care of its source (a floor, as on resume): the route only
+    // tightens, so a fork never starts looser than the task it came from.
+    let mut forked = forked;
+    let care = st.care.as_ref().map(|c| c.get());
+    if let Some(level) = care.filter(|c| *c > tole_cli::approvals::care::Care::Configured) {
+        let write = tole_cli::approvals::care::record_write(level);
+        if let Err(e) = tole_core::storage::Storage::commit(
+            &mut forked,
+            tole_core::storage::Commit::new().register(write),
+        ) {
+            return (
+                500,
+                json!({"error": format!("recording the care in the fork: {e}")}),
+            );
+        }
+    }
     let cut = forked
         .forked_from()
         .map(|o| o.entry.clone())
@@ -119,6 +135,29 @@ pub(super) fn with_idle_session(
     id: &str,
     write: impl FnOnce(&mut tole_core::storage::JsonlStorage) -> Result<(), (u16, String)>,
 ) -> Result<(), (u16, serde_json::Value)> {
+    with_idle_state(state, id, |_, storage| write(storage))
+}
+
+// Test hook: runs just before the one lookup of `with_idle_state`.
+#[cfg(test)]
+thread_local! {
+    pub(super) static BEFORE_LOOKUP: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// [`with_idle_session`] for a write that also needs the session's own state
+/// (the care route's handle): it gets the SAME `SessionState` whose storage it
+/// writes, from one lookup, and holds it for the whole write, so a handle and
+/// a log can never belong to two incarnations of one id.
+pub(super) fn with_idle_state(
+    state: &State,
+    id: &str,
+    write: impl FnOnce(
+        &tole_cli::session_host::SessionState,
+        &mut tole_core::storage::JsonlStorage,
+    ) -> Result<(), (u16, String)>,
+) -> Result<(), (u16, serde_json::Value)> {
+    #[cfg(test)]
+    BEFORE_LOOKUP.with(|h| h.borrow().as_ref().map(|f| f()));
     let st = live(state, id)?;
     let busy = || (409, json!({"error": "session is busy: a turn is running"}));
     if *st.busy.lock().expect("busy lock") {
@@ -127,7 +166,7 @@ pub(super) fn with_idle_session(
     let Ok(mut guard) = st.storage.try_lock() else {
         return Err(busy());
     };
-    write(&mut guard).map_err(|(status, e)| (status, json!({"error": e})))?;
+    write(&st, &mut guard).map_err(|(status, e)| (status, json!({"error": e})))?;
     // A register changed: keep the last-known status snapshot current (#573).
     st.refresh_status(&*guard);
     Ok(())

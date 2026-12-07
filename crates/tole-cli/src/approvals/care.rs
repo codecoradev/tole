@@ -1,13 +1,16 @@
-//! The care of a served session: how much it may do before it asks (#1378).
+//! The care of a served session: how much it may do before it asks.
 //!
 //! The levels are a total order by strictness, and a session can only move up it:
 //!
 //! - [`Care::Configured`]: what the owner's config and profile give the session
 //!   (`--allow`, `allow`, `trust`). Every tool that is not read-only and is not
-//!   covered by that allow list asks first, and a destructive tool is never
-//!   registered behind this approver.
-//! - [`Care::AskFirst`]: the allow list is not applied. Every tool that is not
-//!   read-only asks, whatever the owner pre-allowed; a deny pattern still denies.
+//!   covered by that allow list asks first. A destructive tool is not
+//!   registered behind this approver at any level.
+//! - [`Care::AskFirst`]: the allow list is not consulted, deny patterns
+//!   included. Every tool that is not read-only asks the owner, whatever the
+//!   owner pre-allowed. A helper agent the session starts (`delegate`,
+//!   `agent_start`) or a cron job it creates is given no allow entries either,
+//!   only the deny ones, so what it does asks too.
 //! - [`Care::LookOnly`]: plan mode. No tool that changes anything is registered.
 //!   It is chosen when the session opens and cannot be reached afterwards (the
 //!   registry is fixed), so it is only ever a starting level.
@@ -18,7 +21,7 @@
 //! here widens an allow list: the owner's file stays the only way to do that.
 
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use tole_core::register::RegisterWrite;
 use tole_core::storage::Storage;
 
@@ -49,9 +52,27 @@ impl Care {
     }
 }
 
-/// The session's current level, shared between its approver and its routes.
-#[derive(Debug, Clone)]
-pub struct CareHandle(Arc<AtomicU8>);
+/// Whether a helper the session started is still unsettled (running or
+/// queued). The delegation host implements it; the care route asks it, because
+/// a helper that is already running keeps the allow list it was given and a
+/// request cannot tighten it afterwards.
+pub trait ChildProbe: Send + Sync {
+    fn unsettled(&self) -> bool;
+}
+
+/// The session's current level, shared between its approver, the helpers it
+/// starts and its routes.
+#[derive(Clone)]
+pub struct CareHandle {
+    level: Arc<AtomicU8>,
+    probe: Arc<Mutex<Option<Weak<dyn ChildProbe>>>>,
+}
+
+impl std::fmt::Debug for CareHandle {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("CareHandle").field(&self.get()).finish()
+    }
+}
 
 impl Default for CareHandle {
     fn default() -> Self {
@@ -62,12 +83,45 @@ impl Default for CareHandle {
 impl CareHandle {
     /// A handle at `start`: the baseline of the session.
     pub fn new(start: Care) -> Self {
-        CareHandle(Arc::new(AtomicU8::new(start as u8)))
+        CareHandle {
+            level: Arc::new(AtomicU8::new(start as u8)),
+            probe: Arc::default(),
+        }
+    }
+
+    /// Register the host that knows about the session's helpers (kept weakly:
+    /// the host holds this handle too).
+    pub fn set_probe(&self, probe: Weak<dyn ChildProbe>) {
+        *self.probe.lock().unwrap_or_else(|p| p.into_inner()) = Some(probe);
+    }
+
+    /// Whether a helper this session started has not settled yet.
+    pub fn children_unsettled(&self) -> bool {
+        let guard = self.probe.lock().unwrap_or_else(|p| p.into_inner());
+        guard
+            .as_ref()
+            .and_then(Weak::upgrade)
+            .is_some_and(|p| p.unsettled())
+    }
+
+    /// The allow list a helper or a cron job may be given at this level: the
+    /// list as it is while the owner's allow list is in force, otherwise only
+    /// its deny entries (`!pattern`), so nothing the helper does is pre-allowed.
+    pub fn restrict(&self, allow: &[String]) -> Vec<String> {
+        if self.allow_list_applies() {
+            return allow.to_vec();
+        }
+        let deny = tole_core::approval::DENY_PREFIX;
+        allow
+            .iter()
+            .filter(|p| p.starts_with(deny))
+            .cloned()
+            .collect()
     }
 
     /// The effective level.
     pub fn get(&self) -> Care {
-        Care::ALL[usize::from(self.0.load(Ordering::SeqCst)).min(Care::ALL.len() - 1)]
+        Care::ALL[usize::from(self.level.load(Ordering::SeqCst)).min(Care::ALL.len() - 1)]
     }
 
     /// Whether the owner's allow list is in force.
@@ -78,7 +132,7 @@ impl CareHandle {
     /// Moves to `to` when that is stricter: `Ok(true)`; at the same level
     /// `Ok(false)`; a looser `to` is `Err(current)` and nothing changes.
     pub fn narrow(&self, to: Care) -> Result<bool, Care> {
-        let before = self.0.fetch_max(to as u8, Ordering::SeqCst);
+        let before = self.level.fetch_max(to as u8, Ordering::SeqCst);
         match before.cmp(&(to as u8)) {
             std::cmp::Ordering::Less => Ok(true),
             std::cmp::Ordering::Equal => Ok(false),
@@ -100,16 +154,14 @@ pub fn record_write(care: Care) -> RegisterWrite {
 }
 
 /// The level a resumed session starts from, read from its log: a floor for the
-/// baseline, never a way below it. An entry that names no level (a tampered
-/// log) or `look_only` (which a route never writes and a session cannot reach
-/// after it opened) is read as [`Care::AskFirst`]: the strictest level that can
-/// be held, and the fail-closed one.
+/// baseline, never a way below it. The register is last-write-wins, so no value
+/// of it may lower anything: ANY entry present reads as at least
+/// [`Care::AskFirst`], a recorded `configured`, a tampered value and `look_only`
+/// alike (the route never writes the first, and a session cannot reach the last
+/// after it opened). A hand-written entry can only make a session stricter.
 pub fn recorded_floor(storage: &dyn Storage) -> Care {
-    let Some(v) = storage.get_register(REGISTER.0, REGISTER.1) else {
-        return Care::Configured;
-    };
-    match v.get("care").and_then(|c| c.as_str()).and_then(Care::parse) {
-        Some(Care::Configured) => Care::Configured,
-        _ => Care::AskFirst,
+    match storage.get_register(REGISTER.0, REGISTER.1) {
+        None => Care::Configured,
+        Some(_) => Care::AskFirst,
     }
 }

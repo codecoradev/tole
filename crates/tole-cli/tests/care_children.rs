@@ -1,0 +1,163 @@
+//! Helpers of a served session follow its care (#1378): a child agent the
+//! session delegates to and a cron job it creates are given the owner's allow
+//! list only while the session is at `configured`. Below it they get the deny
+//! entries and no allow entry, so what they do asks. Missions and cron runs
+//! build their own approver and keep the default (`configured`).
+
+#![cfg(all(unix, feature = "shell-tools"))]
+
+mod common;
+use common::TestDir;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::{json, Value};
+use tole_cli::approvals::care::{Care, CareHandle};
+use tole_cli::approvals::{ApprovalQueue, QueueApprover};
+use tole_cli::cron::{store, tool::CronCreateTool};
+use tole_cli::delegate::{DelegateTool, Delegator, Setup};
+use tole_core::approval::{Approver, ToolRequest, Verdict};
+use tole_core::resource_guard::Thresholds;
+use tole_core::tool::{Risk, Tool};
+
+const OWNER: [&str; 3] = ["write_*", "run_command", "!run_command rm*"];
+
+const CONFIG: &str = "[delegation]\ngoal_budget = 1000\ngoal_steps = 100\n\
+    [profiles.coder]\nallow = [\"write_file\", \"run_command\"]\n";
+
+/// A delegation host over a stand-in tole binary that only sleeps, on its own
+/// data dir, sharing `care` with the session as the roster does.
+fn host(dir: &Path, care: &CareHandle) -> Arc<Delegator> {
+    let (ws, data) = (dir.join("ws"), dir.join("data"));
+    std::fs::create_dir_all(&ws).unwrap();
+    let bin = dir.join("fake-tole");
+    common::write_executable(&bin, "#!/bin/sh\nsleep 20\n");
+    let setup = Setup {
+        cfg: tole_cli::config::parse(CONFIG, Path::new("user.toml")).unwrap(),
+        base: None,
+        home: None,
+        data_dir: Some(data),
+        probe: None,
+        thresholds: Some(Thresholds {
+            spawn_interval_secs: 0,
+            machine_max_live: 1024,
+            ..Thresholds::default()
+        }),
+    };
+    let owner = OWNER.iter().map(|s| s.to_string()).collect();
+    Delegator::for_session(bin, ws, false, owner, setup, &|_| None)
+        .expect("a host")
+        .with_care(care.clone())
+}
+
+fn delegate(h: &Arc<Delegator>, input: Value) -> Value {
+    DelegateTool {
+        name: "delegate",
+        host: h.clone(),
+    }
+    .execute(input)
+    .expect("the child starts")
+}
+
+fn kill_children(dir: &Path) {
+    let _ = std::process::Command::new("pkill")
+        .args(["-f", "--"])
+        .arg(dir.join("fake-tole"))
+        .status();
+}
+
+#[test]
+fn a_child_of_a_configured_session_inherits_the_owners_allow_list() {
+    let dir = TestDir::new("tole-care-child-cfg");
+    let care = CareHandle::default();
+    let h = host(&dir, &care);
+    let out = delegate(&h, json!({"task": "write a file"}));
+    assert_eq!(out["allow"], json!(OWNER), "{out}");
+    kill_children(&dir);
+}
+
+#[test]
+fn a_child_of_an_ask_first_session_gets_no_allow_entry_only_the_denies() {
+    let dir = TestDir::new("tole-care-child-ask");
+    let care = CareHandle::new(Care::AskFirst);
+    let h = host(&dir, &care);
+    // Inherited, requested, and by profile: no way to bring an allow entry.
+    for input in [
+        json!({"task": "inherit"}),
+        json!({"task": "request", "allow": ["write_file"]}),
+        json!({"task": "profile", "profile": "coder"}),
+    ] {
+        let out = delegate(&h, input.clone());
+        assert_eq!(out["allow"], json!(["!run_command rm*"]), "{input}: {out}");
+    }
+    kill_children(&dir);
+}
+
+/// The ceiling is read at spawn time: the same host hands a looser list to a
+/// child started before the tightening and none after it, and the handle sees
+/// the first child as unsettled (the care route refuses while it is).
+#[test]
+fn a_child_started_after_the_tightening_asks_and_one_started_before_is_seen() {
+    let dir = TestDir::new("tole-care-child-late");
+    let care = CareHandle::default();
+    let h = host(&dir, &care);
+    assert!(!care.children_unsettled(), "nothing was started");
+    let before = delegate(&h, json!({"task": "before"}));
+    assert_eq!(before["allow"], json!(OWNER));
+    assert!(care.children_unsettled(), "a child is running or queued");
+    care.narrow(Care::AskFirst).unwrap();
+    let after = delegate(&h, json!({"task": "after"}));
+    assert_eq!(after["allow"], json!(["!run_command rm*"]), "{after}");
+    kill_children(&dir);
+}
+
+#[test]
+fn a_cron_job_created_under_ask_first_holds_only_the_denies() {
+    let (cron, work) = (
+        TestDir::new("tole-care-cron"),
+        TestDir::new("tole-care-work"),
+    );
+    let owner: Vec<String> = ["write_file", "!write_file:secret*"]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+    let make = |care: &CareHandle, allow: Value| {
+        CronCreateTool::new(Some(cron.to_path_buf()), work.to_path_buf(), owner.clone())
+            .with_care(care.clone())
+            .execute(json!({"schedule": "* * * * *", "prompt": "p", "allow": allow}))
+    };
+    let job_allow = |out: &Value| {
+        let l = store::open_read(&cron).unwrap();
+        let id = out["id"].as_str().unwrap();
+        l.state().job(id).unwrap().job.extra["allow"].clone()
+    };
+    // At configured the job may hold what its creator holds.
+    let ok = make(&CareHandle::default(), json!(["write_file"])).unwrap();
+    assert_eq!(job_allow(&ok), json!(["write_file", "!write_file:secret*"]));
+    // Under ask_first an allow entry is more than the creator holds, and an
+    // empty request gets only the deny entry.
+    let ask = CareHandle::new(Care::AskFirst);
+    let err = make(&ask, json!(["write_file"])).unwrap_err();
+    assert!(err.contains("creator"), "{err}");
+    let none = make(&ask, json!([])).unwrap();
+    assert_eq!(job_allow(&none), json!(["!write_file:secret*"]));
+}
+
+/// Missions and cron runs build their approver without a care handle: it is
+/// the default (`configured`), so their owner-set allow list applies as before.
+#[test]
+fn an_approver_built_without_care_keeps_the_owners_allow_list() {
+    let queue = ApprovalQueue::shared();
+    let a = QueueApprover::new(vec!["write_file".into()], queue.clone(), "m-1", "/x".into());
+    let input = json!({});
+    let req = ToolRequest {
+        tool: "write_file",
+        risk: Risk::Write,
+        input: &input,
+        description: "w".into(),
+        target: None,
+        summary: None,
+    };
+    assert_eq!(a.decide(&req), Verdict::Allow);
+    assert!(queue.list(Some("m-1")).is_empty(), "nothing was asked");
+}

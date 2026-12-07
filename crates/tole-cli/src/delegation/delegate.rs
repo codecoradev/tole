@@ -174,6 +174,8 @@ pub struct Delegator {
     root: PathBuf,
     worktrees: bool,
     parent_allows: Vec<String>,
+    /// The session's care: below `Configured` a child gets no allow entries.
+    care: crate::approvals::care::CareHandle,
     setup: Setup,
     log: PathBuf,
     /// This session's node: set in a delegated child, begun lazily at root.
@@ -190,60 +192,7 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Largest total of session files the parent reads to measure a child.
-pub const MAX_MEASURED_BYTES: u64 = 256 * 1024 * 1024;
-
-/// A node's measured own usage: its agent dir's session usage records.
-/// `None` when they cannot be read safely (the caller charges the carve):
-/// a session entry that is not a regular file (a symlink, a device) or
-/// session files larger than [`MAX_MEASURED_BYTES`] together; the child
-/// can write its own agent dir, so sizes are checked before any read.
-pub fn measured(agent_dir: &Path) -> Option<Spend> {
-    let mut found = false;
-    let mut s = Spend::default();
-    let mut total: u64 = 0;
-    let sessions = agent_dir.join("sessions");
-    if !std::fs::symlink_metadata(&sessions).ok()?.is_dir() {
-        return None;
-    }
-    for e in std::fs::read_dir(&sessions).ok()? {
-        let p = e.ok()?.path();
-        if p.extension().is_none_or(|x| x != "jsonl") {
-            continue;
-        }
-        let meta = std::fs::symlink_metadata(&p).ok()?;
-        total = total.saturating_add(meta.len());
-        if !meta.is_file() || total > MAX_MEASURED_BYTES {
-            return None;
-        }
-        // Opened without blocking or following a link, and checked again
-        // on the open file: the child may swap the entry after the stat.
-        let bytes = tole_core::delegation_report::read_plain_file(&p, MAX_MEASURED_BYTES)
-            .ok()
-            .flatten()?;
-        let usages = usage_records(&bytes);
-        s.tokens = s
-            .tokens
-            .saturating_add(tole_core::transcript::tokens_in_out(&usages));
-        let steps = tole_core::transcript::provider_steps(&usages);
-        s.steps = s
-            .steps
-            .saturating_add(u32::try_from(steps).unwrap_or(u32::MAX));
-        found = true;
-    }
-    found.then_some(s)
-}
-
-/// The usage rows of a session file's bytes (`{"kind":"usage",...}` lines);
-/// any other or malformed line is skipped.
-fn usage_records(bytes: &[u8]) -> Vec<tole_core::storage::UsageRecord> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v.get("kind").and_then(Value::as_str) == Some("usage"))
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect()
-}
+pub use super::measured::{measured, MAX_MEASURED_BYTES};
 
 fn canonical(p: &Path) -> Result<String, String> {
     let c = p
@@ -252,6 +201,21 @@ fn canonical(p: &Path) -> Result<String, String> {
     c.to_str()
         .map(str::to_string)
         .ok_or_else(|| format!("delegate: {} is not UTF-8", c.display()))
+}
+
+impl crate::approvals::care::ChildProbe for Delegator {
+    /// A child of this goal that is running or queued.
+    fn unsettled(&self) -> bool {
+        let Some(goal) = self.node.lock().ok().and_then(|n| n.clone()) else {
+            return false;
+        };
+        // An unreadable log is treated as "a child may be running".
+        self.locked(|d| {
+            Ok(d.nodes()
+                .any(|n| n.goal_id == goal && n.parent.is_some() && !n.status.is_terminal()))
+        })
+        .unwrap_or(true)
+    }
 }
 
 impl Delegator {
@@ -293,6 +257,7 @@ impl Delegator {
             root,
             worktrees,
             parent_allows,
+            care: Default::default(),
             setup,
             log,
             node: Mutex::new(node),
@@ -300,6 +265,17 @@ impl Delegator {
             guard,
             noted: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// Follow the session's care level when a child is spawned, and tell the
+    /// handle about this host so the care route can see unsettled children.
+    pub fn with_care(mut self, care: crate::approvals::care::CareHandle) -> std::sync::Arc<Self> {
+        self.care = care.clone();
+        let host = std::sync::Arc::new(self);
+        let probe: std::sync::Weak<dyn crate::approvals::care::ChildProbe> =
+            std::sync::Arc::downgrade(&host) as _;
+        care.set_probe(probe);
+        host
     }
 
     /// Does this session get the agent-level approval tools (#714)? Only in
@@ -478,6 +454,8 @@ impl Delegator {
             None if requested.is_empty() => self.parent_allows.clone(),
             None => requested,
         };
+        // Under `ask_first` nothing a child does is pre-allowed: only denies stay.
+        let profile_allow = self.care.restrict(&profile_allow);
         let (tokens, steps, minutes) = tole_core::action_summary::budget_numbers(input);
         let budget = BudgetRequest {
             tokens,
@@ -1226,6 +1204,10 @@ impl Tool for DelegateTool {
         // its own (and refuses an `allow`), else the requested list, else the
         // parent's own.
         match (profile, requested.is_empty()) {
+            _ if !self.host.care.allow_list_applies() => policy.push(
+                "child allowlist: none, this task asks first, so nothing the child does is pre-allowed (only deny entries stay)"
+                    .into(),
+            ),
             (Some(_), false) => policy.push(
                 "child allowlist: REFUSED, a profile brings its own allow list; drop 'allow'"
                     .into(),
@@ -1257,7 +1239,9 @@ impl Tool for DelegateTool {
             .unwrap_or_else(|| "<missing task>".to_string());
         let profile = input.get("profile").and_then(Value::as_str);
         let requested = tole_core::action_summary::requested_allow(input);
-        let allow = if !requested.is_empty() {
+        let allow = if !self.host.care.allow_list_applies() {
+            "none (this task asks first; deny entries only)".to_string()
+        } else if !requested.is_empty() {
             format!("{requested:?}")
         } else if profile.is_some() {
             "the profile's own list".to_string()

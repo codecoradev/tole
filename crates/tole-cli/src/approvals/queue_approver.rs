@@ -17,7 +17,7 @@ pub struct QueueApprover {
     queue: Arc<ApprovalQueue>,
     session_id: String,
     storage_path: std::path::PathBuf,
-    /// The session's care (#1378): at `Configured`, the allow list above is
+    /// The session's care: at `Configured`, the allow list above is
     /// in force; stricter, it is not applied and every non-read-only call asks.
     care: CareHandle,
 }

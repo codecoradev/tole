@@ -1,4 +1,4 @@
-//! `POST /sessions/{id}/care` (#1378) on the REAL `tole serve`: a session can be made
+//! `POST /sessions/{id}/care` on the REAL `tole serve`: a session can be made
 //! stricter than its owner's config left it and never looser, the change takes
 //! effect at the next tool call, survives a restart through the log, and no body or
 //! id makes the route do anything else.
@@ -271,14 +271,74 @@ fn a_request_during_a_turn_is_refused_and_works_after_it() {
         gate.wait_entered();
         let (code, body) = care(&serve, &id, r#"{"care":"ask_first"}"#);
         assert_eq!(code, 409, "{body}");
-        assert_eq!(body["care"], "configured");
         gate.open();
         assert_eq!(turn.join().unwrap().0, 200);
     });
     common::wait_until(common::WAIT, "the turn to settle", || {
         serve.http("GET", &format!("/sessions/{id}/status"), None).1["busy"] != json!(true)
     });
+    // The refused request changed nothing: the level is still the baseline.
+    assert_eq!(level(&serve, &id), json!("configured"));
     assert_eq!(care(&serve, &id, r#"{"care":"ask_first"}"#).0, 200);
+}
+
+/// Two requests for the same level released together through the real route:
+/// both are answered `200`, exactly one of them moved the level, and the log got
+/// exactly one record. (A barrier releases them; nothing here depends on timing.)
+#[test]
+fn two_concurrent_requests_record_one_change() {
+    let serve = Serve::spawn_with_args(&spawn_mock(0), &["--allow", "write_file"]);
+    let id = new_session(&serve);
+    let lines = log_lines(&serve, &id);
+    let barrier = std::sync::Barrier::new(2);
+    let answers: Vec<(u16, Value)> = std::thread::scope(|s| {
+        let both: Vec<_> = (0..2)
+            .map(|_| {
+                s.spawn(|| {
+                    barrier.wait();
+                    care(&serve, &id, r#"{"care":"ask_first"}"#)
+                })
+            })
+            .collect();
+        both.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (code, body) in &answers {
+        // A request that met the other one's write is told to try again (409:
+        // the session was busy for that instant) or is answered; none is a 5xx.
+        assert!(matches!(code, 200 | 409), "{code} {body}");
+    }
+    let moved = answers
+        .iter()
+        .filter(|(_, b)| b["changed"] == json!(true))
+        .count();
+    assert_eq!(moved, 1, "{answers:?}");
+    assert_eq!(level(&serve, &id), json!("ask_first"));
+    assert_eq!(log_lines(&serve, &id), lines + 1, "one record");
+}
+
+/// A fork of a tightened task asks too: it resumes at the floor of its source.
+#[test]
+fn a_fork_of_a_tightened_task_resumes_tightened() {
+    let serve = Serve::spawn_with_args(&spawn_mock(0), &["--allow", "write_file"]);
+    let id = new_session(&serve);
+    // A settled answer to fork from.
+    let (code, body) = serve.http(
+        "POST",
+        &format!("/sessions/{id}/prompt"),
+        Some(&json!({"text": "hello"}).to_string()),
+    );
+    assert_eq!(code, 200, "{body}");
+    assert_eq!(care(&serve, &id, r#"{"care":"ask_first"}"#).0, 200);
+    let (code, forked) = serve.http("POST", &format!("/sessions/{id}/fork"), Some("{}"));
+    assert_eq!(code, 200, "{forked}");
+    let fork_id = forked["id"].as_str().unwrap();
+    let (code, opened) = serve.http(
+        "POST",
+        "/sessions",
+        Some(&json!({"resume": fork_id}).to_string()),
+    );
+    assert_eq!(code, 200, "{opened}");
+    assert_eq!(level(&serve, fork_id), json!("ask_first"));
 }
 
 /// The typed client reaches the route and reads the level back from the status.

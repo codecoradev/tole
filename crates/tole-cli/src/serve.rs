@@ -839,7 +839,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                                 tole_cli::usage_report::usage_json(guard.entries(), guard.usages()),
                                 Some(st.refresh_status(&*guard)),
                                 false,
-                                st.care.get(),
+                                st.care.as_ref().map(|c| c.get()),
                             ),
                             // Turn in flight: skip the count and report and
                             // answer from the last-known snapshot (#573),
@@ -850,7 +850,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                                 json!(null),
                                 st.last_status(),
                                 true,
-                                st.care.get(),
+                                st.care.as_ref().map(|c| c.get()),
                             ),
                         };
                         row
@@ -864,8 +864,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                         "entries": entries,
                         "busy": busy,
                         "usage_report": report,
-                        // Additive (#1378): the effective care, whatever its source.
-                        "care": care.as_str(),
+                        "care": care.map(|c| c.as_str()),
                     });
                     if let (Some(o), Some(f)) = (
                         out.as_object_mut(),
@@ -1023,6 +1022,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
 #[cfg(test)]
 mod tests {
     mod approvals;
+    mod care;
     mod connection;
     mod missions;
     mod models;
