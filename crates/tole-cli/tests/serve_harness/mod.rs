@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 
 use crate::common;
 
+pub mod discussion_mock;
+pub mod raw;
+pub mod routes;
+
 /// A new workspace directory for one `Serve`. The six tests of a binary run as
 /// threads of ONE process and each starts a serve at once, so a name built from
 /// the pid and the clock alone can repeat (a coarse clock, as on a virtualised CI
@@ -29,9 +33,28 @@ pub fn workspace_dir() -> std::path::PathBuf {
 
 /// [`workspace_dir`] for a given clock reading (the test pins it).
 pub fn workspace_dir_at(nanos: u128) -> std::path::PathBuf {
+    unique_dir_at("tole-entries", nanos)
+}
+
+/// A directory name under the temp dir that no other call in this process can
+/// repeat, whatever the clock says: `prefix`, the process id, a per-process
+/// counter and the clock reading. Every test binary that makes its own
+/// workspace goes through this one counter (#915, and the same collision in
+/// `serve_images`, where two tests of one binary drew the same name and one
+/// test's `Drop` removed the directory the other was using).
+pub fn unique_dir(prefix: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    unique_dir_at(prefix, nanos)
+}
+
+/// [`unique_dir`] for a given clock reading (a test pins it).
+pub fn unique_dir_at(prefix: &str, nanos: u128) -> std::path::PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    std::env::temp_dir().join(format!("tole-entries-{}-{n}-{nanos:x}", std::process::id()))
+    std::env::temp_dir().join(format!("{prefix}-{}-{n}-{nanos:x}", std::process::id()))
 }
 
 /// The HOME and CODECORA_HOME of the serve process over `dir`: a sibling of
@@ -179,6 +202,11 @@ impl Serve {
 
 impl Drop for Serve {
     fn drop(&mut self) {
+        // A serve that delegated has children outside its own process: its drain
+        // ends them (#994), which a SIGKILL would not.
+        if home_of(&self.dir).join("tole/delegation").exists() {
+            raw::drain(self);
+        }
         self.kill();
         if self.own_dir {
             let _ = std::fs::remove_dir_all(&self.dir);
@@ -187,16 +215,33 @@ impl Drop for Serve {
     }
 }
 
+/// The secret a "PROVIDER_LEAK" failure echoes; the serve under test has it in its environment.
+pub const LEAKED: &str = "sk-leak-0123456789abcdefXYZ";
+
 /// Provider mock: answers every call with a short final text; a request
 /// mentioning "slow" is answered after `slow_ms`; a conversation with
 /// "TOOL_MISSION" asks for a `write_file` (needs approval). #571 outcome
 /// triggers: "UNKNOWN_TOOL" asks for an unregistered tool, "LOOP_TOOL"
 /// repeats one identical read-only call, "PROVIDER_FAIL" answers HTTP 400.
 pub fn spawn_mock(slow_ms: u64) -> String {
+    spawn_mock_gated(slow_ms, Vec::new())
+}
+
+/// [`spawn_mock`] with gates (#812): a request whose body contains a gate's
+/// marker is held at that gate until the test opens it, not for a fixed time,
+/// so the test acts while the turn is certainly still at the provider, however
+/// loaded the machine is. A request that matches no marker behaves as in
+/// [`spawn_mock`].
+pub fn spawn_mock_gated(
+    slow_ms: u64,
+    gates: Vec<(&'static str, std::sync::Arc<common::Gate>)>,
+) -> String {
+    let gates = std::sync::Arc::new(gates);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let gates = std::sync::Arc::clone(&gates);
             std::thread::spawn(move || {
                 let mut s = stream;
                 let mut buf = Vec::new();
@@ -217,7 +262,10 @@ pub fn spawn_mock(slow_ms: u64) -> String {
                     }
                 }
                 let streamed = body.get("stream").and_then(Value::as_bool) == Some(true);
-                if body.to_string().contains("slow") {
+                let seen = body.to_string();
+                if let Some((_, gate)) = gates.iter().find(|(marker, _)| seen.contains(marker)) {
+                    gate.hold();
+                } else if seen.contains("slow") {
                     std::thread::sleep(Duration::from_millis(slow_ms));
                 }
                 let text = "ENTRIES-ANSWER";
@@ -243,7 +291,13 @@ pub fn spawn_mock(slow_ms: u64) -> String {
                     )
                 };
                 if all.contains("PROVIDER_FAIL") {
-                    let data = "{\"error\":{\"message\":\"scripted failure\"}}";
+                    // "PROVIDER_LEAK": the failure text echoes a secret of the serve environment.
+                    let leak = if all.contains("PROVIDER_LEAK") {
+                        format!(" {LEAKED}")
+                    } else {
+                        String::new()
+                    };
+                    let data = format!("{{\"error\":{{\"message\":\"scripted failure{leak}\"}}}}");
                     let _ = s.write_all(
                         format!(
                             "HTTP/1.1 400 Bad Request\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{data}",

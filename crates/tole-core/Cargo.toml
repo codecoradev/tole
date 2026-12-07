@@ -6,6 +6,14 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# Crate kind of the CodeCora modular + thin-UI standard (#1250); checked by
+# scripts/arch-check.sh. See "Crate kinds" in docs/architecture.md.
+[package.metadata.tole]
+kind = "core"
+
+[lints]
+workspace = true
+
 [features]
 # CLI-backed tools that spawn subprocesses (run_command, git, gh, cora,
 # uteke). Default-on for the CLI host; embedders on platforms without a
@@ -56,6 +64,10 @@ name = "mcp_admission"
 required-features = ["mcp"]
 
 [[test]]
+name = "mcp_tool_error_redaction"
+required-features = ["mcp"]
+
+[[test]]
 name = "mcp_lazy"
 required-features = ["mcp"]
 
@@ -93,6 +105,30 @@ required-features = ["shell-tools"]
 
 [[test]]
 name = "command_sandbox_none"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard_quoting"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard_assignment"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard_differential"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard_routes"
+required-features = ["shell-tools"]
+
+[[test]]
+name = "session_guard_cost"
 required-features = ["shell-tools"]
 
 [[test]]

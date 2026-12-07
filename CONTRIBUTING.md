@@ -15,7 +15,31 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
 - **Commits**: Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:`,
   `refactor:`, `test:`). The PR title becomes the squash commit message.
 - **Pre-commit**: `cargo fmt` → `cargo clippy --workspace --all-targets -- -D
-  warnings` → `cargo test --workspace`. CI enforces the same set.
+  warnings` → `cargo test --workspace`. CI enforces the same set, plus
+  `scripts/arch-check.sh` (crate kinds and the crate dependency matrix, #1250; file and crate size against `scripts/arch-size-allow.txt`, #1251; `unsafe` opt-ins against the list in `AGENTS.md`, #1252; the files of the scoped `index-breaking-change` entry in `.cora.yaml` stay binary-only, #1249) and
+  its self-test `python3 scripts/test_arch_lint.py`, which run as steps of the
+  `Check` job; run the self-test when you touch `scripts/arch-*`. A change to
+  `crates/tole-desktop` or `crates/tole-desktop-model` also runs
+  `scripts/test-desktop-check.sh` and `scripts/desktop-check.sh` (#1028; see
+  [docs/design/desktop/README.md](docs/design/desktop/README.md); run
+  `cargo fetch` once first). A broken dependency-graph or size rule makes the
+  script exit 1; the literals check is advisory (it warns, never fails). A change under `desktop/` (the second, Rune
+  workspace) also runs `scripts/arch-check.sh desktop`: crate kinds, toolkit
+  placement and the 500 and 60,000 line caps there, with no allow-list. The separate
+  `Desktop` workflow (`.github/workflows/desktop.yml`; not part of `ci.yml`, not
+  a required check unless the owner adds it to the branch protection) runs them
+  and the window build.
+  A desktop UI change is also reviewed on the rendered window:
+  `scripts/desktop-render.sh <dir>` (offscreen, one PNG per screen and state;
+  not a gate, see the same README).
+- **`unsafe`** (#1252): `unsafe_code` is denied for the whole workspace, so a
+  new `unsafe` block fails `cargo clippy` and `cargo build` outside a module
+  that opted in. Prefer a safe std API or an existing wrapper. If libc is the
+  only way, put one `#[allow(unsafe_code)]` with a `// SAFETY:` comment on the
+  named module or function that wraps the call (a test helper: on the test
+  function or module), keep a `// SAFETY:` comment on each `unsafe` block, and
+  add the file to the opt-in list in `AGENTS.md` section 6 in the same change;
+  `scripts/arch-check.sh unsafe` fails when the list and the code differ.
 - **Test directories** (#781): a test that needs a scratch directory uses
   `TestDir` (`crates/*/tests/support/test_dir.rs` or `tests/common/test_dir.rs`,
   and the `crate::test_dir` module in unit tests), never a hand-built
@@ -49,7 +73,10 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   and clears the XDG overrides; `extra_env` is applied last, so a test that
   wants a shim or a decoy overrides there. Without it a test passes in CI and
   fails, or writes real state, on a machine that has those tools and a
-  `~/.codecora`.
+  `~/.codecora`. `crates/tole-cli/tests/hermetic_audit.rs` enforces it: a test file
+  that names `CARGO_BIN_EXE_tole` and neither uses the helper nor is listed there
+  (`OWN_ENVIRONMENT`, with the reason its own environment is hermetic) fails, on any
+  machine, with or without those tools. `hermetic_helper.rs` tests the helper itself.
 
   ```rust
   let home = dir.join("home");
@@ -63,7 +90,8 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   &home, &extra)`. The exception is a test that runs agent code in the test
   process (`cron_agent.rs`, `child_handoff_e2e.rs`): there is no child to
   configure, and it must not mutate the process environment to fake one;
-  see #993 for the options. Unconverted files are tracked in #993.
+  see #993 for the options. No file that spawns the binary is left unconverted: the
+  audit above lists the ones with an environment of their own.
 - **Code review**: every PR gets a Cora review (below) plus maintainer review
   before merge. CI must be green.
 
@@ -89,8 +117,9 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   recent PRs it took 12 to 14 minutes at +492/-22 and at +1366/-26 (Build and
   Test take 4 to 6), and the longest reviews ended with "Review could not
   complete" (empty result), which is not a pass and costs a rerun. Since cora
-  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`
-  and the lockfiles from the reviewed diff, and a diff above
+  0.21 (#705) `review.exclude` in `.cora.yaml` removes `CHANGELOG.md`, `docs/`,
+  the lockfiles, the serve golden `*.json` files and the generated client schema
+  from the reviewed diff, and a diff above
   `review.max_chunk_chars` is reviewed in chunks of whole files, so those
   files no longer count toward the size; a review that did not cover the whole
   diff now fails the job instead of passing. Keep the code part of a PR small
@@ -116,6 +145,61 @@ Never merge on schedule or assumption:
 6. CI must have run on the merge result: the branch is up to date with
    `develop` and green on that head (see "Series of dependent PRs" below).
 7. Squash-merge, delete the branch, sync `develop`.
+
+### Release sync PRs (#1022)
+
+A release sync (`chore/release-*` into `main`, one squash commit with the tree
+of `develop`) is one big diff whose content already landed on `develop`
+through its required checks and its review process, and it is more than the
+Cora Review job can cover. When the job runs on such a PR it **skips the review by tree identity**:
+the step `Is this a release sync with the tree of develop?` in
+`.github/workflows/cora-review.yml` runs `scripts/cora-release-sync.sh` (read
+from `develop`, tested by `scripts/test-cora-release-sync.sh`) and skips only
+when ALL of these hold; any mismatch or doubt runs the normal review:
+
+- the event is `pull_request`, the base is `main`, the head branch is
+  `chore/release-*`, and the PR is not from a fork;
+- the PR head is exactly one commit on top of the current tip of `main`;
+- the tree of the PR head equals the tree of a commit in the first-parent
+  history (newest 200) of `origin/develop`, fetched from this repository.
+
+The proof is the two tree hashes, never the PR text. The check keeps the name
+`Cora Review` and its summary says "skipped, tree identical to develop at
+`<sha>`"; that is a skip, not a Cora verdict, and the merge evidence is the
+tree check plus green CI. Check it by hand (same result as the job):
+
+```bash
+git fetch origin develop main <pr-branch>
+git rev-list --count origin/main..origin/<pr-branch>          # 1
+git rev-parse origin/<pr-branch>^                              # == git rev-parse origin/main
+git rev-parse origin/<pr-branch>^{tree}                        # == the next line
+git log --first-parent -n 200 --format='%H %T' origin/develop | grep "$(git rev-parse origin/<pr-branch>^{tree})"
+```
+
+A second commit (a version bump on top of the sync, say), a differing file, a
+fork or another branch name runs the review as before. The workflow file of a
+`pull_request` run comes from the merge ref, so a change to it only takes
+effect for a release branch built after it landed on `develop`. The trigger
+lists `main` again (#1022, owner decision 2026-11-28; #1021 had taken it out),
+so every PR into `main` gets a `Cora Review` run: a release sync is skipped by
+the proof above, anything else is reviewed. Cut the release from a
+`chore/release-*` branch so the proof can apply; a PR from `develop` itself is
+reviewed in full and can end red ("Review could not complete") on a large
+range, which is not a required check on `main`.
+
+Residual risks of the skip, for whoever merges the release PR:
+
+- The decision is made when the job runs. If `main` moves afterwards the job is
+  not re-run (the same holds for a PR retargeted to `main`). Merge only a sync
+  that is up to date with `main` (check it by hand: "require branches to be up
+  to date" is not enabled on `main`), or push the release branch again.
+- Any of the newest 200 first-parent `develop` trees qualifies, not only the
+  tip, so a release cut some merges back is accepted (all of that content was
+  reviewed on `develop`, but main then lags the tip). Compare the sync with
+  `develop` yourself when the release is meant to be the tip.
+- The deciding script runs from `develop` with the job's environment minus the
+  Cora token (`env -u ACCESS_TOKEN`); it reads only git objects and the
+  checkout runs without credentials.
 
 ### Series of dependent PRs
 
@@ -162,8 +246,21 @@ Get them earlier, on your own machine:
 2. Fix real findings; for a false positive, extend the rule in `.cora.yaml`
    instead of sprinkling inline ignores.
 3. State the result in the PR **Testing** section. Agent-written PRs must do
-   this; without an LLM key, review through `cora mcp` (`review_prepare` /
-   `review_finalize`).
+   this, **before the PR is opened**. Without an LLM key (an agent session),
+   use Cora as the agent's reviewer through `cora mcp`:
+   `scripts/review-local.sh --agent DIR` writes the chunks and calls
+   `cora.review_prepare` for each; a reviewer who did not write the code (a
+   fresh read-only subagent, or a person) answers each `DIR/chunk-N.prompt.md`
+   with a JSON array in `DIR/chunk-N.findings.json`; `scripts/cora-agent-review.py
+   finalize DIR` calls `cora.review_finalize` with the same diff, validates the
+   findings, applies the `.cora.yaml` rules and prints the verdict (exit `0` none,
+   `2` findings, `1` incomplete: not a pass). Run both inside the checkout or
+   worktree of the branch. It is advisory like `review-local.sh`: the CI Cora
+   Review stays the merge gate, and the independent read-only reviews that the
+   approval, egress, auth, sandbox and guard paths need (AGENTS.md section 2)
+   still apply. The deterministic `index-unused-import` findings that `prepare` lists
+   for a diff fragment are often false positives (the import is used elsewhere in the
+   file): the reviewer checks the file before reporting one.
 4. For a refactor, run `cora callers <symbol>`, `cora impact <symbol>` and
    `cora affected <files>` first when you move, rename or remove a public item,
    change a ledger, session, lock or config format, or touch the sandbox,
@@ -211,7 +308,52 @@ three levels:
 Review behavior is configured in `.cora.yaml` (focus areas, tole-specific
 rules that encode intentional patterns — env-resolved credentials,
 argv-validated subprocess tools, known-value redaction at the egress sinks — plus ignore rules for
-known FP categories).
+known FP categories). The deterministic `index-breaking-change` check ("Symbol
+`X` is being removed but has N caller(s)") resolves Rust calls by bare name
+(#669): integration tests (`crates/*/tests/**`) and unit-test files kept in `src/`
+(`crates/*/src/**/*_tests.rs`, #1371) are kept out of the symbol index
+(`ignore.files`; their diff is still reviewed), and the binary-only modules `crates/tole-cli/src/main.rs`,
+`serve.rs` and `acp.rs` (not part of the library API, the compiler catches their
+callers) have a rule scoped to those three files in `ignore.rules`, so a refactor that
+moves items out of them is not reported as a removal. Do not add a file the
+library re-exports: `scripts/arch-check.sh cora` (part of `all`, a CI `Check`
+step; needs PyYAML, a missing one is exit 2) checks two things with ground
+truth, not text matching. First, the parsed `.cora.yaml` (PyYAML, duplicate
+keys, merge keys, custom tags and files over 1 MiB refused) is held to
+whitelists: the top level holds only the known keys (`llm`, `focus`, `rules`,
+`ignore`, `review`, `rules_engine`, `hook`, `output`), `ignore` and `review` hold only known keys; `ignore.files` and
+`review.exclude` hold only lock-file, `target`, docs, `crates/*/tests` and the generated
+client schema (`crates/tole-client/schema/`) globs, and `ignore.files` alone also
+`crates/*/src/**/*_tests.rs` (so a glob over source files is refused, which would also drop them from
+the symbol index or the reviewed diff). Files a command writes or that are copied from
+test output (the serve golden files under `crates/tole-cli/tests/golden/`, the client
+schema) are listed in `review.exclude` when they are created: the test that owns them is the
+check, not a model, and a PR that touches only such files has nothing for Cora to review
+(`scripts/cora-all-excluded.sh`); a plain `ignore.rules` string (or the
+`rule` of another entry) holds no glob or regex character and is no part of the
+rule id or of the finding text ("Symbol `X` is being removed but has N
+caller(s)") and none of their words (index, breaking, change, symbol, removed,
+removing, caller, callers); `index-breaking-change` itself is silenced only by an entry of the
+form `rule`/`files`/`reason` whose `files` are exact `crates/<name>/src/**/*.rs`
+paths, and no other string, key or value anywhere in the document may name it
+(`index-breaking`, `breaking-change`, any case, `-` or `_`). Second, after
+`cargo check --workspace --lib --bins --offline`, rustc's own dep-info (the list
+of every source file it loaded, compared as real paths, so `mod`, `#[path]`,
+`include!`, macros and symlinks all count) must list each scoped file for a bin
+target and for no lib target of any workspace crate; build scripts are skipped.
+A cargo or dep-info failure is exit 2, never a pass (cargo stdout lines that do
+not start with `{`, such as a proc macro's `println!`, are skipped; a broken
+line that does is exit 2). The guard runs `python3 -I`, which ignores the user
+site: install PyYAML in the system or venv python (`apt install python3-yaml`),
+not with `pip install --user`. This is a tripwire against
+the known ways to silence the rule, not a proof: cora was not run against these
+spellings, so what it does with a key or glob it was not tested on (anchoring,
+case, a key this script does not know) cannot be verified here. Residuals: it
+checks the default features and the host platform the `Check` job builds (a
+`#[cfg(feature = ..)] mod serve;` or a `#[cfg(windows)]` module in a lib is not
+seen), a `build.rs` or proc macro that generates library code from a scoped
+file is not seen, and an `include_str!`/`include_bytes!` of a scoped file in a
+lib is reported as if it were a module (fail closed).
 
 Exit-code reference:
 
@@ -263,6 +405,13 @@ result is recorded in the coverage ledger (`tole doctor --summary`).
 Release checklist, also before tagging: the latest push-to-`develop` CI run
 is green (and the release PR's own run), and no merged PR left `develop` red.
 
+The release sync PR (`chore/release-*` into `main`, one commit, the tree of
+`develop`) is not reviewed again by Cora when the job runs on it: it is skipped
+by tree identity (see "Release sync PRs (#1022)" under the merge gate for the
+rules and how to check it by hand). Build the release branch as one commit
+directly on the tip of `main`, from the `develop` commit you release; do not
+add a second commit, or the whole range is reviewed.
+
 ## Design rules
 
 - The core crate (`tole-core`) must stay platform-agnostic: no stdin/stdout,
@@ -276,6 +425,11 @@ is green (and the release PR's own run), and no merged PR left `develop` red.
   layers (registry / `AllowlistApprover` / host prompt).
 - MCP tools are always `Risk::Write`. Server-supplied metadata is never
   trusted for risk classification.
+- The `tole serve` wire is additive-only (#1024): a new route or key is
+  fine, a removed or renamed one, or a changed meaning, raises
+  `SERVE_PROTOCOL_VERSION` and gets a BREAKING line in `CHANGELOG.md`. The rule
+  and the tests that enforce it are in "Wire compatibility" in
+  [docs/mobile-control.md](docs/mobile-control.md).
 - Adding code is a last resort — first check whether configuration or an
   existing mechanism solves the problem.
 

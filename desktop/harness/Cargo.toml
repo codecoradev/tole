@@ -1,0 +1,33 @@
+[package]
+name = "tole-rune-harness"
+description = "The F1.2 gate harness of the Rune track (#1380): a minimal Rune app that draws the tole shell, a 2,000-row streaming transcript and a composer from tole-desktop-model fixtures, with the gate scripts (R2 to R6) and a headless mode that renders a PNG and dumps the element tree, two runs byte-identical."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Crate kind of the CodeCora modular + thin-UI standard (#1249), read by
+# `scripts/arch-check.sh desktop`. The harness is a binary (and the `gates`
+# binary) that composes the shell and the toolkit: kind bin.
+[package.metadata.tole]
+kind = "bin"
+
+[lints]
+workspace = true
+
+[dependencies]
+
+# The frame phases and the thread CPU clock (`rune::take_frame_phases`,
+# `rune::thread_cpu_ms`) live behind `frame-profile`; the gates' timings are
+# its users.
+rune = { workspace = true, features = ["frame-profile"] }
+rune-kit = { workspace = true }
+tole-desktop-model = { workspace = true }
+# The shell (rail, header, and in time the whole frame) drawn from that model.
+tole-rune-ui = { workspace = true }
+
+# The metrics of R4 (idle CPU, footprint) come from Rune's own measurement
+# crate, already in the graph through `rune` when its `procwatch` feature is
+# on; declaring it keeps the harness independent of which features `rune`
+# ships with.
+procwatch = { git = "https://github.com/anomalyco/rune", rev = "048528dc35f0a7499887f334330fd9704cdd8e51" }

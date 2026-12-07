@@ -1,6 +1,8 @@
 #![cfg(unix)]
+#![allow(unsafe_code)] // SAFETY: test-only libc calls (atexit, mkfifo) on paths the test owns.
 
 use super::*;
+use tole_core::agents::MISSING_INPUT_RULE;
 use tole_core::delegation::NodeStatus;
 use tole_core::entry::{EntryType, NewEntry};
 use tole_core::storage::{Commit, JsonlStorage, Storage as _, UsageRecord};
@@ -91,12 +93,19 @@ fn a_root_with_regex_metacharacters_is_still_found_and_killed() {
     let dir = tmp("re(g[e]x+.)");
     let pattern = ere_literal(&dir);
     let mut child = std::process::Command::new("sh")
-        .args(["-c", "sleep 60", "sh"])
+        // `; true` keeps the shell from exec-replacing itself with `sleep`
+        // (bash 3.2, `/bin/sh` on macOS, does for a single command), which
+        // would drop the marker argument from the command line.
+        .args(["-c", "sleep 60; true", "sh"])
         .arg(&*dir)
         .spawn()
         .unwrap();
     // `spawn` returns after the exec, so the command line is in place.
     assert_eq!(holders(&pattern), Ok(true), "the process is not found");
+    // The shell no longer execs, so `sleep` is its child: end it with the shell.
+    let _ = std::process::Command::new("pkill")
+        .args(["-P", &child.id().to_string()])
+        .status();
     child.kill().unwrap();
     child.wait().unwrap();
     assert_eq!(holders(&pattern), Ok(false), "the process is still found");
@@ -421,7 +430,8 @@ fn a_profile_child_is_a_budgeted_mission_with_parent_intersect_profile_and_its_g
     assert_eq!(pair("--profile"), Some("coder"));
     assert_eq!(pair("--allow"), Some("write_file"));
     assert!(!argv.iter().any(|a| a == "run_command"), "{argv:?}");
-    assert_eq!(argv.last().map(String::as_str), Some("add the parser"));
+    assert_eq!(argv[argv.len() - 3], "add the parser", "the task is kept");
+    assert_eq!(argv.last().map(String::as_str), Some(MISSING_INPUT_RULE));
     let env = wait_for(&dir.join("env"));
     let node = out["node"].as_str().unwrap();
     assert!(env.contains("TOLE_AGENT_DEPTH=1\n"), "{env}");
@@ -602,11 +612,8 @@ fn the_machine_guard_queues_and_a_poll_starts_the_queued_child() {
         "{argv:?}"
     );
     assert!(!argv.iter().any(|a| a == "*"), "no forged allow: {argv:?}");
-    assert_eq!(
-        argv.last().map(String::as_str),
-        Some("b"),
-        "the recorded task"
-    );
+    assert_eq!(argv[argv.len() - 3], "b", "the recorded task");
+    assert_eq!(argv.last().map(String::as_str), Some(MISSING_INPUT_RULE));
     let _ = std::fs::remove_dir_all(&root);
 }
 
@@ -1418,7 +1425,9 @@ const PART_TASK: &str = "[tole discussion call d-1-c1]\n\nreview the plan";
 fn a_participant_child_launches_read_only_with_no_profile_allow_and_the_marker() {
     let root = tmp("participant");
     let h = host(&root, 0, &["write_*"], PROFILE);
-    let node = h.consult_participant("coder", PART_TASK, 400).unwrap();
+    let node = h
+        .consult_participant("coder", PART_TASK, 400, None)
+        .unwrap();
     let (argv, env, n) = recorded(&root, &node);
     assert!(argv.iter().any(|a| a == "--plan-mode"), "{argv:?}");
     assert!(
@@ -1447,7 +1456,7 @@ fn an_ordinary_child_is_not_a_participant() {
     let (start, _) = tools(&h, &root);
     let out = start
         .execute(
-            json!({"task": "add the parser", "profile": "coder", "mode": "consult",
+            json!({"task": "add the parser", "profile": "coder", "mode": "execute",
                         "budget": {"tokens": 400}}),
         )
         .unwrap();
@@ -1462,11 +1471,17 @@ fn an_ordinary_child_is_not_a_participant() {
 fn a_participant_needs_its_call_marker_and_a_profile_and_is_carved_never_added() {
     let root = tmp("participant-refused");
     let h = host(&root, 0, &["write_*"], PROFILE);
-    let err = h.consult_participant("coder", "review", 100).unwrap_err();
+    let err = h
+        .consult_participant("coder", "review", 100, None)
+        .unwrap_err();
     assert!(err.contains("call marker"), "{err}");
-    assert!(h.consult_participant("stranger", PART_TASK, 100).is_err());
+    assert!(h
+        .consult_participant("stranger", PART_TASK, 100, None)
+        .is_err());
     // Never more than is left (the goal has 1000): the carve is capped.
-    let node = h.consult_participant("coder", PART_TASK, 5_000).unwrap();
+    let node = h
+        .consult_participant("coder", PART_TASK, 5_000, None)
+        .unwrap();
     let carved = log_of(&root).poll(&node).unwrap().budget.tokens;
     assert!(carved <= 1_000, "carved {carved} of a 1000 goal");
     let _ = std::fs::remove_dir_all(&root);
@@ -1478,7 +1493,9 @@ fn a_participant_needs_its_call_marker_and_a_profile_and_is_carved_never_added()
 fn a_discussion_participant_gets_no_delegation_host() {
     let root = tmp("participant-nohost");
     let h = host(&root, 0, &["write_*"], PROFILE);
-    let node = h.consult_participant("coder", PART_TASK, 400).unwrap();
+    let node = h
+        .consult_participant("coder", PART_TASK, 400, None)
+        .unwrap();
     let n = log_of(&root).poll(&node).cloned().unwrap();
     let log = log_file(&root).to_string_lossy().to_string();
     let child_env = |marked: bool| {
@@ -1506,5 +1523,230 @@ fn a_discussion_participant_gets_no_delegation_host() {
         "an unmarked child at depth 1 may delegate"
     );
     assert!(open(true).is_none(), "a participant gets no host");
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// #1041: `delegate` (and its alias `agent_start`) summarise as a delegation:
+/// the profile is the target when named, the task is raw preview.
+#[test]
+fn the_approval_summary_of_delegate_is_derived_by_code() {
+    use tole_core::action_summary::{ActionEffect, ActionKind};
+    let root = tmp("summary");
+    let h = host(&root, 0, &[], "");
+    let (start, _) = tools(&h, &root);
+    let s = start
+        .action_summary(&json!({"task": "add the parser\nand tests", "profile": "coder"}))
+        .unwrap();
+    assert_eq!(s.kind, ActionKind::Delegate);
+    assert_eq!(s.target, "profile coder (requested by the model)");
+    assert_eq!(s.effect, ActionEffect::StartsChild);
+    assert!(!s.inside_workspace);
+    // The policy `describe` showed (mode, allow) comes first, then the task.
+    assert_eq!(
+        s.preview,
+        [
+            "mode (requested by the model): execute",
+            "child allowlist: the profile's own list (read from the profile when the child starts, not shown here)",
+            "task (from the model): add the parser",
+            "task (from the model): and tests",
+        ]
+    );
+    let granted = start
+        .action_summary(&json!({
+            "task": "x", "mode": "consult", "allow": ["write_*", "run_command"],
+            "budget": {"tokens": 400, "huge": "padding"},
+        }))
+        .unwrap();
+    assert_eq!(granted.target, "a new child session");
+    assert_eq!(
+        granted.preview[..5],
+        [
+            "mode (requested by the model): consult",
+            "child allowlist (requested by the model): write_*",
+            "child allowlist (requested by the model): run_command",
+            "budget (requested by the model): tokens=400 (anything else in the budget is ignored)",
+            "task (from the model): x",
+        ]
+    );
+}
+
+/// The allowlist the summary shows is the one `delegate_as` gives the child:
+/// no allow and no profile inherits the parent's own list, a profile brings
+/// its own (and refuses an `allow`), a usable array is the request, and a
+/// lone string or non-string entries are no request.
+#[test]
+fn the_summary_shows_the_allowlist_delegate_will_really_use() {
+    let root = tmp("summary-allow");
+    let h = host(&root, 0, &["read_*", "write_*"], "");
+    let (start, _) = tools(&h, &root);
+    let allow_lines = |input: Value| -> Vec<String> {
+        start
+            .action_summary(&input)
+            .unwrap()
+            .preview
+            .into_iter()
+            .filter(|l| l.starts_with("child allowlist"))
+            .collect()
+    };
+    let inherited = [
+        "child allowlist (inherited from you): read_*",
+        "child allowlist (inherited from you): write_*",
+    ];
+    // No allow, no profile: the parent's own list.
+    assert_eq!(allow_lines(json!({"task": "x"})), inherited);
+    // A lone string and non-string entries are not a request: inherited too.
+    assert_eq!(
+        allow_lines(json!({"task": "x", "allow": "git status"})),
+        inherited
+    );
+    assert_eq!(
+        allow_lines(json!({"task": "x", "allow": [1, null]})),
+        inherited
+    );
+    // A mixed array: the string entries only, as `delegate_as` filters.
+    assert_eq!(
+        allow_lines(json!({"task": "x", "allow": ["read_*", 7, "write_*"]})),
+        [
+            "child allowlist (requested by the model): read_*",
+            "child allowlist (requested by the model): write_*",
+        ]
+    );
+    // A profile: its own list, which this summary cannot read; with an
+    // `allow` as well, the call is refused.
+    assert_eq!(
+        allow_lines(json!({"task": "x", "profile": "coder"})),
+        ["child allowlist: the profile's own list (read from the profile when the child starts, not shown here)"]
+    );
+    assert_eq!(
+        allow_lines(json!({"task": "x", "profile": "coder", "allow": ["read_*"]})),
+        ["child allowlist: REFUSED, a profile brings its own allow list; drop 'allow'"]
+    );
+}
+
+/// The task line is the string `delegate_as` runs: `prompt` when `task` is
+/// not a string; nothing when neither is a usable string.
+#[test]
+fn the_summary_shows_the_task_delegate_will_really_run() {
+    let root = tmp("summary-task");
+    let h = host(&root, 0, &[], "");
+    let (start, _) = tools(&h, &root);
+    let task_lines = |input: Value| -> Vec<String> {
+        start
+            .action_summary(&input)
+            .unwrap()
+            .preview
+            .into_iter()
+            .filter(|l| l.starts_with("task"))
+            .collect()
+    };
+    assert_eq!(
+        task_lines(json!({"task": 5, "prompt": "run the prompt"})),
+        ["task (from the model): run the prompt"]
+    );
+    assert_eq!(
+        task_lines(json!({"task": "the task", "prompt": "ignored"})),
+        ["task (from the model): the task"]
+    );
+    assert!(task_lines(json!({"task": 5, "prompt": 6})).is_empty());
+    assert!(start.execute(json!({"task": 5, "prompt": 6})).is_err());
+}
+
+/// A secret of 49+ characters in a model-sent `mode`, `role` or `profile`
+/// is redacted whole before the string is cut, so no fragment of it survives.
+#[test]
+fn a_secret_in_a_model_sent_name_leaves_no_fragment() {
+    const SECRET: &str = "tole1041-delegate-secret-0123456789-abcdefghijklmnopqrstuvwxyz";
+    tole_core::secrets::set_process_secrets(
+        tole_core::secrets::process_secrets().with("TOLE_TEST_1041_DLG", SECRET),
+    );
+    let root = tmp("summary-secret");
+    let h = host(&root, 0, &[], "");
+    let (start, _) = tools(&h, &root);
+    let s = start
+        .action_summary(&json!({
+            "task": "x", "profile": SECRET, "mode": format!("{SECRET}-m"), "role": SECRET,
+        }))
+        .unwrap();
+    let all = format!("{} {:?}", s.target, s.preview);
+    assert!(!all.contains("tole1041-delegate"), "{all}");
+    assert!(!all.contains("abcdefghij"), "{all}");
+    assert!(all.contains("«TOLE_TEST_1041_DLG»"), "{all}");
+    // A long allowlist is one line per entry and says how many are not shown.
+    let padded: Vec<String> = (0..30).map(|i| format!("p{i}")).collect();
+    let s = start
+        .action_summary(&json!({"task": "x", "allow": padded}))
+        .unwrap();
+    assert!(s.preview_truncated);
+    assert!(s
+        .preview
+        .iter()
+        .any(|l| l.contains("+24 more entries, see the full description")));
+}
+
+/// `describe` reads the task and the allowlist as `delegate_as` does, and does
+/// not cut the task: with `task: 5` the prompt is what runs and what is shown.
+#[test]
+fn describe_follows_the_parsers_execute_uses_and_never_cuts_the_task() {
+    let root = tmp("describe");
+    let h = host(&root, 0, &["read_*"], "");
+    let (start, _) = tools(&h, &root);
+    let d = start.describe(&json!({"task": 5, "prompt": "the real mission"}));
+    assert!(
+        d.contains("the real mission") && !d.contains("<missing task>"),
+        "{d}"
+    );
+    // A lone-string `allow` is no request: the parent's list is inherited.
+    let d = start.describe(&json!({"task": "t", "allow": "*"}));
+    assert!(d.ends_with(r#"allow inherited ["read_*"]"#), "{d}");
+    let d = start.describe(&json!({"task": "t", "allow": ["write_*", 3]}));
+    assert!(d.ends_with(r#"allow ["write_*"]"#), "{d}");
+    let d = start.describe(&json!({"task": "t", "profile": "coder"}));
+    assert!(d.ends_with("allow the profile's own list"), "{d}");
+    let long = format!("{} TAIL_MARK", "word ".repeat(1000));
+    let d = start.describe(&json!({"task": long}));
+    assert!(d.contains("TAIL_MARK") && d.len() > 5000, "{}", d.len());
+}
+
+/// #1039: a participant started with a scope is told the discussion, the
+/// connected tools its owner allowed and those already approved, in its
+/// environment; it is still plan mode with an empty allow list. The scope
+/// reaches no ordinary child and none that is not a participant.
+#[test]
+fn a_participant_child_gets_its_allowance_in_its_environment_and_no_other_does() {
+    let root = tmp("participant-scope");
+    let h = host(&root, 0, &["write_*"], PROFILE);
+    let scope = tole_core::child_env::DiscussionScope {
+        id: "d-1".into(),
+        tools: vec!["mcp_a_search".into(), "mcp_a_scrape".into()],
+        granted: vec!["mcp_a_search".into()],
+    };
+    let node = h
+        .consult_participant("coder", PART_TASK, 400, Some(&scope))
+        .unwrap();
+    let (argv, env, n) = recorded(&root, &node);
+    assert!(argv.iter().any(|a| a == "--plan-mode"), "{argv:?}");
+    assert!(n.allow.is_empty(), "{:?}", n.allow);
+    for want in [
+        "TOLE_DISCUSSION_PARTICIPANT=1\n",
+        "TOLE_DISCUSSION_ID=d-1\n",
+        "TOLE_DISCUSSION_TOOLS=mcp_a_search,mcp_a_scrape\n",
+        "TOLE_DISCUSSION_GRANTED=mcp_a_search\n",
+    ] {
+        assert!(env.contains(want), "{want}: {env}");
+    }
+    // No scope: the participant of before, with none of those variables.
+    let plain = h
+        .consult_participant("coder", PART_TASK, 400, None)
+        .unwrap();
+    let (_, env, _) = recorded(&root, &plain);
+    assert!(!env.contains("TOLE_DISCUSSION_TOOLS"), "{env}");
+    // An ordinary child, whatever a model puts in its input, gets none.
+    let (start, _) = tools(&h, &root);
+    let out = start
+        .execute(json!({"task": "x", "profile": "coder", "mode": "consult",
+                        "budget": {"tokens": 400}, "discussion": {"tools": ["mcp_a_b"]}}))
+        .unwrap();
+    let (_, env, _) = recorded(&root, out["node"].as_str().unwrap());
+    assert!(!env.contains("TOLE_DISCUSSION_TOOLS"), "{env}");
     let _ = std::fs::remove_dir_all(&root);
 }

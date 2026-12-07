@@ -1,0 +1,68 @@
+# Licence, source and ban policy of the Rune desktop workspace (the owner
+# decision of 2026-12-03, docs/desktop-design.md section 0.3: the Rune crates
+# live in a second, separate workspace with its own deny configuration). Run
+# from this directory: `cargo deny check licenses bans sources`. The main
+# workspace's `deny.toml` has the same source policy (`unknown-git = "deny"`,
+# the same one `allow-git` entry for the Rune URL, `required-git-spec =
+# "rev"`) but a shorter licence allow list, because it never sees the Rune
+# graph.
+#
+# The one git source of this workspace is Rune, by revision. A bump of the
+# revision changes it in every line of `Cargo.toml` and `harness/Cargo.toml`
+# that names the Rune URL, in `Cargo.lock` and in `harness/src/pin.rs`; the
+# test of the pin fails when they disagree.
+# Cargo-deny matches the URL only, so the pin test is what keeps the revision
+# honest.
+
+[graph]
+targets = [
+    "aarch64-apple-darwin",
+]
+
+[licenses]
+# The main workspace's permissive list, plus what Rune's graph reaches. MPL-2.0
+# is weak copyleft (per file): it comes with Rune's spell checker (spellbook) on
+# some targets and with parts of its text stack. The others are permissive.
+# An entry is added only after the owner agrees.
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "MPL-2.0",
+    # Not allowed: BSL-1.0, which the graph this file checks (`[graph] targets`
+    # above) does not reach. A later graph that needs one fails the check, and
+    # adding it is an OWNER decision (AGENTS.md section 6), not a step to make
+    # CI green.
+]
+confidence-threshold = 0.8
+# Owner decision (2026-12-06): one exception, as the root deny.toml has (it
+# also names webpki-root-certs, which is not in this graph). The
+# live host (`app/`) takes the headless app of `crates/tole-desktop` by path, so
+# `tole-client` and its rustls roots are in this graph.
+# Permissive data licence (Linux Foundation, "community data licence,
+# permissive"), not a software licence: it covers the bundled Mozilla root
+# certificate list. No attribution beyond the notice. Needed by webpki-roots
+# (rustls certificate roots); no alternative licence.
+exceptions = [
+    { allow = ["CDLA-Permissive-2.0"], crate = "webpki-roots" },
+]
+
+[bans]
+multiple-versions = "warn"
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = ["https://github.com/anomalyco/rune"]
+# A git dependency must be pinned to a commit (`rev`), never a branch or a tag.
+required-git-spec = "rev"
+
+[sources.allow-org]
+github = []

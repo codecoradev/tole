@@ -32,7 +32,7 @@ use std::path::Path;
 #[rustfmt::skip]
 const KERNEL_MODULES: &[&str] = &[
     "config", "hooks", "approvals", "approver", "sibling", "handoff", "tools", "web_builtin", "advisor_host",
-    "review_gate", "webhook_out",
+    "review_gate", "webhook_out", "stdio_prompt", "mission_goal",
 ];
 #[rustfmt::skip]
 const ENGINE_MODULES: &[&str] = &[
@@ -44,7 +44,7 @@ const ENGINE_MODULES: &[&str] = &[
     "discuss", "cron", "tool_roster", "provider_chain",
 ];
 #[rustfmt::skip]
-const FACE_MODULES: &[&str] = &["doctor", "ecosystem", "hook_cli", "sandbox_cmd", "sandbox_flags", "no_config_guard", "narrow_guard", "webhook_cmd"];
+const FACE_MODULES: &[&str] = &["acp_title", "doctor", "ecosystem", "hook_cli", "sandbox_cmd", "sandbox_flags", "no_config_guard", "narrow_guard", "pack", "webhook_cmd"];
 
 /// Known violations (importer, imported, reason). Only ever shrinks.
 #[rustfmt::skip]
@@ -53,6 +53,7 @@ const BASELINE: &[(&str, &str, &str)] = &[];
 /// Old top-level paths that are now re-exports of a module inside another one.
 const ALIASES: &[(&str, &str)] = &[
     ("serve_images", "serve_support"),
+    ("spawned", "delegation"),
     ("events", "serve_support"),
     ("protocol", "serve_support"),
     ("auth", "serve_support"),

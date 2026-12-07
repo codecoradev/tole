@@ -19,6 +19,12 @@ pub const STOP_GATE_FEEDBACK: &str = "stop_gate_feedback";
 pub const DENIAL_NOTE: &str = "denial_note";
 /// Payload flag on an interrupt injected mid-turn.
 pub const INTERRUPT: &str = "interrupt";
+/// Payload key of the client request id on the user message that opened a
+/// turn (#1355). Logs written before it have none; replay ignores unknown keys.
+pub const REQUEST_ID: &str = "request_id";
+/// How the memory loop's recall block starts when it follows the client's own
+/// words on a first prompt (`format_recall_block`).
+pub const RECALL_BLOCK_START: &str = "\n\n---\n[recalled memory";
 /// Usage-row key holding the request-size breakdown (#211).
 pub const WIRE_KEY: &str = "tole_wire";
 /// Usage-row key holding the provider route / failover record (#209).
@@ -63,6 +69,47 @@ pub fn turn_count(entries: &[Entry]) -> usize {
     entries.iter().filter(|e| opens_turn(e)).count()
 }
 
+/// The turn a client request id opened (#1355).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Submitted<'a> {
+    /// The user message that carries the id.
+    pub entry: &'a Entry,
+    /// The turn's final answer; `None` while the turn runs and when it ended
+    /// without one (an error, a cancel, an approval it waits for).
+    pub answer: Option<&'a str>,
+}
+
+impl Submitted<'_> {
+    /// True when `prompt` is the text the client sent: the entry holds it, and
+    /// on a first prompt the recall block the memory loop appended to it.
+    pub fn is_prompt(&self, prompt: &str) -> bool {
+        let text = self.entry.payload["text"].as_str().unwrap_or_default();
+        text.strip_prefix(prompt)
+            .is_some_and(|rest| rest.is_empty() || rest.starts_with(RECALL_BLOCK_START))
+    }
+}
+
+/// The turn the request id `id` opened, if this transcript has one.
+pub fn submitted<'a>(entries: &'a [Entry], id: &str) -> Option<Submitted<'a>> {
+    let start = entries
+        .iter()
+        .position(|e| opens_turn(e) && e.payload[REQUEST_ID] == id)?;
+    // Entries a host appends around a turn without being part of it (a session
+    // notice, a compaction) do not make a settled turn look unanswered.
+    let last = entries[start + 1..]
+        .iter()
+        .take_while(|e| !opens_turn(e))
+        .filter(|e| e.kind.as_str() != super::compaction::KIND && !e.payload["notice"].is_string())
+        .last();
+    let answer = last
+        .filter(|e| e.kind.as_str() == EntryType::MESSAGE && e.payload["role"] == "assistant")
+        .and_then(|e| e.payload["text"].as_str());
+    Some(Submitted {
+        entry: &entries[start],
+        answer,
+    })
+}
+
 /// Index of the entry that opened the current (last) turn, if any.
 pub fn current_turn_start(entries: &[Entry]) -> Option<usize> {
     entries.iter().rposition(opens_turn)
@@ -91,82 +138,4 @@ pub fn tokens_in_out(usages: &[UsageRecord]) -> u64 {
         .iter()
         .map(|u| at(&u.usage, "prompt_tokens").saturating_add(at(&u.usage, "completion_tokens")))
         .fold(0u64, u64::saturating_add)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn entry(kind: &'static str, payload: Value) -> Entry {
-        Entry {
-            seq: 0,
-            id: String::new(),
-            parent_id: None,
-            kind: EntryType::new(kind),
-            timestamp: 0,
-            payload,
-        }
-    }
-
-    fn rec(usage: Value) -> UsageRecord {
-        UsageRecord {
-            id: String::new(),
-            entry_id: String::new(),
-            usage,
-            cost_usd: None,
-        }
-    }
-
-    #[test]
-    fn only_plain_user_messages_open_a_turn() {
-        let entries = vec![
-            entry("message", json!({"role": "user", "text": "a"})),
-            entry("message", json!({"role": "assistant", "text": "b"})),
-            entry(
-                "message",
-                json!({"role": "user", "text": "stop gate: x", STOP_GATE_FEEDBACK: true}),
-            ),
-            entry(
-                "message",
-                json!({"role": "user", "text": "[owner interrupt] y", INTERRUPT: true}),
-            ),
-            entry(
-                "message",
-                json!({"role": "user", "text": "[tole] denied", DENIAL_NOTE: true}),
-            ),
-            // A user-role payload on a non-message entry is not a turn.
-            entry("entry", json!({"role": "user"})),
-            entry("message", json!({"role": "user", "text": "c"})),
-        ];
-        assert_eq!(turn_starts(&entries), vec![0, 6]);
-        assert_eq!(turn_count(&entries), 2);
-        assert_eq!(current_turn_start(&entries), Some(6));
-        assert_eq!(current_turn_start(&entries[1..6]), None);
-        assert!(parked_after_denial(&entries[..5]));
-        assert!(!parked_after_denial(&entries));
-    }
-
-    #[test]
-    fn rows_with_only_tole_keys_are_not_provider_steps() {
-        let wire_only = rec(json!({ WIRE_KEY: {"system_chars": 1} }));
-        let route_only = rec(json!({ ROUTE_KEY: {"provider": "a"} }));
-        let real = rec(json!({"prompt_tokens": 3, ROUTE_KEY: {}}));
-        assert!(!reports_provider_usage(&wire_only));
-        assert!(!reports_provider_usage(&route_only));
-        assert!(reports_provider_usage(&real));
-        assert!(reports_provider_usage(&rec(json!({}))));
-        assert!(reports_provider_usage(&rec(Value::Null)));
-        assert_eq!(provider_steps(&[wire_only, route_only, real]), 1);
-    }
-
-    #[test]
-    fn tokens_in_out_sums_and_tolerates_missing_fields() {
-        let usages = [
-            rec(json!({"prompt_tokens": 10, "completion_tokens": 2})),
-            rec(json!({ WIRE_KEY: {} })),
-            rec(json!({"prompt_tokens": u64::MAX})),
-        ];
-        assert_eq!(tokens_in_out(&usages[..2]), 12);
-        assert_eq!(tokens_in_out(&usages), u64::MAX);
-    }
 }

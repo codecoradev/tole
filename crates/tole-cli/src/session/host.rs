@@ -16,7 +16,11 @@ use std::sync::{Arc as StdArc, Mutex};
 use tole_core::memory::MemoryConfig;
 use tole_core::storage::Storage;
 
+use crate::session::problem::{describe_outcome, Face};
 use crate::webhook_out::turn::{TurnCode, TurnEnd};
+
+mod prompt;
+pub use prompt::run_session_turn_with_end;
 
 #[derive(Clone)]
 pub struct SessionState {
@@ -178,6 +182,16 @@ pub fn detach_session(st: &SessionState) -> bool {
     }
     st.cancel.detach();
     true
+}
+
+/// Shutdown (#1014): detach the in-flight turn of every live session through
+/// [`detach_session`], the one detach path, and return how many turns are still
+/// running. Safe to call again and again: a turn that claimed its session after
+/// the last call is caught by the next one, and a settled turn is not counted.
+/// Shared by the REST and MCP faces.
+pub fn detach_running_turns(sessions: &SharedSessions) -> usize {
+    let sessions = lock_sessions(sessions);
+    sessions.iter().filter(|(_, st)| detach_session(st)).count()
 }
 
 /// Marks a session busy for its whole lifetime; Drop un-marks even on
@@ -570,11 +584,11 @@ fn open_session_inner(
         crate::session::assemble::RosterInputs {
             workspace: workspace_canon.clone(),
             plan_mode,
-            allow_patterns: &parent_allows,
+            allow_patterns: &crate::session::owner_delegation::inheritable(&parent_allows),
             agents_worktree: false,
-            delegation: None,
-            // The owner's servers, read at startup (#946): never from the
-            // request or its overrides.
+            // The owner's profiles and `[delegation]` limits (#994), never a request's.
+            delegation: Some(crate::session::owner_delegation::require()?),
+            // The owner's servers, read at startup (#946): never from the request or its overrides.
             mcp_specs: owner_mcp,
         },
     )
@@ -663,11 +677,12 @@ fn open_session_inner(
         record_mcp_notices(&mut storage, &notices)?;
         storage
     };
-    // Task-list tools (issue #198): registered after the storage open —
-    // the state is seeded from the replayed transcript, so crash-resume
-    // restores the last list; todo_write is absent under --plan-mode.
+    // Task-list tools (issue #198), seeded from the replayed transcript so
+    // crash-resume restores the last list (todo_write is absent under
+    // --plan-mode); then history search (#1354) over this session's entries.
     crate::tool_roster::register_todo(&mut reg, storage.entries(), plan_mode)
         .map_err(|e| e.to_string())?;
+    tole_core::tools::history::register(&mut reg, &storage).map_err(|e| e.to_string())?;
 
     let state = SessionState {
         status: StdArc::default(),
@@ -812,9 +827,8 @@ pub fn sessions_dir_for(cwd: &str) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// One prompt = one full tole turn. Returns `(stop_reason, final_text)`;
-/// the transport decides how to deliver them (ACP: notification chunk +
-/// response; serve: the HTTP response body).
+/// One prompt = one full tole turn. Returns `(stop_reason, final_text)`; the
+/// transport delivers them (ACP: chunk + response; serve: the HTTP body).
 pub fn run_session_turn(
     sessions: SharedSessions,
     session_id: &str,
@@ -854,12 +868,15 @@ pub struct TurnResult {
     /// The typed end of the turn for the `turn_finished` webhook (#962): every
     /// payload string dropped. `None` when the end is not announced.
     pub turn_end: Option<TurnEnd>,
+    /// The typed problem of a non-final outcome, redacted for the wire.
+    pub problem: Option<tole_core::problem::WireProblem>,
+    /// `Some(entry id)` when this is the stored answer to a repeated request id (#1355).
+    pub replayed: Option<String>,
 }
 
-/// A turn that returned an error. `message` is what the HTTP face reports.
-/// `end` is `Some` only when the turn had started (the session was claimed):
-/// a busy session or an unknown id never produce one, so nothing is announced.
-/// It carries no text; `message` must never be copied into an event.
+/// A turn that returned an error; `message` is what the HTTP face reports.
+/// `end` is `Some` only once the session was claimed (a busy session or an
+/// unknown id announce nothing) and carries no text: never copy `message` in.
 #[derive(Debug)]
 pub struct TurnError {
     pub message: String,
@@ -885,11 +902,10 @@ fn last_seq(storage: &dyn Storage) -> u64 {
     storage.entries().last().map_or(0, |e| e.seq)
 }
 
-/// [`run_session_turn_with_images`] plus the approval tool of an
-/// approval stop. Only the serve prompt route reads the extra fields; it
-/// passes its approval queue so the snapshot is taken AFTER the busy claim
-/// (an approvals-resume thread claims the same session and could queue an
-/// entry between an earlier snapshot and our claim).
+/// [`run_session_turn_with_images`] plus the approval tool and the typed
+/// problem of the stop. Only the serve prompt route and ACP read the extras;
+/// serve passes its approval queue so the snapshot is taken AFTER the busy
+/// claim (an approvals-resume thread could queue an entry before it).
 pub fn run_session_turn_detailed(
     sessions: SharedSessions,
     session_id: &str,
@@ -898,112 +914,10 @@ pub fn run_session_turn_detailed(
     observer: Option<StdArc<dyn tole_core::turn::TurnObserver>>,
     approvals: Option<&crate::approvals::ApprovalQueue>,
 ) -> Result<TurnResult, String> {
-    run_session_turn_with_end(sessions, session_id, prompt, images, observer, approvals)
-        .map_err(|e| e.message)
-}
-
-/// [`run_session_turn_detailed`] with the typed end of a failed turn (#962),
-/// for the one face that announces turn ends (`tole serve`).
-pub fn run_session_turn_with_end(
-    sessions: SharedSessions,
-    session_id: &str,
-    prompt: &str,
-    images: &[tole_core::image::ImageRef],
-    observer: Option<StdArc<dyn tole_core::turn::TurnObserver>>,
-    approvals: Option<&crate::approvals::ApprovalQueue>,
-) -> Result<TurnResult, TurnError> {
-    // Brief map lock: claim the session for this turn. The MAP lock is
-    // released here — a running turn holds only its OWN storage lock, so
-    // the transport loop stays live (CodeCora deadlock finding).
-    let (state, _busy_guard) = lock_sessions(&sessions)
-        .claim_turn(session_id)
-        .map_err(TurnError::before_turn)?;
-    let queue_mark = approvals.map(|q| q.mark());
-    let settle = state
-        .settles
-        .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-        + 1;
-    let refresher = state.clone();
-    let SessionState {
-        storage,
-        registry,
-        memory,
-        system_prompt,
-        first_prompt_done,
-        cancel,
-        model,
-        profile,
-        ..
-    } = state;
-    let mut final_text: Option<String> = None;
-
-    // Memory loop, pre-turn (first prompt of a fresh session only). An
-    // image-only prompt (#559) has no text to recall on.
-    let effective = if *first_prompt_done.lock().expect("fpd lock") || prompt.trim().is_empty() {
-        prompt.to_string()
-    } else {
-        crate::turn_runner::with_recalled_memory(memory.as_ref(), prompt)
-    };
-
-    // Lock the storage for the rest of the turn. The provider is built
-    // fresh every turn (issue #176): a `fact/model` register override —
-    // set durably by `tole acp`'s session/set_config_option — wins over
-    // the env default. serve sessions have no setter today, so this is
-    // a no-op there.
-    let mut storage = storage.lock().unwrap_or_else(|p| p.into_inner());
-    // Model routing (#586, #945): once, at the first prompt of a NEW session.
-    if !*first_prompt_done.lock().expect("fpd lock") && model.is_none() {
-        route_first_prompt(&mut *storage, profile.as_deref(), prompt, &registry)
-            .map_err(|e| TurnError::failed(e, TurnCode::Internal, &*storage, settle))?;
-    }
-    // Live-token sinks (issue #196 phase 3): when an observer is wired
-    // (ACP, serve with an open event stream), streamed reasoning/content
-    // deltas flow to it DURING the provider call; the decisive output
-    // semantics are unchanged. The same configuration applies to a reserve
-    // provider (#209). The turn itself is the shared runner (#525).
-    let plan = crate::turn_runner::TurnPlan {
-        cfg: session_provider_config(model.as_deref())
-            .map_err(|e| TurnError::failed(e, TurnCode::Provider, &*storage, settle))?,
-        registry: &registry,
-        system_prompt: system_prompt.as_deref(),
-        cancel: &cancel,
-        observer: observer.as_ref(),
-        resolve_parked: false,
-        compaction: None,
-    };
-    let outcome =
-        crate::turn_runner::run_turn_on_with_images(&mut *storage, &plan, &effective, images)
-            .map_err(|e| run_error(e, &*storage, settle))?;
-
-    #[cfg(feature = "shell-tools")]
-    if let tole_core::turn::TurnOutcome::Final { text, wrote } = &outcome {
-        crate::turn_runner::remember(memory.as_ref(), session_id, prompt, text, *wrote);
-    }
-    *first_prompt_done.lock().expect("fpd lock") = true;
-    // The turn is over: the footer's last-known values are these (#573).
-    refresher.refresh_status(&*storage);
-
-    if let tole_core::turn::TurnOutcome::Final { text, .. } = &outcome {
-        final_text = Some(text.clone());
-    }
-    log_outcome(&outcome);
-    let turn_end =
-        TurnEnd::from_outcome(&outcome, last_seq(&*storage)).map(|e| e.with_settle(settle));
-    let stop = stop_reason(&outcome).map_err(|message| TurnError {
-        message,
-        end: turn_end,
-    })?;
-    let approval_tool = match &outcome {
-        tole_core::turn::TurnOutcome::ApprovalRequired { name } => Some(name.clone()),
-        _ => None,
-    };
-    Ok(TurnResult {
-        stop,
-        text: final_text,
-        approval_tool,
-        queue_mark,
-        turn_end,
-    })
+    run_session_turn_with_end(
+        sessions, session_id, prompt, images, observer, approvals, None,
+    )
+    .map_err(|e| e.message)
 }
 
 /// Approvals-only recovery over the serve face (issue #200): no new
@@ -1067,28 +981,7 @@ pub fn resume_session_turn_with_end(
     let outcome = crate::turn_runner::resume_turn_on(&mut *storage, &plan)
         .map_err(|e| run_error(e, &*storage, settle))?;
     refresher.refresh_status(&*storage);
-    let final_text = match &outcome {
-        tole_core::turn::TurnOutcome::Final { text, .. } => Some(text.clone()),
-        _ => None,
-    };
-    log_outcome(&outcome);
-    let turn_end =
-        TurnEnd::from_outcome(&outcome, last_seq(&*storage)).map(|e| e.with_settle(settle));
-    let stop = stop_reason(&outcome).map_err(|message| TurnError {
-        message,
-        end: turn_end,
-    })?;
-    let approval_tool = match &outcome {
-        tole_core::turn::TurnOutcome::ApprovalRequired { name } => Some(name.clone()),
-        _ => None,
-    };
-    Ok(TurnResult {
-        stop,
-        text: final_text,
-        approval_tool,
-        queue_mark,
-        turn_end,
-    })
+    finish(&outcome, &*storage, settle, queue_mark)
 }
 
 /// A runner error as a failed turn: the code says which part failed, the text
@@ -1100,6 +993,37 @@ fn run_error(e: crate::turn_runner::TurnRunError, storage: &dyn Storage, settle:
         E::Storage(_) => TurnCode::Storage,
     };
     TurnError::failed(e.into_message(), code, storage, settle)
+}
+
+/// What both turn hosts do with an outcome: the operator log line, the typed
+/// end (#962), the stop reason and the approval tool of an approval stop.
+fn finish(
+    outcome: &tole_core::turn::TurnOutcome,
+    storage: &dyn Storage,
+    settle: u64,
+    queue_mark: Option<u64>,
+) -> Result<TurnResult, TurnError> {
+    use tole_core::turn::TurnOutcome as O;
+    log_outcome(outcome);
+    let turn_end = TurnEnd::from_outcome(outcome, last_seq(storage)).map(|e| e.with_settle(settle));
+    let stop = stop_reason(outcome).map_err(|message| TurnError {
+        message,
+        end: turn_end,
+    })?;
+    let (text, approval_tool) = match outcome {
+        O::Final { text, .. } => (Some(text.clone()), None),
+        O::ApprovalRequired { name } => (None, Some(name.clone())),
+        _ => (None, None),
+    };
+    Ok(TurnResult {
+        stop,
+        text,
+        approval_tool,
+        queue_mark,
+        turn_end,
+        problem: crate::session::problem::wire(outcome, &storage.egress_secrets()),
+        replayed: None,
+    })
 }
 
 /// Single stop-reason mapping for `run_session_turn` and
@@ -1117,21 +1041,15 @@ fn stop_reason(outcome: &tole_core::turn::TurnOutcome) -> Result<String, String>
         | O::UnknownTool { .. }
         | O::ProviderFailed { .. }
         | O::LoopDetected { .. } => "refusal",
-        O::Storage(e) => return Err(format!("storage error: {e}")),
+        O::Storage(_) => return Err(describe_outcome(outcome, Face::Short).unwrap_or_default()),
     }
     .to_string())
 }
 
 /// Operator-visible stderr line for non-final outcomes (unchanged text).
 fn log_outcome(outcome: &tole_core::turn::TurnOutcome) {
-    use tole_core::turn::TurnOutcome as O;
-    match outcome {
-        O::StopGateBlocked { reason } => eprintln!("tole: stop gate blocked the turn: {reason}"),
-        O::ApprovalRequired { name } => eprintln!("tole: approval denied for '{name}'"),
-        O::UnknownTool { name } => eprintln!("tole: unknown tool '{name}'"),
-        O::ProviderFailed { message } => eprintln!("tole: provider failed: {message}"),
-        O::LoopDetected { tool, .. } => eprintln!("tole: loop detected on '{tool}'"),
-        _ => {}
+    if let Some(line) = describe_outcome(outcome, Face::Log) {
+        eprintln!("{line}");
     }
 }
 
@@ -1232,6 +1150,36 @@ mod eviction_tests {
         assert_eq!(s.resolve_id(Some("x")), Ok("x".to_string()));
         s.admit("b".into(), state(dir.path(), "b", false)).unwrap();
         assert_eq!(s.resolve_id(None), Err(AMBIGUOUS_SESSION.to_string()));
+    }
+
+    #[test]
+    fn shutdown_detaches_every_running_turn_and_only_those() {
+        let dir = TmpDir::new("shutdown");
+        let shared: SharedSessions = StdArc::default();
+        assert_eq!(detach_running_turns(&shared), 0, "no sessions");
+        {
+            let mut s = lock_sessions(&shared);
+            s.admit("idle".into(), state(dir.path(), "idle", false))
+                .unwrap();
+            s.admit("one".into(), state(dir.path(), "one", true))
+                .unwrap();
+            s.admit("two".into(), state(dir.path(), "two", true))
+                .unwrap();
+        }
+        // Each pass counts the turns still running and asks them to detach.
+        assert_eq!(detach_running_turns(&shared), 2);
+        assert_eq!(detach_running_turns(&shared), 2, "repeatable");
+        let s = lock_sessions(&shared);
+        assert!(s.get("one").unwrap().cancel.is_detached());
+        assert!(s.get("two").unwrap().cancel.is_detached());
+        assert!(
+            !s.get("idle").unwrap().cancel.is_detached(),
+            "a settled session is not flagged: the flag would detach its next turn"
+        );
+        // A turn that settled stops being counted.
+        *s.get("one").unwrap().busy.lock().unwrap() = false;
+        drop(s);
+        assert_eq!(detach_running_turns(&shared), 1);
     }
 
     #[test]
@@ -1386,171 +1334,11 @@ mod stop_reason_tests {
         ] {
             assert_eq!(s(o), "refusal");
         }
-    }
-}
-
-#[cfg(test)]
-mod roster_tests {
-    use super::*;
-    use tole_core::approval::AllowlistApprover;
-    use tole_core::tool::Risk;
-
-    fn open(tag: &str, plan_mode: bool) -> (SessionState, crate::test_dir::TestDir) {
-        let ws = crate::test_dir::TestDir::new(&format!("tole-sh-roster-{tag}"));
-        let state = open_session(
-            "s-roster",
-            ws.to_str().unwrap(),
-            false,
-            plan_mode,
-            AllowlistApprover::allow_only(vec![]),
-            None,
-            Some(&ws.join("sessions")),
-            Vec::new(),
-            Vec::new(),
-            tole_core::cancel::CancelToken::default(),
-            None,
-        )
-        .unwrap();
-        (state, ws)
-    }
-
-    /// #420: server sessions build their tools through the shared roster —
-    /// the same rules as the CLI (verify_package present; delete_file absent
-    /// behind a non-interactive approver; plan mode leaves ReadOnly only).
-    #[test]
-    fn server_sessions_use_the_shared_roster() {
-        let (s, _ws) = open("full", false);
-        assert!(s.registry.get("verify_package").is_some());
-        assert!(s.registry.get("write_file").is_some());
-        assert!(s.registry.get("todo_write").is_some());
-        assert!(s.registry.get("delete_file").is_none());
-
-        let (p, _ws2) = open("plan", true);
-        assert!(p.registry.get("read_file").is_some());
-        assert!(p.registry.get("todo_read").is_some());
-        for name in ["write_file", "run_command", "agent_start", "todo_write"] {
-            assert!(p.registry.get(name).is_none(), "{name} in plan mode");
-        }
-        assert!(p
-            .registry
-            .specs()
-            .iter()
-            .filter_map(|s| s["function"]["name"].as_str().or(s["name"].as_str()))
-            .all(|n| p.registry.get(n).map(|t| t.risk()) == Some(Risk::ReadOnly)));
-    }
-
-    /// The prompt in the session file's header (the session holds the file lock).
-    fn pinned(s: &SessionState) -> Option<String> {
-        s.storage
-            .lock()
-            .unwrap()
-            .system_prompt()
-            .map(str::to_string)
-    }
-
-    fn without_context(p: &str) -> String {
-        p.lines()
-            .filter(|l| !l.starts_with("Context: working directory "))
-            .collect::<Vec<_>>()
-            .join("\n")
-    }
-
-    /// #945: a server session with no explicit prompt pins the CLI's default
-    /// prompt (modulo the context line, which names the SESSION workspace).
-    #[test]
-    fn server_session_pins_the_cli_default_prompt_with_its_own_workspace() {
-        let (s, ws) = open("prompt", false);
-        let p = s.system_prompt.clone().expect("a default prompt");
+        let e = O::Storage(tole_core::storage::StorageError::Corrupt("bad".into()));
         assert_eq!(
-            without_context(&p),
-            without_context(&crate::session::assemble::build_default_prompt(false))
+            stop_reason(&e).unwrap_err(),
+            "storage error: corrupt session file: bad"
         );
-        let canon = ws.canonicalize().unwrap();
-        assert!(
-            p.contains(&format!("Context: working directory {};", canon.display())),
-            "{p}"
-        );
-        assert_ne!(
-            Some(canon),
-            std::env::current_dir().ok(),
-            "the test needs a workspace that is not the process cwd"
-        );
-        // Pinned in the header, byte for byte.
-        assert_eq!(pinned(&s), Some(p));
-    }
-
-    #[test]
-    fn server_session_plan_mode_prompt_carries_the_plan_sentence() {
-        let (s, _ws) = open("prompt-plan", true);
-        let p = s.system_prompt.unwrap();
-        assert!(p.contains("PLAN MODE"));
-        assert_eq!(
-            without_context(&p),
-            without_context(&crate::session::assemble::build_default_prompt(true))
-        );
-    }
-
-    #[test]
-    fn an_explicit_prompt_wins_over_the_default() {
-        let ws = crate::test_dir::TestDir::new("tole-sh-prompt-explicit");
-        let s = open_session_with(
-            "s-explicit",
-            ws.to_str().unwrap(),
-            false,
-            false,
-            AllowlistApprover::allow_only(vec![]),
-            None,
-            Some(&ws.join("sessions")),
-            Vec::new(),
-            Vec::new(),
-            tole_core::cancel::CancelToken::default(),
-            None,
-            SessionOverrides {
-                system_prompt: Some("You are a pirate.".into()),
-                ..Default::default()
-            },
-        )
-        .unwrap();
-        assert_eq!(s.system_prompt.as_deref(), Some("You are a pirate."));
-        assert_eq!(pinned(&s).as_deref(), Some("You are a pirate."));
-    }
-
-    /// Append-only (#945): a session created before the default prompt
-    /// existed has none pinned, and resuming it must not add one.
-    #[test]
-    fn resume_keeps_the_stored_prompt_and_adds_none_to_an_old_session() {
-        let ws = crate::test_dir::TestDir::new("tole-sh-prompt-resume");
-        let dir = ws.join("sessions");
-        std::fs::create_dir_all(&dir).unwrap();
-        // Old style: no pinned prompt in the header.
-        tole_core::storage::JsonlStorage::create(&dir, "s-old", None).unwrap();
-        // And one with a prompt pinned by an earlier version.
-        tole_core::storage::JsonlStorage::create_named(
-            &dir,
-            "s-pinned",
-            None,
-            Some("old pinned"),
-            None,
-        )
-        .unwrap();
-        for (id, want) in [("s-old", None), ("s-pinned", Some("old pinned"))] {
-            let s = open_session(
-                id,
-                ws.to_str().unwrap(),
-                true,
-                false,
-                AllowlistApprover::allow_only(vec![]),
-                None,
-                Some(&dir),
-                Vec::new(),
-                Vec::new(),
-                tole_core::cancel::CancelToken::default(),
-                None,
-            )
-            .unwrap();
-            assert_eq!(s.system_prompt.as_deref(), want, "{id}");
-            assert_eq!(pinned(&s).as_deref(), want, "{id} header");
-        }
     }
 }
 

@@ -294,8 +294,7 @@ pub fn run_agent(
     let profile_allow = setup.profile.as_ref().map(|p| p.allow.as_slice());
     let approver = approver(job, profile_allow, queue, &session_id, &path);
     let refused = approver.refused();
-    // A cron run has no human: an `optional` sandbox counts as `required`
-    // (#601).
+    // A cron run has no human: an `optional` sandbox counts as `required` (#601).
     tole_core::sandbox::mark_unattended();
     let roster = match crate::session::assemble::roster_for(
         &crate::session::assemble::FacePolicy::CRON,
@@ -371,14 +370,15 @@ pub fn run_agent(
         Err(e) => return fail(resume.map(str::to_string), e),
     };
     let sid = Some(session_id.clone());
-    use tole_core::storage::Storage;
-    if let Err(e) = crate::tool_roster::register_todo(&mut reg, storage.entries(), false) {
+    use tole_core::{storage::Storage, tools::history};
+    if let Err(e) = crate::tool_roster::register_todo(&mut reg, storage.entries(), false)
+        .and_then(|()| history::register(&mut reg, &storage).map_err(anyhow::Error::msg))
+    {
         return fail(sid, e.to_string());
     }
-    // Model routing (#586): a new run of a job without a `--model` pin is
-    // routed once, from the user config, before the provider reads
-    // `fact/model`. A broken router fails the run with its remedy. The
-    // job's budgets, allow list and secrets are untouched.
+    // Model routing (#586): a new run of a job without a `--model` pin is routed once, from the user
+    // config, before the provider reads `fact/model`. A broken router fails the run with its remedy.
+    // The job's budgets, allow list and secrets are untouched.
     if resume.is_none() && field(job, "model").is_none() {
         let routed = super::setup::user_config().and_then(|cfg| {
             let brief = tole_core::router::Brief {

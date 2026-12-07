@@ -189,6 +189,7 @@ fn call<'a>(tool: &'a str, risk: Risk, input: &'a Value) -> ToolRequest<'a> {
         input,
         description: format!("{tool} src/a.rs"),
         target: Some("src/a.rs".into()),
+        summary: None,
     }
 }
 
@@ -564,3 +565,6 @@ fn a_consume_needs_the_childs_own_fingerprint_and_works_once() {
     assert!(f.entries()[0].consumed_at.is_some());
     assert_eq!(a.consume(&id, &fp, now), Verdict::Deny, "once");
 }
+
+#[path = "../../tests/unit/approver_scope_tests.rs"]
+mod scope;

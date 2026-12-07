@@ -176,6 +176,7 @@ const ALL_TOOLS: &[&str] = &[
     "read_file",
     "read_file_raw",
     "run_command",
+    "search_history",
     "skill_propose",
     "todo_read",
     "todo_write",
@@ -188,6 +189,7 @@ const ALL_TOOLS: &[&str] = &[
 const READ_ONLY_TOOLS: &[&str] = &[
     "job_poll",
     "read_file",
+    "search_history",
     "todo_read",
     "verify_package",
     "web_fetch",

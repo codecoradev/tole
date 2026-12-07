@@ -250,7 +250,3 @@ impl Tool for DelegateDecideTool {
         decide(&store, &node, real_now(), &input)
     }
 }
-
-#[cfg(test)]
-#[path = "decide_tests.rs"]
-mod tests;

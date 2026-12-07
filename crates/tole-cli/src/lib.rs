@@ -3,6 +3,7 @@
 //! jailed file tools — instead of test-local re-implementations that
 //! drift from production behavior (CodeCora scan 2026-09-18).
 // Test-only scratch directory shared with the integration tests (#781).
+pub mod acp_title;
 pub mod advisor_host;
 pub mod approvals;
 pub mod delegation;
@@ -26,8 +27,11 @@ pub use delegation::ledger_file;
 pub use delegation::machine_guard;
 #[doc(inline)]
 pub use delegation::serve_delegation;
+#[doc(inline)]
+pub use delegation::spawned;
 pub mod approver;
 pub mod serve_support;
+pub mod stdio_prompt;
 // `serve_support/` holds these modules; the re-exports keep the old top-level paths working.
 #[doc(inline)]
 pub use serve_support::auth;
@@ -108,8 +112,11 @@ pub mod ecosystem;
 pub mod handoff;
 pub mod hook_cli;
 pub mod hooks;
+pub mod mission_goal;
 pub mod narrow_guard;
 pub mod no_config_guard;
+#[cfg(feature = "shell-tools")]
+pub mod pack;
 pub mod plugin;
 pub mod sandbox_cmd;
 pub mod sandbox_flags;

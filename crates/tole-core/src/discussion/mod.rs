@@ -61,9 +61,31 @@ pub const MAX_CRITERIA: usize = 12;
 /// Longest question, criterion and contribution, in characters. A question or
 /// criterion over its limit is refused, never cut; only a contribution (a
 /// model's output) is capped.
-pub const MAX_QUESTION_CHARS: usize = 2000;
+///
+/// The question limit is 12 000 characters (owner decision 2026-11-20, #1038;
+/// it was 2 000): about 3 000 tokens of English text. It stays a count of
+/// characters, not tokens, so the check is deterministic and does not depend
+/// on a provider's tokenizer. The question is stored once in the contract
+/// record (48 000 bytes at the worst, 4-byte UTF-8, far under
+/// [`log::MAX_RECORD_BYTES`]; `log_tests.rs` writes that record) but it is
+/// sent to every participant, the scribe and the checker in every round, so
+/// what it costs grows with the participants and the rounds: the dry run's
+/// estimate includes it and the token budget bounds it.
+pub const MAX_QUESTION_CHARS: usize = 12_000;
 pub const MAX_CRITERION_CHARS: usize = 400;
 pub const MAX_CONTRIBUTION_CHARS: usize = 8000;
+/// Most background files a contract may name (#1038), the longest name in
+/// characters, and the most characters of one file an inline voice is shown.
+/// A file is named, never embedded: the contract record holds only the names.
+pub const MAX_BACKGROUND_FILES: usize = 4;
+pub const MAX_BACKGROUND_PATH_CHARS: usize = 200;
+pub const MAX_BACKGROUND_EXCERPT_CHARS: usize = 12_000;
+/// Most connected tools a contract may allow its helpers (#1039), and the
+/// longest tool name: the registry-facing name providers accept (64).
+pub const MAX_ALLOWED_TOOLS: usize = 8;
+pub const MAX_TOOL_NAME_CHARS: usize = 64;
+/// Longest approval request id kept in a ledger record.
+pub const MAX_APPROVAL_REQ_CHARS: usize = 64;
 /// Longest digest line, and most lines in one digest section.
 pub const MAX_LINE_CHARS: usize = 600;
 pub const MAX_LINES: usize = 24;
@@ -162,6 +184,196 @@ pub struct Contract {
     /// Tokens the whole discussion may spend.
     pub budget_tokens: u64,
     pub max_rounds: u32,
+    /// Background files (#1038), by reference: names relative to the
+    /// discussion's working folder, `/`-separated, never content. Added later:
+    /// a record written before it reads as none, and a contract without any
+    /// is written exactly as before, so old logs replay unchanged.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub files: Vec<String>,
+    /// The SHA-256 (lowercase hex) of each file's bytes as the discussion
+    /// started, one per entry of `files` (#1038). A resume refuses a file that
+    /// is gone or whose digest differs, so every round reads the same
+    /// evidence. Digests and names only: the ledger never holds the content.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub file_sha256: Vec<String>,
+    /// The connected (MCP) tools the owner allows the helpers of this
+    /// discussion to ask for (#1039), by registry name (`mcp_<server>_<tool>`).
+    /// Set only by the owner when the discussion starts, never by model
+    /// output. Naming a tool allows nothing by itself: the first call of each
+    /// one in a discussion still goes to the owner's approval surface
+    /// ([`ToolApproval`]). A contract without any is written exactly as before
+    /// and a ledger from before the field replays unchanged; a binary from
+    /// before it ignores the field.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<String>,
+}
+
+/// What the owner decided about a helper's first call of an allowed tool
+/// (#1039), as the host saw it and the ledger records it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ToolVerdict {
+    /// "Allow for this discussion": every later call of this tool in this
+    /// discussion runs without asking, until it closes or is stopped.
+    Allow,
+    Deny,
+    /// Nobody answered in time: no answer is a denial.
+    Expired,
+}
+
+/// One approval decision about an allowed tool, folded from the ledger.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolApproval {
+    /// The approvals-queue request this answers (its id), so a decision is
+    /// recorded once however often the host sees it.
+    pub req: String,
+    pub tool: String,
+    pub verdict: ToolVerdict,
+}
+
+/// The registry name a connected tool gets: `mcp_<server>_<tool>`, with every
+/// character a provider rejects in a function name replaced by `_` and the
+/// whole cut to 64 characters. MCP registration names its tools with this, and
+/// the owner's `--tool <server>.<tool>` is turned into the same name, so what
+/// the owner typed is what the helper's registry holds (#1039).
+pub fn mcp_registry_name(server: &str, tool: &str) -> String {
+    let sanitized: String = tool
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' || c == '-' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    let mut name = format!("mcp_{server}_{sanitized}");
+    // A byte limit, cut on a character boundary: a server name that is not
+    // ASCII must not make `truncate` panic.
+    let mut end = name.len().min(MAX_TOOL_NAME_CHARS);
+    while !name.is_char_boundary(end) {
+        end -= 1;
+    }
+    name.truncate(end);
+    name
+}
+
+/// Whether `name` is a registry name of a connected tool a contract may
+/// allow: `mcp_` and then letters, digits, `_` and `-`, at most
+/// [`MAX_TOOL_NAME_CHARS`]. Only connected tools qualify: they are always
+/// `Write`, so every one is asked about; a built-in is never named here.
+pub fn tool_name_ok(name: &str) -> bool {
+    name.len() <= MAX_TOOL_NAME_CHARS
+        && name.len() > 4
+        && name.starts_with("mcp_")
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// A background file as an inline voice sees it: read from the working
+/// folder by the host and already through [`sanitize`] (secrets redacted,
+/// control characters and fence markers neutralized, capped at
+/// [`MAX_BACKGROUND_EXCERPT_CHARS`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Background {
+    pub path: String,
+    pub text: String,
+    /// The SHA-256 (lowercase hex) of the file's bytes.
+    pub sha256: String,
+    /// The text is the first [`MAX_BACKGROUND_EXCERPT_CHARS`] characters of a
+    /// longer file.
+    pub truncated: bool,
+    /// A secret value was replaced.
+    pub redacted: bool,
+}
+
+impl Contract {
+    /// This contract allowing its helpers to ask for `tools` (#1039): at most
+    /// [`MAX_ALLOWED_TOOLS`] registry names that pass [`tool_name_ok`], none
+    /// twice. The host has checked them against the configured servers.
+    pub fn with_tools(mut self, tools: &[String]) -> Result<Self, String> {
+        if tools.len() > MAX_ALLOWED_TOOLS {
+            return Err(format!(
+                "{} tools: at most {MAX_ALLOWED_TOOLS} may be allowed",
+                tools.len()
+            ));
+        }
+        let mut seen = BTreeSet::new();
+        for t in tools {
+            if !tool_name_ok(t) {
+                return Err(format!(
+                    "tool {t:?} is not a connected tool name (`mcp_<server>_<tool>`: letters, \
+                     digits, `_` and `-`, up to {MAX_TOOL_NAME_CHARS} characters)"
+                ));
+            }
+            if !seen.insert(t.as_str()) {
+                return Err(format!("tool {t:?} is listed twice"));
+            }
+        }
+        self.tools = tools.to_vec();
+        Ok(self)
+    }
+
+    /// This contract naming `files` as background (#1038), with the SHA-256
+    /// of each (`sha256`, one per file): at most [`MAX_BACKGROUND_FILES`],
+    /// each a name that passes [`background_name_ok`], none twice. The host
+    /// has already confined them to the working folder; this checks what the
+    /// ledger will hold.
+    pub fn with_files(mut self, files: &[String], sha256: &[String]) -> Result<Self, String> {
+        if files.len() > MAX_BACKGROUND_FILES {
+            return Err(format!(
+                "{} background files: at most {MAX_BACKGROUND_FILES} are accepted",
+                files.len()
+            ));
+        }
+        if sha256.len() != files.len()
+            || !sha256
+                .iter()
+                .all(|d| d.len() == 64 && d.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')))
+        {
+            return Err("each background file needs its SHA-256 (64 lowercase hex digits)".into());
+        }
+        let mut seen = BTreeSet::new();
+        for f in files {
+            if !background_name_ok(f) {
+                return Err(format!(
+                    "background file {f:?} is not a relative name of plain components \
+                     (up to {MAX_BACKGROUND_PATH_CHARS} characters, `/` separated, no `..`, \
+                     no backslash or colon)"
+                ));
+            }
+            if !seen.insert(f.as_str()) {
+                return Err(format!("background file {f:?} is listed twice"));
+            }
+        }
+        self.files = files.to_vec();
+        self.file_sha256 = sha256.to_vec();
+        Ok(self)
+    }
+}
+
+/// Whether `f` is a name a contract may hold for a background file: relative,
+/// `/`-separated plain components (none empty, `.` or `..`), at most
+/// [`MAX_BACKGROUND_PATH_CHARS`] characters, no control or fence character,
+/// no backslash and no colon (a Windows drive prefix). The host checks it
+/// again on every read, so a name planted in a ledger is never trusted.
+pub fn background_name_ok(f: &str) -> bool {
+    !f.is_empty()
+        && f.chars().count() <= MAX_BACKGROUND_PATH_CHARS
+        && !f.contains(['\\', ':'])
+        && !f.chars().any(char::is_control)
+        && f.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
+        && sanitize(f, &SecretSet::default(), MAX_BACKGROUND_PATH_CHARS).text == *f
+}
+
+/// The SHA-256 of `bytes` as lowercase hex.
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 impl Contract {
@@ -187,8 +399,8 @@ impl Contract {
             // ledger contract would see a partial payload and believe it whole.
             return Err(format!(
                 "the question is {} characters, over the {MAX_QUESTION_CHARS}-character limit; \
-                 nothing was dropped and nothing started. Shorten it (put long data in a file \
-                 the participants can read) and try again",
+                 nothing was dropped and nothing started. Shorten it (long data can go in a file \
+                 in the working folder, named with `tole discuss start --file`) and try again",
                 question.chars().count()
             ));
         }
@@ -255,6 +467,9 @@ impl Contract {
             participants: participants.to_vec(),
             budget_tokens,
             max_rounds,
+            files: Vec::new(),
+            file_sha256: Vec::new(),
+            tools: Vec::new(),
         })
     }
 }
@@ -625,14 +840,40 @@ fn contract_block(c: &Contract) -> String {
         .enumerate()
         .map(|(i, t)| format!("{}. {t}", i + 1))
         .collect();
+    let files = if c.files.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nBACKGROUND FILES (in the working folder): {}",
+            c.files.join(", ")
+        )
+    };
     fence(
         "CONTRACT",
         &format!(
-            "QUESTION: {}\nCRITERIA:\n{}",
+            "QUESTION: {}\nCRITERIA:\n{}{files}",
             c.question,
             criteria.join("\n")
         ),
     )
+}
+
+/// The background files an inline voice reads, fenced as data.
+fn background_block(files: &[Background]) -> String {
+    let body: Vec<String> = files
+        .iter()
+        .map(|b| {
+            let cut = if b.truncated {
+                format!(
+                    "\n[excerpt: only the first {MAX_BACKGROUND_EXCERPT_CHARS} characters of the file]"
+                )
+            } else {
+                String::new()
+            };
+            format!("file {}:\n{}{cut}", b.path, b.text)
+        })
+        .collect();
+    fence("BACKGROUND FILES", &body.join("\n\n"))
 }
 
 fn summary_block(s: &RoundSummary) -> String {
@@ -670,7 +911,24 @@ pub fn participant_request(
     prior: Option<&RoundSummary>,
     own_previous: Option<&Contribution>,
 ) -> Vec<(&'static str, String)> {
+    participant_request_with(contract, round, participant, prior, own_previous, &[])
+}
+
+/// [`participant_request`] for an inline voice that also reads the
+/// contract's background files (#1038): their sanitized excerpts, fenced as
+/// data, right after the contract.
+pub fn participant_request_with(
+    contract: &Contract,
+    round: u32,
+    participant: &str,
+    prior: Option<&RoundSummary>,
+    own_previous: Option<&Contribution>,
+    background: &[Background],
+) -> Vec<(&'static str, String)> {
     let mut parts = vec![contract_block(contract)];
+    if !background.is_empty() {
+        parts.push(background_block(background));
+    }
     if let Some(p) = prior {
         parts.push(summary_block(p));
     }
@@ -738,6 +996,3 @@ pub fn checker_request(
         ),
     ]
 }
-
-#[cfg(test)]
-mod tests;

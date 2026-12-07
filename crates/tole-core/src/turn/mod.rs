@@ -8,7 +8,12 @@
 //! the E5 golden-file test at loop level).
 
 pub mod compaction;
+mod settle;
 pub mod transcript;
+mod user_turn;
+
+pub use settle::settle_interrupted;
+pub use user_turn::{run_user_turn, UserTurn};
 
 use crate::cancel::CancelToken;
 use crate::entry::{EntryType, NewEntry};
@@ -28,6 +33,41 @@ use std::time::{Duration, Instant};
 
 /// Hard ceiling on provider steps in one turn (loop-guard).
 pub const MAX_STEPS: usize = 32;
+
+// The per-turn step cap a HOST may clamp (`issue #1239`, AC3): a mission
+// whose remaining `--max-steps` budget is below [`MAX_STEPS`] sets it here,
+// so the turn ends at the budget instead of overshooting it. `None` (the
+// default) runs the turn at the full [`MAX_STEPS`]. Thread-local because a
+// turn is single-threaded (E3); every host that clamps holds the returned
+// guard for exactly one turn, and dropping it restores the default.
+thread_local! {
+    static TURN_STEP_CAP: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Restores the default per-turn cap when dropped (see [`clamp_turn_steps`]).
+#[derive(Debug)]
+pub struct TurnStepGuard;
+
+impl Drop for TurnStepGuard {
+    fn drop(&mut self) {
+        TURN_STEP_CAP.with(|c| c.set(None));
+    }
+}
+
+/// Clamps THIS thread's next turn to `cap` provider steps, when `cap` is a
+/// real clamp (`0 < cap < MAX_STEPS`); any other value leaves the default
+/// [`MAX_STEPS`] in force. The clamp holds until the returned guard drops.
+pub fn clamp_turn_steps(cap: usize) -> TurnStepGuard {
+    if 0 < cap && cap < MAX_STEPS {
+        TURN_STEP_CAP.with(|c| c.set(Some(cap)));
+    }
+    TurnStepGuard
+}
+
+/// The per-turn step cap in force on this thread (host clamp or default).
+fn turn_step_cap() -> usize {
+    TURN_STEP_CAP.with(|c| c.get()).unwrap_or(MAX_STEPS)
+}
 
 /// Consecutive identical tool calls (same tool + same input) before the
 /// loop guard trips (E10). Identical calls are never progress — they are
@@ -220,39 +260,12 @@ pub fn run_turn_with_images(
     cancel: &CancelToken,
     observer: Option<&dyn TurnObserver>,
 ) -> Result<TurnOutcome, StorageError> {
-    // Precondition enforced, not just documented: the session must be at a
-    // turn boundary — Idle (never started / E1 initial state) or Final
-    // (previous turn delivered; B1 chat re-opens it). Anything else means a
-    // turn is mid-flight (e.g. after ProviderFailed) and must be resolved
-    // via resume/finish first — driving two turns concurrently is a host bug.
-    let mut current = s.state().pc;
-    // #476: a turn parked after a denied call is settled by the new prompt
-    // (the denial note stays in the transcript, so the model still sees it).
-    if current == Pc::Planning && transcript::parked_after_denial(s.entries()) {
-        settle_final(s)?;
-        current = Pc::Final;
-    }
-    if !matches!(current, Pc::Idle | Pc::Final) {
-        return Err(StorageError::Invalid(format!(
-            "run_turn requires pc Idle or Final, found {current:?} — resolve the session first (resume/finish)"
-        )));
-    }
-    // (Idle|Final) → Planning, persisting the user message in the same commit.
-    // `fact.wrote_this_turn` is deliberately NOT reset here: it is
-    // session-scoped (#143) — a session that ever executed a Write is a
-    // decision session, including after an abort (post-#84 pc=Final) and
-    // across prompt-resumes into fresh run_turn calls.
-    let seq = s.state().seq;
-    let mut payload = json!({ "role": "user", "text": user_input });
-    if !images.is_empty() {
-        payload["images"] = images.iter().map(|i| i.to_value()).collect();
-    }
-    s.commit(
-        Commit::new()
-            .entry(NewEntry::root(EntryType::new(EntryType::MESSAGE), payload))
-            .transition(StateTransition::from(seq, Pc::Planning)),
-    )?;
-    drive(s, p, registry, cancel, observer)
+    let input = UserTurn {
+        text: user_input,
+        images,
+        request_id: None,
+    };
+    run_user_turn(s, p, registry, &input, cancel, observer)
 }
 
 /// Resume a turn interrupted by a crash (or process exit) mid-flight and
@@ -305,6 +318,7 @@ pub fn resume_turn_with_observer(
     cancel: &CancelToken,
     observer: Option<&dyn TurnObserver>,
 ) -> Result<TurnOutcome, StorageError> {
+    registry.sync_history(s.session_id(), s.entries(), &s.egress_secrets());
     match resume(s)? {
         Resume::Clean => {
             let pc_now = s.state().pc;
@@ -369,8 +383,7 @@ pub fn resume_turn_with_observer(
             settle_err(s, &handle, &reason)?;
         }
     }
-    // `resume_turn` passes a never-cancelled token; serve passes the
-    // session's (#318). The observer is the caller's (none for recovery).
+    // The caller's token (#318) and observer (none for recovery).
     drive(s, p, registry, cancel, observer)
 }
 
@@ -583,7 +596,8 @@ fn drive(
     // combined budget is hard-capped at the sum.
     let mut steps = 0usize;
     let mut poll_steps = 0usize;
-    while steps < MAX_STEPS {
+    let step_cap = turn_step_cap();
+    while steps < step_cap {
         steps += 1;
         if poll_steps >= POLL_LOOP_TRIP_AFTER {
             append_turn_error(
@@ -609,10 +623,10 @@ fn drive(
         // Soft-interrupt safe point (#377): the previous tool has settled
         // and the next provider call has not started.
         deliver_interrupts(s, cancel)?;
-        // No clone: complete() borrows the storage slice. (The old
-        // to_vec() allocated the whole transcript every provider step.)
-        // After a compaction (#440) the provider sees the summary plus the
-        // kept tail instead; without one this borrows the slice as before.
+        registry.sync_history(s.session_id(), s.entries(), &s.egress_secrets());
+        // No clone: complete() borrows the storage slice (the old to_vec()
+        // allocated the whole transcript every step). After a compaction
+        // (#440) the provider sees the summary plus the kept tail instead.
         let next = match p.complete_with_cancel(&crate::compaction::view(s.entries()), cancel) {
             Ok(o) => o,
             Err(ProviderError(msg)) => {
@@ -1081,7 +1095,10 @@ fn drive(
             }
         }
     }
-    append_turn_error(s, "budget exhausted", &format!("{MAX_STEPS} steps"))?;
+    // The cap in force (host clamp, #1239 AC3) is named in the durable
+    // record, so the session shows the real limit, not always 32.
+    let cap = turn_step_cap();
+    append_turn_error(s, "budget exhausted", &format!("{cap} steps"))?;
     // #84 consistency: budget exhaustion is terminal for THIS turn —
     // settle to Final so `resume <id> "prompt"` works next (leaving
     // pc=Planning wedges headless flows exactly like provider failures).
@@ -1245,82 +1262,6 @@ pub(crate) fn is_transient_provider_error(msg: &str) -> bool {
 }
 
 #[cfg(test)]
-mod transient_tests {
-    use super::is_transient_provider_error;
-
-    #[test]
-    fn only_the_last_failover_error_decides_a_retry() {
-        assert!(is_transient_provider_error("timeout: global"));
-        assert!(is_transient_provider_error(
-            "http status: 429 Too Many Requests — x"
-        ));
-        assert!(!is_transient_provider_error(
-            "http status: 401 Unauthorized — bad key [after failover from primary: timeout: global]"
-        ));
-        assert!(is_transient_provider_error(
-            "timeout: global [after failover from primary: http status: 502 Bad Gateway — a]"
-        ));
-    }
-
-    #[test]
-    fn http_status_errors_are_classified_by_code_not_body() {
-        for (msg, want) in [
-            ("http status: 429 Too Many Requests — rate limited", true),
-            ("http status: 429", true),
-            (
-                r#"http status: 400 Bad Request — {"error":{"message":"resulted in 142900 tokens"}}"#,
-                false,
-            ),
-            (
-                r#"http status: 422 Unprocessable — {"error":{"message":"invalid timeout value"}}"#,
-                false,
-            ),
-            ("http status: 401 Unauthorized — token timeout, re-login", false),
-            ("http status: 400 Bad Request — unknown model id gpt-4290", false),
-            ("http status: 503 Service Unavailable — upstream", true),
-            ("http status: 500", true),
-            ("http status: 599 x", true),
-            ("http status: 600 x", false),
-            ("http status: 404 Not Found — 503 upstream", false),
-            ("malformed response: empty stream (no content, no tool calls)", true),
-            ("malformed response: no choices[0].message", false),
-            ("io: Connection refused (os error 111)", true),
-            ("http status: 4290 Weird", false),
-            ("timeout: global", true),
-            ("stream read: timeout reading", true),
-            (
-                "http status: 429 Too Many Requests — x [after failover from primary: http status: 401 Unauthorized — y]",
-                true,
-            ),
-            (
-                "http status: 400 Bad Request — token timeout [after failover from primary: timeout: global]",
-                false,
-            ),
-        ] {
-            assert_eq!(is_transient_provider_error(msg), want, "{msg}");
-        }
-    }
-
-    #[test]
-    fn retry_delay_backs_off_honors_and_caps_retry_after() {
-        use super::retry_delay;
-        use std::time::Duration;
-        for (used, base) in [(0, 1.0), (1, 2.0), (2, 4.0)] {
-            let d = retry_delay("timeout: global", used).as_secs_f64();
-            assert!((base..=base * 1.25).contains(&d), "retry {used}: {d}");
-        }
-        let hdr = |n: &str| format!("http status: 429 Too Many Requests (retry-after: {n}) — x");
-        assert_eq!(retry_delay(&hdr("7"), 0), Duration::from_secs(7));
-        assert_eq!(retry_delay(&hdr("0"), 2), Duration::ZERO);
-        assert_eq!(retry_delay(&hdr("3600"), 0), Duration::from_secs(30));
-        // HTTP-date form is not parsed: plain backoff.
-        let d = retry_delay(&hdr("Wed, 21 Oct 2026 07:28:00 GMT"), 0);
-        assert!(d >= Duration::from_secs(1) && d < Duration::from_secs(2));
-        // A hint on an earlier failover error does not count.
-        let d = retry_delay(
-            "timeout: global [after failover from primary: http status: 429 (retry-after: 9)]",
-            0,
-        );
-        assert!(d < Duration::from_secs(2));
-    }
-}
+mod clamp_unit_tests;
+#[cfg(test)]
+mod transient_tests;

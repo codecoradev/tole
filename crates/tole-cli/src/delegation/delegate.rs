@@ -138,6 +138,11 @@ struct Extras {
     role: Option<String>,
     consumes: Option<Value>,
     keep_mailbox: bool,
+    /// The tools a discussion's owner allowed this participant (#1039).
+    /// Set only by [`Delegator::consult_participant`]; a queued extras file
+    /// is written by this host alone, in the data dir outside every workspace.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    discussion: Option<tole_core::child_env::DiscussionScope>,
 }
 
 /// Everything needed to start one child, built from the recorded node.
@@ -159,6 +164,8 @@ struct Spec {
     keep_mailbox: bool,
     /// An independent discussion participant (#704), read from the node.
     participant: bool,
+    /// Its allowed tools (#1039); only ever read for a participant.
+    discussion: Option<tole_core::child_env::DiscussionScope>,
 }
 
 /// One session's delegation host.
@@ -317,6 +324,13 @@ impl Delegator {
         ))
     }
 
+    /// The approvals store of this host's goal, for a reader that is not a
+    /// level of it: the discussion driver reading the owner's answers about a
+    /// helper's tool requests (#1039). Read-only use.
+    pub fn approvals_store(&self) -> crate::delegated_approver::Store {
+        crate::delegated_approver::Store::new(self.log.clone())
+    }
+
     /// The canonical workspace root every path of this host is keyed on.
     pub fn root(&self) -> &Path {
         &self.root
@@ -424,34 +438,24 @@ impl Delegator {
     }
 
     fn delegate(&self, input: &Value) -> Result<Value, String> {
-        self.delegate_as(input, false)
+        self.delegate_as(input, false, None)
     }
 
     /// `delegate`, as an independent discussion participant when
     /// `participant` (#704): the child's allow list is empty (the profile's
     /// patterns are not carried over, so nothing of the profile or the
     /// caller's allow list can approve a Write) and it launches read-only.
-    fn delegate_as(&self, input: &Value, participant: bool) -> Result<Value, String> {
+    fn delegate_as(
+        &self,
+        input: &Value,
+        participant: bool,
+        scope: Option<&tole_core::child_env::DiscussionScope>,
+    ) -> Result<Value, String> {
         let s = |k: &str| input.get(k).and_then(Value::as_str).map(str::to_string);
-        let task = s("task")
-            .or_else(|| s("prompt"))
-            .filter(|t| !t.trim().is_empty())
+        let task = tole_core::action_summary::task_text(input, &["task", "prompt"])
             .ok_or("delegate: missing or empty 'task'")?;
-        let mode = match s("mode").as_deref() {
-            None | Some("execute") => Mode::Execute,
-            Some("consult") => Mode::Consult,
-            Some(m) => return Err(format!("delegate: mode {m:?} is not consult or execute")),
-        };
-        let requested: Vec<String> = input
-            .get("allow")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        let mode = crate::spawned::mode_of(s("mode").as_deref(), s("role").as_deref())?;
+        let requested = tole_core::action_summary::requested_allow(input);
         let profile = match s("profile") {
             None => None,
             Some(name) => {
@@ -474,12 +478,11 @@ impl Delegator {
             None if requested.is_empty() => self.parent_allows.clone(),
             None => requested,
         };
-        let b = input.get("budget");
-        let num = |k: &str| b.and_then(|b| b.get(k)).and_then(Value::as_u64);
+        let (tokens, steps, minutes) = tole_core::action_summary::budget_numbers(input);
         let budget = BudgetRequest {
-            tokens: num("tokens"),
-            steps: num("steps").map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
-            minutes: num("minutes"),
+            tokens,
+            steps: steps.map(|n| u32::try_from(n).unwrap_or(u32::MAX)),
+            minutes,
         };
         let workspace = canonical(&self.root)?;
         self.locked(|d| {
@@ -518,6 +521,7 @@ impl Delegator {
                 role: s("role"),
                 consumes: input.get("consumes").cloned(),
                 keep_mailbox: input.get("keep_mailbox").and_then(Value::as_bool) == Some(true),
+                discussion: scope.filter(|_| participant).cloned(),
             };
             let mut out = json!({
                 "node": h.node_id, "depth": h.depth, "mode": mode,
@@ -614,6 +618,7 @@ impl Delegator {
             consumes: x.consumes.clone(),
             keep_mailbox: x.keep_mailbox,
             participant: n.mode == Mode::Consult && n.task.starts_with(PARTICIPANT_MARKER),
+            discussion: x.discussion.clone(),
         })
     }
 
@@ -748,11 +753,17 @@ impl Delegator {
     /// read-only: plan mode, an empty allow list and the participant marker
     /// in its environment. Any Write it wants is denied (fail closed); the
     /// owner's approval surface for it is #714. Returns the node id.
+    ///
+    /// With `scope` (#1039) the child is also told which connected tools its
+    /// owner allowed it and which are already approved for this discussion;
+    /// it keeps those tools registered, asks the owner for the first call of
+    /// each and may not use any other. Everything else about it is unchanged.
     pub fn consult_participant(
         &self,
         profile: &str,
         task: &str,
         tokens: u64,
+        scope: Option<&tole_core::child_env::DiscussionScope>,
     ) -> Result<String, String> {
         if !task.starts_with(PARTICIPANT_MARKER) {
             return Err("delegate: a participant's task starts with its call marker".into());
@@ -763,6 +774,7 @@ impl Delegator {
                 "budget": {"tokens": tokens},
             }),
             true,
+            scope,
         )?;
         out["node"]
             .as_str()
@@ -1084,8 +1096,8 @@ fn launch(
     if let Some(p) = &spec.profile {
         command.extend(["--profile".into(), p.into()]);
     }
-    if spec.participant {
-        // No Write tool exists in plan mode (the report tool apart).
+    if spec.participant || spec.mode == Mode::Consult {
+        // `consult` never writes (#994): plan mode has no Write tool (report tool apart).
         command.push("--plan-mode".into());
     }
     let mut start = AgentStartTool::new(spec.bin.clone(), spec.root.clone())
@@ -1100,6 +1112,8 @@ fn launch(
         keep_secrets: spec.keep_secrets.clone(),
         nice: Some(nice),
         participant: spec.participant,
+        // Only a participant has a scope (see `Extras::discussion`).
+        discussion: spec.discussion.clone().filter(|_| spec.participant),
     };
     let mut input = json!({"prompt": spec.task, "keep_mailbox": spec.keep_mailbox});
     if let Some(r) = &spec.role {
@@ -1131,7 +1145,7 @@ fn launch(
         .ok_or_else(|| format!("delegate: invalid agent id {agent:?}"))?;
     d.start(
         &spec.node,
-        lease_of(pid),
+        crate::spawned::record(lease_of(pid)),
         Some(&dir.to_string_lossy()),
         now(),
     )
@@ -1154,6 +1168,7 @@ fn launch(
     Ok(out)
 }
 
+#[allow(unsafe_code)] // SAFETY: kill of a pid the delegation started; see the block.
 fn kill(pid: u32) {
     #[cfg(unix)]
     if let Ok(pid) = libc::pid_t::try_from(pid) {
@@ -1190,26 +1205,74 @@ impl Tool for DelegateTool {
              from yours; collect its result with delegate_poll.{alias}"
         )
     }
+    fn action_summary(&self, input: &Value) -> Option<tole_core::action_summary::ActionSummary> {
+        use tole_core::action_summary::{budget_line, requested_allow, short_name, task_text};
+        // Every field below is parsed by the code `delegate_as` runs
+        // (`task_text`, `requested_allow`, `budget_numbers`): what is shown is
+        // what will happen, not a second reading of the input.
+        let task = task_text(input, &["task", "prompt"]).unwrap_or_default();
+        let profile = input.get("profile").and_then(Value::as_str);
+        let requested = requested_allow(input);
+        let mut policy = vec![format!(
+            "mode (requested by the model): {}",
+            short_name(
+                input
+                    .get("mode")
+                    .and_then(Value::as_str)
+                    .unwrap_or("execute")
+            )
+        )];
+        // The child's allowlist, as `delegate_as` decides it: a profile brings
+        // its own (and refuses an `allow`), else the requested list, else the
+        // parent's own.
+        match (profile, requested.is_empty()) {
+            (Some(_), false) => policy.push(
+                "child allowlist: REFUSED, a profile brings its own allow list; drop 'allow'"
+                    .into(),
+            ),
+            (Some(_), true) => policy.push(
+                "child allowlist: the profile's own list (read from the profile when the child starts, not shown here)"
+                    .into(),
+            ),
+            (None, _) => policy.extend(tole_core::agents::child_allow_lines(
+                &requested,
+                &self.host.parent_allows,
+            )),
+        }
+        if let Some(line) = budget_line("budget (requested by the model)", input) {
+            policy.push(line);
+        }
+        if let Some(r) = input.get("role").and_then(Value::as_str) {
+            policy.push(format!("role (requested by the model): {}", short_name(r)));
+        }
+        Some(tole_core::action_summary::delegate_summary(
+            profile, &task, &policy,
+        ))
+    }
     fn describe(&self, input: &Value) -> String {
+        // The whole task and the allowlist `delegate_as` will really use,
+        // parsed by the same code (`task_text`, `requested_allow`): the text
+        // the summary's cut markers point at is complete and is the truth.
+        let task = tole_core::action_summary::task_text(input, &["task", "prompt"])
+            .unwrap_or_else(|| "<missing task>".to_string());
+        let profile = input.get("profile").and_then(Value::as_str);
+        let requested = tole_core::action_summary::requested_allow(input);
+        let allow = if !requested.is_empty() {
+            format!("{requested:?}")
+        } else if profile.is_some() {
+            "the profile's own list".to_string()
+        } else {
+            format!("inherited {:?}", self.host.parent_allows)
+        };
         format!(
-            "delegate {:?} as {} ({}), allow {:?}",
-            input
-                .get("task")
-                .or_else(|| input.get("prompt"))
-                .and_then(Value::as_str)
-                .unwrap_or("<missing task>")
-                .chars()
-                .take(160)
-                .collect::<String>(),
-            input
-                .get("profile")
-                .and_then(Value::as_str)
-                .unwrap_or("no profile"),
+            "delegate {:?} as {} ({}), allow {}",
+            task,
+            profile.unwrap_or("no profile"),
             input
                 .get("mode")
                 .and_then(Value::as_str)
                 .unwrap_or("execute"),
-            input.get("allow").cloned().unwrap_or(Value::Null),
+            allow,
         )
     }
     fn spec(&self) -> Option<Value> {
@@ -1219,7 +1282,7 @@ impl Tool for DelegateTool {
                 "task": {"type": "string", "description": "The child's task (alias: prompt)"},
                 "prompt": {"type": "string", "description": "Alias of task"},
                 "profile": {"type": "string", "description": "Run the child as this configured profile"},
-                "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult never writes (default execute)"},
+                "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult runs in plan mode, never writes, takes no role (default execute)"},
                 "budget": {"type": "object", "description": "Carved from yours; omitted parts take half of what is left",
                     "properties": {"tokens": {"type": "integer"}, "steps": {"type": "integer"}, "minutes": {"type": "integer"}}},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "Without a profile: allow patterns, each covered by one of yours"},

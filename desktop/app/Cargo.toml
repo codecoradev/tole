@@ -1,0 +1,32 @@
+[package]
+name = "tole-rune-app"
+description = "The tole desktop on Rune over a live local serve: boots the headless app of tole-desktop, feeds the shell model from it every frame and forwards the shell's presses, and connects the Approvals, Automations, Skills and task pages through PageHooks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+# Crate kind of the CodeCora modular + thin-UI standard (#1249), read by
+# `scripts/arch-check.sh desktop`. The live host is a binary: it composes the
+# shell, the toolkit and the headless app.
+[package.metadata.tole]
+kind = "bin"
+
+[lints]
+workspace = true
+
+[lib]
+name = "tole_rune_app"
+path = "src/lib.rs"
+
+[[bin]]
+name = "tole-desktop-rune"
+path = "src/main.rs"
+
+[dependencies]
+rune = { workspace = true }
+tole-desktop-model = { workspace = true }
+tole-rune-ui = { workspace = true }
+# The headless core of the desktop (supervisor, drivers, backend, app), default
+# features only: the GPUI toolkit stays behind its off-by-default `gpui` feature.
+tole-desktop = { path = "../../crates/tole-desktop" }

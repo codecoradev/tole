@@ -118,5 +118,5 @@ fn outcome_of(r: Result<Reply, PostError>) -> Outcome {
 }
 
 #[cfg(test)]
-#[path = "probe_tests.rs"]
+#[path = "../../tests/unit/probe_tests.rs"]
 mod tests;

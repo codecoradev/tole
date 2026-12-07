@@ -14,6 +14,11 @@
 #   -s, --severity S   minimum severity: info|minor|major|critical
 #                      (default: minor)
 #   -n, --dry-run      print the chunk plan and exit, no review
+#   -a, --agent DIR    no LLM key: write the chunks to DIR (chunk-N.diff) and
+#                      prepare the review through `cora mcp` (cora.review_prepare);
+#                      you or a fresh reviewing agent answer each
+#                      DIR/chunk-N.prompt.md into DIR/chunk-N.findings.json, then run
+#                      `scripts/cora-agent-review.py finalize DIR`
 #   -h, --help         show this help
 #
 # Exit codes: 0 no findings, 2 findings reported, 1 error (no cora binary, no
@@ -25,6 +30,7 @@ base=""
 max_lines=600
 severity="minor"
 dry_run=0
+agent_dir=""
 
 usage() { sed -n '2,/^set -euo/p' "$0" | sed '$d' | sed 's/^# \{0,1\}//'; }
 
@@ -34,6 +40,7 @@ while [ $# -gt 0 ]; do
     -m|--max-lines) max_lines="${2:?--max-lines needs a number}"; shift 2 ;;
     -s|--severity) severity="${2:?--severity needs a level}"; shift 2 ;;
     -n|--dry-run) dry_run=1; shift ;;
+    -a|--agent) agent_dir="${2:?--agent needs a directory}"; shift 2 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "review-local: unknown option: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -42,6 +49,14 @@ done
 case "$max_lines" in ''|*[!0-9]*) echo "review-local: --max-lines must be a number" >&2; exit 1 ;; esac
 [ "$max_lines" -gt 0 ] || { echo "review-local: --max-lines must be above 0" >&2; exit 1; }
 
+script_dir="$(cd "$(dirname "$0")" && pwd)"
+if [ -n "$agent_dir" ]; then
+  mkdir -p "$agent_dir"
+  agent_dir="$(cd "$agent_dir" && pwd)"
+  # A re-run into the same DIR must not leave chunks or findings of an older run
+  # (also when the branch has no changes, and not in a dry run).
+  [ "$dry_run" -eq 1 ] || rm -f "$agent_dir"/chunk-*
+fi
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "review-local: not inside a git repository" >&2; exit 1; }
 cd "$(git rev-parse --show-toplevel)"
 
@@ -59,7 +74,8 @@ fi
 git rev-parse --verify --quiet "$base^{commit}" >/dev/null || { echo "review-local: unknown base ref: $base" >&2; exit 1; }
 
 range="$base...HEAD"
-mapfile -t files < <(git diff --name-only "$range")
+files=()
+while IFS= read -r f; do files+=("$f"); done < <(git diff --name-only "$range")
 if [ "${#files[@]}" -eq 0 ]; then
   echo "review-local: no changes in $range"
   exit 0
@@ -77,23 +93,25 @@ group_of() {
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 
-declare -A group_files=()
+# No associative array (bash 3.2, the macOS default, has none): one
+# "group<TAB>path" line per file, then the paths of a group are read back.
+group_lines="$tmp/groups.tsv"
 for f in "${files[@]}"; do
-  g="$(group_of "$f")"
-  group_files["$g"]+="$f"$'\n'
-done
+  printf '%s\t%s\n' "$(group_of "$f")" "$f"
+done >"$group_lines"
+group_paths() { awk -F'\t' -v g="$1" '$1 == g { sub(/^[^\t]*\t/, ""); print }' "$group_lines"; }
 
 # A chunk is a list of paths, written one per line to $tmp/chunk-N.paths.
 n=0
 add_chunk() { n=$((n + 1)); printf '%s' "$1" >"$tmp/chunk-$n.paths"; }
 
 changed_lines() { # paths on stdin
-  xargs -d '\n' git diff --numstat "$range" -- 2>/dev/null |
+  tr '\n' '\0' | xargs -0 -r git diff --numstat "$range" -- 2>/dev/null |
     awk '{ if ($1 != "-") s += $1 + $2 } END { print s + 0 }'
 }
 
 while IFS= read -r g; do
-  list="${group_files[$g]}"
+  list="$(group_paths "$g")"$'\n'
   total="$(printf '%s' "$list" | changed_lines)"
   if [ "$total" -le "$max_lines" ]; then
     add_chunk "$list"
@@ -109,9 +127,9 @@ while IFS= read -r g; do
       add_chunk "$cur"; cur=""; cur_lines=0
     fi
     cur+="$path"$'\n'; cur_lines=$((cur_lines + size))
-  done < <(printf '%s' "$list" | xargs -d '\n' git diff --numstat "$range" --)
+  done < <(printf '%s' "$list" | tr '\n' '\0' | xargs -0 -r git diff --numstat "$range" --)
   [ -z "$cur" ] || add_chunk "$cur"
-done < <(printf '%s\n' "${!group_files[@]}" | sort)
+done < <(cut -f1 "$group_lines" | sort -u)
 
 echo "review-local: $range, ${#files[@]} files, $n chunk(s), max $max_lines lines per chunk"
 
@@ -123,7 +141,11 @@ for i in $(seq 1 "$n"); do
   echo "--- chunk $i/$n: $count file(s), $lines changed lines"
   if [ "$dry_run" -eq 1 ]; then sed 's/^/    /' "$tmp/chunk-$i.paths"; continue; fi
 
-  xargs -d '\n' git diff "$range" -- <"$tmp/chunk-$i.paths" >"$tmp/chunk-$i.diff"
+  tr '\n' '\0' <"$tmp/chunk-$i.paths" | xargs -0 -r git diff "$range" -- >"$tmp/chunk-$i.diff"
+  if [ -n "$agent_dir" ]; then
+    cp "$tmp/chunk-$i.diff" "$agent_dir/chunk-$i.diff"
+    continue
+  fi
   set +e
   cora review --diff-file "$tmp/chunk-$i.diff" --format compact --no-color \
     --severity "$severity" >"$tmp/chunk-$i.out" 2>"$tmp/chunk-$i.err"
@@ -137,6 +159,14 @@ for i in $(seq 1 "$n"); do
        status=1 ;;
   esac
 done
+
+if [ -n "$agent_dir" ] && [ "$dry_run" -eq 0 ]; then
+  echo "review-local: agent mode: $n chunk(s) in $agent_dir"
+  python3 "$script_dir/cora-agent-review.py" prepare "$agent_dir"
+  echo "review-local: now answer each $agent_dir/chunk-N.prompt.md with your model (a fresh reviewing agent, not the author)"
+  echo "review-local: into $agent_dir/chunk-N.findings.json, then: scripts/cora-agent-review.py finalize \"$agent_dir\""
+  exit 0
+fi
 
 if [ "$deterministic" -eq 1 ]; then
   echo "review-local: WARNING no LLM is configured, so only deterministic checks ran." >&2

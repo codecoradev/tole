@@ -6,11 +6,116 @@
 #![cfg(feature = "shell-tools")]
 
 use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod common;
 mod serve_harness;
 use serve_harness::{spawn_mock, Serve};
+
+/// What the counting mock answers to request number `n` (counted from 0).
+enum Reply {
+    /// A tool call.
+    Tool(&'static str, Value),
+    /// A final answer with this text.
+    Final(&'static str),
+}
+
+const DONE: Reply = Reply::Final("All done.\nMISSION_COMPLETE");
+
+/// A `todo_write` call whose input differs with `n`, so the repeated-call loop
+/// guard never fires.
+fn todo(n: usize) -> Reply {
+    let todo = json!({"content": format!("step {n}"), "status": "in_progress"});
+    Reply::Tool("todo_write", json!({"todos": [todo]}))
+}
+
+/// A mock that answers every request with a `todo_write` call whose input
+/// differs each time, until `finish_at` requests were served; from then on it
+/// declares the mission complete. `usize::MAX` never finishes. Split out of
+/// `mission_turn_cap_e2e.rs` (which owns the loop behavior) when that file hit
+/// the size cap.
+fn spawn_todo_mock(finish_at: usize) -> String {
+    spawn_counting_script(1, move |n| match n {
+        n if n >= finish_at => DONE,
+        n => todo(n),
+    })
+}
+
+/// A mock that serves `script(n)` to request `n` of the whole run and reports
+/// `tokens` prompt tokens for every request.
+fn spawn_counting_script(
+    tokens: u64,
+    script: impl Fn(usize) -> Reply + Send + Sync + 'static,
+) -> String {
+    let script = Arc::new(script);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let served = Arc::new(AtomicUsize::new(0));
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let served = Arc::clone(&served);
+            let script = Arc::clone(&script);
+            std::thread::spawn(move || {
+                let mut s = stream;
+                let (mut buf, mut chunk) = (Vec::new(), [0u8; 16384]);
+                let mut streamed = false;
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while Instant::now() < deadline {
+                    let n = s.read(&mut chunk).unwrap_or(0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&buf[h + 4..]) {
+                            streamed = v["stream"].as_bool() == Some(true);
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let n = served.fetch_add(1, Ordering::SeqCst);
+                let usage = json!({"prompt_tokens": tokens, "completion_tokens": 0,
+                                   "total_tokens": tokens});
+                let (content, calls) = match script(n) {
+                    Reply::Final(text) => (json!(text), json!([])),
+                    Reply::Tool(name, args) => {
+                        let call = json!({"index": 0, "id": format!("call_{n}"), "type": "function",
+                            "function": {"name": name, "arguments": args.to_string()}});
+                        (Value::Null, json!([call]))
+                    }
+                };
+                let (ctype, body) = if streamed {
+                    let mut delta = json!({"content": content});
+                    if !calls.as_array().unwrap().is_empty() {
+                        delta = json!({"tool_calls": calls});
+                    }
+                    let chunk = json!({"choices": [{"index": 0, "delta": delta,
+                                                    "finish_reason": null}]});
+                    let tail = json!({"choices": [], "usage": usage});
+                    let sse = format!("data: {chunk}\n\ndata: {tail}\n\ndata: [DONE]\n\n");
+                    ("text/event-stream", sse)
+                } else {
+                    let reply = json!({"id": "c", "object": "chat.completion", "created": 1,
+                        "model": "mock", "usage": usage,
+                        "choices": [{"index": 0, "finish_reason": "stop", "message":
+                            {"role": "assistant", "content": content, "tool_calls": calls}}]});
+                    ("application/json", reply.to_string())
+                };
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            });
+        }
+    });
+    format!("http://{addr}/v1")
+}
 
 fn poll_until_ended(serve: &Serve, id: &str) -> Value {
     let end = Instant::now() + Duration::from_secs(60);
@@ -174,4 +279,22 @@ fn the_verify_command_is_owner_configuration_never_a_request_field() {
     let done = poll_until_ended(&serve, &id);
     assert_eq!(done["status"], "verify_failed", "{done}");
     assert_eq!(done["summary"]["verify_failures"], 3);
+}
+
+/// #1239 over serve (one capability, every face): a first turn at the cap is
+/// followed by a second one that completes.
+#[test]
+fn a_capped_first_turn_is_followed_by_a_completing_one_over_serve() {
+    let cap = tole_core::turn::MAX_STEPS;
+    let serve = Serve::spawn_with_args(&spawn_todo_mock(cap), &["--allow", "todo_write"]);
+    let (code, v) = post(
+        &serve,
+        json!({"goal": "write the change", "max_steps": 120}),
+    );
+    assert_eq!(code, 202, "{v}");
+    let id = v["id"].as_str().unwrap().to_string();
+    let done = poll_until_ended(&serve, &id);
+    assert_eq!(done["status"], "complete", "{done}");
+    assert_eq!(done["turns"], 2, "{done}");
+    assert_eq!(done["steps"], cap as u64 + 1, "{done}");
 }
