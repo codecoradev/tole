@@ -207,3 +207,24 @@ fn the_models_view_carries_the_panel_feed_and_nothing_else_changes_it() {
     let model = model_view(&driver);
     assert_eq!(model.panel, driver.panel);
 }
+
+#[test]
+fn a_pump_with_no_change_builds_no_task_view() {
+    let (mut host, app, _) = paged();
+    let mut with = feed();
+    with.usage = Some(usage(300));
+    open(&app, vec![("s1", Some(view(with)))]);
+    host.pump();
+    assert!(host.shell().usage.is_some());
+    let before = app.borrow().task_view_reads;
+    assert!(before > 0, "the change was read");
+    for _ in 0..5 {
+        host.pump();
+    }
+    assert_eq!(
+        app.borrow().task_view_reads,
+        before,
+        "the gauge reads the page's view, not the app's"
+    );
+    assert!(host.shell().usage.is_some(), "and still draws it");
+}

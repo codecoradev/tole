@@ -12,11 +12,15 @@ use tole_desktop_model::task::{is_session_id, PanelUsage};
 
 use crate::hooks::Frame;
 
-/// The usage of the task shown, as the app last read it.
+/// The usage of the task shown, as the task page last took it. The hook runs on
+/// every pump, so it reads the view the page already holds and never asks the
+/// app for one: the driver builds a whole view (the transcript's window and the
+/// panel's feed) on each such ask, and the tasks hook already asks when the app
+/// said something changed.
 pub fn of_shown_task(frame: &Frame<'_>) -> Option<PanelUsage> {
     let id = frame.shell.task.shown()?;
     if !is_session_id(id) {
         return None;
     }
-    frame.source.task_view(id)?.panel.usage
+    frame.shell.task.view(id)?.panel.usage
 }
