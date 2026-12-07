@@ -544,10 +544,10 @@ if [ "$got" = 2 ] && grep -q "python3 is needed" <<< "$out"; then echo "ok   pyt
 new_ws; seq 1 501 | sed 's/.*/\/\/ line/' > "$ws/crates/tole-desktop-model/src/big.rs"
 expect "model file over 500 lines" size 1 "cap 500 per file"
 
-new_ws; for i in $(seq 1 112); do seq 1 450 | sed 's/.*/\/\/ line/' > "$ws/crates/tole-desktop/src/f$i.rs"; done
-expect "desktop crate over 50000 lines" size 1 "cap 50000 per crate"
+new_ws; for i in $(seq 1 134); do seq 1 450 | sed 's/.*/\/\/ line/' > "$ws/crates/tole-desktop/src/f$i.rs"; done
+expect "desktop crate over 60000 lines" size 1 "cap 60000 per crate"
 
-# Above the earlier caps of 4000 and 12000 and under the current one (50000, the owner on 2026-11-21): allowed.
+# Above the earlier caps of 4000 and 12000 and under the current one (60000, the owner on 2026-12-07): allowed.
 new_ws; for i in $(seq 1 27); do seq 1 450 | sed 's/.*/\/\/ line/' > "$ws/crates/tole-desktop/src/f$i.rs"; done
 expect "desktop crate of 12150 lines is under the cap" size 0 "ok \(enforced rules\)"
 
