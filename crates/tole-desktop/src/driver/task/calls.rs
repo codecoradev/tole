@@ -96,6 +96,11 @@ pub(super) enum Call {
         token: u64,
         check: bool,
     },
+    /// `GET /status` for the side panel's usage (see `engine::usage`); the
+    /// token says which reason to read it answers.
+    Usage {
+        token: u64,
+    },
     Prompt {
         req: PromptRequest,
         gate: Gate,
@@ -118,6 +123,7 @@ pub(super) enum Reply {
         check: bool,
         reply: Result<SessionStatus, Error>,
     },
+    Usage(u64, Result<SessionStatus, Error>),
     /// `None`: the send was taken back and no call was made.
     Prompt(u64, Option<Result<PromptReply, Error>>),
     Cancel(Result<CancelReply, Error>),
@@ -143,6 +149,7 @@ pub(super) fn run(api: &dyn Api, session: &str, call: Call) -> Reply {
             check,
             reply: caught(|| api.status(session)),
         },
+        Call::Usage { token } => Reply::Usage(token, caught(|| api.status(session))),
         Call::Prompt {
             req,
             gate,

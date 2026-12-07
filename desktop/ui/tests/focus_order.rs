@@ -293,7 +293,7 @@ fn the_approvals_page_adds_the_models_page_stops_after_the_shells() {
 /// stops are gone while a task is shown.
 #[test]
 fn a_shown_task_is_visited_in_the_models_task_order() {
-    use tole_desktop_model::task::{task_stops, StopsOf, TaskStop};
+    use tole_desktop_model::task::{task_stops, PanelShown, PanelTab, StopsOf, TaskStop};
     use tole_rune_ui::task::fixtures::{finished, working};
 
     let mut m = preview();
@@ -320,6 +320,7 @@ fn a_shown_task_is_visited_in_the_models_task_order() {
         can_send: false,
         images: &[],
         card: None,
+        panel: PanelShown::default(),
     });
     assert_eq!(ours, model, "the page's stops are the model's");
     // The stops are the shown task's (t-1 is running), not the other's (t-2 is
@@ -332,6 +333,9 @@ fn a_shown_task_is_visited_in_the_models_task_order() {
         TaskStop::NewTab,
         TaskStop::Stop,
         TaskStop::Composer,
+        TaskStop::PanelToggle,
+        TaskStop::PanelTab(PanelTab::Files),
+        TaskStop::PanelTab(PanelTab::Usage),
     ] {
         assert!(ours.contains(&stop), "{stop:?} missing from {ours:?}");
     }

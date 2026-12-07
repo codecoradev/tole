@@ -16,6 +16,10 @@
 //! - [`groups`]: the sidebar's list of tasks, the session index with the open
 //!   tasks laid over it (the model groups and orders it).
 //!
+//! The rail's gauge ([`PageHooks::usage`]) is [`usage`]: the usage of the task
+//! in the main area, as the app read it from the serve; unknown when none is
+//! shown, when the app has not read it, or when it cannot be told.
+//!
 //! The rules are the pattern every page follows:
 //!
 //! - **Out first, every pump.** A press is taken from the shell model on the
@@ -41,13 +45,15 @@ pub mod settings;
 pub mod skills;
 pub mod task_view;
 pub mod tasks;
+pub mod usage;
 
+use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::IndexGroups;
 
 use crate::hooks::{Frame, PageHooks};
 
-/// The pages of the live window, each connected to the app, and the sidebar's
-/// task list. The rail's gauge keeps the default of [`PageHooks`].
+/// The pages of the live window, each connected to the app, the sidebar's
+/// task list and the rail's gauge.
 #[derive(Debug, Default)]
 pub struct Pages {
     approvals: approvals::Approvals,
@@ -88,5 +94,9 @@ impl PageHooks for Pages {
 
     fn groups(&mut self, frame: &mut Frame<'_>) -> Option<IndexGroups> {
         self.groups.run(frame)
+    }
+
+    fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {
+        usage::of_shown_task(frame)
     }
 }

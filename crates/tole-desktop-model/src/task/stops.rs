@@ -12,12 +12,15 @@
 //! answered, then its technical details, then the link to the Approvals page:
 //! the details come after the answers so that Shift+Tab from nothing never
 //! lands on one), the remove button of each image in the tray, the composer, and
-//! the send button while there is something to send. A control that is not on
-//! screen is not a stop; the paperclip and the care label are drawn disabled
-//! (see `care` and `tray`) and are not stops.
+//! the send button while there is something to send, then the side panel: its
+//! toggle, its four tabs while it is open, and the search box and sort button
+//! while the Files tab holds files. A control that is not on screen is not a
+//! stop; the paperclip and the care label are drawn disabled (see `care` and
+//! `tray`) and are not stops.
 
 use super::approval::CardStops;
 use super::composer::{Attachment, AttachmentId};
+use super::panel::{PanelTab, PANEL_TABS};
 use super::status::Phase;
 use super::transcript::Item;
 use super::view::TaskView;
@@ -51,6 +54,32 @@ pub enum TaskStop {
     RemoveImage(AttachmentId),
     Composer,
     Send,
+    /// The button that hides or shows the side panel.
+    PanelToggle,
+    /// A tab of the side panel.
+    PanelTab(PanelTab),
+    /// The Files search box.
+    PanelSearch,
+    /// The Files sort button.
+    PanelSort,
+}
+
+/// What the order needs of the side panel (`TaskPanel::is_open`, `selected`,
+/// `files_controls`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PanelShown {
+    pub open: bool,
+    pub controls: bool,
+}
+
+impl Default for PanelShown {
+    /// The panel is open and has no controls: a fresh task.
+    fn default() -> Self {
+        PanelShown {
+            open: true,
+            controls: false,
+        }
+    }
 }
 
 /// What the order depends on.
@@ -67,6 +96,7 @@ pub struct StopsOf<'a> {
     pub card: Option<CardStops>,
     /// The images in the tray of the message being written.
     pub images: &'a [Attachment],
+    pub panel: PanelShown,
 }
 
 /// The controls Tab visits on the page of a task, first to last.
@@ -108,6 +138,14 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
     stops.push(TaskStop::Composer);
     if of.can_send {
         stops.push(TaskStop::Send);
+    }
+    // The panel is drawn beside the page: Tab reaches it after the composer.
+    stops.push(TaskStop::PanelToggle);
+    if of.panel.open {
+        stops.extend(PANEL_TABS.iter().map(|t| TaskStop::PanelTab(*t)));
+        if of.panel.controls {
+            stops.extend([TaskStop::PanelSearch, TaskStop::PanelSort]);
+        }
     }
     stops
 }
@@ -161,6 +199,7 @@ mod tests {
             can_send: false,
             card: None,
             images: &[],
+            panel: PanelShown::default(),
         };
         assert_eq!(
             task_stops(&of),
@@ -173,7 +212,56 @@ mod tests {
                 TaskStop::Stop,
                 TaskStop::Group(1),
                 TaskStop::Composer,
+                TaskStop::PanelToggle,
+                TaskStop::PanelTab(PanelTab::Files),
+                TaskStop::PanelTab(PanelTab::Changes),
+                TaskStop::PanelTab(PanelTab::History),
+                TaskStop::PanelTab(PanelTab::Usage),
             ]
+        );
+    }
+
+    #[test]
+    fn the_panel_is_reached_after_the_composer_and_only_an_open_one_has_tabs_and_controls() {
+        let view = view_of(&working(), false);
+        let stops = |panel| {
+            task_stops(&StopsOf {
+                tabs: 1,
+                view: &view,
+                away: false,
+                can_send: true,
+                card: None,
+                images: &[],
+                panel,
+            })
+        };
+        let after = |panel| {
+            let all = stops(panel);
+            let at = all.iter().position(|s| *s == TaskStop::Send).unwrap();
+            all[at + 1..].to_vec()
+        };
+        assert_eq!(
+            after(PanelShown {
+                open: true,
+                controls: true
+            }),
+            [
+                TaskStop::PanelToggle,
+                TaskStop::PanelTab(PanelTab::Files),
+                TaskStop::PanelTab(PanelTab::Changes),
+                TaskStop::PanelTab(PanelTab::History),
+                TaskStop::PanelTab(PanelTab::Usage),
+                TaskStop::PanelSearch,
+                TaskStop::PanelSort,
+            ]
+        );
+        // Hidden: the toggle alone, so the owner can show it again.
+        assert_eq!(
+            after(PanelShown {
+                open: false,
+                controls: true
+            }),
+            [TaskStop::PanelToggle]
         );
     }
 
@@ -187,13 +275,18 @@ mod tests {
             can_send: true,
             card: None,
             images: &[],
+            panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
         let at = |s| stops.iter().position(|x| *x == s).expect("a stop");
         assert!(at(TaskStop::Group(1)) < at(TaskStop::Technical(1)));
         assert!(at(TaskStop::Technical(1)) < at(TaskStop::Jump));
         assert!(at(TaskStop::Jump) < at(TaskStop::Composer));
-        assert_eq!(stops.last(), Some(&TaskStop::Send));
+        assert!(at(TaskStop::Composer) < at(TaskStop::Send));
+        assert!(
+            at(TaskStop::Send) < at(TaskStop::PanelToggle),
+            "the panel follows the page"
+        );
     }
 
     #[test]
@@ -212,6 +305,7 @@ mod tests {
             can_send: false,
             card: None,
             images: &[],
+            panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
         assert!(stops.contains(&TaskStop::OpenApprovals));
@@ -229,6 +323,7 @@ mod tests {
                 can_send: true,
                 card: Some(CardStops { answerable }),
                 images: &[],
+                panel: PanelShown::default(),
             })
         };
         let stops = with(true);
@@ -261,10 +356,14 @@ mod tests {
             can_send: false,
             card: None,
             images: tray.items(),
+            panel: PanelShown::default(),
         });
-        let n = stops.len();
+        let at = stops
+            .iter()
+            .position(|s| *s == TaskStop::RemoveImage(a))
+            .expect("the first image");
         assert_eq!(
-            stops[n - 3..],
+            stops[at..at + 3],
             [
                 TaskStop::RemoveImage(a),
                 TaskStop::RemoveImage(b),

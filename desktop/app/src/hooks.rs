@@ -32,9 +32,12 @@
 //! Two hooks have a default that is not empty, because the shell needs their
 //! value before any page exists: [`PageHooks::groups`] (the sidebar's task
 //! list) and [`PageHooks::usage`] (the rail's gauge). The five page hooks run on
-//! every pump (a page drains its presses on the frame they were made in); these
-//! two run only when the app said something changed, and their answer replaces
-//! the shell's value.
+//! every pump (a page drains its presses on the frame they were made in).
+//! `groups` runs only when the app said something changed. `usage` runs on every
+//! pump, after the page hooks, because the gauge is about the page that is shown
+//! and a tab pressed changes that without the app saying anything; an answer
+//! that differs from the shell's value replaces it and draws again.
+//! Both answers replace the shell's value.
 
 use std::fmt;
 
@@ -131,9 +134,9 @@ pub trait PageHooks {
     }
 
     /// The usage the rail's gauge draws. `None` is unknown (no gauge, never a
-    /// gauge at zero). The default is unknown: the app reports usage per task,
-    /// through the task page's view, and no rule yet picks the one the rail
-    /// shows.
+    /// gauge at zero). The default is unknown; [`Pages`](crate::pages::Pages)
+    /// gives the context fullness of the task in the main area, which the app
+    /// reads from the serve's status of that session.
     fn usage(&mut self, frame: &mut Frame<'_>) -> Option<PanelUsage> {
         let _ = frame;
         None

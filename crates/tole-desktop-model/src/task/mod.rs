@@ -20,6 +20,10 @@ mod measure;
 mod outbox;
 mod pane;
 mod panel;
+mod panel_feed;
+#[cfg(test)]
+mod panel_feed_tests;
+mod panel_files;
 #[cfg(test)]
 mod panel_tests;
 mod resume;
@@ -55,14 +59,16 @@ pub use measure::{rows as laid_rows, Drawn, Reported};
 pub use outbox::{Outbox, Seen};
 pub use pane::{Frame, Pane, Settled};
 pub use panel::{
-    FilesSort, PanelBody, PanelChange, PanelFile, PanelHistoryEntry, PanelTab, PanelUsage,
+    FilesSort, PanelBody, PanelChange, PanelFile, PanelHistoryEntry, PanelTab, PanelUsage, Partial,
     StaleWhy, TaskPanel, MAX_ACTION_CHARS, MAX_HISTORY_CHARS, MAX_PATH_CHARS, MAX_SEARCH_CHARS,
     MAX_WHY_CHARS, PANEL_TABS,
 };
+pub use panel_feed::{PanelFeed, MAX_CHANGE_ROWS, MAX_HISTORY_ROWS};
+pub use panel_files::{MAX_FILE_ROWS, VISIBLE_ROWS};
 pub use resume::{Resume, ResumeProblem};
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
-pub use stops::{task_stops, StopsOf, TaskStop};
+pub use stops::{task_stops, PanelShown, StopsOf, TaskStop};
 pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
 pub use tone::{phase_tone, view_tone};
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};

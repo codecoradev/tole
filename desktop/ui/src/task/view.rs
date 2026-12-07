@@ -5,12 +5,12 @@
 //! composer are there from the start, so the owner can close the tab or write
 //! the first message.
 
-use rune::{col, text, El};
+use rune::{col, row, text, El};
 use tole_desktop_model::strings::task as words;
 use tole_desktop_model::task::mark;
 use tole_desktop_model::tokens::size;
 
-use super::{approval, compose, keys, list, strip};
+use super::{approval, compose, keys, list, panel, strip};
 use crate::build::Build;
 use crate::model::Host;
 use crate::tokens;
@@ -49,12 +49,18 @@ pub fn page<S: Host>(m: &Build, id: &str) -> El {
     } else {
         list::list::<S>(m, id, pane, view)
     };
-    col()
+    let transcript = col()
         .key(keys::page(id))
-        .w_full()
+        .grow(1.0)
+        .min_w(0.0)
         .h_full()
         .child(strip::strip::<S>(m, id, view))
         .child(body)
         .children(approval::block::<S>(m, id, view))
-        .child(compose::composer::<S>(m, id, pane, view))
+        .child(compose::composer::<S>(m, id, pane, view));
+    row()
+        .w_full()
+        .h_full()
+        .child(transcript)
+        .child(panel::panel::<S>(m, id, pane))
 }
