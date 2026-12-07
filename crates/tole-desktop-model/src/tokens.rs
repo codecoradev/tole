@@ -145,6 +145,9 @@ pub mod size {
     pub const CHIP_MAX_WIDTH: f32 = 180.0;
     /// Widest the transcript and the composer of a task grow (board S3).
     pub const TRANSCRIPT_WIDTH: f32 = 720.0;
+    /// Tallest the card of a waiting request grows in a task before it scrolls
+    /// inside itself, so the answers and the composer stay on screen.
+    pub const TASK_CARD_MAX_HEIGHT: f32 = 360.0;
     /// Space under each row of a transcript.
     pub const TRANSCRIPT_GAP: f32 = 18.0;
     /// Rows built beyond the edges of the viewport, so a fast scroll shows no gap.

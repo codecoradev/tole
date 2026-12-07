@@ -121,12 +121,83 @@
 #   task-note-while-working, task-look-only, task-empty, task-opening,
 #   task-long (2,000 rows), task-hostile, task-failed-step-open, task-three-tabs
 #
+# The approval card inside a task (board S4, `ui/src/task/approval.rs`): a task
+# that waits for an OK shows the card of its request between the transcript and
+# the composer, from the SAME queue as the Approvals page (`ShellModel::approvals`,
+# `waiting_of`; the soonest request first, "N more" under it), and an answer is
+# `ShellModel::answer_approval`, the one path that sends once, with the page's
+# in-flight rule: answered here, the page cannot send it again, and the other
+# way round. Links both ways: "Open in Approvals" picks the request there, and
+# "Open the task" on the page opens its task. A task that waits with no request
+# listed says so (`CARD_NOT_LOADED`), an expired request cannot be answered, and
+# the card's text is cleaned by the model like the page's. The card sits in its
+# own scroll area with a height cap. Scenes, all on `s4-allow.png`:
+#
+#   task-approval-create, -replace, -delete, -command, -two-waiting,
+#   -other-task, -not-loaded, -sending, -not-sent, -time-is-up, -details, -hostile
+#
+# and on `s3-task.png`: task-tray (two chips, the held-back line) and
+# task-tray-hostile (a hostile file name). Care shows in every task scene.
+#
+# The composer's extras (board S3; `ui/src/task/attach.rs`, model in
+# `task/care.rs` and `task/tray.rs`):
+#
+# - Care ("Care: ask me first" / "Care: look only") is drawn as a STATEMENT with
+#   its reason, never as a menu: the serve has no route that changes the care of
+#   an open task (plan mode is chosen when a session is made, every tool that is
+#   not read-only asks first). It is not a Tab stop. The day the serve has such
+#   a route, `TaskCare::changeable` is the place to give it choices.
+# - The image button is drawn DISABLED with its reason ("its connection to Tole
+#   carries words only"). The serve takes images (`POST /sessions/{id}/images`,
+#   then `images` on the prompt, and `tole-client` has `upload_image`), but the
+#   desktop's `TaskCall::Send(String)` and the driver's send (`images: Vec::new()`)
+#   carry text only, and no file dialog is wired (`Tx::open_files` and
+#   `El::on_drop_files` exist in Rune). So the tray (chips with a cleaned name
+#   and a size, a remove button each and the model's limits: png, jpeg, gif or
+#   webp, at most 10 MB each, at most eight) is modelled and drawn, `TaskPage::attach`
+#   is the call a file dialog will make, and Send stays text-only: while the tray
+#   holds an image the message is NOT sent (the words stay in the box and a line
+#   says so) rather than going without it. Nothing reads a file, and a chip's
+#   key holds the task and a counter, never a name or a path.
+# - The S12 "moments" (what a task did, offered again) need serve and tool work
+#   that does not exist; they are not drawn.
+#
 # R3 for this page, not for a stand-in view (a debug build's numbers are not
 # gate numbers; the gate is the owner's, on the real Mac):
 #   cargo run --profile perf -p tole-rune-harness --bin task_r3
 #
 # Not drawn yet: the side panel (Files, Changes, History, Usage; its model is
-# `tole_desktop_model::task::TaskPanel`) and attachments.
+# `tole_desktop_model::task::TaskPanel`), sending images (see above) and the S12
+# moments.
+
+# The home page (board S2, #1030; `ui/src/home/`): the title, the folder chips
+# (the picker), the composer card (the folder the task will work in, the box,
+# "Enter to start", Start) and the three starter cards. The rules are the
+# model's (`tole_desktop_model::home_compose`), the words are
+# `strings::home`, the Tab stops are `home_stops` (the folders, the box, Start,
+# the cards). Start (or Enter in a box with words; Shift+Enter breaks the line)
+# takes the words OUT of the box and holds them while the host makes the task, so
+# a second press makes no second task (Start reads "Starting" and is not a
+# control); `ShellModel::take_start` hands the host a `Start { folder, words }`
+# once. The host answers with `start_failed(problem)` (the words come back into
+# the box, with what was typed since after them, and the page says why) or
+# `start_succeeded(id)` (the words go into the new task's own composer, which
+# sends them when its driver is connected: `TaskPage::first_message`, the
+# model's `FirstMessage`; until then they sit in that box, and a refused send
+# gives them back there with the task page's usual note). A blank box opens an
+# empty task. A starter card puts its words in the box for the owner to change;
+# it is offered only while the box is blank or holds a card's own words, so it
+# never overwrites the owner's. Scenes: `home-composer`, `home-typed`,
+# `home-card-picked`, `home-starting`, `home-start-refused`, `home-hostile`.
+# Tests: `ui/tests/home_compose.rs`, `task_first.rs`, `app/tests/start_home.rs`.
+#
+# Left out of the board because nothing behind it exists: the paperclip (the
+# first message carries no image; attachments are the task composer's model but
+# `POST /sessions` takes no first message, so the words go as the new task's
+# first prompt), the "Care: ask me first" level (no model for it), the folder
+# chip as a drop-down (the chips above the card are the picker), "Pick up where
+# you left off" (the app has no session index driver) and "Coming up" (no
+# schedule feed for the home page).
 
 ## Running on a live serve
 
@@ -172,9 +243,15 @@ What works with a live serve:
   supervisor once;
 - the sidebar counts (approvals, skills and tools, automations) follow the
   drivers, and read "?" until a driver has read them, never zero;
-- "New task" starts a session in the selected folder and opens it; a refusal
-  (too many open, not connected, still starting the last, the serve could not
-  make it) is said under the button, in the model's words;
+- "Start" on the home page makes a session in the selected folder and opens it
+  as a task that takes the main area; with words in the box they are that
+  task's first prompt (sent once, when its driver is connected), without any it
+  opens an empty task. A refusal (too many open, not connected, still starting
+  the last, the serve could not make it, no app) is said under the composer in
+  the model's words and the words are back in the box, never lost and never
+  sent twice (`app/src/start.rs`; the host knows the task this start made as
+  the one that was not open before, so a row the owner opens meanwhile is not
+  taken for it);
 - the sidebar lists the serve's sessions, past and live (the index driver reads
   `GET /sessions/index`, up to 500 rows, newest first, again every 30 s), grouped
   by folder with the quick chats last, with the tasks open in this window laid
@@ -183,7 +260,7 @@ What works with a live serve:
   "not known" and never "no tasks" (with tasks open here, only those are
   listed), and a list the serve could only give in part shows its rows; pressing
   a row, open or past, opens it through the app's open path (the fourth open
-  task is refused with the "too many open" line under the button; a past row is
+  task is refused with the "too many open" line under the composer; a past row is
   made live first, see "Opening a past task" below);
 - the clock of the rows moves once a minute, and nothing polls while the window
   is idle: the app's change signal wakes the Rune loop;
@@ -210,6 +287,12 @@ is opened, before it is drawn):
   (`Source::automations_call`); a switch the app cannot take puts the model's
   "not reached" notice on the page until it is dismissed; "Open in Approvals"
   picks the request in the Approvals queue.
+- The approval card of a task: the Approvals hook reads the driver's queue while
+  the page OR a task is shown (`watching`), so the card of the shown task is
+  current; an answer pressed in a task goes through the same hook as the page's
+  (`take_approval_decision`, once). The tasks hook runs after it in a pump, so a
+  task shown for the first time gets its card one pump later (the hook order is
+  pinned by `app/tests/hooks.rs`).
 - Skills and tools: `Source::skills_page` in (`adopt_skills`), one
   `Source::refresh_skills` per Refresh press; a source with no page is the page
   that was not read.
@@ -242,8 +325,9 @@ is opened, before it is drawn):
 What is still a placeholder: the rail's usage gauge is unknown
 (`PageHooks::usage` keeps its default), a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
-listed has no time either). The task page's
-side panel and attachments are not drawn yet. Nothing
+listed has no time either). The task page's side panel is not drawn yet, images
+cannot be sent from the composer yet (the tray is drawn, Send stays text-only)
+and Care is a statement, not a choice (the serve has no route for it). Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 
@@ -354,9 +438,10 @@ cd desktop && cargo run --release -p tole-rune-app --bin tole-desktop-rune
 ```
 
 from a project folder, with `tole` on `PATH`: the window opens in "starting" and
-settles to connected with the counts; "New task" adds a row to the sidebar;
-quitting from the menu or the close button prints `tole-desktop-rune: closed:`
-and leaves `ps` showing the `tole serve`; with `tole` off `PATH` the notice reads
+settles to connected with the counts; Start with a sentence in the box adds a row
+to the sidebar, opens the task and sends the sentence once; a starter card puts
+its words in the box and starts nothing; quitting from the menu or the close
+button prints `tole-desktop-rune: closed:` and leaves `ps` showing the `tole serve`; with `tole` off `PATH` the notice reads
 that no binary was found and offers no button that does nothing; run from `/`
 or from your home folder, the window opens and says it cannot use the folder.
 Check that the window does not redraw while idle (Activity Monitor, CPU near 0).
@@ -370,15 +455,23 @@ this folder's serve knows (compare with `tole sessions list`), and pressing a
 past one opens it in a tab, which reads "Opening this task again." and then
 shows its history and takes a prompt (a past task another Tole holds open says
 so and stays read only); a task opened in a tab takes a prompt, shows Stop while
-it runs, and closing its tab leaves it running.
+it runs, and closing its tab leaves it running. A task that waits for an OK shows its card above the
+composer with the same two buttons as Approvals (answer once there and Approvals
+shows it Decided and not answerable again; "Open in Approvals" and "Open the
+task" move between the two), Tab goes through the card's buttons, Details and
+the link before the box, the card scrolls inside itself when it is tall, and the
+composer's "Care" is a quiet label with its reason as the tooltip and the image
+button is greyed out with its reason (no menu opens, nothing happens on a
+press). Hover the two for the tooltips (Rune's `help`) and check them with
+VoiceOver.
 
 Discussions: the rail shows "?" and then the number of interrupted discussions
-(compare with `tole audit --discussions`); the list groups needs you, running, open and
-finished and the open report follows a running one within a few seconds; the new
-form needs its cost check before Start is a button, an edit puts the check back,
-and one press of Start (try a double click) makes exactly one discussion
-(`tole audit --discussions`); Stop and Resume send once; with the serve stopped the page
-says nothing was sent; "Let Tole choose" is a quiet card with no Tab stop; Tab
-walks the form in reading order, a helper is a checkbox, rounds and budget are a
-radio group (VoiceOver reads them as such), and the text boxes take IME input.
-
+(compare with `tole audit --discussions`); the list groups needs you, running,
+open and finished, and the open report follows a running one within a few
+seconds; the new form needs its cost check before Start is a button, an edit puts
+the check back, and one press of Start (try a double click) makes exactly one
+discussion (`tole audit --discussions`); Stop and Resume send once; with the
+serve stopped the page says nothing was sent; "Let Tole choose" is a quiet card
+with no Tab stop; Tab walks the form in reading order, a helper is a checkbox,
+rounds and budget are a radio group (VoiceOver reads them as such), and the text
+boxes take IME input.

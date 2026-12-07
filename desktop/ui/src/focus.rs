@@ -21,8 +21,10 @@ use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
 use tole_desktop_model::discussions::DiscussionStop;
-use tole_desktop_model::task::TaskStop;
-use tole_desktop_model::{AutomationsStop, FocusTarget, Section, SidebarStop};
+use tole_desktop_model::task::{card_id, task_card, TaskStop};
+use tole_desktop_model::{
+    home_stops, AutomationsStop, FocusTarget, HomeStop, Section, SidebarStop,
+};
 
 use crate::keys;
 use crate::model::ShellModel;
@@ -40,6 +42,9 @@ pub enum Stop {
     Notice,
     /// A control of the page (the model's `FocusTarget`, as it gives it).
     Page(FocusTarget),
+    /// A control of the home page, by the model's `home_stops` (the box and the
+    /// starter cards are not in `FocusTarget`, which the GPUI window keeps).
+    Home(HomeStop),
     /// A control of the Approvals page or of its card (the model's `PageStop`,
     /// from `approvals::page_stops`: the model's `FocusTarget` has no variant
     /// for them, as the queue is not part of `ShellState`).
@@ -78,10 +83,11 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
     }
-    if m.task.shown().is_some() {
+    if let Some(shown) = m.task.shown() {
         // The task page replaces the page of the section: its controls are
         // the model's `task_stops`, and the section's own are not drawn.
-        stops.extend(m.task.stops().into_iter().map(Stop::Task));
+        let card = task_card(&m.approvals.queue, shown, m.now_ms).map(|c| c.stops());
+        stops.extend(m.task.stops(card).into_iter().map(Stop::Task));
         return stops;
     }
     stops.extend(
@@ -89,12 +95,18 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
             .tab_order()
             .into_iter()
             .filter_map(|target| match target {
-                FocusTarget::SidebarToggle | FocusTarget::Section(_) | FocusTarget::Folder(_) => {
-                    None
-                }
+                FocusTarget::SidebarToggle
+                | FocusTarget::Section(_)
+                | FocusTarget::Folder(_)
+                | FocusTarget::HomeFolder(_)
+                | FocusTarget::HomeStart => None,
                 page => Some(Stop::Page(page)),
             }),
     );
+    if m.state.section == Section::NewTask {
+        let stops_of = home_stops(&m.state, &m.home.words.text, m.home.starting());
+        stops.extend(stops_of.into_iter().map(Stop::Home));
+    }
     if m.state.section == Section::Approvals {
         stops.extend(m.approvals.stops(m.now_ms).into_iter().map(Stop::Approvals));
     }
@@ -118,15 +130,21 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Sidebar(SidebarStop::Tab(t)) => keys::tab(*t),
         Stop::Sidebar(SidebarStop::Group(g)) => keys::group(*g),
         Stop::Sidebar(SidebarStop::Row(id)) => keys::row(id),
-        Stop::Page(FocusTarget::HomeFolder(id)) => keys::home_folder(*id),
+        Stop::Home(HomeStop::Folder(id)) => keys::home_folder(*id),
+        Stop::Home(HomeStop::Composer) => keys::HOME_INPUT.to_owned(),
+        Stop::Home(HomeStop::Start) => keys::HOME_START.to_owned(),
+        Stop::Home(HomeStop::Starter(at)) => keys::home_starter(*at),
         Stop::Notice => keys::NOTICE_ACTION.to_owned(),
-        Stop::Page(FocusTarget::HomeStart) => keys::HOME_START.to_owned(),
         Stop::Approvals(stop) => return crate::approvals::keys::of_stop(stop, m),
         Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
         Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
         Stop::Discussion(s) => return crate::discussions::keys::stop(s, m),
-        Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
+        Stop::Task(stop) => {
+            let task = m.task.shown()?;
+            let card = card_id(&m.approvals.queue, task);
+            crate::task::keys::of_stop(*stop, task, card.as_deref())?
+        }
         Stop::Page(_) => return None,
     })
 }
@@ -146,7 +164,7 @@ mod tests {
         }
         let n = 1 + Section::ALL.len();
         assert_eq!(order[n], Stop::Sidebar(SidebarStop::Search));
-        assert!(matches!(order.last(), Some(Stop::Page(_))));
+        assert!(matches!(order.last(), Some(Stop::Home(_))));
     }
 
     #[test]

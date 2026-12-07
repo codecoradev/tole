@@ -30,6 +30,7 @@
 //! - [`discussions`]: the Discussions page and the report of a discussion
 //!   (boards S15 and S14), with the costly start behind one confirmed press.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
+//! - [`home`]: the home page (board S2): the composer and the starter cards.
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
 //!   the composer, with the model's rules and a state of its own ([`task::TaskPage`]).
 //!
@@ -46,6 +47,7 @@ pub mod fixtures;
 pub mod focus;
 pub mod frame;
 pub mod header;
+pub mod home;
 pub mod icons;
 pub mod keys;
 pub mod model;

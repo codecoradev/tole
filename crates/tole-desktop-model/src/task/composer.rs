@@ -20,6 +20,23 @@ pub const MAX_IMAGES: usize = 8;
 
 const IMAGE_EXTENSIONS: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
+/// Whether an image named `name` of `bytes` bytes can join `held` others: the
+/// rules of the composer and of the tray, in one place.
+pub(super) fn check_image(held: usize, name: &str, bytes: u64) -> Result<(), AttachError> {
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
+    if !ext.is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str())) {
+        return Err(AttachError::NotAnImage);
+    }
+    if held >= MAX_IMAGES {
+        return Err(AttachError::TooMany);
+    }
+    match bytes {
+        0 => Err(AttachError::Empty),
+        b if b > MAX_IMAGE_BYTES => Err(AttachError::TooLarge { bytes }),
+        _ => Ok(()),
+    }
+}
+
 /// The working folder, shown as a chip above the text.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FolderChip {
@@ -97,18 +114,7 @@ impl Composer {
 
     /// Add an image by its file name and size.
     pub fn attach(&mut self, name: &str, bytes: u64) -> Result<AttachmentId, AttachError> {
-        let ext = name.rsplit_once('.').map(|(_, e)| e.to_ascii_lowercase());
-        if !ext.is_some_and(|e| IMAGE_EXTENSIONS.contains(&e.as_str())) {
-            return Err(AttachError::NotAnImage);
-        }
-        if self.attachments.len() >= MAX_IMAGES {
-            return Err(AttachError::TooMany);
-        }
-        match bytes {
-            0 => return Err(AttachError::Empty),
-            b if b > MAX_IMAGE_BYTES => return Err(AttachError::TooLarge { bytes }),
-            _ => {}
-        }
+        check_image(self.attachments.len(), name, bytes)?;
         let id = AttachmentId(self.next_id);
         self.next_id += 1;
         let name = printable(name, MAX_TARGET_CHARS);

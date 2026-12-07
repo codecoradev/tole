@@ -16,6 +16,9 @@
 //! - [`Indicator`], [`Home`]: the header's connection indicator and the home
 //!   page, derived from [`ShellState`].
 //! - [`FocusTarget`]: the keyboard focus order of the shell.
+//! - [`home_stops`], [`starters`], [`start_button`]: the home page's composer
+//!   (board S2): the starter cards, what Start does with the words, and the
+//!   controls Tab visits.
 //! - [`shell_captures`]: the screens and states the offscreen render harness
 //!   draws, one image each.
 //! - [`TaskRow`], [`TaskGroup`]: the task list of the sidebar, grouped by
@@ -37,6 +40,7 @@ mod focus;
 mod folder_name;
 mod header;
 mod home;
+mod home_compose;
 pub mod markdown;
 pub mod markdown_cache;
 mod plain;
@@ -52,6 +56,7 @@ mod sidebar;
 mod skills;
 pub mod strings;
 pub mod task;
+mod task_images_strings;
 pub mod task_strings;
 pub mod tokens;
 
@@ -76,6 +81,10 @@ pub use focus::FocusTarget;
 pub use folder_name::MAX_FOLDER_NAME_CHARS;
 pub use header::Indicator;
 pub use home::{Home, HomeFolder};
+pub use home_compose::{
+    first_words, folder_chip_name, home_stops, restore_words, start_button, starter_words,
+    starters, starters_offered, HomeStop, StartButton, Starter,
+};
 pub use plain::{is_hidden_char, printable, Load};
 pub use prefs::{
     clamp_sidebar_width, PrefsAction, ViewPrefs, BODY_MIN_WIDTH, SIDEBAR_DEFAULT_WIDTH,

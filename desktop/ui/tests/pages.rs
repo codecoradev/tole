@@ -1,13 +1,16 @@
 //! The home page (board S2) through the accessibility tree: the folders to
-//! start in, "New task", and what the app is asked to do when it is pressed.
+//! start in, "Start", and what the app is asked to do when it is pressed. The
+//! composer and the starter cards have their own tests (`home_compose.rs`).
 
 mod common;
 
 use common::{press, runtime, tab, Tree};
 use rune::accesskit::Toggled;
-use tole_desktop_model::{strings, Action, ConnectionStatus, ShellState};
+use tole_desktop_model::strings::home as words;
+use tole_desktop_model::{strings, Action, ConnectionStatus, HomeStop, ShellState};
 use tole_rune_ui::fixtures::sampled;
 use tole_rune_ui::focus::{self, Stop};
+use tole_rune_ui::home::Start;
 use tole_rune_ui::{keys, ShellModel};
 
 fn blocked() -> ShellModel {
@@ -63,9 +66,15 @@ fn new_task_asks_the_app_to_start_in_the_selected_folder_once() {
     let tree = Tree::of(&rt);
     let start = tree.key(keys::HOME_START).expect("the start button");
     assert!(!start.is_disabled());
-    assert_eq!(tree.name(start).as_deref(), Some(strings::HOME_START));
+    assert_eq!(tree.name(start).as_deref(), Some(words::START));
     press(&mut rt, keys::HOME_START);
-    assert_eq!(rt.state.shell.take_start(), Some(Some(id)));
+    assert_eq!(
+        rt.state.shell.take_start(),
+        Some(Start {
+            folder: Some(id),
+            words: None
+        })
+    );
     assert_eq!(rt.state.shell.take_start(), None, "taken once");
 }
 
@@ -85,7 +94,7 @@ fn start_is_disabled_and_out_of_the_tab_order_while_the_model_says_it_cannot_sta
     let order = focus::order(&rt.state.shell);
     assert!(!order
         .iter()
-        .any(|s| matches!(s, Stop::Page(tole_desktop_model::FocusTarget::HomeStart))));
+        .any(|s| matches!(s, Stop::Home(HomeStop::Start))));
     // Tab never lands on it, and a click on it asks for nothing.
     let stops = order.len();
     for _ in 0..=stops {

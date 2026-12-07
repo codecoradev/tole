@@ -83,15 +83,20 @@ fn tab_walks_the_tabs_the_rows_the_answers_and_then_the_details() {
 }
 
 #[test]
-fn the_card_is_in_the_order_the_model_gives_and_details_are_last() {
+fn the_card_is_in_the_order_the_model_gives_and_no_answer_is_last() {
     let m = scene("approvals-page-three-waiting");
     let stops = page(&m);
     let n = stops.len();
     assert_eq!(
-        stops[n - 3..],
-        [PageStop::DontAllow, PageStop::AllowOnce, PageStop::Details]
+        stops[n - 4..],
+        [
+            PageStop::DontAllow,
+            PageStop::AllowOnce,
+            PageStop::Details,
+            PageStop::OpenTask
+        ]
     );
-    assert_eq!(stops.last(), Some(&PageStop::Details));
+    assert_eq!(stops.last(), Some(&PageStop::OpenTask));
     assert_eq!(stops[..2], [PageStop::TabWaiting, PageStop::TabDecided]);
     for (i, id) in ["apr-1", "apr-4", "apr-5"].iter().enumerate() {
         assert_eq!(stops[2 + i], PageStop::Row((*id).to_owned()));

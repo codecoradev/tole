@@ -5,9 +5,12 @@
 //! "Look only" chip, Stop and steer rules), [`Composer`], and [`TaskState`],
 //! which ties them together. The words are in [`crate::strings::task`].
 
+mod approval;
 mod call;
+mod care;
 mod composer;
 mod event;
+mod first;
 mod follow;
 #[cfg(test)]
 mod late_tests;
@@ -32,15 +35,19 @@ mod tone;
 mod transcript;
 #[cfg(test)]
 mod transcript_tests;
+mod tray;
 mod view;
 mod viewport;
 
+pub use approval::{card_id, task_card, CardStops, TaskCard};
 pub use call::TaskCall;
+pub use care::TaskCare;
 pub use composer::{
     AttachError, Attachment, AttachmentId, Composer, Enter, EnterOutcome, FolderChip, Submission,
     MAX_IMAGES, MAX_IMAGE_BYTES,
 };
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
+pub use first::{FirstMessage, FirstStep};
 pub use follow::{Anchor, Follow, Laid, Step as FollowStep, NEAR};
 pub use look::{ink, owner_words, plan_look, step_look, Ink, Look, COMPOSER_LINES};
 pub use mark::{mark, Mark};
@@ -59,6 +66,7 @@ pub use stops::{task_stops, StopsOf, TaskStop};
 pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
 pub use tone::{phase_tone, view_tone};
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};
+pub use tray::{attach_state, AttachState, Chip, ImageRoute, Tray};
 pub use view::{LinkState, TaskView, Viewport};
 pub use viewport::{visible, ListLayout, Visible, MAX_ROW_HEIGHT};
 

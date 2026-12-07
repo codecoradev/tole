@@ -68,8 +68,10 @@ pub struct ShellModel {
     pub discussions: crate::discussions::DiscussionsUi,
     /// The open tasks and the one in the main area (board S3).
     pub task: TaskPage,
+    /// The home page: the box where the first message is written, and the
+    /// words held while a task is made.
+    pub home: crate::home::HomeUi,
     owner_action: Option<OwnerAction>,
-    start: Option<Option<FolderId>>,
     open: Option<String>,
 }
 
@@ -110,9 +112,10 @@ impl ShellModel {
             self.task.leave();
         }
         self.state.apply(action);
-        if self.state.section != Section::Approvals {
+        if self.state.section != Section::Approvals && self.task.shown().is_none() {
             // The owner is not on the page (a section, or "New task"): what it
-            // said about a refused press is not theirs to come back to.
+            // said about a refused press is not theirs to come back to. A task
+            // in the main area shows its own card, which keeps its line.
             self.approvals.forget_refusal();
         }
         self.prefs.sync_folders(&self.state.folders);
@@ -167,17 +170,6 @@ impl ShellModel {
         self.owner_action.take()
     }
 
-    /// "New task" on the home page was pressed, with the folder selected now
-    /// (the work is the app's: a session is made on a serve).
-    pub fn request_start(&mut self) {
-        self.start = Some(self.state.selected_folder);
-    }
-
-    /// The owner's press of "New task", once: the folder it was pressed in.
-    pub fn take_start(&mut self) -> Option<Option<FolderId>> {
-        self.start.take()
-    }
-
     /// A task row of the list was pressed (opening a task is the app's work:
     /// the task page is not part of the shell).
     pub fn request_open(&mut self, id: &str) {
@@ -185,13 +177,11 @@ impl ShellModel {
         self.task.show(id);
         self.open = Some(id.to_owned());
         // A task that takes the main area has taken it from the Approvals
-        // page: the owner has left it as surely as a section does, and what
-        // it said about a refused press is not theirs to come back to. A task
-        // the host does not open (the cap, no serve) leaves the page, and its
-        // line, on screen.
-        if self.task.shown().is_some() {
-            self.approvals.forget_refusal();
-        }
+        // page: the line about a refused press stays only when the card it was
+        // said for is the one that task shows (its own request), as it does when
+        // the host's open tasks change; a task the host does not open (the cap,
+        // no serve) leaves the page, and its line, on screen.
+        self.settle_refusal();
     }
 
     /// The host's open tasks changed. A task that is opened for the first
