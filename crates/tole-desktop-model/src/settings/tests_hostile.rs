@@ -134,3 +134,46 @@ fn a_name_with_nothing_printable_left_is_called_unnamed_and_keeps_a_mark() {
     assert_eq!(entry.name, "Unnamed helper");
     assert_eq!(entry.initial, "?");
 }
+
+/// Every serve-given string goes through the same redaction: a credential in
+/// an error, a name, a tier label, a version or a feature is drawn as hidden.
+#[test]
+fn a_credential_in_any_text_the_serve_gave_is_hidden_wherever_it_is_drawn() {
+    let key = "`sk-abcdefghijklmnop`";
+    let mut raw = helper(key);
+    raw.models.push((key.to_owned(), "gpt-4o".to_owned()));
+    let broken = RawHelper {
+        name: "old".to_owned(),
+        error: Some(format!("cannot read {key} from the file")),
+        ..RawHelper::default()
+    };
+    let mut feed = read_all(vec![raw, broken]);
+    feed.serve = Read::Ready(RawServe {
+        version: key.to_owned(),
+        features: vec![key.to_owned()],
+        ..serve()
+    });
+    let mut s = SettingsState::new();
+    s.adopt(&feed);
+    s.pick_helper(1);
+    let shell = ShellState::new();
+    for g in Group::ALL {
+        for w in super::tests::card_words(&s.cards(g, super::tests::around(&shell))) {
+            assert!(!w.contains("abcdefghijklmnop"), "{g:?}: {w}");
+        }
+    }
+    s.pick_helper(0);
+    for w in all_words(&s, &shell) {
+        assert!(!w.contains("abcdefghijklmnop"), "{w}");
+    }
+    let picked = s.helper_list()[0].clone();
+    assert_eq!(picked.name, "Set (hidden)");
+    assert_eq!(picked.initial, "?");
+    s.pick_helper(1);
+    let card = &s.helper_detail().unwrap().cards[0];
+    assert_eq!(card.lead.as_deref(), Some("Set (hidden)"));
+    assert!(s.helper_list()[0]
+        .tiers
+        .iter()
+        .all(|(label, _)| label != key));
+}

@@ -4,7 +4,6 @@
 
 use super::read::{RawHelper, RawModels, RawServe};
 use super::redact::Shown;
-use crate::plain::printable;
 
 /// The most helpers kept (the rest is counted, not drawn).
 pub const MAX_HELPERS: usize = 100;
@@ -43,14 +42,14 @@ impl ServeFacts {
             Some(_) => Access::ReadOnly,
         };
         ServeFacts {
-            version: printable(&raw.version, 40),
+            version: Shown::plain(&raw.version, 40),
             protocol: raw.protocol_version,
             access,
             features: raw
                 .features
                 .iter()
                 .take(MAX_ITEMS)
-                .map(|f| printable(f, 40))
+                .map(|f| Shown::plain(f, 40))
                 .filter(|f| !f.is_empty())
                 .collect(),
             features_cut: raw.features.len().saturating_sub(MAX_ITEMS),
@@ -102,7 +101,8 @@ pub struct Helper {
 
 impl Helper {
     pub(super) fn of(raw: &RawHelper) -> Helper {
-        let name = printable(&raw.name, MAX_NAME_CHARS);
+        let hidden_name = matches!(Shown::of(&raw.name, MAX_NAME_CHARS), Shown::Secret);
+        let name = Shown::plain(&raw.name, MAX_NAME_CHARS);
         let tier = |t: &str| {
             raw.models
                 .iter()
@@ -115,7 +115,11 @@ impl Helper {
             .find(|(k, _)| k == "default")
             .map(|(_, v)| v.trim().to_owned());
         Helper {
-            initial: initial_of(&name),
+            initial: if hidden_name {
+                "?".to_owned()
+            } else {
+                initial_of(&name)
+            },
             persona: raw
                 .persona
                 .as_deref()
@@ -129,7 +133,7 @@ impl Helper {
                 .iter()
                 .filter(|(k, v)| k != "default" && !v.trim().is_empty())
                 .take(MAX_ITEMS)
-                .map(|(k, v)| (printable(k, 24), Shown::named(k, v, MAX_VALUE_CHARS)))
+                .map(|(k, v)| (Shown::plain(k, 24), Shown::named(k, v, MAX_VALUE_CHARS)))
                 .collect(),
             memory_room: raw
                 .memory_room
@@ -144,7 +148,10 @@ impl Helper {
                 .filter(|a| a.text() != Some(""))
                 .collect(),
             allowed_cut: raw.session_allow.len().saturating_sub(MAX_ITEMS),
-            error: raw.error.as_deref().map(|e| printable(e, MAX_ERROR_CHARS)),
+            error: raw
+                .error
+                .as_deref()
+                .map(|e| Shown::plain(e, MAX_ERROR_CHARS)),
             name,
         }
     }
