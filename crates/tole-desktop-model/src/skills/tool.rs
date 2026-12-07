@@ -5,6 +5,7 @@
 //! word is `NotTrusted`, and `Trusted` needs the state sentence of
 //! `tole plugin list` to agree, because that sentence is what the lock says.
 
+use super::copy::plain_word;
 use crate::plain::printable;
 
 /// The trust of a connected tool.
@@ -56,6 +57,9 @@ pub struct RawTool {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolRow {
     pub name: String,
+    /// The RAW name when it is one plain word (`copy::plain_word`), decided
+    /// before cleaning, so a name the cleaning changed has none.
+    pub name_word: Option<String>,
     pub trust: ToolTrust,
     /// Set only for a tool that is `Changed`.
     pub change: Option<ToolChange>,
@@ -86,6 +90,7 @@ impl ToolRow {
         let text = |s: &str, n| printable(s, n);
         ToolRow {
             name: text(&raw.name, 80),
+            name_word: plain_word(&raw.name),
             trust,
             change,
             state: text(&raw.state, 200),

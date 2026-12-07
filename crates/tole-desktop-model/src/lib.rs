@@ -98,7 +98,10 @@ pub use sidebar::{
     SidebarView, StatusFilter, TaskGroup, TaskGroupAction, TaskGroupKey, TaskRow, MAX_FOLDER_BYTES,
     MAX_INDEX_ROWS, MAX_PREVIEW_CHARS, MAX_SEARCH_CHARS,
 };
-pub use skills::{skills_scenes, trust_tone, Body as SkillsBody, SkillsPane, SkillsScene};
+pub use skills::{
+    is_command_word, skills_scenes, trust_tone, Body as SkillsBody, CopyOffer, CopyPlace,
+    SkillsPane, SkillsScene,
+};
 pub use skills::{
     ApprovedSkill, ArchivedSkill, Badge, BlockedReason, BlockedSkill, RawArchived, RawDraft,
     RawSkill, RawTool, ReviewItem, ReviewReason, SkillsPageState, SkillsView, Tab, ToolChange,

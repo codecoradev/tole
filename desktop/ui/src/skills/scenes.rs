@@ -161,7 +161,20 @@ fn extra() -> Vec<Scene> {
         made("skills-count-zero", S7, all_clear(), false),
         made("skills-tab-hostile", S7, hostile(Tab::Skills), false),
         made("tools-tab-hostile", S8, hostile(Tab::ConnectedTools), false),
+        copied("skills-copied", S7, both_read()),
+        copied("tools-copied", S8, on(Tab::ConnectedTools, both_read())),
     ]
+}
+
+/// `page` after the owner pressed "Copy the command" on its first card that
+/// has one: that button says "Copied".
+fn copied(name: &'static str, board: &'static str, page: SkillsPageState) -> Scene {
+    let mut scene = made(name, board, page, false);
+    let first = scene.model.skills.pane.copy_offers().into_iter().next();
+    if let Some(offer) = first {
+        scene.model.skills_copied(&offer.command);
+    }
+    scene
 }
 
 // The hostile corpus. Every piece of it is data from outside the window (a
