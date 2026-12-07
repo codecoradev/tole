@@ -3,7 +3,9 @@
 //! tole-core ships the typed problem only; the wording is a face's job.
 
 use tole_core::problem::{redact_then_cut, Problem, ProblemKind, WireProblem, MAX_DETAIL_BYTES};
+use tole_core::provider::failure::FailureKind;
 use tole_core::secrets::SecretSet;
+use tole_core::storage::Storage;
 use tole_core::turn::TurnOutcome;
 
 /// Where a sentence is shown. The same problem reads differently on each.
@@ -64,6 +66,21 @@ pub fn describe_problem(problem: &Problem, face: Face) -> Option<String> {
 /// detach.
 pub fn wire(outcome: &TurnOutcome, secrets: &SecretSet) -> Option<WireProblem> {
     outcome.problem_redacted(secrets)
+}
+
+/// [`wire`] for a host that holds the session log: a provider failure also
+/// carries the `failure_kind` its error entry recorded (a log from before the
+/// key reads as `unknown`), so every face that builds its problem here says the
+/// same cause. The cause is the NEWEST turn's: [`FailureKind::recorded`] takes
+/// the newest error entry only when no message follows it, and a provider that
+/// wraps another must hand on `last_failure_kind` (the turn records what the
+/// provider reports), else the entry reads `unknown`.
+pub fn wire_in(outcome: &TurnOutcome, storage: &dyn Storage) -> Option<WireProblem> {
+    let mut problem = wire(outcome, &storage.egress_secrets())?;
+    if problem.kind == ProblemKind::Provider {
+        problem.failure_kind = FailureKind::recorded(storage.entries());
+    }
+    Some(problem)
 }
 
 /// An error text of a face as it leaves the process (#1314): the serve `error`

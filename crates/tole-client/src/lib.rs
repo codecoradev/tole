@@ -142,6 +142,7 @@ pub use resume::{ReconnectPolicy, ResumingStream, StreamItem};
 pub use route::Route;
 pub use sse::{Changed, Event, Frame, FrameReader, Ready, SseItem, SseParser};
 pub use tls::TlsTransport;
+pub use tole_core::provider::failure::FailureKind;
 pub use transport::{Connection, TcpTransport, Transport};
 pub use types::*;
 #[cfg(unix)]

@@ -7357,6 +7357,7 @@ dependencies = [
  "gpui-pre",
  "gpui-pre-platform",
  "libc",
+ "security-framework",
  "serde_json",
  "tole-client",
  "tole-desktop-model",

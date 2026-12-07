@@ -578,6 +578,7 @@
       "description": "Why a turn stopped without an answer: the `problem` next to `stopReason` in\nthe `POST /sessions/{id}/prompt` answer. It carries no wording; a client\nwords it from `kind` and `subject`. `kind` is a string, not a closed set:\na newer server may send a kind this client does not know, which then reads\nas a problem of an unknown kind.",
       "properties": {
         "detail": {"description":"The technical text for a \"show details\" disclosure: redacted with the\nsession's secrets and cut by the server.","type":["string","null"]},
+        "failure_kind": {"description":"Why a provider call failed, decided by the server from the HTTP status\nand the transport's error class and never from the error text: `network`,\n`timeout`, `auth_refused`, `limit_reached`, `server_error`, `bad_request`\nor `unknown` today. Only a `provider` problem carries it. A name a newer\nserver adds, or a value of another type, reads as `unknown`, never as a\ndecode error; an older server sends none.","type":["string","null"]},
         "kind": {"description":"`provider`, `storage`, `loop`, `unknown_tool`, `stop_gate`, `approval`,\n`internal` or `budget` today.","type":"string"},
         "retryable": {"description":"A plain retry of the same turn may succeed (a transient provider failure).","type":"boolean"},
         "subject": {"description":"What it is about: the tool of a loop, an unknown tool or an approval.","type":["string","null"]}

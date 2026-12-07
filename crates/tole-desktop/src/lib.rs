@@ -14,6 +14,9 @@
 //! dependency is the typed client `tole-client`.
 //!
 //! - [`supervisor`] (macOS and Linux): attaches to or starts the local serve.
+//! - [`ai_key`] (macOS and Linux): the owner's AI service key: the OS keychain,
+//!   the serve started with the key in its environment, and the state the
+//!   window shows (no toolkit).
 //! - [`adapter`]: pure functions from the typed client's values to the model's
 //!   mirror types (no I/O, no toolkit).
 //! - [`driver`] (macOS and Linux): the threads that call the client, feed the
@@ -32,6 +35,8 @@
 //!   opens the sample-data preview.
 
 pub mod adapter;
+#[cfg(unix)]
+pub mod ai_key;
 #[cfg(unix)]
 pub mod app;
 #[cfg(unix)]

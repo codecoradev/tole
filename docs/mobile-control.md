@@ -188,14 +188,31 @@ answer (`end_turn`) and from a cancel or a detach.
 | `subject` | What it is about: the tool of a `loop`, `unknown_tool` or `approval`; `null` otherwise. Always present. Redacted and at most 256 bytes. |
 | `retryable` | `true` for a provider failure (the provider failed after its retries, so the same prompt MAY succeed again with nobody changing anything: a rate limit, an outage; a permanent refusal such as a 400 is also `true` in this first cut, a client must not retry in a loop); `false` when a decision, a fix or another prompt is needed first. |
 | `detail` | Optional. The technical text for a "show details" disclosure (a provider message, a gate's output). **Redacted with the session's secrets** (the process secret set: environment secrets, the provider key, webhook and serve credentials, `web_fetch` header values) and THEN cut to 4096 bytes, so a cut never leaves part of a secret behind. Data, not wording: never parse it. |
+| `failure_kind` | Optional, only on a `provider` problem (#1378): why the provider call failed, `network` (the connection failed: a failed connect or lookup, a refused, reset or dropped connection, a body or stream cut short), `timeout` (the transport's timeout, or HTTP 408), `auth_refused` (401, 403: the service refused the credential or the access, which is not proof that the key is wrong), `limit_reached` (429, or 402), `server_error` (any 5xx), `bad_request` (any other 4xx) or `unknown`. It is decided from **structured facts only**: the HTTP status code, the transport's error class, the `io::ErrorKind` of a cut stream. It is never read out of the provider's error text or reply body, so a body that says "401" or "rate limit" cannot change it; a status or failure the table does not settle is `unknown` (so is a TLS fault, a malformed reply and a request the client refused before sending it). An open vocabulary like `kind`: a client treats a name it does not know as `unknown`. It is the same value the log records (see [the error entry](#the-error-entry-of-a-failed-turn)); a log written before the key reads as `unknown`, and an older server sends none. ACP carries it in the same place (`_meta.tole.problem`). |
 
 There is no wording in the answer: a client words a problem from `kind` and `subject`. Not covered
 yet: a turn that fails with a storage error still answers `500 {"error": "<text>"}` without a
 `problem`, the answer of the approval-resume thread (`202`, no turn outcome is reported there) and
-the event stream (no frame carries the outcome of a turn). The ACP face carries the same object in
+the event stream (no frame carries the outcome of a turn; the `error` entry that the stream and
+the entries route carry does hold the cause of a provider failure, see below). The ACP face carries the same object in
 `result._meta.tole.problem`; `stopReason` there stays in the fixed ACP vocabulary
 (`end_turn`, `max_tokens`, `refusal`, `cancelled`), and the `_meta` key is the extension point the
 ACP schema reserves on every type.
+
+### The error entry of a failed turn
+
+A turn that ends on a provider failure leaves one durable `error` entry, a child of the turn's
+latest user message: `payload` is `{"error": "provider failed", "detail": "<text>", "failure_kind":
+"<kind>"}`. `GET /sessions/{id}/entries` and the `entry` frame of the event stream carry it as
+stored, so a client that reconnects late, or reads a task's history, can say why the turn failed
+without the prompt answer. `failure_kind` has the names of the `problem` table above and is
+**optional**: an entry written before the key existed has none, and a reader treats a missing key,
+a name it does not know and a value that is not a string as `unknown`. The log is append-only: an
+old entry is never rewritten to add the key. `detail` is the logged (redacted) provider text for a
+"technical details" disclosure and never decides the cause. (The entry for an automatic retry,
+`provider transient failure, retrying`, carries no kind.) A reader that wants the cause of the
+NEWEST turn takes the newest `error` entry only when no `message` entry follows it; the older
+failure of an earlier turn is not the cause of a later one.
 
 ## Status JSON fields
 

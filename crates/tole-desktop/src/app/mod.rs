@@ -97,13 +97,14 @@ mod tests_quit;
 use std::io;
 use std::sync::{Arc, Mutex};
 
-use tole_desktop_model::OwnerAction;
+use tole_desktop_model::{AiSetup, OwnerAction};
 
 pub use self::boot::{Boot, StartError, Workspace};
 pub use self::launch::Serve;
 use self::launch::{supervisor_launcher, LaunchLink, Launcher};
 pub use self::quit::{Limits, Quit, ServeQuit};
 pub use self::signal::Signal;
+use crate::ai_key::AiKey;
 use crate::backend::{Backend, BackendView, Config as BackendConfig, NewTaskRefused};
 use crate::driver::{Clock, SystemClock};
 
@@ -112,6 +113,8 @@ pub struct App {
     backend: Backend,
     link: Arc<LaunchLink>,
     signal: Signal,
+    /// The owner's AI service key (see [`ai_key`](crate::ai_key)).
+    ai: Arc<AiKey>,
     /// The last "New task" was refused at once (see `tasks`).
     new_task_refused: Mutex<Option<NewTaskRefused>>,
 }
@@ -126,17 +129,27 @@ impl App {
         if let Some(refused) = boot.refusal() {
             return Err(StartError::Workspace(refused));
         }
-        let launcher = supervisor_launcher(boot.supervisor_config());
-        App::start_with(launcher, Arc::new(SystemClock)).map_err(StartError::Threads)
+        let ai = Arc::new(AiKey::os());
+        let launcher = supervisor_launcher(boot.supervisor_config(), Arc::clone(&ai));
+        App::start_over(launcher, Arc::new(SystemClock), ai).map_err(StartError::Threads)
     }
 
+    #[cfg(test)]
     pub(crate) fn start_with(launcher: Launcher, clock: Arc<dyn Clock>) -> io::Result<App> {
+        App::start_over(
+            launcher,
+            clock,
+            Arc::new(AiKey::new(crate::ai_key::keychain::NoKeychain)),
+        )
+    }
+
+    fn start_over(launcher: Launcher, clock: Arc<dyn Clock>, ai: Arc<AiKey>) -> io::Result<App> {
         let signal = Signal::new();
         let on_change = {
             let signal = signal.clone();
             Arc::new(move || signal.raise())
         };
-        App::assemble(launcher, signal, |link| {
+        App::assemble(launcher, signal, ai, |link| {
             Backend::start(
                 link,
                 clock,
@@ -153,6 +166,7 @@ impl App {
     fn assemble(
         launcher: Launcher,
         signal: Signal,
+        ai: Arc<AiKey>,
         start_backend: impl FnOnce(Arc<LaunchLink>) -> io::Result<Backend>,
     ) -> io::Result<App> {
         let link = LaunchLink::new(launcher, signal.clone());
@@ -162,8 +176,17 @@ impl App {
             backend,
             link,
             signal,
+            ai,
             new_task_refused: Mutex::new(None),
         })
+    }
+
+    /// What the window knows of the owner's AI service key, for
+    /// [`MomentInput::ai`](tole_desktop_model::MomentInput::ai): `None` until the
+    /// keychain was read (which the launch does first), and after a read that
+    /// failed.
+    pub fn ai_setup(&self) -> Option<AiSetup> {
+        self.ai.setup()
     }
 
     /// The serve and what the drivers know, as of now. Cheap and never

@@ -165,6 +165,8 @@ fn a_provider_failure_keeps_the_refusal_and_carries_the_problem_in_meta() {
     assert_eq!(p["kind"], "provider", "{done}");
     assert_eq!(p["retryable"], true, "{done}");
     assert_eq!(p["subject"], Value::Null, "{done}");
+    // The mock answers HTTP 400; the typed cause is the same on this face.
+    assert_eq!(p["failure_kind"], "bad_request", "{done}");
     let detail = p["detail"].as_str().expect("detail");
     assert!(detail.contains("scripted failure"), "{done}");
     assert!(

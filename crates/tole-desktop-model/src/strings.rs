@@ -484,8 +484,10 @@ mod tests {
     }
 }
 
+pub mod ai;
 pub mod automations;
 pub mod discussions;
+pub mod failure;
 pub mod home;
 pub mod moments;
 pub mod panel;
