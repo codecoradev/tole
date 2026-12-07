@@ -370,7 +370,7 @@ pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     (host, handle, clock)
 }
 
-/// A host on a double with the four pages connected, and the clock as in
+/// A host on a double with the pages connected, and the clock as in
 /// [`host`]. The double starts with a ready serve.
 pub fn paged() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let (host, handle, clock) = host();

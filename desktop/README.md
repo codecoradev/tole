@@ -325,7 +325,7 @@ is opened, before it is drawn):
 What is still a placeholder: the rail's usage gauge is unknown
 (`PageHooks::usage` keeps its default), a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
-listed has no time either). The task page's side panel is not drawn yet, images
+listed has no time either). The task page's side panel and the usage gauge are in review (#1441), images
 cannot be sent from the composer yet (the tray is drawn, Send stays text-only)
 and Care is a statement, not a choice (the serve has no route for it). Nothing
 here has been run in a window in the container that wrote it (no display): see
@@ -404,8 +404,12 @@ Rules:
   (`StartGate::Ready`); an edit makes the estimate stale and the button a label
   with a hint until the check is run again. One press sends once: the page holds
   `sending` until an answer for that attempt or 90 s (`SEND_TIMEOUT_MS`), a second
-  Start, Stop or Resume of the same discussion meanwhile is dropped, and the
-  driver sends no twin either. A start names its own id (`d-<base36 ms>-<base36
+  Start, Stop or Resume of the same discussion meanwhile is dropped (the answer of
+  an earlier attempt that still stands in the view does not unlock a retry), and
+  the driver sends no twin either, an id-less Start included. The notes under
+  Start (a failed cost check, a failed start, "pressing Start again is safe") are
+  said only while the form is the one they were made for, and the reassurance
+  only while the same id would be sent. A start names its own id (`d-<base36 ms>-<base36
   counter>`), so a reply that was lost is repaired by the serve's 409 "already has
   a contract" for that id, which counts as started. Plan mode also answers 409 and
   is worded as such. There is no retry; a failure is worded on the page.
@@ -415,8 +419,11 @@ Rules:
   criteria because the serve requires them.
 - The rail's "needs you" count is the open discussions that are interrupted. It is
   "?" until the list was read, is current and complete and the liveness of every
-  open row is known (the driver probes up to 12 open rows, again every 60 s); it
-  is never zero by default.
+  open row is known (the driver probes every open row, one at a time and again
+  every 60 s; a probe that fails, names another discussion or gives a state the
+  page does not know leaves the row unread, so the count is "?" again); it is
+  never zero by default. A probe that was out when a stop or a resume was
+  answered is dropped, and the stopped discussion is read first.
 - The pump clock: the shell's `now_ms` moves once a minute, so the host sets
   `ShellModel::discussions_clock` on every pump and presses and `adopt` use it.
 - Every word from the serve or a model (question, criteria, helper names, the
