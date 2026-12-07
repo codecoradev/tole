@@ -41,39 +41,70 @@ fn assert_clean(v: &MomentView) {
     }
 }
 
+fn failure_line(f: &ServeFailure) -> MomentView {
+    let state = ShellState::new();
+    let serve = ServeState::Failed(f.clone());
+    let v = moment(MomentInput {
+        state: &state,
+        serve: Some(&serve),
+        reads: &Reads::none(),
+    });
+    assert_eq!(v.moment, Moment::Failed);
+    assert_clean(&v);
+    v
+}
+
+/// The characters between `after` and `before` in `line`.
+fn between<'a>(line: &'a str, after: &str, before: &str) -> &'a str {
+    let from = line.find(after).expect(after) + after.len();
+    let len = line[from..].find(before).expect(before);
+    &line[from..from + len]
+}
+
 #[test]
-fn the_last_words_of_a_serve_are_clean_and_cut_on_every_failure_that_carries_them() {
-    let failures = [
-        ServeFailure::StartFailed {
-            detail: hostile("boom"),
-        },
-        ServeFailure::GaveUp {
-            attempts: 3,
-            detail: hostile("boom"),
-        },
-        ServeFailure::DirectoryNotPrivate {
-            path: hostile("/p"),
-            reason: hostile("mode"),
-        },
-    ];
-    for f in failures {
-        let state = ShellState::new();
-        let serve = ServeState::Failed(f.clone());
-        let v = moment(MomentInput {
-            state: &state,
-            serve: Some(&serve),
-            reads: &Reads::none(),
-        });
-        assert_eq!(v.moment, Moment::Failed);
-        assert_clean(&v);
-        // What the owner needs is still in the line: the plain word and the cut.
-        let line = &v.lines[0];
-        assert!(line.contains("boom") || line.contains("/p"), "{line}");
-        assert!(line.contains('\u{2026}'), "a cut is marked: {line}");
-        // And the model's advice after the detail survives (a path and a reason
-        // come before it).
-        assert_eq!(strings::serve_failure_text(&f), *line);
-    }
+fn the_last_words_of_a_serve_are_clean_and_cut_and_the_advice_after_them_survives() {
+    // The text is written out here, not taken from the function that builds it:
+    // a cut that swallowed the advice, or none at all, must fail.
+    let long = hostile("boom");
+    let start = failure_line(&ServeFailure::StartFailed {
+        detail: long.clone(),
+    });
+    let line = &start.lines[0];
+    assert!(line.starts_with("Tole did not start: boom"), "{line}");
+    let detail = line.strip_prefix("Tole did not start: ").unwrap();
+    assert_eq!(detail.chars().count(), 160, "cut at 160, with its mark");
+    assert!(detail.ends_with('\u{2026}'));
+
+    let gave_up = failure_line(&ServeFailure::GaveUp {
+        attempts: 3,
+        detail: long.clone(),
+    });
+    let line = &gave_up.lines[0];
+    let head = "Tole stopped 3 times in a row and the desktop gave up: boom";
+    assert!(line.starts_with(head), "{line}");
+    let detail = line.split("gave up: ").nth(1).unwrap();
+    assert_eq!(detail.chars().count(), 160);
+    assert!(detail.ends_with('\u{2026}'));
+
+    let dir = failure_line(&ServeFailure::DirectoryNotPrivate {
+        path: hostile("/p"),
+        reason: hostile("mode"),
+    });
+    let line = &dir.lines[0];
+    assert!(line.starts_with("The folder /p"), "{line}");
+    let advice = "), so the desktop will not use it. Make it yours alone and try again.";
+    assert!(line.ends_with(advice), "the advice was cut off: {line}");
+    let path = between(line, "The folder ", " is not private to you (");
+    let reason = between(line, " is not private to you (", advice);
+    assert_eq!(path.chars().count(), 160);
+    assert_eq!(reason.chars().count(), 160);
+    assert!(reason.starts_with("mode") && reason.ends_with('\u{2026}'));
+    // The whole line stays a line: two cut fields and the fixed words.
+    assert!(
+        line.chars().count() < 160 * 2 + 120,
+        "{} chars",
+        line.chars().count()
+    );
 }
 
 #[test]
