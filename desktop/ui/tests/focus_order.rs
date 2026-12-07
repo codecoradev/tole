@@ -317,6 +317,8 @@ fn a_shown_task_is_visited_in_the_models_task_order() {
         view: &first_view,
         away: false,
         can_send: false,
+        images: &[],
+        card: None,
     });
     assert_eq!(ours, model, "the page's stops are the model's");
     // The stops are the shown task's (t-1 is running), not the other's (t-2 is

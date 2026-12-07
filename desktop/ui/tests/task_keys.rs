@@ -29,7 +29,7 @@ fn walk(rt: &mut rune::Runtime<common::App>) -> (Vec<String>, Vec<String>) {
 }
 
 fn stops(rt: &rune::Runtime<common::App>) -> Vec<TaskStop> {
-    page(rt).stops()
+    page(rt).stops(None)
 }
 
 #[test]

@@ -4,7 +4,7 @@
 //! shown; it only keeps the elements of one task apart from another's, so the
 //! scroll and the focus of a task are its own.
 
-use tole_desktop_model::task::TaskStop;
+use tole_desktop_model::task::{AttachmentId, TaskStop};
 
 pub const STRIP: &str = "task-strip";
 pub const STATUS: &str = "task-status";
@@ -19,6 +19,23 @@ pub const MARK: &str = "task-mark";
 pub const FULL: &str = "task-full";
 pub const COMPOSER_NOTE: &str = "task-composer-note";
 pub const COMPOSER_KEYS: &str = "task-composer-keys";
+/// The area above the composer that holds the card of a request that waits.
+pub const CARD_AREA: &str = "task-card-area";
+/// The line under the card about more requests of the task.
+pub const CARD_MORE: &str = "task-card-more";
+/// The line that says the request of a waiting task has not loaded.
+pub const CARD_NOT_LOADED: &str = "task-card-not-loaded";
+/// The line that says the answer was not sent.
+pub const CARD_REFUSED: &str = "task-card-refused";
+
+/// The care statement of the composer (a disabled control, never a menu).
+pub const CARE: &str = "task-care";
+/// The disabled button that would add an image.
+pub const ATTACH: &str = "task-attach";
+/// The row of the images of the message being written.
+pub const TRAY: &str = "task-tray";
+/// The line that says a message with images was held back.
+pub const IMAGES_HELD: &str = "task-images-held";
 
 /// The page of a task.
 pub fn page(id: &str) -> String {
@@ -99,9 +116,28 @@ pub fn words(row: usize) -> String {
     format!("task-words-{row}")
 }
 
-/// The element key of a stop of the task `id`.
-pub fn of_stop(stop: TaskStop, id: &str) -> String {
-    match stop {
+/// The link of the card of request `id` to its place on the Approvals page.
+pub fn card_open(id: &str) -> String {
+    format!("task-card-open-{id}")
+}
+
+/// A chip of the tray of task `id` and its remove button: keyed by the task
+/// and the tray's counter, never by the file name.
+pub fn image(id: &str, image: AttachmentId) -> String {
+    format!("task-image-{id}-{}", image.0)
+}
+
+pub fn remove_image(id: &str, image: AttachmentId) -> String {
+    format!("task-image-remove-{id}-{}", image.0)
+}
+
+/// The element key of a stop of the task `id`, whose card (when a request
+/// waits) is the request `card`. `None` for a card stop with no card: it is
+/// not drawn.
+pub fn of_stop(stop: TaskStop, id: &str, card: Option<&str>) -> Option<String> {
+    use crate::approvals::keys as approvals;
+    use tole_desktop_model::approvals::Button;
+    Some(match stop {
         TaskStop::Tab(at) => tab(at),
         TaskStop::CloseTab(at) => close_tab(at),
         TaskStop::NewTab => NEW_TAB.to_owned(),
@@ -110,9 +146,14 @@ pub fn of_stop(stop: TaskStop, id: &str) -> String {
         TaskStop::Group(r) => group(r),
         TaskStop::Technical(r) => technical(r),
         TaskStop::Jump => JUMP.to_owned(),
+        TaskStop::RemoveImage(image) => remove_image(id, image),
         TaskStop::Composer => composer_input(id),
         TaskStop::Send => send(id),
-    }
+        TaskStop::CardDontAllow => approvals::answer(card?, Button::DontAllow),
+        TaskStop::CardAllowOnce => approvals::answer(card?, Button::AllowOnce),
+        TaskStop::CardDetails => approvals::details(card?),
+        TaskStop::CardOpenInApprovals => card_open(card?),
+    })
 }
 
 #[cfg(test)]
@@ -126,7 +167,24 @@ mod tests {
         assert_ne!(group(3), technical(3));
         assert_ne!(tab(1), close_tab(1));
         assert_ne!(row(1), group(1));
-        assert_eq!(of_stop(TaskStop::Composer, "a"), composer_input("a"));
-        assert_eq!(of_stop(TaskStop::Group(4), "a"), group(4));
+        let key = |stop, card| of_stop(stop, "a", card);
+        assert_eq!(key(TaskStop::Composer, None), Some(composer_input("a")));
+        assert_eq!(key(TaskStop::Group(4), None), Some(group(4)));
+        // A card stop names the card's own request, never the task.
+        let allow = key(TaskStop::CardAllowOnce, Some("apr-1")).unwrap();
+        assert!(allow.contains("apr-1"));
+        assert_ne!(allow, key(TaskStop::CardDontAllow, Some("apr-1")).unwrap());
+        assert_ne!(allow, key(TaskStop::CardAllowOnce, Some("apr-2")).unwrap());
+        assert_eq!(key(TaskStop::CardDetails, None), None);
+        // An image's keys hold the tray's counter and nothing of its name.
+        let (a, b) = (AttachmentId(1), AttachmentId(2));
+        assert_eq!(
+            key(TaskStop::RemoveImage(a), None),
+            Some(remove_image("a", a))
+        );
+        assert_ne!(remove_image("a", a), remove_image("a", b));
+        assert_ne!(remove_image("a", a), remove_image("b", a));
+        assert_ne!(image("a", a), remove_image("a", a));
+        assert_ne!(card_open("x"), crate::approvals::keys::card("x"));
     }
 }

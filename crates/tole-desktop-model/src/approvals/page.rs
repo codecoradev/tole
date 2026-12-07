@@ -106,6 +106,8 @@ pub enum PageStop {
     TabDecided,
     /// A request of the list, by id.
     Row(String),
+    /// The link from the card to the task it belongs to.
+    OpenTask,
     /// "Show technical details" of the card.
     Details,
     /// "Don't allow" of the card.
@@ -125,7 +127,8 @@ impl PageStop {
 }
 
 /// The controls Tab visits, first to last: the two tabs, the rows of the shown
-/// tab, then the card's own controls: the buttons, then the technical details.
+/// tab, then the card's own controls: the buttons, the technical details, then
+/// the link to its task (when it has one), as the card is drawn.
 /// The buttons are stops only while the card can be answered, so a key never
 /// reaches a button that does nothing, and the last stop is never an answer.
 pub fn page_stops(rows: &[Row], selected: Option<&ApprovalCard>) -> Vec<PageStop> {
@@ -135,9 +138,13 @@ pub fn page_stops(rows: &[Row], selected: Option<&ApprovalCard>) -> Vec<PageStop
         if card.answerable() {
             stops.extend(BUTTONS.iter().map(|b| PageStop::of_button(*b)));
         }
-        // Last on purpose: a key that starts from nothing and goes backwards
-        // (Shift+Tab) lands on the last stop, and that must never be an answer.
+        // After the answers, never before: a key that starts from nothing and
+        // goes backwards (Shift+Tab) lands on the last stop, and that must
+        // never be an answer.
         stops.push(PageStop::Details);
+        if card.session_id.is_some() {
+            stops.push(PageStop::OpenTask);
+        }
     }
     stops
 }
@@ -254,8 +261,31 @@ mod tests {
         assert_eq!(stops[3], PageStop::Row(ids[1].clone()));
         assert_eq!(
             stops[4..],
-            [PageStop::DontAllow, PageStop::AllowOnce, PageStop::Details]
+            [
+                PageStop::DontAllow,
+                PageStop::AllowOnce,
+                PageStop::Details,
+                PageStop::OpenTask
+            ]
         );
+    }
+
+    #[test]
+    fn a_card_links_to_its_task_only_when_it_has_one() {
+        let mut st = state_with(&["a"]);
+        st.apply(A::Select(Some("a".into())));
+        let mut card = st.selected_card(T0).unwrap();
+        assert!(page_stops(&[], Some(&card)).contains(&PageStop::OpenTask));
+        card.session_id = None; // a helper's request has no task here
+        let stops = page_stops(&[], Some(&card));
+        assert!(!stops.contains(&PageStop::OpenTask));
+        assert_eq!(stops.last(), Some(&PageStop::Details));
+        // Whatever the card has, no answer is the last stop.
+        let with = page_stops(&[], st.selected_card(T0).as_ref());
+        assert!(!matches!(
+            with.last(),
+            Some(PageStop::DontAllow | PageStop::AllowOnce)
+        ));
     }
 
     #[test]
@@ -266,7 +296,7 @@ mod tests {
         let card = st.selected_card(T0).unwrap();
         assert!(card.answerable());
         let stops = page_stops(&rows, Some(&card));
-        assert_eq!(stops.last(), Some(&PageStop::Details));
+        assert_eq!(stops.last(), Some(&PageStop::OpenTask));
         assert_eq!(stops.first(), Some(&PageStop::TabWaiting));
     }
 
@@ -283,7 +313,7 @@ mod tests {
         assert!(!stops
             .iter()
             .any(|s| matches!(s, PageStop::DontAllow | PageStop::AllowOnce)));
-        assert_eq!(stops.last(), Some(&PageStop::Details));
+        assert_eq!(stops.last(), Some(&PageStop::OpenTask));
         // Nothing selected: no card controls at all.
         assert_eq!(page_stops(&[], None).len(), 2);
     }

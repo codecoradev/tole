@@ -50,6 +50,16 @@ pub fn details(id: &str) -> String {
     format!("approvals-details-{id}")
 }
 
+/// The link of a card to its task.
+pub fn open_task(id: &str) -> String {
+    format!("approvals-open-task-{id}")
+}
+
+/// The line under that link when the task could not be opened.
+pub fn open_task_problem(id: &str) -> String {
+    format!("approvals-open-task-problem-{id}")
+}
+
 /// A line above the list about what it cannot be trusted for.
 pub fn notice(at: usize) -> String {
     format!("approvals-notice-{at}")
@@ -64,6 +74,7 @@ pub fn of_stop(stop: &PageStop, m: &ShellModel) -> Option<String> {
         PageStop::TabDecided => tab(Tab::Decided).to_owned(),
         PageStop::Row(id) => row(id),
         PageStop::Details => details(card()?),
+        PageStop::OpenTask => open_task(card()?),
         PageStop::DontAllow => answer(card()?, Button::DontAllow),
         PageStop::AllowOnce => answer(card()?, Button::AllowOnce),
     })
@@ -79,6 +90,8 @@ mod tests {
         let keys = [
             card("a"),
             details("a"),
+            open_task("a"),
+            open_task_problem("a"),
             answer("a", Button::DontAllow),
             answer("a", Button::AllowOnce),
             row("a"),

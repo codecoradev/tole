@@ -27,6 +27,9 @@ pub struct ApprovalsPage {
     pub parked: usize,
     details_for: Option<String>,
     refused: Option<String>,
+    /// The card whose "Open the task" was pressed last: if the host could not
+    /// open the task, the card says why under the link, for this card only.
+    open_asked: Option<String>,
     decisions: VecDeque<DecisionIntent>,
 }
 
@@ -86,6 +89,17 @@ impl ApprovalsPage {
     /// comes back with them.
     pub(crate) fn forget_refusal(&mut self) {
         self.refused = None;
+        self.open_asked = None;
+    }
+
+    /// Whether "Open the task" of card `id` was the last thing pressed on the
+    /// page that asked the host to open a task.
+    pub fn open_asked(&self, id: &str) -> bool {
+        self.open_asked.as_deref() == Some(id)
+    }
+
+    pub(super) fn set_open_asked(&mut self, id: Option<String>) {
+        self.open_asked = id;
     }
 
     /// The card the line "nothing was sent" is about, if there is one.

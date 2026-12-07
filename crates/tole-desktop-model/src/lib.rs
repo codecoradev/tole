@@ -59,6 +59,7 @@ mod sidebar;
 mod skills;
 pub mod strings;
 pub mod task;
+mod task_images_strings;
 pub mod task_strings;
 pub mod tokens;
 

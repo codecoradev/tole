@@ -10,7 +10,7 @@ use tole_desktop_model::strings::task as words;
 use tole_desktop_model::task::mark;
 use tole_desktop_model::tokens::size;
 
-use super::{compose, keys, list, strip};
+use super::{approval, compose, keys, list, strip};
 use crate::build::Build;
 use crate::model::Host;
 use crate::tokens;
@@ -55,5 +55,6 @@ pub fn page<S: Host>(m: &Build, id: &str) -> El {
         .h_full()
         .child(strip::strip::<S>(m, id, view))
         .child(body)
+        .children(approval::block::<S>(m, id, view))
         .child(compose::composer::<S>(m, id, pane, view))
 }
