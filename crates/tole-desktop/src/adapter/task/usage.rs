@@ -15,8 +15,10 @@
 //! - **Context**: the last prompt's tokens over the window, in permille, only
 //!   when both are known and the tokens are above zero (the serve answers 0 for
 //!   a session with no prompt measured yet).
-//! - **Cost**: the sum of the turns that carry a `cost_usd`, in millionths of a
-//!   dollar; unknown when no turn does.
+//! - **Cost**: the sum of the turns' `cost_usd`, in millionths of a dollar, and
+//!   only when every turn carries one and the list was read whole. A turn with
+//!   no cost (or a mistyped or negative one) or a list cut at the bound makes
+//!   the total unknown: a sum of some turns is not the session's cost.
 
 use serde_json::Value;
 use tole_client::SessionStatus;
@@ -29,20 +31,24 @@ fn count(report: &Value, key: &str) -> Option<u64> {
     report.get(key)?.as_u64()
 }
 
-/// The cost of the report's turns, in millionths of a dollar.
+/// The cost of the report's turns, in millionths of a dollar: the whole
+/// session's or nothing. A turn that tells no cost, a list that is empty or cut
+/// at [`MAX_TURNS`] leave it unknown.
 fn cost_micros(report: &Value) -> Option<u64> {
     let turns = report.get("turns")?.as_array()?;
-    let mut sum: Option<f64> = None;
-    for turn in turns.iter().take(MAX_TURNS) {
-        let Some(cost) = turn.get("cost_usd").and_then(Value::as_f64) else {
-            continue;
-        };
-        if cost.is_finite() && cost >= 0.0 {
-            sum = Some(sum.unwrap_or(0.0) + cost);
+    if turns.is_empty() || turns.len() > MAX_TURNS {
+        return None;
+    }
+    let mut sum = 0.0_f64;
+    for turn in turns {
+        let cost = turn.get("cost_usd").and_then(Value::as_f64)?;
+        if !cost.is_finite() || cost < 0.0 {
+            return None;
         }
+        sum += cost;
     }
     // A float that does not fit saturates; no session costs a trillion dollars.
-    sum.map(|dollars| (dollars * 1e6).round().min(1e18) as u64)
+    Some((sum * 1e6).round().min(1e18) as u64)
 }
 
 /// The context fullness in permille, `None` unless it can be told.
@@ -88,7 +94,7 @@ mod tests {
             "steps": 3, "prompt_tokens": 41_250, "completion_tokens": 3_104,
             "turns": [
                 {"turn": 1, "cost_usd": 0.0100},
-                {"turn": 2, "cost_usd": null},
+                {"turn": 2, "cost_usd": 0.0},
                 {"turn": 3, "cost_usd": 0.002345},
             ],
         });
@@ -122,13 +128,15 @@ mod tests {
     fn mistyped_and_hostile_figures_are_unknown_and_never_panic() {
         let report = json!({
             "steps": 2, "prompt_tokens": -5, "completion_tokens": 1.5,
-            "turns": [{"cost_usd": "free"}, {"cost_usd": -1.0}, "x", null, {"cost_usd": 1e300}],
+            "turns": [{"cost_usd": "free"}, {"cost_usd": -1.0}, "x", null],
         });
         let got = panel_usage(&status(report, Some(0), Some(u64::MAX))).expect("usage");
         assert_eq!((got.prompt_tokens, got.completion_tokens), (None, None));
         assert_eq!(got.context_permille, None, "a zero window tells nothing");
+        assert_eq!(got.cost_micros, None, "mistyped turns make no total");
+        let big = json!({"steps": 1, "turns": [{"cost_usd": 1e300}]});
         assert_eq!(
-            got.cost_micros,
+            panel_usage(&status(big, None, None)).unwrap().cost_micros,
             Some(1_000_000_000_000_000_000),
             "saturates"
         );
@@ -162,21 +170,32 @@ mod tests {
     }
 
     #[test]
-    fn the_cost_is_unknown_when_no_turn_reports_one_and_the_scan_is_bounded() {
-        let none = json!({"steps": 1, "turns": [{"cost_usd": null}, {}]});
-        assert_eq!(
-            panel_usage(&status(none, None, None)).unwrap().cost_micros,
-            None
-        );
-        let mut turns = vec![json!({"cost_usd": 0.0}); MAX_TURNS];
-        turns.push(json!({"cost_usd": 5.0}));
-        let report = json!({"steps": 1, "turns": turns});
-        assert_eq!(
+    fn the_cost_is_the_whole_sessions_or_unknown_never_a_sum_of_some_turns() {
+        let cost = |turns: Value| {
+            let report = json!({"steps": 1, "turns": turns});
             panel_usage(&status(report, None, None))
                 .unwrap()
-                .cost_micros,
-            Some(0),
-            "turns past the bound are not read"
+                .cost_micros
+        };
+        assert_eq!(cost(json!([{"cost_usd": null}, {}])), None, "none reports");
+        assert_eq!(cost(json!([])), None, "no turn, no total");
+        assert_eq!(
+            cost(json!([{"cost_usd": 1.0}, {"cost_usd": null}])),
+            None,
+            "one turn without a cost: the total would be a guess"
+        );
+        assert_eq!(cost(json!([{"cost_usd": 1.0}, {"cost_usd": -1.0}])), None);
+        assert_eq!(
+            cost(json!([{"cost_usd": 1.0}, {"cost_usd": 0.5}])),
+            Some(1_500_000)
+        );
+        let mut turns = vec![json!({"cost_usd": 0.0}); MAX_TURNS];
+        assert_eq!(cost(Value::Array(turns.clone())), Some(0), "at the bound");
+        turns.push(json!({"cost_usd": 5.0}));
+        assert_eq!(
+            cost(Value::Array(turns)),
+            None,
+            "a list cut at the bound is not the whole session"
         );
     }
 }
