@@ -109,9 +109,10 @@ impl ShellModel {
             self.task.leave();
         }
         self.state.apply(action);
-        if self.state.section != Section::Approvals {
+        if self.state.section != Section::Approvals && self.task.shown().is_none() {
             // The owner is not on the page (a section, or "New task"): what it
-            // said about a refused press is not theirs to come back to.
+            // said about a refused press is not theirs to come back to. A task
+            // in the main area shows its own card, which keeps its line.
             self.approvals.forget_refusal();
         }
         self.prefs.sync_folders(&self.state.folders);
@@ -173,13 +174,11 @@ impl ShellModel {
         self.task.show(id);
         self.open = Some(id.to_owned());
         // A task that takes the main area has taken it from the Approvals
-        // page: the owner has left it as surely as a section does, and what
-        // it said about a refused press is not theirs to come back to. A task
-        // the host does not open (the cap, no serve) leaves the page, and its
-        // line, on screen.
-        if self.task.shown().is_some() {
-            self.approvals.forget_refusal();
-        }
+        // page: the line about a refused press stays only when the card it was
+        // said for is the one that task shows (its own request), as it does when
+        // the host's open tasks change; a task the host does not open (the cap,
+        // no serve) leaves the page, and its line, on screen.
+        self.settle_refusal();
     }
 
     /// The host's open tasks changed. A task that is opened for the first

@@ -77,6 +77,20 @@ impl ApprovalsState {
         list.into_iter().map(|e| self.row(e, now)).collect()
     }
 
+    /// The ids of the requests of task `session_id` that wait, soonest first:
+    /// the order of the Waiting list. The task view shows the first one's card
+    /// and answers it through this same queue (the answer path is
+    /// [`ApprovalsState::answer`], whichever page the card is drawn on).
+    pub fn waiting_of(&self, session_id: &str) -> Vec<String> {
+        let mut list: Vec<&Entry> = (self.entries.values())
+            .filter(|e| waiting(e) && e.request.session_id.as_deref() == Some(session_id))
+            .collect();
+        list.sort_by(|a, b| {
+            (a.wait.deadline_ms().cmp(&b.wait.deadline_ms())).then(a.seq.cmp(&b.seq))
+        });
+        list.into_iter().map(|e| e.request.id.clone()).collect()
+    }
+
     /// The card of a request, or of the selected one.
     pub fn card(&self, id: &str, now: u64) -> Option<ApprovalCard> {
         let e = self.entries.get(id)?;

@@ -4,9 +4,11 @@
 //! a sentence live in `crate::task`; these functions turn a state into words.
 
 use crate::task::{
-    AttachError, Counts, Mark, Phase, PlanStatus, Resume, ResumeProblem, SendMode, StatusRow, Step,
-    StepState, TaskView, ToolEffect, MAX_IMAGES, MAX_IMAGE_BYTES,
+    Counts, Mark, Phase, PlanStatus, Resume, ResumeProblem, SendMode, StatusRow, Step, StepState,
+    TaskView, ToolEffect,
 };
+
+pub use crate::task_images_strings::*;
 
 fn plural(n: u32, one: &str, many: &str) -> String {
     format!("{n} {}", if n == 1 { one } else { many })
@@ -146,19 +148,6 @@ pub fn composer_placeholder(mode: SendMode) -> &'static str {
     }
 }
 
-/// Why an image was not added.
-pub fn attach_error_text(error: AttachError) -> String {
-    match error {
-        AttachError::Empty => "That image is empty.".to_string(),
-        AttachError::TooLarge { .. } => {
-            let mb = MAX_IMAGE_BYTES / (1024 * 1024);
-            format!("That image is larger than {mb} MB.")
-        }
-        AttachError::TooMany => format!("You can add up to {MAX_IMAGES} images to one message."),
-        AttachError::NotAnImage => "Tole can read PNG, JPEG, GIF and WebP images.".to_string(),
-    }
-}
-
 /// The mark before a list item of an answer.
 pub const BULLET: &str = "\u{2022}";
 /// The mark before an item of a numbered list: `3.`.
@@ -273,7 +262,7 @@ pub const SEND_UNCERTAIN: &str =
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::task::{tool_effect, StepState};
+    use crate::task::{tool_effect, AttachError, AttachState, StepState};
 
     #[test]
     fn a_past_task_says_that_it_is_opening_or_that_it_could_not_be() {
@@ -401,6 +390,16 @@ mod tests {
             composer_placeholder(SendMode::Steer)
         );
         assert!(attach_error_text(AttachError::TooLarge { bytes: 1 }).contains("10 MB"));
+        assert_eq!(image_size(999), "999 B");
+        assert_eq!(image_size(1024), "1 KB");
+        assert_eq!(image_size(1025), "2 KB");
+        assert_eq!(image_size(1_572_864), "1.5 MB");
+        assert_eq!(image_chip("a.png", 2048), "a.png \u{b7} 2 KB");
+        assert!(attach_unavailable(AttachState::NoRoute).contains("words only"));
+        assert_ne!(
+            attach_unavailable(AttachState::NoRoute),
+            attach_unavailable(AttachState::NotNow)
+        );
     }
     #[test]
     fn step_plan_and_mark_words_are_distinct_and_the_failure_is_not_hidden() {

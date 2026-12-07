@@ -14,6 +14,7 @@ use tole_desktop_model::strings::task as words;
 use tole_desktop_model::task::{Resume, SendMode, TaskStop, TaskView, COMPOSER_LINES};
 use tole_desktop_model::tokens::{font, size};
 
+use super::attach;
 use super::keys;
 use super::page::TaskPane;
 use crate::build::Build;
@@ -87,7 +88,7 @@ fn send<S: Host>(m: &Build, id: &str, mode: SendMode, can_send: bool) -> El {
 pub fn composer<S: Host>(m: &Build, id: &str, pane: &TaskPane, view: &TaskView) -> El {
     let p = tokens::palette();
     let mode = view.status.send;
-    let can_send = view.can_send(&pane.composer.text);
+    let can_send = pane.can_send();
     let hint = words::composer_hint(view);
     let (edit, submit) = (id.to_owned(), id.to_owned());
     let input = text_input(&pane.composer, tokens::body().lh(font::BODY * font::LINE))
@@ -125,6 +126,8 @@ pub fn composer<S: Host>(m: &Build, id: &str, pane: &TaskPane, view: &TaskView) 
                 .border(size::HAIRLINE, tokens::color(p.line))
                 .fill(tokens::color(p.panel))
                 .children(note(view, pane.refused.is_some()))
+                .children(attach::held_back(pane))
+                .children(attach::tray::<S>(m, id, pane))
                 .child(auto_grow(input, COMPOSER_LINES.0, COMPOSER_LINES.1))
                 .child(
                     row()
@@ -133,13 +136,21 @@ pub fn composer<S: Host>(m: &Build, id: &str, pane: &TaskPane, view: &TaskView) 
                         .justify_between()
                         .gap(size::GUTTER)
                         .child(
-                            text(keys_hint)
-                                .key(keys::COMPOSER_KEYS)
-                                .font(tokens::small())
-                                .color(tokens::color(p.text_faint))
+                            row()
+                                .items_center()
+                                .gap(size::GUTTER)
                                 .min_w(0.0)
-                                .truncate()
-                                .a11y_hidden(),
+                                .child(attach::attach_button(mode))
+                                .child(attach::care(view))
+                                .child(
+                                    text(keys_hint)
+                                        .key(keys::COMPOSER_KEYS)
+                                        .font(tokens::small())
+                                        .color(tokens::color(p.text_faint))
+                                        .min_w(0.0)
+                                        .truncate()
+                                        .a11y_hidden(),
+                                ),
                         )
                         .child(send::<S>(m, id, mode, can_send)),
                 ),

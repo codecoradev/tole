@@ -20,11 +20,12 @@
 //!
 //! Keyboard: the page's stops are the model's `page_stops` (the two tabs, the
 //! rows, then the card's buttons while it can be answered, then "Show
-//! technical details", which is last on purpose), joined to the shell's order
+//! technical details" and the link to the task, which come after the answers
+//! on purpose), joined to the shell's order
 //! by `focus::order` as `Stop::Approvals`.
 
 mod card;
-mod fixtures;
+pub(crate) mod fixtures;
 mod host;
 mod list;
 mod page;
@@ -38,4 +39,5 @@ pub mod scenes;
 pub use card::card;
 pub use list::words as row_words;
 pub use page::page;
+pub(crate) use parts::{note, wrapped};
 pub use state::ApprovalsPage;

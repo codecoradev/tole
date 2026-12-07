@@ -23,6 +23,7 @@
 //! still the serve's to accept, and the serve is the authority on expiry.
 
 use tole_desktop_model::approvals::{ApprovalsAction, Decision, DecisionIntent, Tab};
+use tole_desktop_model::task::{card_id, is_session_id};
 use tole_desktop_model::{Action, Section};
 
 use crate::model::ShellModel;
@@ -61,13 +62,20 @@ impl ShellModel {
         let Some(id) = self.approvals.refused_id() else {
             return;
         };
-        let holds = self.state.section == Section::Approvals
-            && self.task.shown().is_none()
+        // The card is shown on the page (the picked one) or in the task in the
+        // main area (the first request of that task that waits).
+        let shown = match self.task.shown() {
+            Some(task) => card_id(&self.approvals.queue, task),
+            None => (self.state.section == Section::Approvals)
+                .then(|| self.approvals.queue.selected().map(str::to_owned))
+                .flatten(),
+        };
+        let holds = shown.as_deref() == Some(id)
             && self
                 .approvals
                 .queue
-                .selected_card(now)
-                .is_some_and(|c| c.id == id && c.answerable());
+                .card(id, now)
+                .is_some_and(|c| c.answerable());
         if !holds {
             self.approvals.set_refused(None);
         }
@@ -120,6 +128,34 @@ impl ShellModel {
         self.approvals_apply(ApprovalsAction::AnswerFailed(id.to_owned(), conflict, now));
     }
 
+    /// "Open in Approvals" on the card a task shows: the page opens on the
+    /// Waiting tab with that request picked (the task stays open behind it).
+    pub fn open_in_approvals(&mut self, id: &str) {
+        self.dispatch(Action::SelectSection(Section::Approvals));
+        self.select_approvals_tab(Tab::Waiting);
+        self.select_approval(id);
+    }
+
+    /// "Open the task" on a card of the page: the task of that request takes
+    /// the main area. A task that is open shows at once; any other is the
+    /// host's to open (as for a task row of the sidebar), and if it cannot the
+    /// card says why (`start_problem`, in the model's words). A request with
+    /// no task here (a helper's) or an id outside the serve's own form opens
+    /// nothing.
+    pub fn open_approval_task(&mut self, id: &str) {
+        let now = self.now_ms;
+        let session = self
+            .approvals
+            .queue
+            .card(id, now)
+            .and_then(|c| c.session_id);
+        let Some(session) = session.filter(|s| is_session_id(s)) else {
+            return;
+        };
+        self.approvals.set_open_asked(Some(id.to_owned()));
+        self.request_open(&session);
+    }
+
     /// A row of the list was pressed.
     pub fn select_approval(&mut self, id: &str) {
         let before = self.picked();
@@ -141,6 +177,7 @@ impl ShellModel {
     /// Technical details are open for one card: a different pick closes them.
     fn details_follow(&mut self, before: Option<String>) {
         if self.picked() != before {
+            self.approvals.set_open_asked(None);
             self.approvals.close_details();
         }
     }

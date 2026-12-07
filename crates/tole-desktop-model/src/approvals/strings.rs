@@ -72,6 +72,24 @@ pub const NO_CARD_DECIDED: &str = "Pick a request to see how it ended.";
 /// The app could not pass the owner's press on: nothing was sent.
 pub const CALL_REFUSED: &str =
     "Tole could not send that. Nothing was changed. Try again in a moment.";
+/// The link from a card in a task to the same request on the Approvals page.
+pub const OPEN_IN_APPROVALS: &str = "Open in Approvals";
+/// The link from a card on the Approvals page to the task it belongs to.
+pub const OPEN_THE_TASK: &str = "Open the task";
+/// A task waits for an OK but its request is not in the queue yet (the list is
+/// still being read, or could not be): the card cannot be shown, so the page
+/// says where the request is instead of leaving the owner with an empty task.
+pub const CARD_NOT_LOADED: &str =
+    "Tole is waiting for your OK, but this request has not loaded yet. It will show here, and on the Approvals page, as soon as it does.";
+
+/// Under the card of a task that has more than one request waiting.
+pub fn more_in_task(more: usize) -> String {
+    match more {
+        1 => "1 more request of this task is waiting. Answer this one first.".to_owned(),
+        n => format!("{n} more requests of this task are waiting. Answer this one first."),
+    }
+}
+
 pub const INCOMPLETE_NOTICE: &str =
     "This list may not show everything yet. Tole is checking again.";
 pub const PARKED_NOTICE: &str =
