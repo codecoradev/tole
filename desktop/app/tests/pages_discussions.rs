@@ -38,6 +38,20 @@ fn calls(app: &common::Handle) -> Vec<DiscussionsCall> {
     app.borrow().disc.calls.clone()
 }
 
+/// The id the last start sent named: the serve echoes it, and only it opens
+/// the report.
+fn started_id(app: &common::Handle) -> tole_desktop_model::discussions::DiscussionId {
+    let sent = calls(app);
+    let Some(DiscussionsCall::Start(request)) = sent
+        .iter()
+        .rev()
+        .find(|c| matches!(c, DiscussionsCall::Start(_)))
+    else {
+        panic!("no start was sent: {sent:?}");
+    };
+    fixtures::id(request.id.as_deref().expect("a start names its id"))
+}
+
 /// The form filled in as an owner would, with the cost checked by the driver.
 fn checked_form(host: &mut LiveHost, app: &common::Handle) {
     let shell = host.shell_mut();
@@ -174,9 +188,10 @@ fn a_started_discussion_opens_on_its_report_and_is_followed_once() {
     host.shell_mut().discussions_start();
     host.pump();
     let before = calls(&app).len();
+    let named = started_id(&app);
     {
         let mut a = app.borrow_mut();
-        a.disc.view.start = StartSlot::Started(fixtures::id("d-new-1"));
+        a.disc.view.start = StartSlot::Started(named.clone());
         a.changed = true;
     }
     host.pump();
@@ -184,12 +199,12 @@ fn a_started_discussion_opens_on_its_report_and_is_followed_once() {
     host.pump();
     assert_eq!(
         host.shell().discussions.page.pane,
-        Pane::Report(fixtures::id("d-new-1"))
+        Pane::Report(named.clone())
     );
     let after = calls(&app);
     assert_eq!(
         after[before..],
-        [DiscussionsCall::Select(Some(fixtures::id("d-new-1")))],
+        [DiscussionsCall::Select(Some(named))],
         "followed once"
     );
     assert!(host.shell().discussions.question.text.is_empty());
@@ -279,20 +294,23 @@ fn one_whole_round_of_asking_checking_the_cost_and_starting() {
     ));
     // The driver says it started; the page opens on the report, which the
     // driver then reads.
+    let named = started_id(&app);
     {
         let mut a = app.borrow_mut();
-        a.disc.view.start = StartSlot::Started(fixtures::id("which-layout"));
+        a.disc.view.start = StartSlot::Started(named.clone());
         a.changed = true;
     }
     host.pump();
     host.pump();
     assert_eq!(
         calls(&app).last(),
-        Some(&DiscussionsCall::Select(Some(fixtures::id("which-layout"))))
+        Some(&DiscussionsCall::Select(Some(named.clone())))
     );
     {
+        let mut raw = fixtures::paused();
+        raw.id = named.as_str().to_owned();
         let mut a = app.borrow_mut();
-        a.disc.view = fixtures::with_report(a.disc.view.clone(), fixtures::paused());
+        a.disc.view = fixtures::with_report(a.disc.view.clone(), raw);
         a.changed = true;
     }
     host.pump();

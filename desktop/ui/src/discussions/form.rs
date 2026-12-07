@@ -58,6 +58,10 @@ fn field<S: Host>(
         DiscussionStop::Question => &m.discussions.question,
         _ => &m.discussions.criteria,
     };
+    let scroll = match stop {
+        DiscussionStop::Question => keys::QUESTION_SCROLL,
+        _ => keys::CRITERIA_SCROLL,
+    };
     let input = text_input(state, tokens::body())
         .key(key)
         .label(name)
@@ -74,7 +78,7 @@ fn field<S: Host>(
         .radius(size::RADIUS)
         .border(size::HAIRLINE, tokens::color(p.line))
         .fill(tokens::color(p.panel))
-        .child(auto_grow(input, 3, 8))
+        .child(auto_grow(input, 3, 8).key(scroll))
 }
 
 fn question<S: Host>(m: &Build) -> El {

@@ -121,20 +121,25 @@ fn a_refused_call_goes_back_to_the_page() {
 #[test]
 fn a_started_discussion_opens_on_its_report_once_and_the_boxes_are_fresh() {
     let mut m = scenes::filling(fixtures::read(), true);
+    m.discussions_start();
+    let sent = taken(&mut m);
+    let [DiscussionsCall::Start(request)] = sent.as_slice() else {
+        panic!("one start, got {sent:?}");
+    };
+    // The serve echoes the id the start named; only that one opens the report.
+    let named = fixtures::id(request.id.as_deref().expect("a start names its id"));
+    let opened = Pane::Report(named.clone());
     let mut view = m.discussions.page.view.clone();
-    view.start = StartSlot::Started(fixtures::id("d-new-1"));
+    view.start = StartSlot::Started(named.clone());
     m.set_discussions(view.clone());
     m.set_discussions(view);
     let calls = taken(&mut m);
     assert_eq!(
         calls,
-        vec![DiscussionsCall::Select(Some(fixtures::id("d-new-1")))],
+        vec![DiscussionsCall::Select(Some(named))],
         "followed once, however often the view is given"
     );
-    assert_eq!(
-        m.discussions.page.pane,
-        Pane::Report(fixtures::id("d-new-1"))
-    );
+    assert_eq!(m.discussions.page.pane, opened);
     assert!(m.discussions.question.text.is_empty());
     assert!(m.discussions.criteria.text.is_empty());
 }

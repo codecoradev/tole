@@ -23,6 +23,10 @@ pub const FORM: &str = "discussions-form";
 pub const QUESTION: &str = "discussions-question";
 pub const QUESTION_COUNT: &str = "discussions-question-count";
 pub const CRITERIA: &str = "discussions-criteria";
+/// The scroll viewport of each box (`auto_grow` keys it "scroll", which two
+/// boxes on a page would share).
+pub const QUESTION_SCROLL: &str = "discussions-question-scroll";
+pub const CRITERIA_SCROLL: &str = "discussions-criteria-scroll";
 pub const MODES: &str = "discussions-modes";
 pub const HELPERS: &str = "discussions-helpers";
 pub const HELPERS_STATUS: &str = "discussions-helpers-status";
@@ -166,6 +170,8 @@ mod tests {
             QUESTION,
             QUESTION_COUNT,
             CRITERIA,
+            QUESTION_SCROLL,
+            CRITERIA_SCROLL,
             MODES,
             HELPERS,
             HELPERS_STATUS,
