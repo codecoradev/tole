@@ -10,7 +10,7 @@ mod common;
 use common::{focus as focus_on, press, runtime, tab, Tree};
 use rune::accesskit::Role;
 use tole_desktop_model::strings::skills as words;
-use tole_desktop_model::{is_command_word, CopyOffer, Tab};
+use tole_desktop_model::{CopyOffer, CopyPlace, RawSkill, RawTool, SkillsPageState, Tab};
 use tole_rune_ui::focus::{self, Stop};
 use tole_rune_ui::skills::keys;
 use tole_rune_ui::{scenes, ShellModel};
@@ -170,18 +170,93 @@ fn the_buttons_are_stops_after_refresh_and_tab_and_the_keyboard_reach_them() {
     );
 }
 
+/// A page of short names that are hostile in the ways a command line cares
+/// about, with one good name last, on the Skills tab (on disk, not approved)
+/// and on the Connected tools tab (not trusted).
+fn hostile_but_short() -> (ShellModel, usize) {
+    const BAD: [&str; 12] = [
+        "good\u{200b}",
+        "\u{202e}good",
+        " good",
+        "good\n",
+        "good\t",
+        "x;y",
+        "a$(b)",
+        "it's",
+        "two words",
+        "-rf",
+        "..",
+        "a`b`",
+    ];
+    let mut m = scene("skills-count-shown");
+    let mut page = SkillsPageState::default();
+    let raw_skill = |name: &str| RawSkill {
+        name: name.into(),
+        state: "not_approved".into(),
+        status: "not approved".into(),
+        source_text: String::new(),
+        approved_at: None,
+        hash: None,
+    };
+    let raw_tool = |name: &str| RawTool {
+        trust: "not_trusted".into(),
+        name: name.into(),
+        state: "unapproved".into(),
+        tier: "user".into(),
+        source: None,
+        version: None,
+        approved_at: None,
+        secrets: vec![],
+        sandbox: "strict".into(),
+    };
+    let names: Vec<&str> = BAD.iter().copied().chain(["good"]).collect();
+    page.skills_loaded(
+        names.iter().map(|n| raw_skill(n)).collect(),
+        vec![],
+        vec![],
+        vec![],
+    );
+    page.tools_loaded(names.iter().map(|n| raw_tool(n)).collect(), vec![], false);
+    m.skills.pane.page = page;
+    (m, names.len())
+}
+
 #[test]
-fn hostile_names_never_reach_a_command_and_every_command_is_fixed_words_and_one_plain_word() {
-    for name in ["skills-tab-hostile", "tools-tab-hostile"] {
-        let m = scene(name);
-        let rt = runtime(m.clone());
+fn of_many_short_hostile_names_only_the_plain_one_gets_a_button_and_its_text_is_exact() {
+    for (tab, command) in [
+        (Tab::Skills, "tole skills approve good"),
+        (Tab::ConnectedTools, "tole plugin approve good"),
+    ] {
+        let (mut m, n) = hostile_but_short();
+        m.select_skills_tab(tab);
+        let list = offers(&m);
+        assert_eq!(list.len(), 1, "{tab:?}: {list:?}");
+        let place = match tab {
+            Tab::Skills => CopyPlace::Review(n - 1),
+            Tab::ConnectedTools => CopyPlace::Tool(n - 1),
+        };
+        assert_eq!(
+            list[0].place, place,
+            "{tab:?}: the last card, not a lookalike"
+        );
+        let mut rt = runtime(m);
         let tree = Tree::of(&rt);
-        for offer in offers(&m) {
-            let word = offer.command.rsplit(' ').next().unwrap();
-            assert!(is_command_word(word), "{name}: {:?}", offer.command);
-        }
-        // Whatever is drawn on a copy row, hidden characters are not in it.
-        for w in tree.words() {
+        let buttons = tree
+            .walk()
+            .into_iter()
+            .filter(|n| n.author_id().is_some_and(|k| k.starts_with("skills-copy-")))
+            .count();
+        assert_eq!(buttons, 1, "{tab:?}: no button on a card with a bad name");
+        press(&mut rt, &keys::copy(0));
+        assert_eq!(rt.copy_request.take().as_deref(), Some(command), "{tab:?}");
+    }
+}
+
+#[test]
+fn the_hostile_corpus_scenes_draw_no_hidden_character_on_or_beside_a_copy_row() {
+    for name in ["skills-tab-hostile", "tools-tab-hostile"] {
+        let rt = runtime(scene(name));
+        for w in Tree::of(&rt).words() {
             assert!(
                 !w.chars().any(tole_desktop_model::is_hidden_char),
                 "{name}: {w:?}"
