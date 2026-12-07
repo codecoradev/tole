@@ -8,6 +8,7 @@
 //! went), the line says so instead of a guess.
 
 use crate::moments::{ReadSource, StepState};
+use crate::ServeFailure;
 
 /// The title of the first moments (board S1): a window with no Tole behind it,
 /// and a Tole with no working folder.
@@ -82,9 +83,32 @@ pub fn step_state_label(state: StepState) -> &'static str {
 }
 
 pub const NOTE_SERVE_RUNNING: &str = "Running.";
-pub const NOTE_SERVE_WAITING: &str = "Not running yet.";
-pub const NOTE_SERVE_DOWN: &str = "Not running.";
+pub const NOTE_SERVE_STARTING: &str = "Starting.";
+pub const NOTE_SERVE_CONNECTING: &str = "Connecting.";
+pub const NOTE_SERVE_RESTARTING: &str = "Stopped. Starting it again.";
+pub const NOTE_SERVE_STOPPING: &str = "Being stopped.";
+/// Only for a Tole the desktop stopped (or never started): nothing runs.
+pub const NOTE_SERVE_STOPPED: &str = "Not running.";
+/// A failed link with no state behind it: whether Tole runs is not known.
+pub const NOTE_SERVE_UNREACHABLE: &str = "The window cannot reach it right now.";
 pub const NOTE_SERVE_NONE: &str = "No Tole is behind this window.";
+
+/// What a failure of the serve says about whether Tole runs, for the first
+/// step. Only some failures mean nothing runs: a version mismatch or another
+/// program answers, and a stop that failed may have left it running.
+pub fn note_serve_failure(failure: &ServeFailure) -> &'static str {
+    match failure {
+        ServeFailure::Unsupported => "The desktop cannot run it on this computer yet.",
+        ServeFailure::BinaryNotFound => "The tole program was not found.",
+        ServeFailure::DirectoryNotPrivate { .. } => "Not used: its folder is not private.",
+        ServeFailure::VersionMismatch { .. } => "A Tole answers, but not one this desktop can use.",
+        ServeFailure::CredentialUnavailable => NOTE_SERVE_RUNNING,
+        ServeFailure::NotTole => "Something answers that is not Tole.",
+        ServeFailure::StartFailed { .. } => "It did not start.",
+        ServeFailure::GaveUp { .. } => "It kept stopping.",
+        ServeFailure::CouldNotStop => "It may still be running.",
+    }
+}
 pub const NOTE_SIGN_IN_DONE: &str = "Signed in.";
 pub const NOTE_SIGN_IN_REFUSED: &str = "This Tole did not accept the desktop's credential.";
 pub const NOTE_SIGN_IN_NOT_TRIED: &str = "Not checked.";

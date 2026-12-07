@@ -211,6 +211,11 @@ pub struct MomentInput<'a> {
 /// The moment of `input`, in this order: a problem with Tole itself, then a
 /// connection that is not there yet, then lists that are not current, then a
 /// folder that is not set, then nothing to say.
+///
+/// [`Moment::Ready`] is only as far as the reads that exist say so: a source
+/// the host never reported ([`Reads::none`]) does not count against it, and a
+/// list that is still being read or was not asked for is neither current nor
+/// stale. Only a read that failed, or came in part, makes a moment `Stale`.
 pub fn moment(input: MomentInput<'_>) -> MomentView {
     let state = input.state;
     // The supervisor's state is about the serve on this computer: for a remote
@@ -350,7 +355,7 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
         Moment::Ready => ("", vec![], Next::Nothing),
     };
     MomentView {
-        steps: steps::steps(&kind, input.state),
+        steps: steps::steps(&kind, input.state, serve),
         moment: kind,
         glyph,
         tone,

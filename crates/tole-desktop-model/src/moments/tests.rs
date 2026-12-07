@@ -353,3 +353,115 @@ fn every_moment_has_a_title_a_label_and_a_mark_apart_from_colour() {
         }
     }
 }
+
+fn serve_note(serve: &ServeState) -> (StepState, String) {
+    let v = serve_moment(serve.clone());
+    let step = v.steps.iter().find(|s| s.name == words::STEP_SERVE);
+    let step = step.unwrap_or_else(|| panic!("no serve step for {serve:?}"));
+    (step.state, step.note.clone())
+}
+
+#[test]
+fn the_serve_step_says_only_what_is_known_for_every_state_of_the_serve() {
+    use StepState::*;
+    let cases: Vec<(ServeState, StepState, &str)> = vec![
+        (ServeState::Starting, Waiting, "Starting."),
+        (
+            ServeState::Restarting {
+                attempt: 1,
+                retry_in: Duration::from_secs(2),
+            },
+            Waiting,
+            "Stopped. Starting it again.",
+        ),
+        (ServeState::Stopping, Waiting, "Being stopped."),
+        (ServeState::Stopped, Blocked, "Not running."),
+        (
+            ServeState::Failed(ServeFailure::CredentialUnavailable),
+            Done,
+            "Running.",
+        ),
+    ];
+    for (serve, state, note) in cases {
+        assert_eq!(serve_note(&serve), (state, note.to_owned()), "{serve:?}");
+    }
+}
+
+#[test]
+fn only_a_stopped_serve_is_not_running_and_each_failure_says_what_it_knows() {
+    use StepState::*;
+    let cases: Vec<(ServeFailure, StepState, &str)> = vec![
+        (
+            ServeFailure::Unsupported,
+            Blocked,
+            "The desktop cannot run it on this computer yet.",
+        ),
+        (
+            ServeFailure::BinaryNotFound,
+            Blocked,
+            "The tole program was not found.",
+        ),
+        (
+            ServeFailure::DirectoryNotPrivate {
+                path: "/p".into(),
+                reason: "r".into(),
+            },
+            Blocked,
+            "Not used: its folder is not private.",
+        ),
+        (
+            ServeFailure::VersionMismatch {
+                found: None,
+                expected: 2,
+            },
+            Blocked,
+            "A Tole answers, but not one this desktop can use.",
+        ),
+        (
+            ServeFailure::NotTole,
+            Blocked,
+            "Something answers that is not Tole.",
+        ),
+        (
+            ServeFailure::StartFailed { detail: "x".into() },
+            Blocked,
+            "It did not start.",
+        ),
+        (
+            ServeFailure::GaveUp {
+                attempts: 3,
+                detail: "x".into(),
+            },
+            Blocked,
+            "It kept stopping.",
+        ),
+        // It may still run: the window does not know.
+        (
+            ServeFailure::CouldNotStop,
+            Unknown,
+            "It may still be running.",
+        ),
+    ];
+    for (failure, state, note) in cases {
+        let serve = ServeState::Failed(failure.clone());
+        assert_eq!(serve_note(&serve), (state, note.to_owned()), "{failure:?}");
+        assert_ne!(note, words::NOTE_SERVE_STOPPED, "{failure:?}");
+    }
+}
+
+#[test]
+fn a_failed_link_with_no_state_is_unknown_and_never_not_running() {
+    let mut s = real();
+    s.apply(Action::SetConnection(Connection {
+        target: Target::ThisComputer,
+        status: ConnectionStatus::Unreachable,
+    }));
+    let v = of(&s, None, &Reads::none());
+    let step = &v.steps[0];
+    assert_eq!(step.state, StepState::Unknown);
+    assert_eq!(step.note, "The window cannot reach it right now.");
+    s.apply(Action::SetConnectionStatus(ConnectionStatus::Connecting));
+    let v = of(&s, None, &Reads::none());
+    assert_eq!(v.steps[0].note, "Connecting.");
+    assert_eq!(v.steps[0].state, StepState::Waiting);
+}

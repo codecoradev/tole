@@ -4,7 +4,7 @@
 
 use super::Moment;
 use crate::strings::moments as words;
-use crate::{plain, ShellState};
+use crate::{plain, ServeFailure, ServeState, ShellState};
 
 /// How far a step is. Always drawn with its word
 /// ([`words::step_state_label`]) beside the mark, never as colour alone.
@@ -49,33 +49,42 @@ pub(super) fn real_folders(state: &ShellState) -> usize {
 }
 
 /// The steps a moment shows; none for a moment that is not about setup.
-pub(super) fn steps(kind: &Moment, state: &ShellState) -> Vec<Step> {
+pub(super) fn steps(kind: &Moment, state: &ShellState, serve: Option<&ServeState>) -> Vec<Step> {
     match kind {
         Moment::Stale { .. } | Moment::Ready => return Vec::new(),
         _ => {}
     }
     vec![
-        serve_step(kind),
+        serve_step(kind, serve),
         sign_in_step(kind),
         folder_step(state),
         Step::new(words::STEP_KEY, StepState::Unknown, words::NOTE_KEY_UNKNOWN),
     ]
 }
 
-fn serve_step(kind: &Moment) -> Step {
-    let (state, note) = match kind {
-        Moment::Preview => (StepState::Unknown, words::NOTE_SERVE_NONE),
-        Moment::Starting | Moment::Connecting | Moment::Reconnecting { .. } => {
-            (StepState::Waiting, words::NOTE_SERVE_WAITING)
+/// The first step says only what the window knows of the serve: a state of the
+/// supervisor, or (with none) the status alone.
+fn serve_step(kind: &Moment, serve: Option<&ServeState>) -> Step {
+    let (state, note) = match (kind, serve) {
+        (Moment::Preview, _) => (StepState::Unknown, words::NOTE_SERVE_NONE),
+        (Moment::Starting, _) => (StepState::Waiting, words::NOTE_SERVE_STARTING),
+        (Moment::Connecting, _) => (StepState::Waiting, words::NOTE_SERVE_CONNECTING),
+        (Moment::Reconnecting { .. }, _) => (StepState::Waiting, words::NOTE_SERVE_RESTARTING),
+        (Moment::Stopping, _) => (StepState::Waiting, words::NOTE_SERVE_STOPPING),
+        (Moment::Stopped, _) => (StepState::Blocked, words::NOTE_SERVE_STOPPED),
+        (Moment::Unreachable, _) => (StepState::Unknown, words::NOTE_SERVE_UNREACHABLE),
+        (Moment::Failed, Some(ServeState::Failed(ServeFailure::CouldNotStop))) => (
+            StepState::Unknown,
+            words::note_serve_failure(&ServeFailure::CouldNotStop),
+        ),
+        (Moment::Failed, Some(ServeState::Failed(f))) => {
+            (StepState::Blocked, words::note_serve_failure(f))
         }
-        Moment::Stopping | Moment::Stopped | Moment::Failed | Moment::Unreachable => {
-            (StepState::Blocked, words::NOTE_SERVE_DOWN)
-        }
+        // A failure with no failure behind it cannot be built: say nothing is known.
+        (Moment::Failed, _) => (StepState::Unknown, words::NOTE_SERVE_UNREACHABLE),
         // A Tole answers but does not take the sign-in: it runs.
-        Moment::NotSignedIn | Moment::NothingConfigured => {
-            (StepState::Done, words::NOTE_SERVE_RUNNING)
-        }
-        Moment::Stale { .. } | Moment::Ready => (StepState::Done, words::NOTE_SERVE_RUNNING),
+        (Moment::NotSignedIn | Moment::NothingConfigured, _)
+        | (Moment::Stale { .. } | Moment::Ready, _) => (StepState::Done, words::NOTE_SERVE_RUNNING),
     };
     Step::new(words::STEP_SERVE, state, note)
 }
