@@ -88,7 +88,10 @@ fn care_is_a_statement_with_its_reason_for_both_cares_and_never_a_stop() {
         words::care_label(Some(TaskCare::AskFirst)),
         words::care_label(Some(TaskCare::LookOnly))
     );
-    assert_ne!(words::care_label(None), words::care_label(Some(TaskCare::AskFirst)));
+    assert_ne!(
+        words::care_label(None),
+        words::care_label(Some(TaskCare::AskFirst))
+    );
 }
 
 #[test]
