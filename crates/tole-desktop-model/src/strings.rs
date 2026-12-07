@@ -10,6 +10,8 @@ use crate::{
     ServeFailure, ServeState, Target,
 };
 
+use crate::plain::outside;
+
 pub use crate::approvals::strings as approvals;
 
 pub const APP_NAME: &str = "Tole";
@@ -262,8 +264,12 @@ pub fn status_label(status: ConnectionStatus) -> &'static str {
 pub fn serve_state_label(state: &ServeState) -> String {
     match state {
         ServeState::Starting => "Starting Tole in the background".to_owned(),
-        ServeState::Attached { version } => format!("Connected to Tole {version} on this computer"),
-        ServeState::Running { version } => format!("Tole {version} is running on this computer"),
+        ServeState::Attached { version } => {
+            format!("Connected to Tole {} on this computer", outside(version))
+        }
+        ServeState::Running { version } => {
+            format!("Tole {} is running on this computer", outside(version))
+        }
         ServeState::Restarting { attempt, retry_in } => format!(
             "Tole stopped. Starting it again in {} s (try {attempt})",
             retry_in.as_secs().max(1)
@@ -285,8 +291,10 @@ pub fn serve_failure_text(failure: &ServeFailure) -> String {
                 .to_owned()
         }
         ServeFailure::DirectoryNotPrivate { path, reason } => format!(
-            "The folder {path} is not private to you ({reason}), so the desktop will not use it. \
-             Make it yours alone and try again."
+            "The folder {} is not private to you ({}), so the desktop will not use it. \
+             Make it yours alone and try again.",
+            outside(path),
+            outside(reason)
         ),
         ServeFailure::VersionMismatch { found, expected } => {
             let seen = match found {
@@ -308,10 +316,13 @@ pub fn serve_failure_text(failure: &ServeFailure) -> String {
              the desktop."
                 .to_owned()
         }
-        ServeFailure::StartFailed { detail } => format!("Tole did not start: {detail}"),
-        ServeFailure::GaveUp { attempts, detail } => {
-            format!("Tole stopped {attempts} times in a row and the desktop gave up: {detail}")
+        ServeFailure::StartFailed { detail } => {
+            format!("Tole did not start: {}", outside(detail))
         }
+        ServeFailure::GaveUp { attempts, detail } => format!(
+            "Tole stopped {attempts} times in a row and the desktop gave up: {}",
+            outside(detail)
+        ),
         ServeFailure::CouldNotStop => {
             "Tole did not stop when asked. It may still be running.".to_owned()
         }
@@ -484,6 +495,7 @@ mod tests {
 pub mod automations;
 pub mod discussions;
 pub mod home;
+pub mod moments;
 pub mod panel;
 pub mod settings;
 pub mod skills;

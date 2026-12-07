@@ -1,4 +1,4 @@
-//! The five pages and the sidebar's list connected to the app: [`Pages`], the
+//! The six pages and the sidebar's list connected to the app: [`Pages`], the
 //! [`PageHooks`] of the live window.
 //!
 //! One small module per page, each a struct of its own with one `run` method
@@ -69,7 +69,7 @@ pub struct Pages {
 }
 
 impl Pages {
-    /// All five pages and the sidebar's list, connected.
+    /// All six pages and the sidebar's list, connected.
     pub fn new() -> Pages {
         Pages::default()
     }
