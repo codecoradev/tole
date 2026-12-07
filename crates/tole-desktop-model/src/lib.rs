@@ -95,7 +95,8 @@ pub use home_compose::{
     starters, starters_offered, HomeStop, StartButton, Starter,
 };
 pub use moments::{
-    moment, Glyph, Moment, MomentInput, MomentView, Next, Read, ReadSource, Reads, Step, StepState,
+    moment, Glyph, Moment, MomentInput, MomentView, Next, Placement, Read, ReadSource, Reads, Step,
+    StepState,
 };
 pub use plain::{is_hidden_char, printable, Load};
 pub use prefs::{

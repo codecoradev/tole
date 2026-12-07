@@ -20,6 +20,7 @@
 //! - Every text that came from outside (a serve's last words, a path, a folder
 //!   name) is cleaned and cut here, and is never an element key.
 
+mod placement;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -32,6 +33,7 @@ use crate::{
     ConnectionStatus, IndexLoad, Load, OwnerAction, ServeFailure, ServeState, ShellState, Target,
 };
 
+pub use placement::Placement;
 pub use steps::{Step, StepState};
 
 /// The lists whose last read a moment can say something about.
