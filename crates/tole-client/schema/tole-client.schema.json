@@ -688,7 +688,7 @@
       "description": "`GET /sessions/{id}/status`. Model, effort and context figures are\n`null` until known; `stale` says they come from the last snapshot\nbecause a turn is running.",
       "properties": {
         "busy": {"type":"boolean"},
-        "care": {"description":"`configured`, `ask_first` or `look_only` (#1378); absent from a server without it.","type":["string","null"]},
+        "care": {"description":"`configured`, `ask_first` or `look_only`; absent from a server without it.","type":["string","null"]},
         "contextUsed": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "contextWindow": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "effort": {"type":["string","null"]},

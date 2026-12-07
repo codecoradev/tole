@@ -1,4 +1,4 @@
-//! The care request and its reply on the wire (#1378): the body carries the one key the
+//! The care request and its reply on the wire: the body carries the one key the
 //! route takes, an answer decodes without loss, a status from a server that has no care
 //! decodes too, and the route is a POST of its own.
 

@@ -29,7 +29,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Cancel a turn | `POST /sessions/{id}/cancel` (#178) | the turn settles `cancelled`, durably |
 | Steer a turn | `POST /sessions/{id}/interrupt` `{text, urgent?}` (#377) | `202` queued; delivered at the turn's next safe point (after the running tool, before the next model call) as an attributed user-role entry, nothing is lost. `urgent` also withdraws a tool call that has not started. `409` when no turn is running, `400` for blank/oversized text or a full queue (16 pending) |
 | Detach a turn | `POST /sessions/{id}/detach` (#217) | `202`; the running tool settles, the turn ends `detached` (resumable) and background jobs keep running, nudging the session when they finish. `409` when no turn is running |
-| Make a session stricter | `POST /sessions/{id}/care` `{"care": "configured" \| "ask_first"}` (#1378) | `200 {"id", "care", "changed"}`: the session's care is now the stricter of the level it had and the one asked for. Only tightening: a looser level is a `409` that changes nothing and names the level the session is at, the same level again is `200` with `"changed":false` and writes nothing, `look_only` is a `409` (plan mode is chosen when a session starts). Never writes the user config or a profile; the change is one `fact/care` register entry in the session log. `400` for an unknown level word, a missing or non-string `care` or any other key, `413` over 256 bytes, `404` unknown session, `409` while a turn runs, `403` for a read-only device token. See [Care of an open session](#care-of-an-open-session-1378) |
+| Make a session stricter | `POST /sessions/{id}/care` `{"care": "configured" \| "ask_first"}` | `200 {"id", "care", "changed"}`: the session's care is now the stricter of the level it had and the one asked for. Only tightening: a looser level is a `409` that changes nothing and names the level the session is at, the same level again is `200` with `"changed":false` and writes nothing, `look_only` is a `409` (plan mode is chosen when a session starts). Never writes the user config or a profile; the change is one `fact/care` register entry in the session log. `400` for an unknown level word, a missing or non-string `care` or any other key, `413` over 256 bytes, `404` unknown session, `409` while a turn runs, `403` for a read-only device token. See [Care of an open session](#care-of-an-open-session) |
 | Follow a discussion | `GET /discussions/{id}/events?after=<seq>` (#1094) | Server-Sent Events: a small `changed` signal per ledger step, see [Following a discussion](#following-a-discussion-1094) |
 | Live events | `GET /sessions/{id}/events?after=<seq>` (#524) | Server-Sent Events, see [Event stream](#event-stream-524); replays the log from a `seq`, then follows it |
 | Start in plan mode | `POST /sessions` `{cwd, "plan_mode": true}` (#947) | the same registry filter as `--plan-mode`: mutation tools (write, run_command, agent_start, todo_write, ...) are ABSENT from the session's tool list, not asked about. Answers `planMode: true`. A request can only turn it on: `false` or absence leaves the default, and a `tole serve --plan-mode` process keeps every session in plan mode. `400` for a non-boolean, or combined with `resume` |
@@ -214,7 +214,7 @@ must ignore unknown fields (the original keys keep their meaning).
 | `name` | `fact/session_name` (`POST /sessions/{id}/name`), else the name the session was created with; `null` if none |
 | `snapshotAt` | epoch milliseconds when these values were read; `null` if there is no snapshot yet |
 | `stale` | `false`: read live from an idle session. `true`: a turn holds the session, so the values are the last-known snapshot, not a live read |
-| `care` | the session's care level (#1378): `configured`, `ask_first` or `look_only`, see [Care of an open session](#care-of-an-open-session-1378). Absent from a serve that predates the route |
+| `care` | the session's care level: `configured`, `ask_first` or `look_only`, see [Care of an open session](#care-of-an-open-session). Absent from a serve that predates the route |
 
 These are the values `tole status` and the TUI footer show for the same
 session (the same snapshot code reads them), so the faces cannot disagree. An
@@ -617,7 +617,7 @@ curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser
   id with `PromptRequest::with_request_id`, and its reply carries `duplicate` and `entry`; the client still
   never retries a call on its own.
 
-## Care of an open session (#1378)
+## Care of an open session
 
 A client can make an open session stricter than the owner's config left it. It
 can never make one looser. This is the one rule of the route; the rest follows
@@ -627,9 +627,13 @@ from it.
 
 | Level | What the session does |
 |---|---|
-| `configured` | What the owner's config and profile give it: the allow list (`--allow`, `allow`, trust) applies, so a call it covers runs, any other call that changes something asks, and a destructive call always asks (it is never allowlistable and never registered behind this approver) |
-| `ask_first` | The allow list is not applied: every call that is not read-only asks, whatever the owner pre-allowed. A deny pattern still denies |
+| `configured` | What the owner's config and profile give it: the allow list (`--allow`, `allow`, trust) applies, so a call it covers runs and any other call that changes something asks the owner |
+| `ask_first` | The allow list is not applied: every call that changes something asks the owner, whatever the owner pre-allowed. The helpers the session starts after this follow the level. Calls that only read never ask |
 | `look_only` | Plan mode: no tool that changes anything is registered. A starting level only: the registry is fixed when the session opens, so no request reaches it afterwards |
+
+That is all the levels promise. They are about when the owner is asked; they add
+nothing to what a tool is allowed to do at all (a destructive tool is still never
+offered to a session that has no interactive approver, at every level).
 
 The baseline is `configured` for a session opened in the normal way and
 `look_only` for one opened with `plan_mode`. A resumed session is never below the
@@ -641,9 +645,8 @@ level its own log last recorded.
 race between two requests, lowers it. Reads (`Risk::ReadOnly`) never reach the
 approver, so there is no level that asks about reads, and "just do it" cannot go
 beyond the baseline: the plain composer levels map to the order as "ask me for
-everything that changes" = `ask_first`, "ask me for changes" and "just do it,
-except delete" = `configured` (the owner's allow list decides which; a delete
-asks in both).
+everything that changes" = `ask_first`, and the levels that let the owner's allow
+list decide = `configured`.
 
 **What the route does.** It answers `409` while a turn runs (the turn holds the
 session lock), then, under the session's storage lock, compares the request with
@@ -652,8 +655,24 @@ recorded first, as a `fact/care` register (`{"care", "atMs"}`, a plain register
 entry that an older reader skips), and only then moves the in-memory level, so a
 log that cannot take the entry leaves the level as it was. The next tool call of
 the session sees the new level. On resume the level read back from the log is a
-floor: an unknown or tampered value reads as `ask_first`, so a damaged log can
-only make a session stricter.
+floor: no entry reads as the baseline, any entry reads as at least `ask_first`,
+so a damaged log can only make a session stricter. A fork of a session starts at
+the floor of its source (the fork's log holds the entry).
+
+**Helpers.** A child agent (`delegate`, `agent_start`) and a cron job the session
+creates are given the owner's allow list only while the session is at
+`configured`. At `ask_first` they are given the deny entries and no allow entry,
+whatever the request or the profile says, so what they do asks. The ceiling is
+read when the helper is started, and a helper that already runs cannot be
+tightened, so the route answers `409` and changes nothing while a helper the
+session started is running or queued; ask again when it has finished. A cron job
+made before the change keeps the list it was made with. Missions and cron runs
+build their own approver and keep the default level (`configured`); the route
+does not reach them.
+
+**Concurrent requests.** Two requests for the same session run one after the
+other (the second sees the level the first left), and the level is the stricter
+of the two.
 
 **What it never does.** It does not write the user config or a profile, does not
 add or remove an allow pattern, does not turn an approval off and is not a tool
@@ -661,11 +680,18 @@ add or remove an allow pattern, does not turn an approval off and is not a tool
 (`docs/faces.md`: "Write the user config", "Change the allow list"); a token holder
 cannot widen. A read-only device token gets `403` like any other `POST`.
 
-**Known limit.** A child agent a session starts (`delegate`, a cron job) keeps the
-owner's allow ceiling under `ask_first`: it is a separate approver built from a
-static snapshot of the config. Starting one is itself an owner-approved call that
-shows the child's allow list, so nothing is widened silently; making children
-follow the parent's level is a follow-up.
+**The way back down.** There is no request that lowers a session, and a fork
+does not do it either: a fork starts at the floor of its source. The only way back
+to the config's level is a new session, which starts from the owner's config. A
+token that may open sessions can always open one, so the level protects the
+session that is open; it is not a limit on what a token holder may start. What a
+session may do at all stays the owner's config at the terminal.
+
+**For embedders.** `tole_cli::approvals::care` (`Care`, `CareHandle`,
+`ChildProbe`, `recorded_floor`), `QueueApprover::with_care`, `SessionState.care`,
+`SessionOverrides.care`, the `care` field of the session status (`SessionStatus`)
+and `Route::Care` (`Route::ALL` goes from 40 to 41) are new. `look_only` is in
+the order but the route never moves a session to it.
 
 ## Auth model
 

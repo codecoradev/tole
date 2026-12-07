@@ -93,7 +93,7 @@ pub trait Api: Send + Sync + 'static {
     /// `POST /sessions/{id}/interrupt`: a note to the running turn.
     fn interrupt(&self, session: &str, req: &InterruptRequest) -> Result<InterruptReply, Error>;
 
-    /// `POST /sessions/{id}/care` (#1378): make the task stricter. The serve
+    /// `POST /sessions/{id}/care`: make the task stricter. The serve
     /// refuses a looser level with a `409` and changes nothing.
     fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply, Error>;
 

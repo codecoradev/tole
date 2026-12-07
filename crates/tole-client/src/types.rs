@@ -165,7 +165,7 @@ wire! {
         pub name: Option<String>,
         pub snapshot_at: Option<u64>,
         pub stale: bool,
-        /// `configured`, `ask_first` or `look_only` (#1378); absent from a server without it.
+        /// `configured`, `ask_first` or `look_only`; absent from a server without it.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub care: Option<String>,
     }

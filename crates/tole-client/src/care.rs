@@ -1,4 +1,4 @@
-//! `POST /sessions/{id}/care` (#1378): make an open session stricter, never looser.
+//! `POST /sessions/{id}/care`: make an open session stricter, never looser.
 //!
 //! The serve moves a session up the order `configured` < `ask_first` <
 //! `look_only` and nowhere else. A level above the current one is recorded in
