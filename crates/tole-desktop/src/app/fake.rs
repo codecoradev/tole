@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
 use tole_client::{
-    Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    EntriesPage, Error, IndexQuery, Info, InterruptReply, InterruptRequest, Models, NewSession,
-    Profiles, PromptReply, PromptRequest, SessionIndex, SessionOpened, SessionStatus, SkillsState,
-    ToolsState,
+    Approval, ApprovalList, CancelReply, CareReply, CareRequest, CronJobState, CronJobs, CronRuns,
+    Decision, DecisionReply, EntriesPage, Error, IndexQuery, Info, InterruptReply,
+    InterruptRequest, Models, NewSession, Profiles, PromptReply, PromptRequest, SessionIndex,
+    SessionOpened, SessionStatus, SkillsState, ToolsState,
 };
 use tole_desktop_model::ServeState;
 
@@ -227,6 +227,9 @@ impl Api for Scripted {
         Err(refused())
     }
     fn interrupt(&self, _: &str, _: &InterruptRequest) -> Result<InterruptReply, Error> {
+        Err(refused())
+    }
+    fn set_care(&self, _: &str, _: &CareRequest) -> Result<CareReply, Error> {
         Err(refused())
     }
     fn decide(&self, _: &str, _: Decision) -> Result<DecisionReply, Error> {

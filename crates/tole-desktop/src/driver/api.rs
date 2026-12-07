@@ -24,12 +24,12 @@
 use std::time::Duration;
 
 use tole_client::{
-    Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
-    DecisionReply, Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest,
-    DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery, Info,
-    InterruptReply, InterruptRequest, Models, NewSession, Profiles, PromptReply, PromptRequest,
-    ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened, SessionStatus, SkillsState,
-    StreamItem, ToolsState,
+    Approval, ApprovalList, CancelReply, CareReply, CareRequest, Client, CronJobState, CronJobs,
+    CronRuns, Decision, DecisionReply, Discussion, DiscussionEstimate, DiscussionList,
+    DiscussionRequest, DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error,
+    IndexQuery, Info, InterruptReply, InterruptRequest, Models, NewSession, Profiles, PromptReply,
+    PromptRequest, ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened, SessionStatus,
+    SkillsState, StreamItem, ToolsState,
 };
 
 /// One session's event stream, as a source of items. It reconnects by itself
@@ -92,6 +92,10 @@ pub trait Api: Send + Sync + 'static {
 
     /// `POST /sessions/{id}/interrupt`: a note to the running turn.
     fn interrupt(&self, session: &str, req: &InterruptRequest) -> Result<InterruptReply, Error>;
+
+    /// `POST /sessions/{id}/care` (#1378): make the task stricter. The serve
+    /// refuses a looser level with a `409` and changes nothing.
+    fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply, Error>;
 
     /// `POST /approvals/{id}/decision` of a serve row (no fingerprint; a
     /// delegated child's row goes through [`Api::decide_row`]).
@@ -286,6 +290,10 @@ impl Api for ClientApi {
 
     fn interrupt(&self, session: &str, req: &InterruptRequest) -> Result<InterruptReply, Error> {
         self.short.interrupt(session, req)
+    }
+
+    fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply, Error> {
+        self.short.set_care(session, req)
     }
 
     fn decide(&self, approval_id: &str, decision: Decision) -> Result<DecisionReply, Error> {

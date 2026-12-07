@@ -22,16 +22,21 @@ pub fn attach_error_text(error: AttachError) -> String {
 /// first"). It is a statement, never a menu: no mark of a list on it.
 pub fn care_label(care: TaskCare) -> &'static str {
     match care {
+        TaskCare::Configured => "Care: as configured",
         TaskCare::AskFirst => "Care: ask me first",
         TaskCare::LookOnly => "Care: look only",
     }
 }
 
-/// Why the care cannot be changed, said next to it.
+/// What the care means, said next to it. A task can be made stricter, never
+/// looser from here; allowing more is done in the config, in a terminal.
 pub fn care_reason(care: TaskCare) -> &'static str {
     match care {
+        TaskCare::Configured => {
+            "Tole follows your config: what you allowed there runs, the rest asks, and a delete always asks. You can make this task stricter here; allowing more is done in your config."
+        }
         TaskCare::AskFirst => {
-            "Tole always asks before it changes anything. This server has no other setting."
+            "Tole asks before it changes anything, whatever your config allows. This cannot be loosened here."
         }
         TaskCare::LookOnly => {
             "This task was started in Look only mode, so nothing can be changed. It is fixed for the whole task."

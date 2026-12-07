@@ -87,6 +87,7 @@ pub(super) struct Script {
     pub(super) discussion_resume_calls: Vec<String>,
     pub(super) creates: Queue<SessionOpened>,
     pub(super) settings: super::settings::Script,
+    pub(super) care: super::care::Script,
     pub(super) create_calls: Vec<Option<String>>,
     pub(super) reopens: Queue<SessionOpened>,
     pub(super) reopen_calls: Vec<String>,

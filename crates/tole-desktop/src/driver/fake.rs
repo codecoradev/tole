@@ -21,11 +21,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::Duration;
 
 use tole_client::{
-    Approval, ApprovalList, CancelReply, CronJobState, CronJobs, CronRuns, Decision, DecisionReply,
-    Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest, DiscussionResumed,
-    DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery, InterruptReply,
-    InterruptRequest, NewSession, PromptReply, PromptRequest, Result, SessionIndex, SessionOpened,
-    SessionStatus, SkillsState, ToolsState,
+    Approval, ApprovalList, CancelReply, CareReply, CareRequest, CronJobState, CronJobs, CronRuns,
+    Decision, DecisionReply, Discussion, DiscussionEstimate, DiscussionList, DiscussionRequest,
+    DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error, IndexQuery,
+    InterruptReply, InterruptRequest, NewSession, PromptReply, PromptRequest, Result, SessionIndex,
+    SessionOpened, SessionStatus, SkillsState, ToolsState,
 };
 
 use super::api::{Api, EventSource};
@@ -64,6 +64,7 @@ macro_rules! scripted {
 }
 
 // Declared after the macro so that the module can use it.
+mod care;
 mod create;
 mod cron;
 mod discussions;
@@ -359,6 +360,11 @@ impl Api for FakeApi {
             |s| s.interrupt_calls.push(text),
             |s| s.interrupts.pop_front(),
         )
+    }
+
+    fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply> {
+        let call = (session.to_owned(), req.care.clone());
+        self.call(|s| s.care.calls.push(call), |s| s.care.replies.pop_front())
     }
 
     fn decide(&self, approval_id: &str, decision: Decision) -> Result<DecisionReply> {
