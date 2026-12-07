@@ -128,7 +128,16 @@
 # each in its own words (never a zero, never an empty list). Every value from
 # the serve is cleaned and cut by the model, none is an element key, and a
 # value that looks like a credential (or sits under a secret-looking name) is
-# drawn only as "Set (hidden)". Scenes (`--scene NAME`): `settings-general`
+# drawn only as "Set (hidden)". That is a heuristic (`settings/redact.rs`), not
+# a guarantee: names are matched by whole words and by an ending (`client_secret`,
+# `x-api-key`, `db_password` yes; `Keywords`, `Author`, `auth=oauth` no), `\"`
+# counts as a quote, and path- and URL-shaped text is shown (no `.` in the base64
+# alphabet). A bare hex run is hidden only when it is the whole value or sits in
+# URL userinfo: a commit SHA inside a sentence, path or URL is shown, one alone
+# is hidden. Accepted limits, pinned by a test: free text such as "the password is
+# hunter2" and a bare `Basic <base64>` are not recognised; `mcp:token:*` and
+# `mcp:credentials:*` are hidden on purpose. The adapter also bounds each helper
+# row (texts at 1,024 characters, lists at 64, the rest counted). Scenes (`--scene NAME`): `settings-general`
 # (S10), `settings-safety` (S9), `settings-helpers` and `-helpers-second` (S16),
 # `settings-usage`, `settings-advanced`, `settings-helpers-empty`, `-failed`,
 # `-not-offered`, `-broken`, `-many`, `-hostile`, `settings-general-unread`,
