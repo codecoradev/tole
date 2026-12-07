@@ -25,16 +25,16 @@ what a screen reader makes of it is the by-hand part (section 7).
 
 | Rule | What it says | Test | File |
 |---|---|---|---|
-| A1 | Every control the keyboard can reach has a name a reader can say: not empty, no hidden or bidirectional character | `a1_every_control_the_keyboard_reaches_has_a_name_a_reader_can_say` | `desktop/ui/tests/a11y_scenes.rs` |
+| A1 | Every control the keyboard can reach has a name a reader can say: not empty, no hidden or bidirectional character; a text input needs its own label (a placeholder or a value is not a name) | `a1_every_control_the_keyboard_reaches_has_a_name_a_reader_can_say` | `desktop/ui/tests/a11y_scenes.rs` |
 | A2 | No two nodes of a scene share a key | `a2_no_two_nodes_of_a_scene_share_a_key` | `desktop/ui/tests/a11y_scenes.rs` |
 | A3 | Every control that takes a press can also be reached by the keyboard | `a3_every_press_has_a_keyboard_stop` | `desktop/ui/tests/a11y_scenes.rs` |
 | A4 | The keys of the model's Tab order are all drawn and take focus, and every keyed control that takes focus is in that order, except the two listed groups (section 6) | `a4_the_models_tab_order_and_the_tree_name_the_same_controls` | `desktop/ui/tests/a11y_scenes.rs` |
 | A5 | A focusable node has a role that names what it is (never a plain container or a label) | `a5_a_focusable_node_has_a_role_that_says_what_it_is` | `desktop/ui/tests/a11y_scenes.rs` |
 | A6 | A tab or a switch says its state in the tree (selected or toggled), not only in a fill | `a6_a_tab_or_a_switch_says_its_state_in_the_tree` | `desktop/ui/tests/a11y_scenes.rs` |
 | A7 | The rules above can fail: each is run on a fixture with one fault put in and must report it | `a7_every_rule_is_quiet_on_a_clean_fixture_and_loud_on_its_fault` | `desktop/ui/tests/a11y_scenes.rs` |
-| A8 | This document names tests that exist, a focus-order section for every page and icon-only controls that are drawn | `a8_the_checklist_names_what_exists` | `desktop/ui/tests/a11y_scenes.rs` |
-| C1 | Every text and status colour reads on every surface at 4.5 to 1 (WCAG 2.x) | `every_text_token_reads_on_every_surface_at_4_5_to_1` | `crates/tole-desktop-model/src/tokens_contrast_tests.rs` |
-| C2 | Every tone colour (done, waiting, failure, nothing claimed) reads as text on every surface | `every_status_and_accent_colour_reads_as_text_on_every_surface` | `crates/tole-desktop-model/src/tokens_contrast_tests.rs` |
+| A8 | This document names tests that exist (live `#[test]` functions, not comments), a focus-order section for every page and icon-only controls that are drawn | `a8_the_checklist_names_what_exists` | `desktop/ui/tests/a11y_scenes.rs` |
+| C1 | Each of the four text tokens (primary, secondary, muted, faint) reads on every surface at 4.5 to 1 (WCAG 2.x) | `every_text_token_reads_on_every_surface_at_4_5_to_1` | `crates/tole-desktop-model/src/tokens_contrast_tests.rs` |
+| C2 | The status and accent colours (accent, ok, amber, danger) and every tone colour (done, waiting, failure, nothing claimed) read as text on every surface at 4.5 to 1 | `every_status_and_accent_colour_reads_as_text_on_every_surface` | `crates/tole-desktop-model/src/tokens_contrast_tests.rs` |
 
 How the tests were proved able to fail: A1 and A2 were run with the label of the
 Copy-the-command button emptied and the key of "New task in a folder" made the
@@ -45,7 +45,7 @@ same for every folder, and both reported it with the scene names; C1 and C2 with
 
 The order Tab visits is the model's, and the views add no stop and drop none
 (A4). The shell's own order comes first on every page: the sidebar toggle, the
-six rail tiles (`Section::ALL`), the sidebar list (search, status filter, the
+seven rail tiles (`Section::RAIL`: the six of `Section::ALL`, then Settings), the sidebar list (search, status filter, the
 two tabs, then each group header and its rows), the notice's button while there
 is one (the only stop the model has no entry for), then the page's own stops.
 Where a hidden sidebar drops the list, the rail stays. Real Tab presses through
@@ -80,6 +80,15 @@ is known (`automations::page_stops`). A run with no known link has no stop.
 
 Not built in this tree: the page draws the model's "This page is not built yet".
 The Discussions branch adds its own section here with its change.
+
+### Settings
+
+The rail's last tile opens it; it replaces the page of the section and the task
+page. The model's `SettingsState::stops`: the five groups of the navigation
+(General, Safety, Helpers, Usage, Advanced), "Read again", then, on the Helpers
+group once the helpers were read, one stop per helper. A closed page has no
+stop. A1 to A6 run over its scenes (`settings::scenes`), which `scenes::all()`
+includes; nothing failed on them.
 
 ### Skills and tools
 
@@ -118,7 +127,7 @@ prefix) is not drawn by any scene.
 | Key | What it is | Name a reader hears |
 |---|---|---|
 | `sidebar-toggle` | Hide or show the sidebar | "Hide the sidebar" or "Show the sidebar" |
-| `rail-section-*` | A tile of the rail (six) | The page's name; the count is its description |
+| `rail-section-*` | A tile of the rail (seven, Settings last) | The page's name; the count is its description |
 | `sidebar-group-new-task-*` | The plus on a folder header | "New task, <folder name>" |
 | `task-close-tab-*` | The close mark of a task tab | "Close <task title>" |
 | `task-attach` | The plus beside the box (disabled: the window cannot send images yet) | "Add an image", with the reason it is off as its description |
@@ -156,7 +165,8 @@ state, a test pins it.
 | Connection (preview, connecting, connected, not reachable) | The words of `strings::status_label` and the notice's text | `shell.rs` and `notice/data.rs` tests |
 | First moments and recovery | A title, a line, a `Glyph` (info, waiting, retry, locked, warning) and step states in words ("Done", "Waiting", "Needs attention", "Not set", "Unknown") | `every_moment_has_a_title_a_label_and_a_mark_apart_from_colour` |
 | Kind of an approval request | An icon, a sentence and a label on every card ("so the kind never depends on colour alone", board S11) | `approvals_card.rs` |
-| A selected tab, a switch, the rail's current page | The tree's selected or toggled state (rule A6) and, for the rail, the page's name in the header's breadcrumb | A6 |
+| A selected tab or a switch | The tree's selected or toggled state | A6 |
+| The rail's current page | The tile is a button that is checked, and the header's breadcrumb names the page | `rail.rs`: `the_selected_section_is_pressed_and_a_press_selects_through_the_models_reducer` (`desktop/ui/tests/rail.rs`); A6 does not cover it (a rail tile is a button, not a tab) |
 | A count that is not known | "?" and never a zero | `shell_badge_tests.rs`, `waiting_badge` |
 | A list not read, partial or stale | The model's words under it ("Not read yet", "Read in part", the stale line) | `strings/panel.rs`, `list_note` tests |
 
