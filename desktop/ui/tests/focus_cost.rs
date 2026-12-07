@@ -92,3 +92,27 @@ fn tab_walks_the_first_stops_of_a_crowded_window_in_the_models_order() {
     assert_eq!(seen, want);
     assert!(want.iter().any(|k| k.starts_with("sidebar-row-")));
 }
+
+/// A failed serve that takes the page, with a button, on a crowded window.
+fn failed(rows: usize) -> ShellModel {
+    let mut m = crowded(rows);
+    m.moments = Some(tole_desktop_model::Reads::none());
+    m.serve = Some(tole_desktop_model::ServeState::Failed(
+        tole_desktop_model::ServeFailure::NotTole,
+    ));
+    m.dispatch(Action::SetConnectionStatus(ConnectionStatus::Unreachable));
+    m
+}
+
+#[test]
+fn a_build_makes_the_moment_once_whoever_asks_for_it() {
+    let m = failed(ROWS);
+    assert!(m.moment_view().is_some(), "the serve failed: a page");
+    let before = tole_rune_ui::moment::views_made();
+    let _ = shell::shell::<common::App>(&m);
+    assert_eq!(
+        tole_rune_ui::moment::views_made() - before,
+        1,
+        "the order, the notice, the body and the card share one moment"
+    );
+}

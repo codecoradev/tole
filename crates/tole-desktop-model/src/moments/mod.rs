@@ -21,6 +21,7 @@
 //! - Every text that came from outside (a serve's last words, a path, a folder
 //!   name) is cleaned and cut here, and is never an element key.
 
+mod placement;
 mod steps;
 #[cfg(test)]
 mod tests;
@@ -28,6 +29,8 @@ mod tests;
 mod tests_ai;
 #[cfg(test)]
 mod tests_hostile;
+#[cfg(test)]
+mod tests_words;
 
 use crate::strings::{self, moments as words};
 use crate::tokens::Tone;
@@ -36,6 +39,7 @@ use crate::{
     Target,
 };
 
+pub use placement::Placement;
 pub use steps::{Step, StepState};
 
 /// The lists whose last read a moment can say something about.
@@ -139,11 +143,9 @@ pub enum Moment {
     Failed,
     /// The status says Tole cannot be reached, with no state to say why.
     Unreachable,
-    /// Connected, and some list was not read (or not read whole).
-    Stale {
-        failed: Vec<ReadSource>,
-        partial: Vec<ReadSource>,
-    },
+    /// Connected, and the last read of some list failed. A list read only in
+    /// part is not stale: its page says so itself.
+    Stale { failed: Vec<ReadSource> },
     /// Connected, and no working folder is set.
     NothingConfigured,
     /// Nothing to say.
@@ -222,7 +224,9 @@ pub struct MomentInput<'a> {
 /// [`Moment::Ready`] is only as far as the reads that exist say so: a source
 /// the host never reported ([`Reads::none`]) does not count against it, and a
 /// list that is still being read or was not asked for is neither current nor
-/// stale. Only a read that failed, or came in part, makes a moment `Stale`.
+/// stale. Only a read that failed makes a moment `Stale`: a list read in part
+/// ([`Read::Partial`], a long history cut short) is a fact the model keeps, and
+/// the page that shows it says so, but it does not raise a warning on every page.
 pub fn moment(input: MomentInput<'_>) -> MomentView {
     let state = input.state;
     // The supervisor's state is about the serve on this computer: for a remote
@@ -262,9 +266,9 @@ fn of_serve(serve: &ServeState) -> Moment {
 }
 
 fn connected(state: &ShellState, reads: &Reads) -> Moment {
-    let (failed, partial) = (reads.of(Read::Failed), reads.of(Read::Partial));
-    if !failed.is_empty() || !partial.is_empty() {
-        Moment::Stale { failed, partial }
+    let failed = reads.of(Read::Failed);
+    if !failed.is_empty() {
+        Moment::Stale { failed }
     } else if steps::real_folders(state) == 0 {
         Moment::NothingConfigured
     } else {
@@ -324,7 +328,7 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
         ),
         Moment::Stopping => (
             words::STOPPING_TITLE,
-            vec![said(words::STOPPING_LINE), said(words::NOT_CURRENT_NOTE)],
+            vec![said(words::STOPPING_LINE)],
             Next::Nothing,
         ),
         Moment::Stopped => (
@@ -333,27 +337,20 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
             Next::Words(said(words::STOPPED_NEXT)),
         ),
         Moment::NotSignedIn => (words::NOT_SIGNED_IN_TITLE, vec![serve_line], press(serve)),
-        Moment::Failed => (
-            words::FAILED_TITLE,
-            vec![serve_line, said(words::NOT_CURRENT_NOTE)],
-            press(serve),
-        ),
+        Moment::Failed => (words::FAILED_TITLE, vec![serve_line], press(serve)),
         Moment::Unreachable => (
             words::UNREACHABLE_TITLE,
-            vec![said(words::UNREACHABLE_LINE), said(words::NOT_CURRENT_NOTE)],
+            vec![said(words::UNREACHABLE_LINE)],
             Next::Nothing,
         ),
-        Moment::Stale { failed, partial } => {
-            let mut lines = Vec::new();
-            if !failed.is_empty() {
-                lines.push(format!("{}{}", words::STALE_FAILED_PREFIX, pages(failed)));
-            }
-            if !partial.is_empty() {
-                lines.push(format!("{}{}", words::STALE_PARTIAL_PREFIX, pages(partial)));
-            }
-            lines.push(said(words::STALE_NOTE));
-            (words::STALE_TITLE, lines, Next::Nothing)
-        }
+        Moment::Stale { failed } => (
+            words::STALE_TITLE,
+            vec![
+                format!("{}{}", words::STALE_FAILED_PREFIX, pages(failed)),
+                said(words::STALE_NOTE),
+            ],
+            Next::Nothing,
+        ),
         Moment::NothingConfigured => (
             words::NOTHING_TITLE,
             vec![said(words::NOTHING_LINE)],

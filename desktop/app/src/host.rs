@@ -17,6 +17,8 @@
 //!    asked for (every pump: it is about the page that is shown), then a start
 //!    from the home page that the app has not answered is looked at (the task
 //!    page knows the task it made by then);
+//!    The moments (`ShellModel::moments`) are fed here too: how each list was
+//!    last read, when the app said something changed;
 //! 4. **the clock moves** to the minute, which is the finest time a row shows.
 //!
 //! The pump never blocks: every call it makes returns at once (the `Source`
@@ -30,7 +32,9 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::{Action, ConnectionStatus, FolderId, OwnerAction, ServeState, ShellState};
+use tole_desktop_model::{
+    Action, ConnectionStatus, FolderId, OwnerAction, Reads, ServeState, ShellState,
+};
 use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
@@ -107,6 +111,9 @@ impl LiveHost {
         // The app is there to press the notice's buttons on, but nothing is
         // known about the serve until the first pump has asked.
         shell.actionable = slot.is_live();
+        // This host draws the first-setup and recovery moments: it reports how
+        // each list was read (nothing is known until the first pump).
+        shell.moments = Some(Reads::none());
         LiveHost {
             shell,
             slot,
@@ -334,7 +341,17 @@ impl LiveHost {
         let usage = self.pages.usage(&mut frame);
         let moved = frame.shell.usage != usage;
         frame.shell.usage = usage;
-        frame.dirty | moved
+        // How each list was last read changes only when the app says something
+        // changed: a quiet pump asks nothing of the drivers.
+        let mut read_again = false;
+        if changed {
+            let reads = self.pages.reads(&mut frame);
+            if frame.shell.moments.as_ref() != Some(&reads) {
+                frame.shell.moments = Some(reads);
+                read_again = true;
+            }
+        }
+        frame.dirty | moved | read_again
     }
 
     /// `now_ms` moves to the clock when the minute changed.

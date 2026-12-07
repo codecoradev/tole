@@ -29,7 +29,9 @@ pub const CONNECTING_LINE: &str = "The window is connecting to Tole.";
 
 /// The serve stopped and the desktop starts it again.
 pub const RECONNECTING_TITLE: &str = "Tole stopped";
-/// Said while Tole is not connected: the other pages are not current.
+/// The second line of the Reconnecting card only, which is drawn above a page
+/// that stays: its rows are the last known ones. The moments that take the
+/// page have no other page on screen, so they never say this.
 pub const NOT_CURRENT_NOTE: &str =
     "What the other pages show may not be current until Tole is back.";
 
@@ -49,13 +51,13 @@ pub const FAILED_TITLE: &str = "Tole cannot be used";
 pub const UNREACHABLE_TITLE: &str = "Tole is not reachable";
 pub const UNREACHABLE_LINE: &str = "The window cannot reach Tole right now.";
 
-/// Connected, but some lists were not read or not read whole.
+/// Connected, but the last read of some lists failed.
 pub const STALE_TITLE: &str = "Some of what you see may be out of date";
-pub const STALE_NOTE: &str = "Each page says what it could not read.";
+/// What a failed read means for the page, and no more: a page may say nothing
+/// of its own about it (the Tasks list, read in no way, draws nothing).
+pub const STALE_NOTE: &str = "Those pages may show old information, or nothing.";
 /// The words before the pages whose last read failed.
 pub const STALE_FAILED_PREFIX: &str = "Could not be read just now: ";
-/// The words before the pages that were read in part.
-pub const STALE_PARTIAL_PREFIX: &str = "Read in part, more may exist: ";
 
 /// Tole runs and no working folder is set.
 pub const NOTHING_TITLE: &str = WELCOME;
