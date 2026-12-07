@@ -206,13 +206,15 @@ fn owner_servers_go_through_the_lock_and_refused_ones_leave_one_notice_each() {
 }
 
 /// No request, override or header can carry an MCP server: the per-session
-/// overrides hold exactly a persona, a model and a profile name. Adding a
-/// field here must be a deliberate edit of this pin (and of the threat model).
+/// overrides hold exactly a persona, a model, a profile name and the care
+/// handle the host shares with its approver (#1378; narrow-only, no MCP input).
+/// Adding a field here must be a deliberate edit of this pin (and of the threat model).
 #[test]
 fn session_overrides_carry_no_mcp_input() {
     let tole_cli::session_host::SessionOverrides {
         system_prompt: _,
         model: _,
         profile: _,
+        care: _,
     } = tole_cli::session_host::SessionOverrides::default();
 }

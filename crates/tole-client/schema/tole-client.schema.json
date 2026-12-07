@@ -58,6 +58,24 @@
       "required": ["cancelled","sessionId"],
       "type": "object"
     },
+    "CareReply": {
+      "description": "The answer: the level the session is at now, and whether this request moved it.",
+      "properties": {
+        "care": {"type":"string"},
+        "changed": {"type":"boolean"},
+        "id": {"type":"string"}
+      },
+      "required": ["id","care","changed"],
+      "type": "object"
+    },
+    "CareRequest": {
+      "description": "The body of `POST /sessions/{id}/care`: one field, one of the words above.\nAny other key, a body over 256 bytes or an unknown word is refused.",
+      "properties": {
+        "care": {"type":"string"}
+      },
+      "required": ["care"],
+      "type": "object"
+    },
     "Changed": {
       "description": "`changed` (discussion stream, #1094): the ledger of a discussion is now at\n`seq`. A signal, not the ledger's lines: read the discussion with\n`GET /discussions/{id}`. Several ledger steps may\ncoalesce into one frame, and no contribution or text is ever in it.",
       "properties": {
@@ -670,6 +688,7 @@
       "description": "`GET /sessions/{id}/status`. Model, effort and context figures are\n`null` until known; `stale` says they come from the last snapshot\nbecause a turn is running.",
       "properties": {
         "busy": {"type":"boolean"},
+        "care": {"description":"`configured`, `ask_first` or `look_only` (#1378); absent from a server without it.","type":["string","null"]},
         "contextUsed": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "contextWindow": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "effort": {"type":["string","null"]},
@@ -854,6 +873,7 @@
     },
     "requests": {
       "properties": {
+        "CareRequest": {"$ref":"#/$defs/CareRequest"},
         "DecisionRequest": {"$ref":"#/$defs/DecisionRequest"},
         "DiscussionRequest": {"$ref":"#/$defs/DiscussionRequest"},
         "EffortRequest": {"$ref":"#/$defs/EffortRequest"},
@@ -865,13 +885,14 @@
         "NewSession": {"$ref":"#/$defs/NewSession"},
         "PromptRequest": {"$ref":"#/$defs/PromptRequest"}
       },
-      "required": ["DecisionRequest","DiscussionRequest","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
+      "required": ["CareRequest","DecisionRequest","DiscussionRequest","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
       "type": "object"
     },
     "responses": {
       "properties": {
         "ApprovalList": {"$ref":"#/$defs/ApprovalList"},
         "CancelReply": {"$ref":"#/$defs/CancelReply"},
+        "CareReply": {"$ref":"#/$defs/CareReply"},
         "CompactReply": {"$ref":"#/$defs/CompactReply"},
         "CronJobState": {"$ref":"#/$defs/CronJobState"},
         "CronJobs": {"$ref":"#/$defs/CronJobs"},
@@ -907,7 +928,7 @@
         "SkillsState": {"$ref":"#/$defs/SkillsState"},
         "ToolsState": {"$ref":"#/$defs/ToolsState"}
       },
-      "required": ["ApprovalList","CancelReply","CompactReply","CronJobState","CronJobs","CronRuns","DecisionReply","DetachReply","Discussion","DiscussionEstimate","DiscussionList","DiscussionResumed","DiscussionStarted","DiscussionStopped","EffortReply","EntriesPage","ForkReply","Health","ImageUploaded","Info","InterruptReply","Mission","MissionCancelled","MissionStarted","ModelReply","Models","NameReply","Profiles","PromptReply","SessionIndex","SessionList","SessionOpened","SessionStatus","SessionTree","SkillsState","ToolsState"],
+      "required": ["ApprovalList","CancelReply","CareReply","CompactReply","CronJobState","CronJobs","CronRuns","DecisionReply","DetachReply","Discussion","DiscussionEstimate","DiscussionList","DiscussionResumed","DiscussionStarted","DiscussionStopped","EffortReply","EntriesPage","ForkReply","Health","ImageUploaded","Info","InterruptReply","Mission","MissionCancelled","MissionStarted","ModelReply","Models","NameReply","Profiles","PromptReply","SessionIndex","SessionList","SessionOpened","SessionStatus","SessionTree","SkillsState","ToolsState"],
       "type": "object"
     }
   },
@@ -1228,6 +1249,15 @@
       "rawBody": null,
       "request": "EffortRequest",
       "response": "EffortReply",
+      "stream": null
+    },
+    {
+      "method": "POST",
+      "path": "/sessions/{id}/care",
+      "query": [],
+      "rawBody": null,
+      "request": "CareRequest",
+      "response": "CareReply",
       "stream": null
     },
     {

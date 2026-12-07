@@ -25,6 +25,7 @@ pub const SERVE_ROUTES: &[(&str, &str)] = &[
     ("POST", "/sessions/{id}/name"),
     ("POST", "/sessions/{id}/model"),
     ("POST", "/sessions/{id}/effort"),
+    ("POST", "/sessions/{id}/care"),
     ("POST", "/sessions/{id}/images"),
     ("GET", "/sessions/{id}/images/{hash}"),
     ("GET", "/approvals"),

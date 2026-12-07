@@ -1,5 +1,6 @@
 {
   "busy": false,
+  "care": "configured",
   "contextUsed": 1,
   "contextWindow": null,
   "effort": null,

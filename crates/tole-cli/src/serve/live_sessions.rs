@@ -4,6 +4,7 @@
 use super::State;
 use serde_json::json;
 use std::sync::Arc;
+use tole_cli::approvals::care::{self, Care, CareHandle};
 use tole_cli::serve_support::profiles::{self, SessionProfile};
 use tole_cli::session_host::{
     lock_sessions, open_session_with, SessionOverrides, SessionState, Sessions,
@@ -42,12 +43,21 @@ pub(super) fn open_serve_session(
         ),
         None => state.memory.clone(),
     };
+    // The session's care (#1378): the baseline is what the config and profile
+    // give it, or look only when it is a plan-mode session. The approver and the
+    // session share the one handle, so a tightening reaches the very next call.
+    let care = CareHandle::new(if state.plan_mode || plan_mode {
+        Care::LookOnly
+    } else {
+        Care::Configured
+    });
     let approver = tole_cli::approvals::QueueApprover::new(
         allow.clone(),
         Arc::clone(&state.approvals),
         session_id,
         storage_dir.join(format!("{session_id}.jsonl")),
-    );
+    )
+    .with_care(care.clone());
     match open_session_with(
         session_id,
         cwd,
@@ -69,9 +79,21 @@ pub(super) fn open_serve_session(
             system_prompt: profile.and_then(|p| p.system_prompt.clone()),
             model: profile.and_then(|p| p.model.clone()),
             profile: profile.map(|p| p.name.clone()),
+            care: Some(care.clone()),
         },
     ) {
         Ok(session_state) => {
+            // A resumed session starts no looser than its log says (#1378):
+            // the recorded level is a floor on the baseline, never a way below
+            // it, and the session is not in the live map yet, so no call can
+            // run before it applies.
+            if loading {
+                let storage = session_state
+                    .storage
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                let _ = care.narrow(care::recorded_floor(&*storage));
+            }
             // Record the choice in the session log BEFORE the session is
             // live (append-only: a new register entry, #740). A log that
             // cannot take it must not serve a session whose profile is

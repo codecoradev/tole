@@ -36,9 +36,9 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 81002
+crate tole-cli 80941
 crate tole-core 62636
-file crates/tole-cli/src/approvals.rs 1304
+file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
 file crates/tole-cli/src/config/project_trust.rs 587
 file crates/tole-cli/src/cron/agent.rs 519
@@ -61,12 +61,12 @@ file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
 file crates/tole-cli/src/review_gate.rs 945
-file crates/tole-cli/src/serve.rs 1060
+file crates/tole-cli/src/serve.rs 1031
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
 file crates/tole-cli/src/session/assemble.rs 885
 file crates/tole-cli/src/session/export.rs 546
-file crates/tole-cli/src/session/host.rs 1588
+file crates/tole-cli/src/session/host.rs 1584
 file crates/tole-cli/src/session/runner.rs 768
 file crates/tole-cli/src/session/tools.rs 513
 file crates/tole-cli/src/session/usage.rs 781
@@ -99,7 +99,7 @@ file crates/tole-cli/tests/verify_sandbox.rs 1171
 file crates/tole-client/src/client.rs 612
 file crates/tole-client/src/http.rs 807
 file crates/tole-client/src/sse.rs 514
-file crates/tole-client/src/types.rs 855
+file crates/tole-client/src/types.rs 779
 file crates/tole-core/src/action_summary.rs 966
 file crates/tole-core/src/approval.rs 610
 file crates/tole-core/src/children/agents.rs 2316

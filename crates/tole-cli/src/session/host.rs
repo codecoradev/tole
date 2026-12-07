@@ -9,6 +9,7 @@
 //! absent). Everything else — the jail, the registry, the memory loop —
 //! is identical.
 
+use crate::approvals::care::CareHandle;
 use crate::tool_roster::PlanEmitter;
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -19,7 +20,9 @@ use tole_core::storage::Storage;
 use crate::session::problem::{describe_outcome, Face};
 use crate::webhook_out::turn::{TurnCode, TurnEnd};
 
+mod ids;
 mod prompt;
+pub use ids::new_session_id;
 pub use prompt::run_session_turn_with_end;
 
 #[derive(Clone)]
@@ -62,6 +65,8 @@ pub struct SessionState {
     /// held only to copy or store, so the status route can read it while a
     /// turn holds `storage`.
     pub status: StdArc<Mutex<crate::session::status::StatusCell>>,
+    /// How careful the session is (#1378): shared with its approver, only ever tightened.
+    pub care: CareHandle,
 }
 
 impl SessionState {
@@ -131,6 +136,8 @@ pub struct SessionOverrides {
     pub system_prompt: Option<String>,
     pub model: Option<String>,
     pub profile: Option<String>,
+    /// The care the host shares with its approver (#1378); never a request field.
+    pub care: Option<CareHandle>,
 }
 
 static SERVER_SKILLS: std::sync::OnceLock<crate::session::assemble::ServerSkills> =
@@ -420,20 +427,6 @@ pub fn validate_session_id(id: &str) -> Option<String> {
     }
 }
 
-pub fn new_session_id(prefix: &str) -> String {
-    use std::sync::atomic::{AtomicU64, Ordering};
-    // Monotonic counter suffix: ms+pid alone can collide when two
-    // sessions are created within the same millisecond of the same
-    // process (CodeCora scan-3: collision → silent session overwrite).
-    static COUNTER: AtomicU64 = AtomicU64::new(0);
-    let n = COUNTER.fetch_add(1, Ordering::Relaxed);
-    let ms = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or(0);
-    format!("{prefix}-{ms:x}-{n:x}-{:x}", std::process::id())
-}
-
 /// Create/open a session: workspace jail = the client-provided cwd;
 /// approval = the caller-provided approver (ACP: the interactive editor;
 /// serve: the non-interactive allowlist).
@@ -698,6 +691,7 @@ fn open_session_inner(
         settles: StdArc::default(),
         model: overrides.model,
         profile: overrides.profile,
+        care: overrides.care.unwrap_or_default(),
     };
     state.refresh_status(&*state.storage.lock().unwrap_or_else(|p| p.into_inner()));
     Ok(state)
@@ -1083,6 +1077,7 @@ mod eviction_tests {
             model: None,
             profile: None,
             status: StdArc::default(),
+            care: Default::default(),
         }
     }
 
@@ -1550,6 +1545,7 @@ mod server_skills_tests {
             system_prompt: _,
             model: _,
             profile: _,
+            care: _,
         } = SessionOverrides::default();
         // The cwd a request names is the discovery root and the tool jail
         // at once, so skills come from where the file tools already may go.

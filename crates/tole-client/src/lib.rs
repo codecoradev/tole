@@ -112,6 +112,7 @@
 //! except for the few the client leaves out on purpose.
 
 mod body;
+mod care;
 mod client;
 mod error;
 mod http;
@@ -127,9 +128,11 @@ mod tls;
 mod tls_io;
 pub mod transport;
 mod types;
+mod types_ctors;
 #[cfg(unix)]
 mod unix;
 
+pub use care::{CareReply, CareRequest, CARE_ASK_FIRST, CARE_CONFIGURED, CARE_LOOK_ONLY};
 pub use client::{Client, IndexQuery};
 pub use error::{Error, Result, MAX_ERROR_BODY, MAX_STATUS_MESSAGE};
 pub use http::ResponseBody;

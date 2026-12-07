@@ -171,3 +171,47 @@ pub(super) fn name_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
         Err(e) => e,
     }
 }
+
+/// `POST /sessions/{id}/interrupt {"text", "urgent"?}` (#377): steer the
+/// in-flight turn without cancelling it. 409 when no turn is running.
+pub(super) fn interrupt_route(state: &State, id: &str, body: &str) -> (u16, serde_json::Value) {
+    let Ok(req) = serde_json::from_str::<serde_json::Value>(body) else {
+        return (400, json!({"error": "invalid JSON body"}));
+    };
+    let Some(text) = req.get("text").and_then(|v| v.as_str()) else {
+        return (400, json!({"error": "missing text"}));
+    };
+    let urgent = req.get("urgent").and_then(|v| v.as_bool()).unwrap_or(false);
+    let st = match live(state, id) {
+        Ok(st) => st,
+        Err(unknown) => return unknown,
+    };
+    match tole_cli::session_host::interrupt_session(&st, text, urgent) {
+        Ok(()) => {
+            eprintln!("tole: session/{id} interrupt queued (serve, urgent={urgent})");
+            (
+                202,
+                json!({"queued": true, "urgent": urgent, "sessionId": id}),
+            )
+        }
+        Err(tole_cli::session_host::InterruptRefusal::NotBusy) => {
+            (409, json!({"error": "no turn is running in this session"}))
+        }
+        Err(tole_cli::session_host::InterruptRefusal::Invalid(e)) => (400, json!({"error": e})),
+    }
+}
+
+/// `POST /sessions/{id}/detach` (#217): stop waiting without aborting; the
+/// turn ends "detached". 409 when no turn is running.
+pub(super) fn detach_route(state: &State, id: &str) -> (u16, serde_json::Value) {
+    let st = match live(state, id) {
+        Ok(st) => st,
+        Err(unknown) => return unknown,
+    };
+    if tole_cli::session_host::detach_session(&st) {
+        eprintln!("tole: session/{id} detach requested (serve)");
+        (202, json!({"detached": true, "sessionId": id}))
+    } else {
+        (409, json!({"error": "no turn is running in this session"}))
+    }
+}
