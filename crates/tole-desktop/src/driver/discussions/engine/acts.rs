@@ -96,8 +96,9 @@ impl Engine {
                 self.detail.redo();
             }
             // A probe sent before this answer may have read before the change:
-            // drop it and read this discussion first.
-            self.probe_out = None;
+            // its answer is dropped (it still holds the one probe slot until
+            // it comes) and this discussion is read first.
+            self.distrust_probe();
             self.probes.retain(|p| p != id);
             self.probes.push_front(id.clone());
         }

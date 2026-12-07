@@ -55,8 +55,12 @@ fn open_rows_are_read_one_at_a_time_and_the_count_waits_for_all_of_them() {
         id("a"),
         Ok(detail_of("a", OPEN, "running")),
     ));
-    let second = probes_of(&out);
-    assert_eq!(second.len(), 1);
+    assert!(probes_of(&out).is_empty(), "paced: not the same second");
+    let (next, waited) = t
+        .next(2_000, |o| probes_of(o).into_iter().next())
+        .expect("the next probe");
+    assert_eq!(waited, 1_000, "one a second, like every route");
+    let second = [next];
     assert_eq!(second[0].1, "b", "a closed row is not read");
     assert_eq!(
         t.view().list.needs_you(),
@@ -148,9 +152,9 @@ fn every_open_row_is_read_and_read_again_so_the_count_is_never_a_stale_guess() {
     loop {
         asked.push(next.1.clone());
         let answer = detail_of(&next.1, OPEN, "running");
-        let out = t.step(Input::Probe(next.0, id(&next.1), Ok(answer)));
-        match probes_of(&out).into_iter().next() {
-            Some(more) => next = more,
+        t.step(Input::Probe(next.0, id(&next.1), Ok(answer)));
+        match t.next(1_500, |o| probes_of(o).into_iter().next()) {
+            Some((more, _)) => next = more,
             None => break,
         }
     }
@@ -179,26 +183,37 @@ fn a_probe_that_names_another_discussion_leaves_the_row_unread() {
 }
 
 #[test]
-fn a_probe_that_was_out_during_a_stop_is_not_trusted() {
+fn a_probe_that_was_out_during_a_stop_is_not_trusted_and_keeps_the_one_slot() {
     let mut t = T::known(&[("a", OPEN)], &[]);
     t.open("a", OPEN, "running");
     let out = t.step(Input::Refresh);
     let stale =
         probe_call(&out, "a").or_else(|| t.next(2_000, |o| probe_call(o, "a")).map(|x| x.0));
+    let stale = stale.expect("a probe was out");
     let out = t.step(Input::Do(Act::Stop(id("a"))));
     let (call, _) = act_of(&out).expect("the stop goes out");
-    let out = t.acted(call, Acted::Stopped(id("a"), CallResult::Done(())));
-    assert!(probe_call(&out, "a").is_some(), "read again, first");
-    // The probe sent before the answer may have read before the change.
-    let old = detail_of("a", OPEN, "interrupted");
-    t.step(Input::Probe(
-        stale.expect("a probe was out"),
+    t.acted(call, Acted::Stopped(id("a"), CallResult::Done(())));
+    // The old probe still holds the slot: no second probe is asked for while
+    // it runs, however long it takes (one call out at a time).
+    assert!(
+        t.next(5_000, |o| probes_of(o).into_iter().next()).is_none(),
+        "no probe beside the one that is out"
+    );
+    // Its answer may have read before the change: it is dropped, and the slot
+    // it held is free for the stopped discussion, read first.
+    let out = t.step(Input::Probe(
+        stale,
         id("a"),
-        Ok(old),
+        Ok(detail_of("a", OPEN, "interrupted")),
     ));
     let v = t.view();
     assert_eq!(v.list.rows[0].live, Some(Liveness::Running), "dropped");
     assert_eq!(v.shown_report().expect("a report").live, Liveness::Running);
+    let (_, read) = probes_of(&out)
+        .into_iter()
+        .next()
+        .expect("read again, first");
+    assert_eq!(read, "a");
 }
 
 #[test]

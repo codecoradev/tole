@@ -105,17 +105,6 @@ impl Rig {
         }
     }
 
-    /// Returns once the worker has handled everything sent before this call:
-    /// the inbox is in order, and following a discussion that is not there is a
-    /// visible change.
-    pub(super) fn worker_caught_up(&self) {
-        let id = tole_desktop_model::discussions::DiscussionId::new("worker-mark").unwrap();
-        self.send(DiscussionsCall::Select(Some(id.clone())));
-        self.until("the worker caught up", |v| v.report.id == Some(id.clone()));
-        self.send(DiscussionsCall::Select(None));
-        self.until("the mark is gone", |v| v.report.id.is_none());
-    }
-
     /// Returns once the worker has handled everything sent before this call
     /// and the actor has answered every call queued before it: a dry run that
     /// the fake refuses (nothing is scripted for it) is a visible change that

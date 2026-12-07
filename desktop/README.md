@@ -511,8 +511,9 @@ Rules:
   16 helpers, 1 to 10 rounds, ids of `[a-z0-9-]` up to 48 bytes. The form asks for
   criteria because the serve requires them.
 - The rail's "needs you" count is the open discussions that are interrupted. It is
-  "?" until the list was read, is current and complete and the liveness of every
-  open row is known (the driver probes every open row, one at a time and again
+  "?" until the list was read, is current and complete (the serve cuts its list at
+  200 discussions without saying so, so a list of 200 rows is never counted) and the liveness of every
+  open row is known (the driver probes every open row, one at a time, one a second, and again
   every 60 s; a probe that fails, names another discussion or gives a state the
   page does not know leaves the row unread, so the count is "?" again); it is
   never zero by default. A probe that was out when a stop or a resume was

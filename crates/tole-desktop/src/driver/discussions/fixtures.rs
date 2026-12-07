@@ -190,14 +190,22 @@ impl T {
         t
     }
 
-    /// Answer the probes one after another until none is asked for.
+    /// Answer the probes one after another, moving time for the pace between
+    /// them, until every open row has been read.
     pub(super) fn answer_probes(
         &mut self,
         mut out: Out,
         rows: &[(&str, &str)],
         interrupted: &[&str],
     ) {
-        while let Some((call, of)) = probes_of(&out).into_iter().next() {
+        loop {
+            let next = probes_of(&out).into_iter().next().or_else(|| {
+                (self.view().list.unread_open() > 0)
+                    .then(|| self.next(2_000, |o| probes_of(o).into_iter().next()))
+                    .flatten()
+                    .map(|(probe, _)| probe)
+            });
+            let Some((call, of)) = next else { break };
             let status = rows
                 .iter()
                 .find(|(i, _)| *i == of)

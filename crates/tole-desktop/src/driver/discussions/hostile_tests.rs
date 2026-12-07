@@ -6,7 +6,7 @@
 use serde_json::json;
 use tole_client::{Discussion, DiscussionList, Profiles};
 use tole_desktop_model::discussions::{
-    CallResult, EstimateSlot, Problem, RawEstimate, StartSlot, Summary,
+    ActionSlot, CallResult, EstimateSlot, Problem, RawEstimate, StartSlot, Summary,
 };
 use tole_desktop_model::is_hidden_char;
 
@@ -178,4 +178,45 @@ fn what_the_serve_says_about_an_estimate_or_a_refused_start_is_clean() {
         panic!("a refusal with words")
     };
     line_is_clean(&said, 300);
+}
+
+#[test]
+fn a_failed_read_of_the_open_report_says_the_servers_words_clean() {
+    let mut t = T::known(&[("a", "open")], &[]);
+    let out = t.step(Input::Select(Some(id("a"))));
+    let call = detail_call(&out, "a").expect("a read of the open discussion");
+    t.step(Input::Detail(call, id("a"), Err(status_error(500, &bad()))));
+    let tole_desktop_model::Load::Failed(said) = t.view().report.load else {
+        panic!("the report read failed")
+    };
+    line_is_clean(&said, 200);
+}
+
+#[test]
+fn what_the_serve_says_about_a_refused_stop_or_resume_is_clean() {
+    let mut t = T::known(&[("a", "open")], &[]);
+    t.after(1_000);
+    for stop in [true, false] {
+        let act = if stop {
+            Act::Stop(id("a"))
+        } else {
+            Act::Resume(id("a"))
+        };
+        let out = t.step(Input::Do(act));
+        let (call, _) = act_of(&out).expect("the call goes out");
+        let refusal = CallResult::Refused {
+            status: 400,
+            message: bad(),
+        };
+        let acted = if stop {
+            Acted::Stopped(id("a"), refusal)
+        } else {
+            Acted::Resumed(id("a"), refusal)
+        };
+        t.acted(call, acted);
+        let ActionSlot::Failed(_, _, Problem::Refused(said)) = t.view().action else {
+            panic!("a refusal with words")
+        };
+        line_is_clean(&said, 300);
+    }
 }

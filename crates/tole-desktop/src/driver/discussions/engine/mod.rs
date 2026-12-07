@@ -12,11 +12,13 @@
 //!   whenever the selection changes. There is no stream: the desktop polls.
 //! - **Whether anything drives an open discussion** is only in its own read.
 //!   The engine reads every open row (the list holds at most 200) one after the
-//!   other, a row without a reading first, and again every minute. A row whose
+//!   other (one a second, the pace of every route), a row without a reading
+//!   first, and again every minute. A row whose
 //!   read failed, named another id or gave a state the page does not know is
 //!   unread until the next round: the page then gives no count, and says so.
 //! - **First load, refresh, pace, failure, age, sleep.** As the other drivers:
-//!   one call of a route a second at most, a failed call retried after 1 s
+//!   one call of a route a second at most (a probe too, and one out at a time:
+//!   a probe whose answer is no longer believed holds its slot until it comes), a failed call retried after 1 s
 //!   doubling to 30 s for ever, rows older than twice the refresh (or that the
 //!   machine slept through) kept in place but marked failed.
 //! - **An action is one call, answered once.** Estimate, start, stop and resume
@@ -167,7 +169,12 @@ pub(super) struct Engine {
     followed: Option<DiscussionId>,
     /// Open rows still to read for whether anything drives them.
     probes: VecDeque<DiscussionId>,
-    probe_out: Option<(CallId, DiscussionId)>,
+    /// The probe that is out: its call, the discussion, and whether its answer
+    /// may still be believed (a stop or a resume answer, a lost clock, or a
+    /// reset since it was sent says it may have read before the change).
+    probe_out: Option<(CallId, DiscussionId, bool)>,
+    /// Probes are paced like every route: not before this (monotonic).
+    next_probe: u64,
     next_reprobe: Option<u64>,
     /// Actions waiting, oldest first, and the one that is out.
     queue: VecDeque<Act>,
@@ -191,6 +198,7 @@ impl Engine {
             followed: None,
             probes: VecDeque::new(),
             probe_out: None,
+            next_probe: 0,
             next_reprobe: None,
             queue: VecDeque::new(),
             acting: None,
@@ -260,7 +268,7 @@ impl Engine {
         let c = self.lose_detail(drop_call);
         self.probes.clear();
         if drop_call {
-            self.probe_out = None;
+            self.distrust_probe();
         }
         self.next_reprobe = Some(0);
         a | b | c
@@ -298,6 +306,9 @@ impl Engine {
         changed
     }
 }
+
+/// Between two probes (they share the route of the open discussion's read).
+pub(super) const PROBE_PACE: Duration = Duration::from_secs(1);
 
 /// The helpers are read again this often (they change when the owner edits a
 /// profile, rarely).

@@ -12,8 +12,8 @@ use tole_desktop_model::discussions::DiscussionId;
 use tole_desktop_model::Load;
 
 use super::{
-    millis, CallId, Effect, Engine, Now, Out, ReadJob, DETAIL_OPEN, DETAIL_SHUT, PROFILES_REFRESH,
-    REPROBE_EVERY, STALE,
+    millis, CallId, Effect, Engine, Now, Out, ReadJob, DETAIL_OPEN, DETAIL_SHUT, PROBE_PACE,
+    PROFILES_REFRESH, REPROBE_EVERY, STALE,
 };
 use crate::adapter::discussions as adapt;
 
@@ -277,8 +277,15 @@ impl Engine {
         }
     }
 
-    pub(super) fn begin_probe(&mut self, _now: Now, out: &mut Out) -> bool {
-        if self.probe_out.is_some() {
+    /// What the probe that is out says is not believed when it comes.
+    pub(super) fn distrust_probe(&mut self) {
+        if let Some((_, _, trusted)) = &mut self.probe_out {
+            *trusted = false;
+        }
+    }
+
+    pub(super) fn begin_probe(&mut self, now: Now, out: &mut Out) -> bool {
+        if self.probe_out.is_some() || now.mono < self.next_probe {
             return false;
         }
         while let Some(did) = self.probes.pop_front() {
@@ -297,7 +304,8 @@ impl Engine {
                 self.probes.clear();
                 return false;
             };
-            self.probe_out = Some((id, did.clone()));
+            self.probe_out = Some((id, did.clone(), true));
+            self.next_probe = now.mono.saturating_add(millis(PROBE_PACE));
             out.effects.push(Effect::Read(id, ReadJob::Probe(did)));
             break;
         }
@@ -313,7 +321,13 @@ impl Engine {
         result: Result<Discussion, Error>,
     ) -> bool {
         match &self.probe_out {
-            Some((call, asked)) if *call == id && asked == did => self.probe_out = None,
+            Some((call, asked, trusted)) if *call == id && asked == did => {
+                let trusted = *trusted;
+                self.probe_out = None;
+                if !trusted {
+                    return false;
+                }
+            }
             _ => return false,
         }
         let mut view = self.store.lock().view.clone();

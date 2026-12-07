@@ -99,7 +99,8 @@ pub const MIN_REFRESH: Duration = Duration::from_secs(5);
 pub const MAX_REFRESH: Duration = Duration::from_secs(300);
 /// The room in the worker's inbox.
 const INBOX: usize = 64;
-/// The room in front of the reader: four routes, one call each at most.
+/// The room in front of the reader: the list, the helpers, the open
+/// discussion and one probe, one call each at most.
 const READS: usize = 8;
 
 pub struct Config {

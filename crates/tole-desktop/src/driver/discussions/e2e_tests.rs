@@ -3,7 +3,8 @@
 //! conditions (a call arrived, the view changed), bounded in real time only so
 //! that a broken driver fails a test instead of hanging it.
 
-use std::time::Duration;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use tole_desktop_model::discussions::{
     ActionKind, ActionSlot, DiscussionsCall, EstimateSlot, Liveness, Problem, StartSlot,
@@ -11,7 +12,7 @@ use tole_desktop_model::discussions::{
 use tole_desktop_model::{Badge, Load};
 
 use super::fixtures::*;
-use super::rig::{known, Rig};
+use super::rig::{known, Rig, PATIENCE};
 use crate::driver::fake::FakeApi;
 
 const OPEN: &str = "open";
@@ -75,8 +76,6 @@ fn one_press_of_start_is_one_post_with_its_own_id() {
         rig.send(DiscussionsCall::Start(req.clone()));
     }
     api.wait_starts(1);
-    rig.worker_caught_up();
-    assert_eq!(api.start_calls().len(), 1, "the serve hears it once");
     assert!(matches!(
         rig.handle.snapshot().start,
         StartSlot::Starting(_)
@@ -85,8 +84,10 @@ fn one_press_of_start_is_one_post_with_its_own_id() {
     held.send(Ok(started_reply("d-1"))).unwrap();
     rig.until("started", |v| v.start == StartSlot::Started(id("d-1")));
     rig.sync("after-start");
+    // The actor is free now and the dry run came last: a duplicate that had
+    // been queued would be in the record before it.
     let calls = api.start_calls();
-    assert_eq!(calls.len(), 1);
+    assert_eq!(calls.len(), 1, "the serve hears it once");
     assert_eq!(calls[0].id.as_deref(), Some("d-1"));
     assert_eq!(calls[0].question, "Which layout?");
     assert_eq!(calls[0].max_rounds, Some(4));
@@ -211,7 +212,15 @@ fn a_start_in_flight_at_shutdown_is_not_applied_afterwards() {
         report.detached, 1,
         "the actor sits in a call nobody can cancel"
     );
+    // The detached actor holds the api until its call returns: once it let
+    // go, its answer has been delivered (to an inbox nobody reads) or dropped.
+    let holding = Arc::strong_count(&api);
     held.send(Ok(started_reply("d-1"))).unwrap();
+    let end = Instant::now() + PATIENCE;
+    while Arc::strong_count(&api) >= holding {
+        assert!(Instant::now() < end, "the actor finishes its call");
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(rig.handle.snapshot().start, StartSlot::None);
 }
 
