@@ -46,6 +46,7 @@ pub mod engine;
 pub mod hub;
 pub mod probe;
 pub mod process;
+pub mod provider;
 pub mod recover;
 pub mod stop;
 pub mod sys;
@@ -55,6 +56,8 @@ pub mod token;
 mod fake;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_provider;
 
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -64,6 +67,7 @@ use tole_client::Client;
 
 pub use config::{default_runtime_dir, Backoff, CloseBehavior, Config};
 pub use hub::Observer;
+pub use provider::ProviderEnv;
 pub use stop::StopError;
 pub use tole_desktop_model::{ServeFailure, ServeState};
 
@@ -151,6 +155,39 @@ impl Supervisor {
         match engine.stop_serve() {
             Ok(()) => engine.retry_now(),
             Err(_) => self.hub.set(ServeState::Failed(ServeFailure::CouldNotStop)),
+        }
+    }
+
+    /// Start the serve again with `provider` (or none) in its environment, and
+    /// from now on whenever it is started again: the serve that is there is
+    /// stopped, whoever started it, and the one the desktop starts takes the
+    /// new environment (see [`provider`]). Blocks until it is done.
+    ///
+    /// `Err` when the serve could not be stopped. The state then says so and
+    /// the serve that is still there keeps the environment it was started with
+    /// (a key the owner just removed, say), so it is remembered as stale: the
+    /// next start, retry or restart OF THIS SUPERVISOR stops it first and does
+    /// not attach to it again as the serve in use. Later starts of this
+    /// supervisor take the new provider all the same, so it does not hand a
+    /// removed key to another serve. The mark is memory only: a supervisor
+    /// built later (the desktop started again) or another desktop process
+    /// knows nothing of it and attaches to a serve that answers, whatever
+    /// environment that serve has, and a provider is never read again after
+    /// launch (see the threat model, "The owner's AI service key").
+    pub fn set_provider(&self, provider: Option<Arc<ProviderEnv>>) -> Result<(), StopError> {
+        let mut engine = lock(&self.engine);
+        self.hub.set(ServeState::Stopping);
+        engine.cfg.provider = provider;
+        match engine.stop_serve() {
+            Ok(()) => {
+                engine.retry_now();
+                Ok(())
+            }
+            Err(e) => {
+                engine.stale_provider = true;
+                self.hub.set(ServeState::Failed(ServeFailure::CouldNotStop));
+                Err(e)
+            }
         }
     }
 

@@ -26,6 +26,7 @@ fn of(state: &ShellState, serve: Option<&ServeState>, reads: &Reads) -> MomentVi
         state,
         serve,
         reads,
+        ai: None,
     })
 }
 
@@ -51,7 +52,7 @@ fn a_window_with_no_serve_is_the_preview_and_claims_nothing() {
 }
 
 #[test]
-fn the_ai_key_is_always_unknown_because_the_window_cannot_read_it() {
+fn the_ai_key_is_unknown_while_the_host_reports_nothing() {
     let states = [
         (ShellState::placeholder(), None),
         (real(), Some(ServeState::Starting)),

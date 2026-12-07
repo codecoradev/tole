@@ -484,6 +484,7 @@ mod tests {
     }
 }
 
+pub mod ai;
 pub mod automations;
 pub mod discussions;
 pub mod failure;
