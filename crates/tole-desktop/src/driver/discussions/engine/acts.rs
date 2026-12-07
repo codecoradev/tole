@@ -10,10 +10,11 @@ use super::{Act, Acted, CallId, Effect, Engine, Out, QUEUE_MAX};
 impl Engine {
     /// A press. Marks the view's slot (asking, starting, working) and queues
     /// the call. A start, stop or resume that is already queued or out for the
-    /// same id is dropped: one press is one send, whatever the caller does.
+    /// same id (or, with no id, the same request) is dropped: one press is one
+    /// send, whatever the caller does.
     pub(super) fn enqueue(&mut self, act: Act) -> bool {
         let twin = |other: &Act| match (&act, other) {
-            (Act::Start(a), Act::Start(b)) => a.id.is_some() && a.id == b.id,
+            (Act::Start(a), Act::Start(b)) => a == b || (a.id.is_some() && a.id == b.id),
             (Act::Stop(a), Act::Stop(b)) | (Act::Resume(a), Act::Resume(b)) => a == b,
             _ => false,
         };
@@ -74,20 +75,31 @@ impl Engine {
                 return true;
             }
             Acted::Started(request, result) => {
-                shared.view.start = StartSlot::answered(request, result);
+                shared.view.start_answered(request, result);
             }
             Acted::Stopped(id, result) => {
-                shared.view.action = ActionSlot::answered(ActionKind::Stop, id.clone(), result);
+                shared
+                    .view
+                    .action_answered(ActionKind::Stop, id.clone(), result);
                 changed_discussion = Some(id);
             }
             Acted::Resumed(id, result) => {
-                shared.view.action = ActionSlot::answered(ActionKind::Resume, id.clone(), result);
+                shared
+                    .view
+                    .action_answered(ActionKind::Resume, id.clone(), result);
                 changed_discussion = Some(id);
             }
         }
         drop(shared);
-        if changed_discussion.is_some() && self.followed == changed_discussion {
-            self.detail.redo();
+        if let Some(id) = &changed_discussion {
+            if self.followed.as_ref() == Some(id) {
+                self.detail.redo();
+            }
+            // A probe sent before this answer may have read before the change:
+            // drop it and read this discussion first.
+            self.probe_out = None;
+            self.probes.retain(|p| p != id);
+            self.probes.push_front(id.clone());
         }
         // Whatever the answer was, the serve may have changed: the list is due
         // at once, and a read that is out may have read before it.

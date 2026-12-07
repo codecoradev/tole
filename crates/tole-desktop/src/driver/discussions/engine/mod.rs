@@ -5,32 +5,27 @@
 //! the adapter, and returns the [`Effect`]s the threads must carry out. The
 //! rules:
 //!
-//! - **Three reads, three schedules.** The list (`GET /discussions`), the
-//!   helpers (`GET /profiles`) and the open discussion (`GET /discussions/{id}`)
-//!   each have their own pace and backoff (`Lane`), so one that fails does not
-//!   hold back the others. At most one call of each is out. The open
-//!   discussion is read again every 5 s while it is open and every 30 s once
-//!   closed, and again whenever the selection changes. There is no stream: the
-//!   serve has one (`GET /discussions/{id}/events`), the desktop polls.
-//! - **Whether anything drives an open discussion** is only in its own read,
-//!   not in the list. The engine reads up to [`PROBE_CAP`] open rows one after
-//!   the other (a row without a reading first), and again every minute. A row
-//!   whose read failed stays unread until the next round: the page then gives
-//!   no count of discussions that wait for the owner, and says so.
+//! - **Three reads, three schedules.** The list, the helpers and the open
+//!   discussion each have their own pace and backoff (`Lane`), so one that
+//!   fails does not hold back the others; at most one call of each is out. The
+//!   open discussion is read every 5 s while open, every 30 s once closed, and
+//!   whenever the selection changes. There is no stream: the desktop polls.
+//! - **Whether anything drives an open discussion** is only in its own read.
+//!   The engine reads every open row (the list holds at most 200) one after the
+//!   other, a row without a reading first, and again every minute. A row whose
+//!   read failed, named another id or gave a state the page does not know is
+//!   unread until the next round: the page then gives no count, and says so.
 //! - **First load, refresh, pace, failure, age, sleep.** As the other drivers:
-//!   at once from `start`; again after an answer and whenever the owner asks;
-//!   at most one call of a route a second; a failed call is retried after 1 s
-//!   doubling to 30 s, for ever; rows older than twice the refresh, or that the
-//!   machine slept through, keep their place but are marked failed.
-//! - **An action is one call, answered once.** Estimate, start, stop and
-//!   resume are queued in order and run one at a time. Each is sent once,
-//!   whatever comes back: the answer decides what the page says. The start
-//!   names its own id, and a start whose id is already queued or out is
-//!   dropped, so one press cannot become two discussions.
-//! - **An action racing a read.** After a start, a stop or a resume was
-//!   answered (whatever the answer), the list and the open discussion are due
-//!   at once, and a read that is out is no longer trusted: it may have read
-//!   before the change.
+//!   one call of a route a second at most, a failed call retried after 1 s
+//!   doubling to 30 s for ever, rows older than twice the refresh (or that the
+//!   machine slept through) kept in place but marked failed.
+//! - **An action is one call, answered once.** Estimate, start, stop and resume
+//!   run one at a time, each sent once whatever comes back. A start whose id (or,
+//!   with none, whose request) is already queued or out is dropped, so one press
+//!   cannot become two discussions.
+//! - **An action racing a read.** After an answer to a start, stop or resume the
+//!   list and the open discussion are due at once, and a read or probe that is
+//!   out is no longer trusted: it may have read before the change.
 //!
 //! Deadlines are on the monotonic clock; the wall clock is read only to see
 //! the jump.
@@ -58,8 +53,6 @@ pub(super) const TICK_EVERY: Duration = Duration::from_secs(1);
 const JUMP_GAP_MS: u64 = 5_000;
 /// What the page says when it takes rows back for being too old.
 pub(super) const STALE: &str = "Not refreshed in time: this may be out of date";
-/// Most open rows whose liveness is read in one round.
-pub(super) const PROBE_CAP: usize = 12;
 /// Open rows are read again this often, for whether anything drives them.
 const REPROBE_EVERY: Duration = Duration::from_secs(60);
 /// The open discussion is read this often while it is open.

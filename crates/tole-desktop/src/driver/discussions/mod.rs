@@ -2,21 +2,14 @@
 //! page and the report of one discussion, boards S15 and S14, #1036) true to a
 //! serve, and carries the owner's calls.
 //!
-//! It connects the adapter's pure functions (`adapter::discussions`) to the
-//! blocking client. It reads `GET /discussions` and `GET /profiles` when it
-//! starts and on a slow timer ([`Config::refresh`], 15 s by default; the helpers
-//! every two minutes) and whenever the owner asks ([`Handle::refresh`]); it reads
-//! `GET /discussions/{id}` of the discussion the owner opened ([`Handle::select`])
-//! every 5 s while it is open; and it makes the owner's four calls, each once
-//! per press: the dry run `POST /discussions/estimate`, the start
-//! `POST /discussions`, `POST /discussions/{id}/stop` and `.../resume`. The
-//! rules are in `engine` (`Engine::step`), which has no thread and no I/O and is
-//! what the tests drive.
-//!
-//! Not used: the event stream `GET /discussions/{id}/events`. The page polls the
-//! discussion instead (one read in five seconds while it is open); a discussion
-//! is minutes long, and polling needs no reconnect logic, no gap handling and
-//! no second kind of thread.
+//! It reads `GET /discussions` and `GET /profiles` at start, on a slow timer
+//! ([`Config::refresh`], 15 s by default; the helpers every two minutes) and
+//! when the owner asks; it reads `GET /discussions/{id}` of the discussion the
+//! owner opened (`DiscussionsCall::Select`) every 5 s while it is open; and it makes
+//! the owner's four calls, each once per press: the dry run, the start, stop and
+//! resume. The rules are in `engine`, which has no thread and no I/O and is what
+//! the tests drive. The event stream `GET /discussions/{id}/events` is not used:
+//! polling needs no reconnect logic and no gap handling.
 //!
 //! # Thread model
 //!
@@ -31,38 +24,28 @@
 //! | `ticker` (1) | wakes the worker once a second | the clock |
 //!
 //! The actor is not the reader, so a read that hangs does not hold back a stop.
-//! Only the worker changes the state, one input at a time, behind a mutex held
-//! for the apply and nothing else (never across a call or a send); the UI's
-//! callback runs after it is released. The inbox is bounded; an I/O thread
-//! waits when it is full (an answer is never dropped), the ticker drops its
-//! message, and the UI gets [`Busy`]. A call is bounded by the client (30 s per
-//! read and per body).
-//!
-//! # Panics and stopping
-//!
-//! As the other drivers: a panic inside a call is that call's failure; a panic
-//! anywhere else ends the driver and leaves the view not loaded
-//! ([`Handle::is_running`] is false). `shutdown` raises one stop signal and
-//! joins the threads for up to a timeout; a thread inside a call is reported as
-//! detached and sends nothing the worker will read.
+//! Only the worker changes the state, one input at a time, behind a mutex never
+//! held across a call or a send. The inbox is bounded: an I/O thread waits when
+//! it is full (an answer is never dropped), the UI gets [`Busy`]. A panic inside
+//! a call is that call's failure; anywhere else it ends the driver.
 //!
 //! # The one costly call
 //!
-//! A start spends the owner's budget and starts models. The model hands the
-//! driver one `Start` per press, with the request's own id; the driver queues it
-//! once (a second start with that id, queued or out, is dropped) and sends it
-//! once, whatever comes back. An answer that never arrives is the page's to
-//! word ("no answer"); asking again names the same id, and the serve's "that id
-//! has a contract already" is read as the proof that the first try arrived.
+//! A start spends the owner's budget. The model hands the driver one `Start` per
+//! press, with the request's own id; the driver queues it once (a second start
+//! with that id, or with none and the same request, queued or out, is dropped)
+//! and sends it once, whatever comes back. Asking again after a lost answer
+//! names the same id, and the serve's "already has a contract" is read as the
+//! proof that the first try arrived.
 //!
 //! # Limits
 //!
 //! - A discussion started at the terminal shows up at the next refresh (15 s)
 //!   or at once with [`Handle::refresh`].
 //! - Whether anything drives an open discussion is only in its own read. The
-//!   driver reads up to 12 open rows, one after the other, again every minute:
-//!   with more open ones, or a failing read, the rail's count is "unknown", not
-//!   a number.
+//!   driver reads every open row (the list holds at most 200), one after the
+//!   other, again every minute; a failing or unreadable read makes the rail's
+//!   count "unknown", not a number.
 
 mod engine;
 mod store;
@@ -90,7 +73,7 @@ use std::sync::mpsc::{sync_channel, SyncSender};
 use std::sync::Arc;
 use std::time::Duration;
 
-use tole_desktop_model::discussions::{DiscussionId, DiscussionsCall};
+use tole_desktop_model::discussions::DiscussionsCall;
 
 /// What the UI reads: the model's own plain-data view of the page.
 pub use tole_desktop_model::discussions::DiscussionsView;
@@ -167,11 +150,6 @@ impl Handle {
     /// pace allows (one call of a route a second at most).
     pub fn refresh(&self) -> Result<(), Busy> {
         self.call(DiscussionsCall::Refresh)
-    }
-
-    /// Follow `id` (read it now and while it is open), or none.
-    pub fn select(&self, id: Option<DiscussionId>) -> Result<(), Busy> {
-        self.call(DiscussionsCall::Select(id))
     }
 
     /// Whether the worker is running.

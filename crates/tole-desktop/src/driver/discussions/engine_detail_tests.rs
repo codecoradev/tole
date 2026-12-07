@@ -66,23 +66,38 @@ fn an_answer_for_a_discussion_that_is_no_longer_open_is_not_shown() {
     assert_eq!(t.view().shown_report().expect("b").id, id("b"));
 }
 
+/// An answer for another id, or one the model cannot use, is a failed read,
+/// whether or not a report was loaded before: the old one stays, marked, and
+/// the read is retried soon (backoff, not the pace of a success).
 #[test]
-fn an_answer_that_names_another_discussion_is_a_failed_read() {
-    let mut t = T::known(&[("a", OPEN)], &[]);
-    let out = t.step(Input::Select(Some(id("a"))));
-    let call = detail_call(&out, "a").unwrap();
-    t.step(Input::Detail(
-        call,
-        id("a"),
-        Ok(detail_of("other", OPEN, "running")),
-    ));
-    let v = t.view();
-    assert!(v.shown_report().is_none());
-    assert!(
-        matches!(v.report.load, Load::Failed(_)),
-        "{:?}",
-        v.report.load
-    );
+fn a_bad_answer_is_a_failed_read_with_or_without_a_report_before() {
+    for (bad, loaded) in [("other", false), ("other", true), ("not an id", true)] {
+        let mut t = T::known(&[("a", OPEN)], &[]);
+        let call = if loaded {
+            t.open("a", OPEN, "running");
+            t.next(6_000, |o| detail_call(o, "a")).unwrap().0
+        } else {
+            detail_call(&t.step(Input::Select(Some(id("a")))), "a").unwrap()
+        };
+        t.step(Input::Detail(
+            call,
+            id("a"),
+            Ok(detail_of(bad, OPEN, "running")),
+        ));
+        let v = t.view();
+        assert!(
+            matches!(v.report.load, Load::Failed(_)),
+            "{bad}: {:?}",
+            v.report.load
+        );
+        assert_eq!(
+            v.shown_report().is_some(),
+            loaded,
+            "the last good read stays"
+        );
+        let (_, waited) = t.next(3_000, |o| detail_call(o, "a")).expect("a retry");
+        assert_eq!(waited, 1_000, "{bad}: backoff, not a success's pace");
+    }
 }
 
 #[test]

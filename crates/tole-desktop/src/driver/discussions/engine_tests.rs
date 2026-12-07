@@ -4,7 +4,9 @@
 use tole_desktop_model::discussions::{Group, Liveness};
 use tole_desktop_model::{Badge, Load};
 
-use super::engine::{Input, STALE};
+use tole_desktop_model::discussions::CallResult;
+
+use super::engine::{Act, Acted, Input, STALE};
 use super::fixtures::*;
 
 const OPEN: &str = "open";
@@ -129,16 +131,74 @@ fn open_rows_are_read_again_every_minute_for_whether_they_run() {
 }
 
 #[test]
-fn only_so_many_open_rows_are_read_and_the_rest_keep_the_count_unknown() {
-    let names: Vec<String> = (0..14).map(|i| format!("d{i}")).collect();
+fn every_open_row_is_read_and_read_again_so_the_count_is_never_a_stale_guess() {
+    let names: Vec<String> = (0..15).map(|i| format!("d{i}")).collect();
     let rows: Vec<(&str, &str)> = names.iter().map(|n| (n.as_str(), OPEN)).collect();
     let mut t = T::new();
     let out = t.start();
     let first = t.step(Input::List(list_call(&out).unwrap(), Ok(list_of(&rows))));
-    t.answer_probes(first, &rows, &[]);
+    t.answer_probes(first, &rows, &["d14"]);
+    assert_eq!(t.view().list.unread_open(), 0, "all fifteen were read");
+    assert_eq!(t.view().list.needs_you(), Badge::Count(1));
+    // A minute on, the round covers every row, the last too: d14 runs now.
+    let (mut next, _) = t
+        .next_answering(70_000, &rows, |o| probes_of(o).into_iter().next())
+        .expect("a second round");
+    let mut asked = Vec::new();
+    loop {
+        asked.push(next.1.clone());
+        let answer = detail_of(&next.1, OPEN, "running");
+        let out = t.step(Input::Probe(next.0, id(&next.1), Ok(answer)));
+        match probes_of(&out).into_iter().next() {
+            Some(more) => next = more,
+            None => break,
+        }
+    }
+    assert_eq!(asked, names, "every open row, in order, once");
+    assert_eq!(t.view().list.needs_you(), Badge::Count(0));
+}
+
+#[test]
+fn a_probe_that_names_another_discussion_leaves_the_row_unread() {
+    let mut t = T::known(&[("a", OPEN), ("b", OPEN)], &[]);
+    let out = t.step(Input::Refresh);
+    let call = probe_call(&out, "a").or_else(|| t.next(2_000, |o| probe_call(o, "a")).map(|x| x.0));
+    t.step(Input::Probe(
+        call.unwrap(),
+        id("a"),
+        Ok(detail_of("b", OPEN, "interrupted")),
+    ));
     let v = t.view();
-    assert_eq!(v.list.unread_open(), 2, "twelve were read");
+    assert_eq!(v.list.rows[0].live, None, "its old reading is not trusted");
+    assert_eq!(
+        v.list.rows[1].live,
+        Some(Liveness::Running),
+        "b is untouched"
+    );
     assert_eq!(v.list.needs_you(), Badge::Unknown);
+}
+
+#[test]
+fn a_probe_that_was_out_during_a_stop_is_not_trusted() {
+    let mut t = T::known(&[("a", OPEN)], &[]);
+    t.open("a", OPEN, "running");
+    let out = t.step(Input::Refresh);
+    let stale =
+        probe_call(&out, "a").or_else(|| t.next(2_000, |o| probe_call(o, "a")).map(|x| x.0));
+    let out = t.step(Input::Do(Act::Stop(id("a"))));
+    let (call, _) = act_of(&out).expect("the stop goes out");
+    let out = t.acted(call, Acted::Stopped(id("a"), CallResult::Done(())));
+    assert!(probe_call(&out, "a").is_some(), "read again, first");
+    // The probe sent before the answer may have read before the change.
+    let old = detail_of("a", OPEN, "interrupted");
+    t.step(Input::Probe(
+        stale.expect("a probe was out"),
+        id("a"),
+        Ok(old),
+    ));
+    let v = t.view();
+    assert_eq!(v.list.rows[0].live, Some(Liveness::Running), "dropped");
+    assert_eq!(v.shown_report().expect("a report").live, Liveness::Running);
 }
 
 #[test]

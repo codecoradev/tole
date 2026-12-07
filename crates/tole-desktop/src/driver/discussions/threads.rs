@@ -4,12 +4,10 @@
 //! Each ends when the stop signal is raised, or when the worker is gone (its
 //! inbox, or the channel it feeds this thread through, is closed).
 //!
-//! A panic never goes unnoticed. A panic inside an `Api` call is caught where
-//! the call is made and becomes the failure of that call: a read is retried, an
+//! A panic inside an `Api` call is that call's failure: a read is retried, an
 //! action is reported as "no answer" and never repeated. A panic anywhere else
-//! in a thread is caught by `run_guarded`, which tells the worker
-//! (`ThreadFailed`); the worker then ends the driver, which leaves the view not
-//! loaded.
+//! in a thread is caught by `run_guarded`, which tells the worker; the worker
+//! then ends the driver, which leaves the view not loaded.
 
 use std::sync::mpsc::{Receiver, SyncSender};
 use std::sync::Arc;

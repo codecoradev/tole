@@ -51,6 +51,11 @@ impl EventSource for ResumingStream {
 /// session on each (re)connect would be a cost for nothing.
 pub const NO_REPLAY: u64 = u64::MAX;
 
+/// The answer of an `Api` that cannot make a call: `what` it does not do.
+fn unsupported(what: &str) -> Error {
+    Error::InvalidConfig(format!("this api does not {what}"))
+}
+
 pub trait Api: Send + Sync + 'static {
     // ---- approvals ----
 
@@ -157,58 +162,44 @@ pub trait Api: Send + Sync + 'static {
 
     /// `GET /discussions`: every discussion the owner has, newest ledger last.
     fn discussions(&self) -> Result<DiscussionList, Error> {
-        Err(Error::InvalidConfig(
-            "this api does not list discussions".to_owned(),
-        ))
+        Err(unsupported("list discussions"))
     }
 
     /// `GET /discussions/{id}`: rounds, the gate's report and whether the
     /// serve is running it.
     fn discussion(&self, id: &str) -> Result<Discussion, Error> {
         let _ = id;
-        Err(Error::InvalidConfig(
-            "this api does not read a discussion".to_owned(),
-        ))
+        Err(unsupported("read a discussion"))
     }
 
     /// `GET /profiles`: the helpers a discussion can name.
     fn profiles(&self) -> Result<Profiles, Error> {
-        Err(Error::InvalidConfig(
-            "this api does not list profiles".to_owned(),
-        ))
+        Err(unsupported("list profiles"))
     }
 
     /// `POST /discussions/estimate`: the dry run. Writes nothing.
     fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
         let _ = req;
-        Err(Error::InvalidConfig(
-            "this api does not estimate discussions".to_owned(),
-        ))
+        Err(unsupported("estimate discussions"))
     }
 
     /// `POST /discussions`: start one. It spends the owner's budget; the
     /// driver makes it once per press, with the request's own id.
     fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted, Error> {
         let _ = req;
-        Err(Error::InvalidConfig(
-            "this api does not start discussions".to_owned(),
-        ))
+        Err(unsupported("start discussions"))
     }
 
     /// `POST /discussions/{id}/stop`: it closes with the report so far.
     fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped, Error> {
         let _ = id;
-        Err(Error::InvalidConfig(
-            "this api does not stop discussions".to_owned(),
-        ))
+        Err(unsupported("stop discussions"))
     }
 
     /// `POST /discussions/{id}/resume`: continue one nobody drives.
     fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
         let _ = id;
-        Err(Error::InvalidConfig(
-            "this api does not resume discussions".to_owned(),
-        ))
+        Err(unsupported("resume discussions"))
     }
 }
 

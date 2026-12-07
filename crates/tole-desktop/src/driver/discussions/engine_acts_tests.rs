@@ -38,31 +38,6 @@ fn a_start_is_sent_once_and_the_page_says_it_is_starting() {
 }
 
 #[test]
-fn a_start_whose_answer_never_came_is_a_failure_to_word_and_is_not_sent_again() {
-    let mut t = T::known(&[], &[]);
-    let req = request(Some("d-1"));
-    let out = t.step(Input::Do(Act::Start(req.clone())));
-    let (call, _) = act_of(&out).unwrap();
-    t.acted(call, Acted::Started(req.clone(), CallResult::Unreachable));
-    assert_eq!(t.view().start, StartSlot::Failed(req, Problem::NotReached));
-    assert!(act_of(&t.after(120_000)).is_none());
-}
-
-#[test]
-fn an_id_the_serve_already_has_is_the_start_that_arrived() {
-    let mut t = T::known(&[], &[]);
-    let req = request(Some("d-1"));
-    let out = t.step(Input::Do(Act::Start(req.clone())));
-    let (call, _) = act_of(&out).unwrap();
-    let taken = CallResult::Refused {
-        status: 409,
-        message: "discussion d-1 already has a contract".into(),
-    };
-    t.acted(call, Acted::Started(req, taken));
-    assert_eq!(t.view().start, StartSlot::Started(id("d-1")));
-}
-
-#[test]
 fn calls_run_one_at_a_time_in_the_order_they_were_pressed() {
     let mut t = T::known(&[], &[]);
     let est = request(None);
@@ -95,8 +70,21 @@ fn an_answer_that_nothing_waits_for_changes_nothing() {
     t.acted(call, Acted::Started(req.clone(), started("d-1")));
     // The same answer again (a repeat): it frees nothing and says nothing.
     let out = t.acted(call, Acted::Started(req, CallResult::Unreachable));
-    assert!(!out.changed || t.view().start == StartSlot::Started(id("d-1")));
+    assert!(!out.changed, "an answer nobody waits for says nothing");
     assert_eq!(t.view().start, StartSlot::Started(id("d-1")));
+}
+
+#[test]
+fn a_start_with_no_id_is_sent_once_too() {
+    let mut t = T::known(&[], &[]);
+    let req = request(None);
+    let out = t.step(Input::Do(Act::Start(req.clone())));
+    let (call, _) = act_of(&out).expect("the start goes out");
+    let twin = t.step(Input::Do(Act::Start(req.clone())));
+    assert!(act_of(&twin).is_none(), "the twin is dropped");
+    let out = t.acted(call, Acted::Started(req, started("d-1")));
+    assert!(act_of(&out).is_none(), "nor when the first is answered");
+    assert!(act_of(&t.after(5_000)).is_none(), "and never sent later");
 }
 
 #[test]

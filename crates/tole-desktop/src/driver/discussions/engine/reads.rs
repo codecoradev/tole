@@ -12,8 +12,8 @@ use tole_desktop_model::discussions::DiscussionId;
 use tole_desktop_model::Load;
 
 use super::{
-    millis, CallId, Effect, Engine, Now, Out, ReadJob, DETAIL_OPEN, DETAIL_SHUT, PROBE_CAP,
-    PROFILES_REFRESH, REPROBE_EVERY, STALE,
+    millis, CallId, Effect, Engine, Now, Out, ReadJob, DETAIL_OPEN, DETAIL_SHUT, PROFILES_REFRESH,
+    REPROBE_EVERY, STALE,
 };
 use crate::adapter::discussions as adapt;
 
@@ -209,18 +209,14 @@ impl Engine {
         let mut open = false;
         let ok = match &result {
             Ok(answer) => {
-                view.report_loaded(adapt::discussion(answer));
-                // An answer that names another id, or none the model can use,
-                // leaves nothing to show: that is a failed read.
-                match view.shown_report() {
-                    Some(report) => {
-                        open = report.standing.is_open();
-                        true
-                    }
-                    None => {
-                        view.report_failed(did, "the answer could not be read");
-                        false
-                    }
+                // Only an answer for this id that the model can use is a
+                // success; the report shown before does not count.
+                if view.report_loaded(adapt::discussion(answer)) {
+                    open = view.shown_report().is_some_and(|r| r.standing.is_open());
+                    true
+                } else {
+                    view.report_failed(did, "the answer could not be read");
+                    false
                 }
             }
             Err(error) => {
@@ -257,7 +253,8 @@ impl Engine {
     // ---- the probes ----
 
     /// When a round of probes is due, queue the open rows to read: the ones
-    /// without a reading after a new list, all of them on the timer.
+    /// without a usable reading after a new list, every one on the timer (the
+    /// list holds at most 200 rows, and one probe is out at a time).
     pub(super) fn plan_probes(&mut self, now: Now) {
         let timer = self.next_reprobe.is_some_and(|t| now.mono >= t);
         if !(self.fill || timer) || !self.probes.is_empty() || self.probe_out.is_some() {
@@ -269,8 +266,7 @@ impl Engine {
             .list
             .rows
             .iter()
-            .filter(|r| r.standing.is_open() && (timer || r.live.is_none()))
-            .take(PROBE_CAP)
+            .filter(|r| r.standing.is_open() && (timer || r.live_unread()))
             .map(|r| r.id.clone())
             .collect::<Vec<_>>();
         drop(shared);
@@ -320,11 +316,12 @@ impl Engine {
             Some((call, asked)) if *call == id && asked == did => self.probe_out = None,
             _ => return false,
         }
-        let Ok(answer) = result else {
-            return false;
-        };
         let mut view = self.store.lock().view.clone();
-        view.report_loaded(adapt::discussion(&answer));
+        match result {
+            Ok(answer) if view.probe_loaded(did, adapt::discussion(&answer)) => {}
+            // No usable answer for that id: its old reading is not trusted.
+            _ => view.list.live_forget(did),
+        }
         let changed = view != self.store.lock().view;
         self.store.lock().view = view;
         changed

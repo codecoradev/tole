@@ -6,7 +6,7 @@
 use std::time::Duration;
 
 use tole_desktop_model::discussions::{
-    ActionKind, ActionSlot, DiscussionsCall, EstimateSlot, Problem, StartSlot,
+    ActionKind, ActionSlot, DiscussionsCall, EstimateSlot, Liveness, Problem, StartSlot,
 };
 use tole_desktop_model::{Badge, Load};
 
@@ -133,19 +133,39 @@ fn a_dry_run_writes_nothing_and_sets_the_estimate() {
 #[test]
 fn stop_and_resume_are_one_call_each_and_the_serve_is_read_again() {
     let (api, rig) = known(&[("a", OPEN)]);
+    // The open row is probed once, at once, and nothing is scripted for it.
+    api.wait_discussion_reads(1);
     api.reply_discussion(Ok(detail_of("a", OPEN, "running")));
     rig.send(DiscussionsCall::Select(Some(id("a"))));
     rig.until("shown", |v| v.shown_report().is_some());
     let held = api.gate_stop();
     rig.send(DiscussionsCall::Stop(id("a")));
     rig.send(DiscussionsCall::Stop(id("a")));
+    // A marker behind both stops: once it shows, the worker has seen the
+    // second stop too (and dropped it), without leaving the open discussion.
+    let mut marker = request(None);
+    marker.question = "marker".into();
+    rig.send(DiscussionsCall::Estimate(marker.clone()));
+    rig.until("both stops seen", |v| {
+        v.estimate == EstimateSlot::Asking(marker.clone())
+    });
     api.wait_stops(1);
-    rig.worker_caught_up();
+    // What the read after the stop finds (the probe of the row may take one).
+    for _ in 0..2 {
+        let closed = detail_of("a", "closed (escalate: stopped)", "closed");
+        api.reply_discussion(Ok(closed));
+    }
     held.send(Ok(stopped_reply("a"))).unwrap();
     rig.until("done", |v| {
         v.action == ActionSlot::Done(ActionKind::Stop, id("a"))
     });
-    rig.sync("stop");
+    rig.advance(Duration::from_secs(1));
+    // Reads so far: the row's probe, the open report, then after the stop the
+    // probe of the stopped row and the open report once more.
+    api.wait_discussion_reads(4);
+    rig.until("the serve is read again", |v| {
+        v.shown_report().is_some_and(|r| r.live == Liveness::Closed)
+    });
     assert_eq!(api.stop_calls(), ["a"], "one press, one stop");
 
     api.reply_discussion_resume(Ok(resumed_reply("a")));

@@ -127,7 +127,6 @@ pub(super) fn detail_call(out: &Out, of: &str) -> Option<CallId> {
     read_of(out, &ReadJob::Detail(id(of)))
 }
 
-#[allow(dead_code)]
 pub(super) fn probe_call(out: &Out, of: &str) -> Option<CallId> {
     read_of(out, &ReadJob::Probe(id(of)))
 }
