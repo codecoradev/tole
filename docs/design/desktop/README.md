@@ -25,6 +25,8 @@ Rendered from the board HTML with Chromium at 1x. They were not rendered by GPUI
 | [S15](s15-discussions.png) | Discussions page and new discussion | #1036 |
 | [S16](s16-helpers.png) | Settings: Helpers (profiles) | #1035 |
 
+The accessibility checklist for the Rune desktop (focus order per page, labels, contrast, states, keyboard paths, what VoiceOver should read) is [accessibility.md](accessibility.md); most of its rules are tests (`desktop/ui/tests/a11y_scenes.rs`).
+
 ## Intended differences from the technical clients
 
 - Approvals are a page and a card, answered "Allow once" or "Don't allow"; no "always allow" for a single request (the serve decision route is one-shot, and Destructive tools are never auto-allowed by the core).
