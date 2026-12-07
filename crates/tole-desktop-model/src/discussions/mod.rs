@@ -37,6 +37,7 @@ mod helpers;
 mod id;
 mod list;
 mod page;
+mod page_gate;
 mod page_notes;
 mod report;
 mod report_check;
@@ -54,7 +55,7 @@ pub use form::{
 };
 pub use helpers::{Helper, HelpersState, RawProfile};
 pub use id::{is_discussion_id, DiscussionId};
-pub use list::{DiscussionRow, Group, ListState, RawRow};
+pub use list::{DiscussionRow, Group, ListState, RawRow, MAX_COUNTED_OPEN};
 pub use page::{
     DiscussionStop, DiscussionsPage, ListBody, Note, Pane, ReportBody, StartGate, SEND_TIMEOUT_MS,
 };

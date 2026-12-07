@@ -10,6 +10,13 @@ use crate::skills::Badge;
 /// with no marker that it cut): an answer of this size may be a part of the
 /// owner's discussions.
 pub const MAX_ROWS: usize = 200;
+/// Most open rows a count is given for. The driver reads the open rows one
+/// after the other, one a second, and again at least a minute after a round
+/// began, so a reading is about a minute old while a round takes no longer than
+/// that: past this many open rows a round takes longer than the minute, the
+/// readings age with it, and no count is given. (Tied to the driver's pace by
+/// a test there.)
+pub const MAX_COUNTED_OPEN: usize = 60;
 /// Longest question drawn on a row, in characters.
 pub const MAX_QUESTION_CHARS: usize = 140;
 /// Longest failure words kept.
@@ -119,6 +126,9 @@ pub struct ListState {
     /// that size without saying so, so there may be discussions it did not
     /// send, and no count is given for a list that may be partial.
     pub maybe_cut: bool,
+    /// How many reads of the list were taken in: a new one is told from the
+    /// one before even when the rows read alike.
+    pub reads: u32,
 }
 
 impl ListState {
@@ -155,6 +165,7 @@ impl ListState {
         self.rows = rows;
         self.left_out = left_out;
         self.load = Load::Ready;
+        self.reads = self.reads.wrapping_add(1);
     }
 
     /// The read failed. The old rows stay, marked by the load: they may be out
@@ -192,15 +203,27 @@ impl ListState {
     /// Whether the rows are all of the discussions, current, with each open
     /// one's liveness read: the only list a count may be given for.
     pub fn known(&self) -> bool {
-        self.load == Load::Ready && self.left_out == 0 && !self.maybe_cut && self.unread_open() == 0
+        self.load == Load::Ready
+            && self.left_out == 0
+            && !self.maybe_cut
+            && self.unread_open() == 0
+            && self.open_rows() <= MAX_COUNTED_OPEN
+    }
+
+    /// How many rows are open.
+    pub fn open_rows(&self) -> usize {
+        self.rows.iter().filter(|r| r.standing.is_open()).count()
     }
 
     /// The count of the rail: discussions that wait for the owner (open and
     /// not driven by anything). `Unknown` while the list cannot say it, never
     /// a zero in its place. A reading of whether a discussion runs is as old
-    /// as the driver's last probe of it (at most about a minute: the driver
-    /// reads each open row again every minute, and a new list keeps what the
-    /// last probe said until its own probe says it again).
+    /// as the driver's last probe of it: the driver probes the open rows one a
+    /// second and starts a round at least a minute after the last began, so a
+    /// reading is at most about a minute old while there are no more than
+    /// [`MAX_COUNTED_OPEN`] open rows (a new list keeps what the last probe
+    /// said until its own probe says it again). With more open rows a round
+    /// takes longer than a minute and no count is given.
     pub fn needs_you(&self) -> Badge {
         if self.known() {
             Badge::Count(self.rows_in(Group::NeedsYou).count())
@@ -294,6 +317,28 @@ mod tests {
         assert_eq!(l.rows.len(), 2, "the rows stay, marked by the load");
         l.loaded(vec![raw("a", "open"), raw("bad id", "open")]);
         assert_eq!(l.needs_you(), Badge::Unknown, "a row was left out");
+    }
+
+    #[test]
+    fn no_count_is_given_past_the_open_rows_the_drivers_pace_can_keep_fresh() {
+        let open = |n: usize| {
+            let mut l = ListState::default();
+            l.loaded((0..n).map(|i| raw(&format!("d{i}"), "open")).collect());
+            for i in 0..n {
+                let id = DiscussionId::new(&format!("d{i}")).unwrap();
+                l.live_read(&id, Liveness::Interrupted);
+            }
+            l
+        };
+        assert_eq!(
+            open(MAX_COUNTED_OPEN).needs_you(),
+            Badge::Count(MAX_COUNTED_OPEN)
+        );
+        assert_eq!(
+            open(MAX_COUNTED_OPEN + 1).needs_you(),
+            Badge::Unknown,
+            "a round of probes takes longer than the minute they are read in"
+        );
     }
 
     #[test]

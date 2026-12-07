@@ -47,6 +47,12 @@ pub enum Problem {
     Refused(String),
     /// Any other status.
     Failed,
+    /// A start was answered with success, but not with the discussion it
+    /// named: the window does not know what ran. The serve echoes the id its
+    /// contract has (`discuss/owner.rs`, `start`), which for a start that
+    /// names its id is that id, so an honest serve never says another; a
+    /// different one may be running, and a plain retry could spend twice.
+    Unclear,
 }
 
 impl Problem {
@@ -149,13 +155,17 @@ impl StartSlot {
     pub fn answered(request: StartRequest, result: CallResult<RawStarted>) -> StartSlot {
         let named = request.id.as_deref().and_then(DiscussionId::new);
         match result {
-            // The start named its own id and the serve echoes it, so that is
-            // the discussion it made. An answer naming another one cannot be
-            // tied to this press: it is not read as a start (pressing again
-            // names the same id, and the serve's 409 settles it).
+            // The start named its own id and the serve echoes the id of the
+            // contract it made, so that is the discussion it made. An answer
+            // that names another one, or none that can be read, is not
+            // believed as a start and is not called a failure either: the
+            // serve may have started another discussion (a second spend if
+            // the owner pressed again), so the window says it does not know
+            // (`Problem::Unclear`) and the page locks Start until the list
+            // has been read again or the form has changed.
             CallResult::Done(raw) => match (named, DiscussionId::new(&raw.id)) {
-                (Some(n), Some(said)) if said != n => StartSlot::Failed(request, Problem::Failed),
-                (Some(n), _) => StartSlot::Started(n),
+                (Some(n), Some(said)) if said == n => StartSlot::Started(n),
+                (Some(_), _) => StartSlot::Failed(request, Problem::Unclear),
                 (None, Some(said)) => StartSlot::Started(said),
                 (None, None) => StartSlot::Failed(request, Problem::Failed),
             },
@@ -305,23 +315,25 @@ mod tests {
             done,
             StartSlot::Started(DiscussionId::new("d-1-1").unwrap())
         );
+        // The serve echoes the id its contract has, which is the one the
+        // start named: an answer that does not say it is not believed as a
+        // start, and is not called a plain failure either (what ran is not
+        // known, so a second start must not look safe).
         let bad_id = StartSlot::answered(
             req.clone(),
             CallResult::Done(RawStarted { id: "A b".into() }),
         );
-        assert_eq!(
-            bad_id,
-            StartSlot::Started(DiscussionId::new("d-1-1").unwrap()),
-            "the id the owner's start named stands in for a hostile answer"
-        );
+        assert_eq!(bad_id, StartSlot::Failed(req.clone(), Problem::Unclear));
+        let empty = StartSlot::answered(req.clone(), CallResult::Done(RawStarted::default()));
+        assert_eq!(empty, StartSlot::Failed(req.clone(), Problem::Unclear));
         let other = StartSlot::answered(
             req.clone(),
             CallResult::Done(RawStarted { id: "d-2-2".into() }),
         );
         assert_eq!(
             other,
-            StartSlot::Failed(req.clone(), Problem::Failed),
-            "an id this start did not name is not this start"
+            StartSlot::Failed(req.clone(), Problem::Unclear),
+            "another discussion may be running: not known, not a failure"
         );
         let plan = StartSlot::answered(req.clone(), refused(409, "this server runs in plan mode"));
         assert_eq!(plan, StartSlot::Failed(req.clone(), Problem::PlanMode));

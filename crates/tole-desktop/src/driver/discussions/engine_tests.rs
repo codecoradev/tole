@@ -115,6 +115,22 @@ fn a_failed_probe_leaves_the_count_unknown_and_is_tried_again_with_the_next_list
 }
 
 #[test]
+fn the_rows_a_count_is_given_for_are_the_rows_one_round_reads_within_the_minute() {
+    use tole_desktop_model::discussions::MAX_COUNTED_OPEN;
+    // A round of N probes at one a second lasts N seconds: the model's cap on
+    // counted open rows is the most that fits the minute the rounds start at.
+    let round = u64::try_from(MAX_COUNTED_OPEN).unwrap() * super::engine::PROBE_PACE.as_secs();
+    assert!(
+        round <= super::engine::REPROBE_EVERY.as_secs(),
+        "{MAX_COUNTED_OPEN} rows take {round} s a round"
+    );
+    assert!(
+        round + super::engine::PROBE_PACE.as_secs() > super::engine::REPROBE_EVERY.as_secs(),
+        "the cap is the largest that holds"
+    );
+}
+
+#[test]
 fn open_rows_are_read_again_every_minute_for_whether_they_run() {
     let mut t = T::known(&[("a", OPEN)], &[]);
     assert_eq!(t.view().list.needs_you(), Badge::Count(0));

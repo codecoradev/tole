@@ -44,8 +44,10 @@
 //!   or at once with [`Handle::refresh`].
 //! - Whether anything drives an open discussion is only in its own read. The
 //!   driver reads every open row (the list holds at most 200), one after the
-//!   other, again every minute; a failing or unreadable read makes the rail's
-//!   count "unknown", not a number.
+//!   other, one a second, a new round a minute after the last began; so a
+//!   reading is about a minute old for up to 60 open rows, and with more the
+//!   rail's count is "unknown" (a round takes longer than the minute). A
+//!   failing or unreadable read makes the count "unknown", not a number.
 
 mod engine;
 mod store;

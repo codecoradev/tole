@@ -33,7 +33,18 @@ impl DiscussionsPage {
             _ => None,
         };
         let id_kept = self.id_is_kept(current.as_ref());
-        crate::strings::discussions::form_notes(estimate, start, self.form_note(), id_kept)
+        // "No answer to the cost check" is about the form it was asked for,
+        // and only while nothing answered it (a late answer, or an edit,
+        // takes it away).
+        let lost = |n: &Note| {
+            *n != Note::NoAnswerEstimate
+                || (current.is_some()
+                    && self.estimate_lost == current
+                    && estimate.is_none()
+                    && self.shown_estimate().is_none())
+        };
+        let note = self.form_note().filter(lost);
+        crate::strings::discussions::form_notes(estimate, start, note, id_kept)
     }
 
     /// Say `note`, about the discussion `scope` when it is about a stop or a

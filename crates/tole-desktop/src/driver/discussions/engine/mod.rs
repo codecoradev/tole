@@ -13,9 +13,14 @@
 //! - **Whether anything drives an open discussion** is only in its own read.
 //!   The engine reads every open row (the list holds at most 200) one after the
 //!   other (one a second, the pace of every route), a row without a reading
-//!   first, and again every minute. A row whose
-//!   read failed, named another id or gave a state the page does not know is
-//!   unread until the next round: the page then gives no count, and says so.
+//!   first, and a new round a minute after the last began, or when it ended
+//!   if that took longer: a round of N rows takes at least N seconds, so a
+//!   reading is about a minute old for up to
+//!   [`MAX_COUNTED_OPEN`](tole_desktop_model::discussions::MAX_COUNTED_OPEN)
+//!   open rows and N seconds old past that, where the page gives no count. A
+//!   row whose read failed, named another id or gave a state the page does
+//!   not know is unread until the next round: the page then gives no count,
+//!   and says so.
 //! - **First load, refresh, pace, failure, age, sleep.** As the other drivers:
 //!   one call of a route a second at most (a probe too, and one out at a time:
 //!   a probe whose answer is no longer believed holds its slot until it comes), a failed call retried after 1 s
@@ -56,7 +61,7 @@ const JUMP_GAP_MS: u64 = 5_000;
 /// What the page says when it takes rows back for being too old.
 pub(super) const STALE: &str = "Not refreshed in time: this may be out of date";
 /// Open rows are read again this often, for whether anything drives them.
-const REPROBE_EVERY: Duration = Duration::from_secs(60);
+pub(super) const REPROBE_EVERY: Duration = Duration::from_secs(60);
 /// The open discussion is read this often while it is open.
 const DETAIL_OPEN: Duration = Duration::from_secs(5);
 /// ... and this often once it is closed.

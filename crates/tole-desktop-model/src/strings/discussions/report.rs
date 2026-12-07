@@ -182,7 +182,7 @@ pub fn action_note(action: &ActionSlot, shown: &str, note: Option<Note>) -> Opti
             }
             Note::NoAnswerAction => Some("Tole did not hear back in time.".to_owned()),
             // About the form, never beside a report (`report_note`).
-            Note::NoAnswer | Note::NoAnswerEstimate => None,
+            Note::NoAnswer | Note::NoAnswerEstimate | Note::LateStart => None,
         },
     }
 }

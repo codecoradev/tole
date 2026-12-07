@@ -145,7 +145,12 @@ fn a_late_answer_of_an_earlier_start_neither_unlocks_the_second_nor_takes_the_fo
     let mut view = p.view.clone();
     let named = first.id.clone().unwrap();
     view.start_answered(first, CallResult::Done(RawStarted { id: named }));
-    assert!(p.adopt(view, second_at + 1).is_none(), "no report opens");
+    assert_eq!(
+        p.adopt(view, second_at + 1),
+        Some(DiscussionsCall::Refresh),
+        "no report opens; the list is asked for, where it shows"
+    );
+    assert_eq!(p.note, Some(Note::LateStart));
     assert!(p.is_sending(), "the second start is still on its way");
     assert_eq!(p.form.question, "Another question?", "the form is kept");
     assert_eq!(p.pane, Pane::New);
@@ -214,4 +219,153 @@ fn a_stop_note_is_said_beside_its_own_report_only() {
     assert_eq!(p.report_note(&which), Some(Note::NotSent));
     assert_eq!(p.report_note(&other), None);
     assert!(p.form_notes().is_empty(), "{:?}", p.form_notes());
+}
+
+/// Edit, a late answer of the first start, put the form back, press again: the
+/// serve says the id is taken (its first start did run) and the form closes.
+#[test]
+fn the_same_id_answering_after_a_late_one_still_closes_the_form() {
+    let mut p = page();
+    let first_form = estimate_for(&mut p);
+    let first = start_request(p.press_start(1_000));
+    let named = first.id.clone().unwrap();
+    p.adopt(p.view.clone(), 1_001 + SEND_TIMEOUT_MS);
+    p.form.set_rounds(6);
+    estimate_for(&mut p);
+    // The first start comes back after the edit: not ours any more.
+    let mut view = p.view.clone();
+    view.start_answered(first, CallResult::Done(RawStarted { id: named.clone() }));
+    let at = 3_000 + SEND_TIMEOUT_MS;
+    assert_eq!(p.adopt(view, at), Some(DiscussionsCall::Refresh));
+    assert_eq!(p.note, Some(Note::LateStart), "said once");
+    assert!(
+        form_says(&p, "running"),
+        "the owner is told: {:?}",
+        p.form_notes()
+    );
+    assert_eq!(p.pane, Pane::New, "the form is not taken");
+    assert_eq!(
+        p.adopt(p.view.clone(), at + 1),
+        None,
+        "said once, asked once"
+    );
+    // Put the form back: the answer that stood there is now the one of the
+    // attempt of the day, so it is believed (the id of the attempt is the one
+    // the serve answered with) and the form closes on its report.
+    p.form.set_rounds(first_form.max_rounds);
+    assert_eq!(
+        p.adopt(p.view.clone(), at + 2),
+        Some(DiscussionsCall::Select(Some(id(&named)))),
+        "the page confirms the start that happened"
+    );
+    assert_eq!(p.pane, Pane::Report(id(&named)));
+    assert!(p.form.question.is_empty(), "the form is fresh");
+}
+
+/// The same, when the owner presses Start again before anything is judged:
+/// the serve says the id is taken and that closes the form too.
+#[test]
+fn a_409_after_a_late_answer_closes_the_form() {
+    let mut p = page();
+    let first_form = estimate_for(&mut p);
+    let first = start_request(p.press_start(1_000));
+    let named = first.id.clone().unwrap();
+    p.adopt(p.view.clone(), 1_001 + SEND_TIMEOUT_MS);
+    p.form.set_rounds(6);
+    estimate_for(&mut p);
+    let mut view = p.view.clone();
+    view.start_answered(first, CallResult::Done(RawStarted { id: named.clone() }));
+    let at = 3_000 + SEND_TIMEOUT_MS;
+    assert_eq!(p.adopt(view, at), Some(DiscussionsCall::Refresh));
+    // The slot holds another answer by the time the form is put back (the
+    // owner's own press of the edited form failed to arrive).
+    let mut view = p.view.clone();
+    view.start = StartSlot::None;
+    p.adopt(view, at + 1);
+    p.form.set_rounds(first_form.max_rounds);
+    estimate_for(&mut p);
+    let again = start_request(p.press_start(at + 2));
+    assert_eq!(again.id.as_deref(), Some(named.as_str()), "the id is kept");
+    let mut view = p.view.clone();
+    view.start_answered(
+        again,
+        CallResult::Refused {
+            status: 409,
+            message: "discussion `x` already has a contract".into(),
+        },
+    );
+    assert_eq!(
+        p.adopt(view, at + 3),
+        Some(DiscussionsCall::Select(Some(id(&named))))
+    );
+    assert_eq!(p.pane, Pane::Report(id(&named)));
+}
+
+fn form_says(p: &DiscussionsPage, word: &str) -> bool {
+    p.form_notes().iter().any(|n| n.contains(word))
+}
+
+#[test]
+fn a_start_answered_with_another_discussion_is_not_a_failure_and_locks_start() {
+    let mut p = page();
+    estimate_for(&mut p);
+    let sent = start_request(p.press_start(1_000));
+    let mut view = p.view.clone();
+    view.start_answered(sent, CallResult::Done(RawStarted { id: "d-2-2".into() }));
+    assert_eq!(
+        p.adopt(view, 2_000),
+        Some(DiscussionsCall::Refresh),
+        "the list is asked for"
+    );
+    assert!(matches!(
+        p.view.start,
+        StartSlot::Failed(_, Problem::Unclear)
+    ));
+    assert_eq!(p.start_gate(), StartGate::Unclear);
+    assert!(p.press_start(2_001).is_none(), "no blind second spend");
+    assert!(
+        form_says(&p, "different discussion"),
+        "{:?}",
+        p.form_notes()
+    );
+    assert!(
+        !form_says(&p, "starts at most once"),
+        "a retry is not called safe"
+    );
+    assert_eq!(p.adopt(p.view.clone(), 2_002), None, "asked once");
+    assert_eq!(p.start_gate(), StartGate::Unclear, "not before a read");
+    // The list is read again: the owner can see it, and decide.
+    let mut view = p.view.clone();
+    view.list.loaded(vec![]);
+    p.adopt(view, 3_000);
+    assert_eq!(p.start_gate(), StartGate::Ready);
+    // Or the form is changed.
+    let mut p = page();
+    estimate_for(&mut p);
+    let sent = start_request(p.press_start(1_000));
+    let mut view = p.view.clone();
+    view.start_answered(sent, CallResult::Done(RawStarted::default()));
+    p.adopt(view, 2_000);
+    assert_eq!(p.start_gate(), StartGate::Unclear, "an empty id too");
+    p.form.set_rounds(6);
+    assert_eq!(p.start_gate(), StartGate::NeedsEstimate);
+}
+
+#[test]
+fn a_late_cost_answer_or_an_edit_takes_the_no_answer_note_away() {
+    let said = |p: &DiscussionsPage| form_says(p, "hear back about the cost");
+    let mut p = page();
+    assert!(p.press_estimate(1_000).is_some());
+    p.adopt(p.view.clone(), 1_001 + SEND_TIMEOUT_MS);
+    assert!(said(&p));
+    // The answer comes in late.
+    estimate_for(&mut p);
+    assert!(!said(&p), "{:?}", p.form_notes());
+    // An edit also takes it away.
+    let mut p = page();
+    assert!(p.press_estimate(1_000).is_some());
+    p.adopt(p.view.clone(), 1_001 + SEND_TIMEOUT_MS);
+    assert!(said(&p));
+    p.form.set_rounds(6);
+    assert!(!said(&p), "{:?}", p.form_notes());
 }

@@ -30,6 +30,12 @@ pub const LIST_FAILED: &str = "Tole could not read your discussions.";
 pub const LIST_EMPTY: &str = "No discussions yet. Press New to ask your first question.";
 pub const LIST_OUT_OF_DATE: &str =
     "Tole could not read the list just now. What is shown may be out of date.";
+/// A start was answered with another discussion than the one asked for.
+pub const UNCLEAR_START: &str = "The server answered with a different discussion than the one asked for. That one may be running. Read the list again and check it before you start again.";
+/// A discussion this form started answered late, after the form had changed.
+pub const LATE_START: &str =
+    "A discussion you started earlier is running. Read the list again to find it.";
+pub const START_UNCLEAR_HINT: &str = "Read the list again, or change the form, before you start.";
 pub const LIST_MAY_BE_CUT: &str =
     "Tole's server lists at most 200 discussions, so there may be more than these. The number that needs you is not given.";
 pub const NO_QUESTION_SHOWN: &str = "Discussion without a question";
@@ -229,6 +235,7 @@ pub fn gate_hint(gate: StartGate) -> &'static str {
         StartGate::Estimating => ESTIMATE_ASKING,
         StartGate::Ready => START_FOOT,
         StartGate::Sending => "Starting. This takes a moment.",
+        StartGate::Unclear => START_UNCLEAR_HINT,
     }
 }
 
@@ -246,6 +253,7 @@ pub fn problem(problem: &Problem) -> String {
         Problem::Conflict => "Nothing to change: it is closed or already running.".to_owned(),
         Problem::Refused(said) => format!("The server said: {said}"),
         Problem::Failed => "The server could not do that.".to_owned(),
+        Problem::Unclear => UNCLEAR_START.to_owned(),
     }
 }
 
@@ -283,6 +291,7 @@ pub fn form_notes(
         Some(Note::NoAnswerEstimate) => {
             out.push("Tole did not hear back about the cost check. Check it again.".to_owned());
         }
+        Some(Note::LateStart) => out.push(LATE_START.to_owned()),
         // A stop or a resume that was not answered is said beside the report.
         Some(Note::NoAnswerAction) | None => {}
     }

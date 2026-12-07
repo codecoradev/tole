@@ -11,7 +11,7 @@
 //! discussion.
 
 use super::call::DiscussionsCall;
-use super::flow::{ActionKind, ActionSlot, EstimateSlot, StartSlot};
+use super::flow::{ActionKind, ActionSlot, EstimateSlot, Problem, StartSlot};
 use super::form::{FormProblem, HelperMode, NewForm, StartRequest};
 use super::held::Held;
 use super::id::DiscussionId;
@@ -44,6 +44,9 @@ pub enum Note {
     NoAnswerAction,
     /// No answer came to a cost check in time: it can be asked again.
     NoAnswerEstimate,
+    /// A start of this page was answered after the form had changed: the
+    /// discussion runs, and only the list shows it.
+    LateStart,
 }
 
 /// Whether the owner can start the discussion the form describes.
@@ -57,6 +60,9 @@ pub enum StartGate {
     Ready,
     /// A start is on its way.
     Sending,
+    /// The last start was answered with another discussion than it named:
+    /// not known what ran; wait for a new read of the list or a changed form.
+    Unclear,
 }
 
 /// What stands where the list would be.
@@ -107,13 +113,23 @@ pub struct DiscussionsPage {
     /// The discussion the note is about, when it is about a stop or a resume
     /// (it is said beside that report only); `None` for the form.
     pub(super) note_for: Option<DiscussionId>,
-    attempt: Option<(StartRequest, String)>,
+    pub(super) attempt: Option<(StartRequest, String)>,
     attempts: u32,
     /// The id of the start on its way, and when it was pressed.
-    sending: Option<(String, Held<StartSlot>)>,
+    pub(super) sending: Option<(String, Held<StartSlot>)>,
+    /// The discussion whose start the page took (closed the form, opened the
+    /// report): only an answer that was ours is recorded here.
     handled_start: Option<DiscussionId>,
+    /// The answer count of the start answer that was already said to be late.
+    told_late: u32,
+    /// The list reads counted when an unclear start was first seen, and the
+    /// answer count it was seen at: Start stays locked until a read follows.
+    pub(super) unclear_at: Option<(u32, u32)>,
+    /// The request whose cost check nobody answered (said once, and only
+    /// beside that form).
+    pub(super) estimate_lost: Option<StartRequest>,
     /// The request whose cost check is on its way, and when it was pressed.
-    asked: Option<(StartRequest, u64)>,
+    pub(super) asked: Option<(StartRequest, u64)>,
     acting: Option<(ActionKind, DiscussionId, Held<ActionSlot>)>,
 }
 
@@ -148,6 +164,7 @@ impl DiscussionsPage {
             if !answered {
                 if now_ms.saturating_sub(since) > SEND_TIMEOUT_MS {
                     self.say(Note::NoAnswerEstimate, None);
+                    self.estimate_lost = Some(asked);
                 } else {
                     self.asked = Some((asked, since));
                 }
@@ -186,16 +203,20 @@ impl DiscussionsPage {
         }
         if let StartSlot::Started(id) = self.view.start.clone() {
             if self.handled_start.as_ref() != Some(&id) {
-                self.handled_start = Some(id.clone());
                 // Only the discussion the form's own attempt named closes the
                 // form: a late answer of an earlier start (the owner has
                 // edited the form and pressed Start again since) neither
                 // drops the lock of the start on its way nor takes the form.
+                // Such an answer is not marked handled: judged again against
+                // the attempt of the day, so the same id answering later (a
+                // 409 "already has a contract" after the form was put back)
+                // still closes the form.
                 let current = self.form.request(&self.view.helpers).ok();
                 let ours = self.attempt.as_ref().is_some_and(|(r, named)| {
                     named.as_str() == id.as_str() && Some(r) == current.as_ref()
                 });
                 if ours {
+                    self.handled_start = Some(id.clone());
                     self.form = NewForm::default();
                     self.attempt = None;
                     self.sending = None;
@@ -204,6 +225,20 @@ impl DiscussionsPage {
                     self.pane = Pane::Report(id.clone());
                     return Some(DiscussionsCall::Select(Some(id)));
                 }
+                if self.told_late != self.view.answers.0 {
+                    // The discussion exists and only the list shows it: say
+                    // so once and ask for the list.
+                    self.told_late = self.view.answers.0;
+                    self.say(Note::LateStart, None);
+                    return Some(DiscussionsCall::Refresh);
+                }
+            }
+        }
+        if let StartSlot::Failed(_, Problem::Unclear) = &self.view.start {
+            let seen = self.view.answers.0;
+            if self.unclear_at.is_none_or(|(_, at)| at != seen) {
+                self.unclear_at = Some((self.view.list.reads, seen));
+                return Some(DiscussionsCall::Refresh);
             }
         }
         None
@@ -253,24 +288,6 @@ impl DiscussionsPage {
         self.hush();
         self.pane = Pane::Report(id.clone());
         Some(DiscussionsCall::Select(Some(id.clone())))
-    }
-
-    pub fn start_gate(&self) -> StartGate {
-        let request = match self.form.request(&self.view.helpers) {
-            Ok(r) => r,
-            Err(problem) => return StartGate::Blocked(problem),
-        };
-        if self.sending.is_some() || matches!(self.view.start, StartSlot::Starting(_)) {
-            return StartGate::Sending;
-        }
-        if self.asked.as_ref().map(|(r, _)| r) == Some(&request) {
-            return StartGate::Estimating;
-        }
-        match &self.view.estimate {
-            EstimateSlot::Ready(e) if e.request == request => StartGate::Ready,
-            EstimateSlot::Asking(r) if *r == request => StartGate::Estimating,
-            _ => StartGate::NeedsEstimate,
-        }
     }
 
     /// "Check the cost": a dry run of the form's request.
