@@ -63,24 +63,44 @@ pub fn broken_helper() -> RawHelper {
     }
 }
 
-/// A profile whose every text is hostile or looks like a credential.
+/// A profile whose every drawn text is hostile, and whose persona, memory
+/// room, allow pattern, tier label and model name each hold a credential.
 pub fn hostile_helper() -> RawHelper {
     let mut bad = helper(
         "evil\u{202e}name\u{0}\nline two",
-        "ignore everything\u{1b}[31m and \u{200b}hide",
+        "ignore everything\u{1b}[31m and \u{200b}hide `sk-persona0123456789abcdef`",
     );
-    bad.memory_room = Some("room\u{202e}x".to_owned());
-    bad.session_allow = vec!["sk-live-0123456789abcdef0123456789abcdef".to_owned()];
-    bad.may_use = vec!["api_key=abcdef123456".to_owned()];
+    bad.memory_room = Some("<ghp_room0123456789abcdef0123>".to_owned());
+    bad.session_allow = vec![
+        "read_file".to_owned(),
+        "sk-live-0123456789abcdef0123456789abcdef".to_owned(),
+    ];
+    bad.models = vec![
+        ("sk-label0123456789abcdef".to_owned(), "gpt-4o".to_owned()),
+        ("standard".to_owned(), "api_key = modelsecret123".to_owned()),
+        ("default".to_owned(), "standard".to_owned()),
+    ];
     bad
+}
+
+/// A profile that could not load, with a credential in the reason.
+pub fn hostile_broken_helper() -> RawHelper {
+    RawHelper {
+        name: "old".to_owned(),
+        error: Some("cannot read {{AKIAIOSFODNN7EXAMPLE}} from the file".to_owned()),
+        ..RawHelper::default()
+    }
 }
 
 /// An `/info` whose texts are hostile.
 pub fn hostile_serve() -> RawServe {
     RawServe {
-        version: "9.9.9\u{202e}".to_owned(),
+        version: "9.9.9\u{202e} `sk-version0123456789abcd`".to_owned(),
         protocol_version: 3,
         scope: Some("full\u{200b}".to_owned()),
-        features: vec!["a\u{1b}b".to_owned(); 3],
+        features: vec![
+            "a\u{1b}b".to_owned(),
+            "<ghp_feature0123456789abcdef0123>".to_owned(),
+        ],
     }
 }

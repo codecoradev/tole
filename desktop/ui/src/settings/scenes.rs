@@ -8,9 +8,9 @@
 //! says of it is the model's (`SettingsState::adopt` and the cards).
 
 use tole_desktop_model::settings::sample::{
-    broken_helper, helper, helpers, hostile_helper, hostile_serve, models, serve,
+    broken_helper, helper, helpers, hostile_broken_helper, hostile_helper, hostile_serve, models, serve,
 };
-use tole_desktop_model::settings::{Group, RawHelper, Read, SettingsFeed, MAX_HELPERS};
+use tole_desktop_model::settings::{Group, RawHelper, RawModels, Read, SettingsFeed, MAX_HELPERS};
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::ShellState;
 
@@ -170,9 +170,25 @@ fn read_states() -> Vec<Scene> {
 /// Text from the serve that is hostile or looks like a credential: cleaned,
 /// cut, never drawn as typed, and never a key.
 fn hostile() -> Vec<Scene> {
-    let mut feed = feed(Read::Ready(vec![hostile_helper(), helper("fine", "A")]));
+    let mut feed = feed(Read::Ready(vec![
+        hostile_helper(),
+        hostile_broken_helper(),
+        helper("fine", "A"),
+    ]));
     feed.serve = Read::Ready(hostile_serve());
+    feed.models = Read::Ready(RawModels {
+        models: vec!["m".to_owned()],
+        default: Some("`sk-default0123456789abcdef`".to_owned()),
+    });
+    let mut broken = window(Group::Helpers, &feed);
+    broken.settings.page.pick_helper(1);
     vec![
+        scene("settings-helpers-hostile-broken", "", broken),
+        scene(
+            "settings-advanced-hostile",
+            "",
+            window(Group::Advanced, &feed),
+        ),
         scene(
             "settings-helpers-hostile",
             "",
