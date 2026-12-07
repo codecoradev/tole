@@ -658,7 +658,11 @@ fn drive(
                 }
                 // Durable record, same contract as BudgetExhausted: the
                 // failure must be visible to replay, not just the caller.
-                append_turn_error(s, "provider failed", &msg)?;
+                let kind = p.last_failure_kind().unwrap_or_default();
+                append_error_entry(
+                    s,
+                    json!({ "error": "provider failed", "detail": msg, "failure_kind": kind }),
+                )?;
                 // #84: settle the turn instead of leaving pc=Planning.
                 // A terminal provider failure (non-transient, retries
                 // exhausted) previously wedged the session — resume with
@@ -1157,6 +1161,12 @@ fn deliver_interrupts(s: &mut dyn Storage, cancel: &CancelToken) -> Result<(), S
 }
 
 fn append_turn_error(s: &mut dyn Storage, error: &str, detail: &str) -> Result<(), StorageError> {
+    append_error_entry(s, json!({ "error": error, "detail": detail }))
+}
+
+/// The turn-error entry with a payload of its own (the provider failure adds
+/// `failure_kind`, an optional key: a log without it reads as `Unknown`).
+fn append_error_entry(s: &mut dyn Storage, payload: serde_json::Value) -> Result<(), StorageError> {
     let parent = s
         .entries()
         .iter()
@@ -1167,7 +1177,7 @@ fn append_turn_error(s: &mut dyn Storage, error: &str, detail: &str) -> Result<(
         id: None,
         parent_id: parent,
         kind: EntryType::new(EntryType::ERROR),
-        payload: json!({ "error": error, "detail": detail }),
+        payload,
         timestamp: 0,
     }))?;
     Ok(())
@@ -1228,38 +1238,8 @@ fn settle_detached(s: &mut dyn Storage) -> Result<TurnOutcome, StorageError> {
     Ok(TurnOutcome::Detached)
 }
 
-/// Gateway timeouts, rate limits (429), server errors (5xx), connection
-/// failures and empty completions are transient (#58, #478). After a
-/// failover only the last provider's error counts: an earlier "timeout"
-/// must not make a fail-loud 401 look retryable. `http status: ` messages
-/// are classified by the parsed code only, so a provider body snippet
-/// ("token timeout", "142900 tokens") cannot flip the decision.
-///
-/// An empty completion retries here but stays fail-loud for FAILOVER
-/// (`is_failover_error`): when retries run out the turn fails without
-/// trying the reserve.
-pub(crate) fn is_transient_provider_error(msg: &str) -> bool {
-    const TRANSIENT: [&str; 5] = [
-        "timeout",
-        "429",
-        "connection",
-        "stream read",
-        crate::openai::EMPTY_COMPLETION,
-    ];
-    let lead = crate::failover::leading_error(msg);
-    if let Some(rest) = lead.strip_prefix("http status: ") {
-        let code = rest
-            .chars()
-            .take_while(char::is_ascii_digit)
-            .collect::<String>()
-            .parse::<u16>()
-            .unwrap_or(0);
-        return code == 429 || (500..600).contains(&code);
-    }
-    // "io: Connection refused" is capitalised by the OS error text.
-    let lead = lead.to_ascii_lowercase();
-    TRANSIENT.iter().any(|k| lead.contains(k))
-}
+mod transient;
+pub(crate) use transient::is_transient_provider_error;
 
 #[cfg(test)]
 mod clamp_unit_tests;

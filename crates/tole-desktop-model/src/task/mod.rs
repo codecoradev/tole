@@ -10,6 +10,7 @@ mod call;
 mod care;
 mod composer;
 mod event;
+mod failure;
 mod first;
 mod follow;
 #[cfg(test)]
@@ -51,6 +52,7 @@ pub use composer::{
     MAX_IMAGES, MAX_IMAGE_BYTES,
 };
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
+pub use failure::{Failure, FailureKind, MAX_TECHNICAL_CHARS};
 pub use first::{FirstMessage, FirstStep};
 pub use follow::{Anchor, Follow, Laid, Step as FollowStep, NEAR};
 pub use look::{ink, owner_words, plan_look, step_look, Ink, Look, COMPOSER_LINES};
