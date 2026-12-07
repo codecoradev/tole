@@ -61,6 +61,8 @@ pub mod task;
 mod task_images_strings;
 pub mod task_strings;
 pub mod tokens;
+#[cfg(test)]
+mod tokens_contrast_tests;
 
 pub use approvals::{ApprovalCard, ApprovalRequest, ApprovalsAction, ApprovalsState};
 pub use automations::{
