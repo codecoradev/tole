@@ -249,9 +249,14 @@ fn a_backend_that_cannot_start_leaves_no_serve_behind() {
             panic!("this launch must never begin");
         })
     };
-    let result = App::assemble(launcher, Signal::new(), |_link| {
-        Err(std::io::Error::other("no threads"))
-    });
+    let result = App::assemble(
+        launcher,
+        Signal::new(),
+        Arc::new(crate::ai_key::AiKey::new(
+            crate::ai_key::keychain::NoKeychain,
+        )),
+        |_link| Err(std::io::Error::other("no threads")),
+    );
     assert!(result.is_err());
     std::thread::sleep(Duration::from_millis(100));
     assert_eq!(launched.load(Ordering::SeqCst), 0, "a launch began");

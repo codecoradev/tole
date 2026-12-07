@@ -44,6 +44,12 @@ pub struct Engine {
     pub(super) attempts: u32,
     /// When the next automatic start is due, while the state is `Restarting`.
     pub(super) retry_at: Option<Instant>,
+    /// The serve on the socket was started with another provider than the one
+    /// in `cfg` and could not be stopped ([`Supervisor::set_provider`]). It is
+    /// not attached to or taken for the serve in use until it has been stopped.
+    ///
+    /// [`Supervisor::set_provider`]: super::Supervisor::set_provider
+    pub(super) stale_provider: bool,
 }
 
 /// What `start` found.
@@ -62,6 +68,7 @@ impl Engine {
             owned: None,
             attempts: 0,
             retry_at: None,
+            stale_provider: false,
         }
     }
 
@@ -82,6 +89,12 @@ impl Engine {
                 })
             }
         };
+        // A serve that was started with an environment the desktop has since
+        // dropped (a key the owner removed, or replaced) is stopped first, never
+        // attached to as if it were the one in use.
+        if self.stale_provider && self.stop_serve().is_err() {
+            return Outcome::Failed(ServeFailure::CouldNotStop);
+        }
         // Attach, or start and then attach to whoever won the socket.
         for _ in 0..3 {
             match probe::probe(&self.cfg.socket()) {
@@ -166,12 +179,13 @@ impl Engine {
             Ok(t) => t,
             Err(e) => return fail(format!("cannot make a credential: {e}")),
         };
-        let mut serve = match Serve::spawn(
+        let mut serve = match Serve::spawn_with(
             &bin,
             &self.cfg.socket(),
             &self.cfg.workspace,
             self.cfg.cron,
             &token,
+            self.cfg.provider.as_ref(),
         ) {
             Ok(s) => s,
             Err(e) => return fail(format!("cannot run {}: {e}", bin.display())),
@@ -181,8 +195,7 @@ impl Engine {
         let deadline = Instant::now() + self.cfg.startup_timeout;
         loop {
             if let Ok(Some(status)) = serve.try_wait() {
-                std::thread::sleep(Duration::from_millis(100)); // let stderr drain
-                let said = serve.last_lines();
+                let said = serve.last_lines_after_exit();
                 // It may have lost the socket to a serve that is starting or
                 // started elsewhere (it says so): give that one time to answer.
                 let contested =

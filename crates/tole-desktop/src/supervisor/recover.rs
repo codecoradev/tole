@@ -36,8 +36,7 @@ impl Engine {
         match self.owned.as_mut() {
             Some(owned) => {
                 let status = owned.serve.try_wait().ok().flatten()?;
-                std::thread::sleep(Duration::from_millis(100)); // let stderr drain
-                Some(describe_exit(status, &owned.serve.last_lines()))
+                Some(describe_exit(status, &owned.serve.last_lines_after_exit()))
             }
             None => matches!(probe::probe(&self.cfg.socket()), Probe::Absent)
                 .then(|| "it stopped answering".to_owned()),
