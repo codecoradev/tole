@@ -513,11 +513,20 @@ Rules:
 - The rail's "needs you" count is the open discussions that are interrupted. It is
   "?" until the list was read, is current and complete (the serve cuts its list at
   200 discussions without saying so, so a list of 200 rows is never counted) and the liveness of every
-  open row is known (the driver probes every open row, one at a time, one a second, and again
-  every 60 s; a probe that fails, names another discussion or gives a state the
+  open row is known (the driver probes every open row, one at a time, one a second, and starts
+  a new round 60 s after the last began, so a reading is about a minute old; a round of more
+  than 60 open rows takes longer than that, so with more than 60 open rows the count is "?"
+  too; a probe that fails, names another discussion or gives a state the
   page does not know leaves the row unread, so the count is "?" again); it is
   never zero by default. A probe that was out when a stop or a resume was
   answered is dropped, and the stopped discussion is read first.
+- A start answered with success but with another discussion than the one it named (the
+  serve echoes the id it was given, so an honest serve never does) is "unclear", not a failure
+  and not a start: the page says the answer named a different discussion, asks for the list,
+  and keeps Start locked until the list has been read again or the form has changed, so a
+  blind second start cannot happen. A start answered after the form changed is said once ("a
+  discussion you started earlier is running") and the list is asked for; the same id answering
+  again later (the form put back, or a 409 "already has a contract") still closes the form.
 - The pump clock: the shell's `now_ms` moves once a minute, so the host sets
   `ShellModel::discussions_clock` on every pump and presses and `adopt` use it.
 - Every word from the serve or a model (question, criteria, helper names, the
