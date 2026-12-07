@@ -212,10 +212,10 @@
 # `task/care.rs` and `task/tray.rs`):
 #
 # - Care ("Care: ask me first" / "Care: look only") is drawn as a STATEMENT with
-#   its reason, never as a menu: the serve has no route that changes the care of
-#   an open task (plan mode is chosen when a session is made, every tool that is
-#   not read-only asks first). It is not a Tab stop. The day the serve has such
-#   a route, `TaskCare::changeable` is the place to give it choices.
+#   its reason, not yet as a menu: the serve's care route (#1378) only makes a
+#   task stricter, never looser, and plan mode is chosen when a session is made.
+#   It is not a Tab stop. `TaskCare::choices` lists what a menu could offer
+#   (never a looser level); the control is not drawn yet.
 # - The image button is drawn DISABLED with its reason ("its connection to Tole
 #   carries words only"). The serve takes images (`POST /sessions/{id}/images`,
 #   then `images` on the prompt, and `tole-client` has `upload_image`), but the

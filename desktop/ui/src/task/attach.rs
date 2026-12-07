@@ -3,8 +3,10 @@
 //! of the images chosen for the message.
 //!
 //! Neither control does anything yet, and both say so where they are. The
-//! serve has no route that changes the care of an open task, so it is a
-//! statement (`TaskCare::changeable` is false), not a menu. The window's calls
+//! care is a statement here, not a menu: the serve can make a task stricter
+//! (`POST /sessions/{id}/care`, #1378, never looser) and the model lists what
+//! could be offered (`TaskCare::choices`), but the control is not drawn yet.
+//! The window's calls
 //! to the serve carry words only, so the image button is disabled with the
 //! reason (`attach_state`), and a message is not sent while the tray holds an
 //! image (`Tray::holds_back`); the line [`held_back`] says so. Names come from
