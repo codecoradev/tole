@@ -87,13 +87,13 @@ def check_desktop(packages, report):
 
 
 def check_sizes(files, crates, report):
-    """Rule D1 with no allow-list: every file over 500 lines and every crate src/ over 50,000 is an error."""
+    """Rule D1 with no allow-list: every file over 500 lines and every crate src/ over 60,000 (owner decision 2026-12-07) is an error."""
     for name, lines in sorted(files.items()):
         if lines > arch.MAX_FILE_LINES:
             report(name, 1, f"{lines} lines, over the {arch.MAX_FILE_LINES}-line cap for a file; desktop/ has no allow-list: split it")
     for name, lines in sorted(crates.items()):
-        if lines > arch.MAX_CRATE_LINES:
-            report("Cargo.toml", 1, f"crate {name}: src/ has {lines} lines, over the {arch.MAX_CRATE_LINES}-line cap; "
+        if lines > arch.MAX_DESKTOP_CRATE_LINES:
+            report("Cargo.toml", 1, f"crate {name}: src/ has {lines} lines, over the {arch.MAX_DESKTOP_CRATE_LINES}-line cap; "
                                     f"desktop/ has no allow-list: split the crate")
 
 
@@ -144,7 +144,7 @@ def run_desktop(root):
     arch.info(f"desktop: {len(packages)} crates ({', '.join(f'{n} {k}' for n, k in sorted(kinds.items()))}); "
               f"{len(files)} source files measured, the largest {biggest} with {files.get(biggest, 0)} lines "
               f"(cap {arch.MAX_FILE_LINES}); crate src/ lines: {', '.join(f'{n} {v}' for n, v in sorted(crates.items()))} "
-              f"(cap {arch.MAX_CRATE_LINES}); no allow-list")
+              f"(cap {arch.MAX_DESKTOP_CRATE_LINES}); no allow-list")
 
 
 def main(argv):

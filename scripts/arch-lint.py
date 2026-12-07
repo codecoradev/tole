@@ -87,6 +87,17 @@ TOOLKIT_PREFIXES = ("gpui", "zed")
 # Rule D1 (standard v1.3, owner rule): the caps and what is measured.
 MAX_FILE_LINES = 500
 MAX_CRATE_LINES = 50000
+# The desktop crates of the main workspace have their own, higher cap (owner
+# decision 2026-12-07: raised from 50,000 to 60,000 for the pages of #1030 to
+# #1037; the per-file cap is unchanged). The desktop/ workspace uses the same
+# number (arch-desktop.py).
+MAX_DESKTOP_CRATE_LINES = 60000
+DESKTOP_CRATES = ("tole-desktop", "tole-desktop-model")
+
+
+def crate_cap(name):
+    """The line cap of one crate's src/."""
+    return MAX_DESKTOP_CRATE_LINES if name in DESKTOP_CRATES else MAX_CRATE_LINES
 SOURCE_DIRS = ("src", "tests", "examples", "benches")
 ALLOW_LIST = "scripts/arch-size-allow.txt"
 
@@ -230,8 +241,9 @@ def check_size(files, crates, allow, report=error, path=ALLOW_LIST):
     `files`: {relative path: lines} for every measured source file; `crates`:
     {crate name: lines of its src/}; `allow`: the parsed list.
     """
-    for kind, measured, cap, unit in (("file", files, MAX_FILE_LINES, "a file"), ("crate", crates, MAX_CRATE_LINES, "a crate's src/")):
+    for kind, measured, cap_of, unit in (("file", files, lambda _n: MAX_FILE_LINES, "a file"), ("crate", crates, crate_cap, "a crate's src/")):
         for name, lines in sorted(measured.items()):
+            cap = cap_of(name)
             if lines <= cap:
                 continue
             entry = allow.get((kind, name))
@@ -263,9 +275,9 @@ def baseline_text(files, crates):
         "#   - an entry that is smaller or larger than the measured size fails;",
         "#   - an entry within its cap fails (remove it).",
         "# Never add an entry: split the file or the crate. Cap: 500 lines per file,",
-        "# 50,000 per crate src/. Format: `file <path> <lines>` or `crate <name> <lines>`.",
+        "# 50,000 per crate src/ (60,000 for the desktop crates). Format: `file <path> <lines>` or `crate <name> <lines>`.",
     ]
-    out += [f"crate {n} {v}" for n, v in sorted(crates.items()) if v > MAX_CRATE_LINES]
+    out += [f"crate {n} {v}" for n, v in sorted(crates.items()) if v > crate_cap(n)]
     out += [f"file {n} {v}" for n, v in sorted(files.items()) if v > MAX_FILE_LINES]
     return "\n".join(out) + "\n"
 
@@ -626,7 +638,7 @@ def run_size(root, init=False):
         with open(allow_path, "w", encoding="utf-8") as fh:
             fh.write(baseline_text(files, crates))
         info(f"size: wrote {ALLOW_LIST} ({sum(1 for v in files.values() if v > MAX_FILE_LINES)} files, "
-             f"{sum(1 for v in crates.values() if v > MAX_CRATE_LINES)} crates over their caps)")
+             f"{sum(1 for n, v in crates.items() if v > crate_cap(n))} crates over their caps)")
         return
     if not os.path.isfile(allow_path):
         raise RuntimeError(f"{ALLOW_LIST} is missing: without the list every file over the cap would be a new violation (write it once with --init)")
@@ -635,7 +647,7 @@ def run_size(root, init=False):
     allow = parse_allow(text)
     check_size(files, crates, allow)
     over_files = sum(1 for v in files.values() if v > MAX_FILE_LINES)
-    over_crates = sum(1 for v in crates.values() if v > MAX_CRATE_LINES)
+    over_crates = sum(1 for n, v in crates.items() if v > crate_cap(n))
     info(f"size: {len(files)} source files in {len(crates)} crates measured; {over_files} files and {over_crates} crates over "
          f"their caps, all listed ({len(allow)} entries)")
 

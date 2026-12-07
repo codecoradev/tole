@@ -25,7 +25,7 @@ workflow; the ecosystem-wide standards it follows live in the team knowledge roo
   `cargo fetch` once first). A broken dependency-graph or size rule makes the
   script exit 1; the literals check is advisory (it warns, never fails). A change under `desktop/` (the second, Rune
   workspace) also runs `scripts/arch-check.sh desktop`: crate kinds, toolkit
-  placement and the 500 and 50,000 line caps there, with no allow-list. The separate
+  placement and the 500 and 60,000 line caps there, with no allow-list. The separate
   `Desktop` workflow (`.github/workflows/desktop.yml`; not part of `ci.yml`, not
   a required check unless the owner adds it to the branch protection) runs them
   and the window build.

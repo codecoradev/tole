@@ -50,7 +50,7 @@ continuity, infra facts.
   (own manifest, lockfile and `deny.toml`; owner decision 2026-12-03,
   `docs/desktop-design.md` section 0.3), and the F1 gates are recorded with a proposed go
   with conditions, pending the owner's confirmation; the owner directed F3 to
-  start (section 0.4). The size caps (500 lines per file, 50,000
+  start (section 0.4). The size caps (500 lines per file, 60,000
   per crate) and the crate-kind rule apply to `desktop/` by this file;
   `scripts/arch-check.sh desktop` runs them there (no allow-list, not part of
   `all`; the Rune Desktop workflow's linux job calls it).
@@ -169,9 +169,9 @@ python3 scripts/test_arch_lint.py # self-test of the architecture guardrail (rul
 scripts/container/test-image-tags.sh   # self-test of the image tag rules (nightly and release channels, no `latest`); docs/container.md "Channels and tags"
 # only when you touch crates/tole-desktop or crates/tole-desktop-model (#1028; run `cargo fetch` once first):
 scripts/test-desktop-check.sh # self-test of the guardrail script
-scripts/desktop-check.sh      # exits 1 on: dependency graph (no toolkit in the model, no session host in the desktop, toolkit optional and exactly pinned), size caps (500 lines per file, 50,000 per crate). ADVISORY (warns only): literals in the ui layer
+scripts/desktop-check.sh      # exits 1 on: dependency graph (no toolkit in the model, no session host in the desktop, toolkit optional and exactly pinned), size caps (500 lines per file, 60,000 per crate). ADVISORY (warns only): literals in the ui layer
 # only when you touch desktop/ (the second workspace; F1.3 condition 6; not part of `arch-check.sh all`; self-test: scripts/test_arch_desktop.py, run by test_arch_lint.py):
-scripts/arch-check.sh desktop # exits 1 on: a desktop crate without a kind, a dependency that points upward, a toolkit (crossterm, ratatui, gpui*, zed*, the Rune crates) below a ui, feature-ui or bin crate, tole-rune-ui that is not kind ui or depends on more than tole-desktop-model and the toolkit, a session host dependency, a file over 500 lines or a crate src/ over 50,000 (no allow-list: split), a cargo target outside src/tests/examples/benches/build.rs, a Cargo.toml outside `members` (exit 2 when cargo or python3 is missing or a file cannot be read)
+scripts/arch-check.sh desktop # exits 1 on: a desktop crate without a kind, a dependency that points upward, a toolkit (crossterm, ratatui, gpui*, zed*, the Rune crates) below a ui, feature-ui or bin crate, tole-rune-ui that is not kind ui or depends on more than tole-desktop-model and the toolkit, a session host dependency, a file over 500 lines or a crate src/ over 60,000 (no allow-list: split), a cargo target outside src/tests/examples/benches/build.rs, a Cargo.toml outside `members` (exit 2 when cargo or python3 is missing or a file cannot be read)
 scripts/desktop-render.sh <dir> # a desktop UI change: render the real window offscreen, one PNG per screen and state, and compare with the board (not a gate; see docs/design/desktop/README.md)
 ```
 
@@ -328,7 +328,8 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   level above it. See "Crate kinds" in [docs/architecture.md](docs/architecture.md).
 - Size guard (standard rule D1, #1251): `scripts/arch-check.sh size` fails a
   `.rs` file over 500 lines (`src/`, `tests/`, `examples/`, `benches/`,
-  `build.rs`) and a crate `src/` over 50,000 lines that is not in
+  `build.rs`) and a crate `src/` over 50,000 lines (60,000 for the desktop crates
+  `tole-desktop` and `tole-desktop-model`, owner decision 2026-12-07) that is not in
   `scripts/arch-size-allow.txt`. The list can only go down: never add or raise
   an entry; when you split a file, lower or remove its entry in the same PR (an
   entry that no longer matches the measured size fails the check). The desktop
@@ -404,7 +405,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-desktop/src/supervisor/token.rs`: test; `mkfifo`
 <!-- unsafe-opt-ins:end -->
 
-- Desktop crates are modular monoliths (owner rule D1; the crate cap is 50,000
+- Desktop crates are modular monoliths (owner rule D1; the crate cap is 60,000
   lines, the file cap 500): one small module per page or capability, shared
   pieces (text cleaning, badges, caps, strings, tokens) in their own reusable
   modules and not copied, a module directory with small files instead of one
