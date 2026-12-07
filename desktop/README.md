@@ -105,7 +105,9 @@
 # commands show every file or tool and ask before they record anything). The
 # window runs nothing and records nothing for the host; the button then says
 # "Copied". The commands are the model's (`SkillsPane::copy_offers`): a name is
-# put into one only when it is one plain word `[A-Za-z0-9._-]{1,64}` (a cut,
+# put into one only when the RAW name, as the serve gave it and before any
+# cleaning, is one plain word `[A-Za-z0-9._-]{1,64}` (`good<U+200B>` or ` good`
+# clean to `good` but are not it; a cut,
 # spaced, quoted or `;`/`$(`-carrying name gets no button, never quoting), a
 # tab that is not read, being read or failed has none, and the buttons are Tab
 # stops after Refresh (`Stop::SkillsCopy`). Scenes `skills-copied` and
