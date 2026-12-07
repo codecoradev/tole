@@ -688,10 +688,10 @@ sentence and the notice has no button left, the notice is not drawn
 (`Notice::unless_said_by`): a reader hears it once. A page moment is drawn
 instead of every page, so it says nothing about "the other pages" (only the
 Reconnecting card, above a page that stays, says they may not be current). A
-`Next::Words` is plain text and `Next::Nothing` shows nothing. The key step stays
-"Unknown": there is no key form, no "Check my key" button and no AI-service
-chooser, because the serve has no route to save a key and the window cannot read
-whether one is saved. The host (`desktop/app`, `LiveHost::run_hooks`) builds the
+`Next::Words` is plain text and `Next::Nothing` shows nothing. The key step follows
+`MomentInput::ai` and says "Unknown" while the host reports none; there is no key
+form, no "Check my key" button and no AI-service chooser drawn yet (the host side
+of the key is described below). The host (`desktop/app`, `LiveHost::run_hooks`) builds the
 `Reads` from the pages' own state (`pages::reads`: approvals, automations, skills
 and tools, the sessions index), only while the serve is ready and only when
 something changed in the pump, and it leaves a source it cannot report out of
@@ -704,6 +704,53 @@ page that shows it says so (`ListNote::Partial`), but it raises no card. Scenes:
 `moment-card-*` (twelve, hostile text included). The words a serve gives in its
 state lines (a start failure's last words, a folder path, a version) are cleaned
 and cut by the model before any window draws them.
+The AI service key (board S1 step 1, "Connect your AI", #1037) has its model and
+its host side, and no form yet. Owner decision of 2026-12-07: the desktop keeps the
+owner's key in the OS keychain and starts the serve it supervises with the key in
+the CHILD's environment (`TOLE_API_KEY`, `TOLE_BASE_URL`, `TOLE_MODEL`); the key
+never goes over HTTP (the serve has no route for it), into a file, a log, an error
+or a screen. `tole_desktop_model::ai` holds `AiService` (OpenAI, OpenRouter, or
+another service by an `https://` address, `http://` only for this computer; the
+README's URLs and model), `clean_key` (a pasted key as a `Secret`) and `AiSetup`
+(not set, saved, checking, works, refused, unreachable, not known yet) with a
+reducer (a host passes on only what `AiSetup::apply` gave it; a test fails when
+host code names `Works`) in which only a provider fact (an HTTP 401 or 403 from the service, a
+failed connection, a success) says more than "not known yet". In
+`tole-desktop`, `ai_key::AiKey` reads and writes the keychain (macOS login
+keychain through `security-framework`; every other system has no store yet and
+saves nothing), `ai_key::flow` saves, checks and removes, and
+`Supervisor::set_provider` restarts the serve with or without the key. A check
+restarts the serve and reads `GET /models` once: for a serve this supervisor just
+started with the key that is evidence the serve took it (a read that says nothing
+of the key itself), not that the service accepts it, so the step stays "Not known yet" until the
+serve reports a structured fact about a call to the service (one small function,
+`ai_key::flow::provider_fact`, is where that will be read). The setup moment's key
+step follows `MomentInput::ai` (`App::ai_setup()`), and says "Unknown" while the
+host reports none. Not built: the S1 form itself, the App commands that call
+`ai_key::flow` (the next change), a Secret Service store for Linux and the
+Credential Manager for Windows, and a model-name field for "Another service" (the
+board has none; without one that service is asked for `gpt-4o-mini`). The saved
+choice of service is kept in the SAME keychain entry as the key (`bind_key`; the
+repository has no preferences file for the desktop), so a failed write or a crash
+cannot leave a new key beside an old address. What the serve says on its standard
+error is cleaned of the key as each line arrives, before it is cut or kept (an
+exact copy only: a masked or encoded form a provider echoes is shown as said).
+The key stays in the window process for as long as it runs, in the same address
+space as Rune, and that process is not non-dumpable (threat-model.md, the row
+"The per-launch credential in a Rune process"). Removing the key when the serve
+cannot be stopped says so (the key may still be in use); the supervisor then
+stops that serve first and does not attach to it as the serve in use, FOR THE LIFE
+OF THAT DESKTOP PROCESS: the mark is memory only, so after the desktop is started
+again, or when the keychain entry is removed outside the desktop, it attaches to a
+serve that answers as it would to any other, and that serve keeps the environment it
+was started with (possibly the removed key) until it is stopped ("Quit completely"
+or a restart; the words say so). Nor is the keychain read again after launch: a
+second desktop process keeps the pair it read at its own launch and, if it has to
+start a serve (the serve is gone, for a crash or a restart by the first window), gives
+it that pair even when the first window removed it meanwhile. Reading it before each
+start was left out because on macOS it can put a prompt in front of the owner from a
+background restart, with the launch lock held. The keychain
+code adds no `unsafe` (the desktop's one opt-in module is `supervisor/sys.rs`).
 What these moments are not: board S11 (three kinds of request) is the approval
 card, already drawn, and board S12's four moments inside a task are separate
 work: its own build-status lines say the question needs a question tool in Tole

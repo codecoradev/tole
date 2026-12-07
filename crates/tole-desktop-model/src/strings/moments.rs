@@ -118,6 +118,11 @@ pub const NOTE_FOLDER_MISSING: &str = "No working folder is set.";
 pub const NOTE_FOLDER_SAMPLE: &str = "Only sample folders are shown.";
 pub const NOTE_KEY_UNKNOWN: &str = "This window cannot read whether a key is saved.";
 
+/// The note of the key step for what the host reported.
+pub fn note_key(setup: crate::AiSetup) -> &'static str {
+    super::ai::setup_note(setup)
+}
+
 /// The note of a folder step that is done.
 pub fn note_folder_done(name: &str) -> String {
     format!("Working in {name}.")

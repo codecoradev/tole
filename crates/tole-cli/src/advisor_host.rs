@@ -127,24 +127,7 @@ impl Provider for Tap {
         self.after();
         out
     }
-    fn last_usage(&self) -> Option<Value> {
-        self.inner.last_usage()
-    }
-    fn last_reasoning(&self) -> Option<String> {
-        self.inner.last_reasoning()
-    }
-    fn last_extra_tool_calls(&self) -> Vec<(String, Value)> {
-        self.inner.last_extra_tool_calls()
-    }
-    fn last_wire_stats(&self) -> Option<Value> {
-        self.inner.last_wire_stats()
-    }
-    fn last_degraded(&self) -> Option<Value> {
-        self.inner.last_degraded()
-    }
-    fn last_route(&self) -> Option<Value> {
-        self.inner.last_route()
-    }
+    tole_core::forward_provider_reads!(self => self.inner);
 }
 
 /// Builds the provider of one advisor call: no tools, no streaming, the

@@ -8,7 +8,8 @@
 //! one, and how each list was last read ([`Reads`]). It asks nothing of the
 //! serve and adds no route. Where the window cannot know something (whether
 //! an AI service key is saved, how a list looked before the connection went)
-//! the moment says "unknown" and never guesses.
+//! the moment says "unknown" and never guesses. The host reports the key as an
+//! [`AiSetup`] in [`MomentInput::ai`]; until it does the step is unknown.
 //!
 //! - [`moment`] makes the [`MomentView`] for an input; [`Moment::Ready`] means
 //!   there is nothing to say and the window draws its page.
@@ -25,6 +26,8 @@ mod steps;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
+mod tests_ai;
+#[cfg(test)]
 mod tests_hostile;
 #[cfg(test)]
 mod tests_words;
@@ -32,7 +35,8 @@ mod tests_words;
 use crate::strings::{self, moments as words};
 use crate::tokens::Tone;
 use crate::{
-    ConnectionStatus, IndexLoad, Load, OwnerAction, ServeFailure, ServeState, ShellState, Target,
+    AiSetup, ConnectionStatus, IndexLoad, Load, OwnerAction, ServeFailure, ServeState, ShellState,
+    Target,
 };
 
 pub use placement::Placement;
@@ -208,6 +212,9 @@ pub struct MomentInput<'a> {
     /// What the supervisor of the local serve reports, when a host has one.
     pub serve: Option<&'a ServeState>,
     pub reads: &'a Reads,
+    /// What the host knows of the owner's AI service key. `None` when the host
+    /// reports none: the step then says it is unknown, and never a guess.
+    pub ai: Option<AiSetup>,
 }
 
 /// The moment of `input`, in this order: a problem with Tole itself, then a
@@ -352,7 +359,7 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
         Moment::Ready => ("", vec![], Next::Nothing),
     };
     MomentView {
-        steps: steps::steps(&kind, input.state, serve),
+        steps: steps::steps(&kind, input.state, serve, input.ai),
         moment: kind,
         glyph,
         tone,

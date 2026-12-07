@@ -12,6 +12,8 @@
 //! - [`Connections`], [`Endpoint`]: the servers the desktop can talk to and the
 //!   rule for plain `http://` (owner decision D6); a remote entry holds a
 //!   reference to its credential, never the text.
+//! - [`ai`]: the owner's AI service (OpenAI, OpenRouter, another), the pasted
+//!   key as a [`Secret`] and [`AiSetup`], what the window knows of the key.
 //! - [`ServeState`]: what the supervisor of the local serve reports.
 //! - [`moment`]: the first-setup and recovery moments (boards S1, S11, S12):
 //!   what the window says, from its connection and reads, and the one next step.
@@ -34,6 +36,7 @@
 //! - [`tokens`]: colours, sizes and fonts (one semantic module).
 //! - [`strings`]: every word the window shows.
 
+pub mod ai;
 pub mod approvals;
 mod automations;
 mod captures;
@@ -69,6 +72,10 @@ pub mod tokens;
 #[cfg(test)]
 mod tokens_contrast_tests;
 
+pub use ai::{
+    bind_key, clean_key, key_ref, setup_from_fact, unbind_key, AddressError, AiEvent, AiService,
+    AiSetup, KeyError, ModelError, ProviderFact, ServiceError,
+};
 pub use approvals::{ApprovalCard, ApprovalRequest, ApprovalsAction, ApprovalsState};
 pub use automations::{
     page_stops as automations_stops, PageStop as AutomationsStop, Standing as AutomationsStanding,

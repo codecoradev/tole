@@ -4,7 +4,7 @@
 
 use super::Moment;
 use crate::strings::moments as words;
-use crate::{plain, ServeFailure, ServeState, ShellState};
+use crate::{plain, AiSetup, ServeFailure, ServeState, ShellState};
 
 /// How far a step is. Always drawn with its word
 /// ([`words::step_state_label`]) beside the mark, never as colour alone.
@@ -49,7 +49,12 @@ pub(super) fn real_folders(state: &ShellState) -> usize {
 }
 
 /// The steps a moment shows; none for a moment that is not about setup.
-pub(super) fn steps(kind: &Moment, state: &ShellState, serve: Option<&ServeState>) -> Vec<Step> {
+pub(super) fn steps(
+    kind: &Moment,
+    state: &ShellState,
+    serve: Option<&ServeState>,
+    ai: Option<AiSetup>,
+) -> Vec<Step> {
     match kind {
         Moment::Stale { .. } | Moment::Ready => return Vec::new(),
         _ => {}
@@ -58,8 +63,29 @@ pub(super) fn steps(kind: &Moment, state: &ShellState, serve: Option<&ServeState
         serve_step(kind, serve),
         sign_in_step(kind),
         folder_step(state),
-        Step::new(words::STEP_KEY, StepState::Unknown, words::NOTE_KEY_UNKNOWN),
+        key_step(ai),
     ]
+}
+
+/// The key step says what the host reported. `Done` only for a key the
+/// service accepted; a key that is saved but not shown to work, or in use
+/// without word from the service, is `Unknown`, and a host that reports
+/// nothing leaves it so.
+fn key_step(ai: Option<AiSetup>) -> Step {
+    let (state, note) = match ai {
+        None => (StepState::Unknown, words::NOTE_KEY_UNKNOWN),
+        Some(setup) => {
+            let state = match setup {
+                AiSetup::NotSet => StepState::Missing,
+                AiSetup::Checking => StepState::Waiting,
+                AiSetup::Works => StepState::Done,
+                AiSetup::Refused | AiSetup::Unreachable => StepState::Blocked,
+                AiSetup::Saved | AiSetup::Unknown => StepState::Unknown,
+            };
+            (state, words::note_key(setup))
+        }
+    };
+    Step::new(words::STEP_KEY, state, note)
 }
 
 /// The first step says only what the window knows of the serve: a state of the

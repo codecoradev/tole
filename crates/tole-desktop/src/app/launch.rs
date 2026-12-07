@@ -33,6 +33,7 @@ use std::thread;
 use tole_desktop_model::{strings, ServeFailure, ServeState};
 
 use super::signal::Signal;
+use crate::ai_key::AiKey;
 use crate::backend::{ServeLink, SupervisorLink};
 use crate::driver::api::Api;
 use crate::supervisor::Config;
@@ -91,10 +92,15 @@ impl Serve for SupervisorLink {
 /// retry after a launch that failed.
 pub type Launcher = Arc<dyn Fn() -> Arc<dyn Serve> + Send + Sync + 'static>;
 
-/// The launcher of the real supervisor for `cfg`.
-pub fn supervisor_launcher(cfg: Config) -> Launcher {
+/// The launcher of the real supervisor for `cfg`. On every launch, on the
+/// launch thread, it reads the owner's AI service from the keychain (which may
+/// ask the owner for a password) and starts the serve with it in its
+/// environment; a keychain that cannot be read starts the serve without one.
+pub fn supervisor_launcher(cfg: Config, ai: Arc<AiKey>) -> Launcher {
     Arc::new(move || {
-        let link: Arc<dyn Serve> = Arc::new(SupervisorLink::launch(cfg.clone()));
+        let mut cfg = cfg.clone();
+        cfg.provider = ai.load().ok().flatten();
+        let link: Arc<dyn Serve> = Arc::new(SupervisorLink::launch(cfg));
         link
     })
 }
