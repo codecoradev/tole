@@ -164,7 +164,7 @@ impl Client {
         http::send(self.transport.connect()?, &req)
     }
 
-    fn call<T: DeserializeOwned>(
+    pub(crate) fn call<T: DeserializeOwned>(
         &self,
         route: Route,
         id: Option<&str>,

@@ -94,6 +94,8 @@ impl TaskView {
     pub(super) fn of(shared: &Shared, alive: bool) -> TaskView {
         let (task, facts) = (&shared.task, &shared.facts);
         let mut status = task.status();
+        // The serve's own word wins; a plan-mode task already says look only.
+        status.care = facts.care.or(status.care);
         let blocked = |status: &mut StatusRow, phase: Phase| {
             status.send = SendMode::Disabled(phase);
         };

@@ -294,14 +294,14 @@ mod tests {
     #[rustfmt::skip]
     fn row_for(phase: Phase) -> StatusRow {
         let counts = Counts { read: 0, changed: 0, unsure: 0 };
-        StatusRow { phase, counts, steps: 0, look_only: false, started: true, complete: true, can_stop: false, send: SendMode::Send }
+        StatusRow { phase, counts, steps: 0, look_only: false, care: None, started: true, complete: true, can_stop: false, send: SendMode::Send }
     }
 
     #[rustfmt::skip]
     fn said(phase: Phase, changed: u32, started: bool) -> String {
         let counts = Counts { read: 0, changed, unsure: 0 };
         let send = SendMode::Send;
-        status_text(&StatusRow { phase, counts, steps: 0, look_only: false, started, complete: true, can_stop: false, send })
+        status_text(&StatusRow { phase, counts, steps: 0, look_only: false, care: None, started, complete: true, can_stop: false, send })
     }
 
     #[test]

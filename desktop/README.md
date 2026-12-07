@@ -211,11 +211,16 @@
 # The composer's extras (board S3; `ui/src/task/attach.rs`, model in
 # `task/care.rs` and `task/tray.rs`):
 #
-# - Care ("Care: ask me first" / "Care: look only") is drawn as a STATEMENT with
-#   its reason, never as a menu: the serve has no route that changes the care of
-#   an open task (plan mode is chosen when a session is made, every tool that is
-#   not read-only asks first). It is not a Tab stop. The day the serve has such
-#   a route, `TaskCare::changeable` is the place to give it choices.
+# - Care ("Care: as configured" / "Care: ask me first" / "Care: look only" /
+#   "Care: not known") is drawn as a STATEMENT with its reason, not yet as a
+#   menu. The word comes from the serve's own report (`care` of
+#   `GET /sessions/{id}/status`, read with every status), never from what the
+#   window last asked for; a serve that says nothing, or a word the window does
+#   not know, reads "not known", never "as configured". A task made in plan
+#   mode starts as "look only". The serve's care route only makes a task
+#   stricter, never looser, and plan mode is chosen when a session is made.
+#   It is not a Tab stop. `TaskCare::choices` lists what a menu could offer
+#   (never a looser level); the control is not drawn yet.
 # - The image button is drawn DISABLED with its reason ("its connection to Tole
 #   carries words only"). The serve takes images (`POST /sessions/{id}/images`,
 #   then `images` on the prompt, and `tole-client` has `upload_image`), but the
@@ -422,7 +427,8 @@ What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
 listed has no time either). Images cannot be sent from the composer yet (the tray
 is drawn, Send stays text-only) and Care is a statement, not a choice (the
-serve has no route for it). Nothing
+serve's route can only make a task stricter, and the control that would ask for
+it is not drawn yet). Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 

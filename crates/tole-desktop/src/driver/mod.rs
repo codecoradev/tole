@@ -47,6 +47,7 @@
 pub mod api;
 pub mod approvals;
 pub mod automations;
+pub mod care;
 pub mod clock;
 pub mod discussions;
 pub mod guard;

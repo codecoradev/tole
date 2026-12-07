@@ -118,6 +118,13 @@ impl Engine {
         }
     }
 
+    /// Every status answer also states the task's care (`None` when it states
+    /// none or a word this window does not know).
+    pub(super) fn note_care(&mut self, status: &SessionStatus) {
+        let stated = tole_desktop_model::task::TaskCare::stated(status.care.as_deref());
+        self.store.lock().facts.care = stated;
+    }
+
     /// Put `usage` in the facts the view reads; whether it changed.
     fn keep_usage(&mut self, usage: PanelUsage) -> bool {
         let mut shared = self.store.lock();

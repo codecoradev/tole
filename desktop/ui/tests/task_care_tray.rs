@@ -62,7 +62,10 @@ fn care_is_a_statement_with_its_reason_for_both_cares_and_never_a_stop() {
     for look_only in [false, true] {
         let sim = finished().sim(look_only);
         let mut rt = open(host_shell(&[(ID, &sim)]));
-        let care = TaskCare::of(look_only);
+        // A plan-mode task says look only; one the serve has not stated a care
+        // for says it does not know (never a guess).
+        let care = look_only.then_some(TaskCare::LookOnly);
+        assert_eq!(view(&rt, ID).status.care, care);
         let tree = Tree::of(&rt);
         let node = tree.key(keys::CARE).expect("the care is said");
         assert_eq!(tree.name(node).as_deref(), Some(words::care_label(care)));
@@ -80,10 +83,14 @@ fn care_is_a_statement_with_its_reason_for_both_cares_and_never_a_stop() {
         assert!(!visited.is_empty());
         assert!(!visited.iter().any(|k| k == keys::CARE || k == keys::ATTACH));
     }
-    // The two cares are two statements.
+    // The cares are different statements, the unknown one included.
     assert_ne!(
-        words::care_label(TaskCare::AskFirst),
-        words::care_label(TaskCare::LookOnly)
+        words::care_label(Some(TaskCare::AskFirst)),
+        words::care_label(Some(TaskCare::LookOnly))
+    );
+    assert_ne!(
+        words::care_label(None),
+        words::care_label(Some(TaskCare::AskFirst))
     );
 }
 

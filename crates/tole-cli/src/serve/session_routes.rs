@@ -64,6 +64,30 @@ pub(super) fn fork_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
             }
             Err(e) => return (500, json!({"error": format!("forking {id}: {e}")})),
         };
+    // A fork keeps the care of its source (a floor, as on resume): the route only
+    // tightens, so a fork never starts looser than the task it came from. The
+    // fork is not visible until this has been written: when it cannot be, the
+    // new file (the only one this route made) is removed, as `fork` itself does
+    // for a half-written copy, so no resumable fork is left to start looser.
+    let mut forked = forked;
+    let care = st.care.as_ref().map(|c| c.get());
+    if let Some(level) = care.filter(|c| *c > tole_cli::approvals::care::Care::Configured) {
+        if let Err(e) = record_fork_floor(&mut forked, level) {
+            drop(forked);
+            let file = dir.join(format!("{new_id}.jsonl"));
+            let left = match std::fs::remove_file(&file) {
+                Ok(()) => String::new(),
+                Err(r) => format!(
+                    "; the fork file {} could not be removed: {r}",
+                    file.display()
+                ),
+            };
+            return (
+                500,
+                json!({"error": format!("recording the care in the fork: {e}{left}")}),
+            );
+        }
+    }
     let cut = forked
         .forked_from()
         .map(|o| o.entry.clone())
@@ -77,6 +101,27 @@ pub(super) fn fork_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
         200,
         json!({"id": new_id, "forkedFrom": id, "at": cut, "seq": cut_seq}),
     )
+}
+
+// Test hook: makes the write of a fork's care entry fail.
+#[cfg(test)]
+thread_local! {
+    pub(super) static FAIL_FLOOR_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Writes the care entry of a fork, the level of its source.
+fn record_fork_floor(
+    forked: &mut tole_core::storage::JsonlStorage,
+    level: tole_cli::approvals::care::Care,
+) -> Result<(), String> {
+    #[cfg(test)]
+    if FAIL_FLOOR_WRITE.with(|f| f.get()) {
+        return Err("injected failure".into());
+    }
+    let write = tole_cli::approvals::care::record_write(level);
+    tole_core::storage::Storage::commit(forked, tole_core::storage::Commit::new().register(write))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// `GET /sessions/{id}/tree` (#947): the session's family, from the same
@@ -119,6 +164,29 @@ pub(super) fn with_idle_session(
     id: &str,
     write: impl FnOnce(&mut tole_core::storage::JsonlStorage) -> Result<(), (u16, String)>,
 ) -> Result<(), (u16, serde_json::Value)> {
+    with_idle_state(state, id, |_, storage| write(storage))
+}
+
+// Test hook: runs just before the one lookup of `with_idle_state`.
+#[cfg(test)]
+thread_local! {
+    pub(super) static BEFORE_LOOKUP: std::cell::RefCell<Option<Box<dyn Fn()>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// [`with_idle_session`] for a write that also needs the session's own state
+/// (the care route's handle): it gets the SAME `SessionState` whose storage it
+/// writes, from one lookup, and holds it for the whole write, so a handle and
+/// a log can never belong to two incarnations of one id.
+pub(super) fn with_idle_state(
+    state: &State,
+    id: &str,
+    write: impl FnOnce(
+        &tole_cli::session_host::SessionState,
+        &mut tole_core::storage::JsonlStorage,
+    ) -> Result<(), (u16, String)>,
+) -> Result<(), (u16, serde_json::Value)> {
+    #[cfg(test)]
+    BEFORE_LOOKUP.with(|h| h.borrow().as_ref().map(|f| f()));
     let st = live(state, id)?;
     let busy = || (409, json!({"error": "session is busy: a turn is running"}));
     if *st.busy.lock().expect("busy lock") {
@@ -127,7 +195,7 @@ pub(super) fn with_idle_session(
     let Ok(mut guard) = st.storage.try_lock() else {
         return Err(busy());
     };
-    write(&mut guard).map_err(|(status, e)| (status, json!({"error": e})))?;
+    write(&st, &mut guard).map_err(|(status, e)| (status, json!({"error": e})))?;
     // A register changed: keep the last-known status snapshot current (#573).
     st.refresh_status(&*guard);
     Ok(())
@@ -169,5 +237,49 @@ pub(super) fn name_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
     }) {
         Ok(()) => (200, json!({"id": id, "name": name})),
         Err(e) => e,
+    }
+}
+
+/// `POST /sessions/{id}/interrupt {"text", "urgent"?}` (#377): steer the
+/// in-flight turn without cancelling it. 409 when no turn is running.
+pub(super) fn interrupt_route(state: &State, id: &str, body: &str) -> (u16, serde_json::Value) {
+    let Ok(req) = serde_json::from_str::<serde_json::Value>(body) else {
+        return (400, json!({"error": "invalid JSON body"}));
+    };
+    let Some(text) = req.get("text").and_then(|v| v.as_str()) else {
+        return (400, json!({"error": "missing text"}));
+    };
+    let urgent = req.get("urgent").and_then(|v| v.as_bool()).unwrap_or(false);
+    let st = match live(state, id) {
+        Ok(st) => st,
+        Err(unknown) => return unknown,
+    };
+    match tole_cli::session_host::interrupt_session(&st, text, urgent) {
+        Ok(()) => {
+            eprintln!("tole: session/{id} interrupt queued (serve, urgent={urgent})");
+            (
+                202,
+                json!({"queued": true, "urgent": urgent, "sessionId": id}),
+            )
+        }
+        Err(tole_cli::session_host::InterruptRefusal::NotBusy) => {
+            (409, json!({"error": "no turn is running in this session"}))
+        }
+        Err(tole_cli::session_host::InterruptRefusal::Invalid(e)) => (400, json!({"error": e})),
+    }
+}
+
+/// `POST /sessions/{id}/detach` (#217): stop waiting without aborting; the
+/// turn ends "detached". 409 when no turn is running.
+pub(super) fn detach_route(state: &State, id: &str) -> (u16, serde_json::Value) {
+    let st = match live(state, id) {
+        Ok(st) => st,
+        Err(unknown) => return unknown,
+    };
+    if tole_cli::session_host::detach_session(&st) {
+        eprintln!("tole: session/{id} detach requested (serve)");
+        (202, json!({"detached": true, "sessionId": id}))
+    } else {
+        (409, json!({"error": "no turn is running in this session"}))
     }
 }
