@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use tole_desktop_model::discussions::{DiscussionId, DiscussionsCall, DiscussionsRefused};
+use tole_desktop_model::discussions::{
+    DiscussionId, DiscussionsCall, DiscussionsRefused, StartRequest,
+};
 use tole_desktop_model::{Badge, Load, ServeState, ShellState};
 
 use super::fake::{launcher_of, running, wait_until, Counts, FakeServe};
@@ -17,11 +19,21 @@ fn start(serve: &Arc<FakeServe>) -> App {
     App::start_with(launcher_of(serve.clone(), None), Arc::new(SystemClock)).expect("threads")
 }
 
-fn calls() -> [DiscussionsCall; 4] {
+fn calls() -> [DiscussionsCall; 6] {
     let a = DiscussionId::new("a").expect("an id");
+    let request = |id: Option<&str>| StartRequest {
+        question: "which?".into(),
+        criteria: vec!["cost".into()],
+        participants: vec!["x".into(), "y".into()],
+        budget_tokens: 1_000,
+        max_rounds: 2,
+        id: id.map(str::to_string),
+    };
     [
         DiscussionsCall::Refresh,
         DiscussionsCall::Select(Some(a.clone())),
+        DiscussionsCall::Estimate(request(None)),
+        DiscussionsCall::Start(request(Some("a"))),
         DiscussionsCall::Stop(a.clone()),
         DiscussionsCall::Resume(a),
     ]
@@ -56,7 +68,9 @@ fn with_a_serve_a_list_that_cannot_be_read_says_so_and_a_press_is_taken() {
         matches!(Source::discussions(&app).list.load, Load::Failed(_))
     });
     assert!(Source::discussions(&app).list.rows.is_empty());
+    // A count the shell held before is replaced by "unknown", not kept.
     let mut shell = ShellState::placeholder();
+    shell.discussions_need_you = Badge::Count(2);
     let _ = Source::refresh(&app, &mut shell);
     assert_eq!(shell.discussions_need_you, Badge::Unknown);
     for call in calls() {

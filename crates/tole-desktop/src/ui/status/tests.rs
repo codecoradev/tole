@@ -84,30 +84,52 @@ fn an_app_that_could_not_start_is_a_failed_serve_the_owner_is_told_about() {
 
 #[test]
 fn an_unknown_skills_count_shows_the_mark_and_never_a_zero() {
+    // Every other row has a known count, so only the Status flag can put a
+    // mark on the skills row, and a leak of the flag to another row shows.
     let mut shell = ShellState::new();
-    shell.apply(Action::SetApprovalsPending(Badge::Unknown));
+    shell.apply(Action::SetApprovalsPending(Badge::Count(0)));
+    shell.apply(Action::SetSkillsNew(Badge::Count(0)));
+    shell.apply(Action::SetAutomationsOn(Badge::Count(0)));
+    shell.apply(Action::SetDiscussionsNeedYou(Badge::Count(0)));
     let unknown = Status {
         serve: running(),
         skills_unknown: true,
         actionable: true,
     };
     let mark = Some(strings::BADGE_UNKNOWN.to_owned());
+    assert_ne!(
+        shell.badge_text(Section::SkillsAndTools),
+        mark,
+        "a known count"
+    );
     assert_eq!(
         badge_text(Some(&unknown), &shell, Section::SkillsAndTools),
         mark
     );
-    // The shell's own count is Unknown too, and says the same.
-    assert_eq!(shell.badge_text(Section::SkillsAndTools), mark);
-    // Approvals, automations, discussions say their own unknown; no other.
-    assert_eq!(badge_text(Some(&unknown), &shell, Section::Approvals), mark);
-    assert_eq!(
-        badge_text(Some(&unknown), &shell, Section::Automations),
-        mark
-    );
-    assert_eq!(
-        badge_text(Some(&unknown), &shell, Section::Discussions),
-        mark
-    );
+    for section in [
+        Section::Approvals,
+        Section::Automations,
+        Section::Discussions,
+        Section::NewTask,
+        Section::Search,
+        Section::Settings,
+    ] {
+        assert_eq!(
+            badge_text(Some(&unknown), &shell, section),
+            shell.badge_text(section),
+            "{section:?} says what the shell says"
+        );
+    }
+    // A shell that does not know says its own unknown on each row.
+    let mut unsure = ShellState::new();
+    unsure.apply(Action::SetApprovalsPending(Badge::Unknown));
+    for section in [
+        Section::Approvals,
+        Section::Automations,
+        Section::Discussions,
+    ] {
+        assert_eq!(badge_text(Some(&unknown), &unsure, section), mark);
+    }
 }
 
 #[test]
