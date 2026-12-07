@@ -195,6 +195,18 @@ fn the_usage_gauge_is_drawn_only_when_the_model_has_a_usage() {
     assert_eq!(gauge.role(), Role::ProgressIndicator);
     assert_eq!(tree.name(gauge), usage.context_text());
     assert_eq!(gauge.numeric_value(), Some(48.0));
+
+    // A hostile figure is a full bar with a label that says full, not 6553%.
+    let mut m = preview();
+    m.usage = Some(PanelUsage {
+        context_permille: Some(u16::MAX),
+        ..PanelUsage::default()
+    });
+    let rt = runtime(m);
+    let tree = Tree::of(&rt);
+    let gauge = tree.key(keys::GAUGE).expect("the gauge");
+    assert_eq!(tree.name(gauge).as_deref(), Some("Context 100%"));
+    assert_eq!(gauge.numeric_value(), Some(100.0));
 }
 
 #[test]

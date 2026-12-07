@@ -28,6 +28,9 @@ pub(super) struct Sim {
     pub generation: u64,
     /// Lanes the engine asked to have replaced.
     pub replaced: Vec<Lane>,
+    /// A test of the usage read answers the usage calls itself; every other
+    /// test has them answered with a report (see `answer_usage_calls`).
+    pub manual_usage: bool,
 }
 
 impl Sim {
@@ -47,6 +50,7 @@ impl Sim {
             changes: 0,
             generation: 0,
             replaced: Vec::new(),
+            manual_usage: false,
         };
         let out = sim.engine.start(now);
         sim.absorb(out);
@@ -76,6 +80,26 @@ impl Sim {
     pub(super) fn feed(&mut self, input: Input) {
         let out = self.engine.step(input, self.now);
         self.absorb(out);
+        self.answer_usage_calls();
+    }
+
+    /// The usage reads of the side panel share the status lane with the
+    /// watchers' polls. A test that is not about them has each answered with a
+    /// report at once, so the lane is free and no call of theirs is in the
+    /// way.
+    fn answer_usage_calls(&mut self) {
+        while !self.manual_usage {
+            let at = self
+                .pending
+                .iter()
+                .position(|(_, c)| matches!(c, Call::Usage { .. }));
+            let Some((_, Call::Usage { token })) = at.map(|at| self.pending.remove(at)) else {
+                return;
+            };
+            let reply = Reply::Usage(token, Ok(super::fixtures::status_with_usage(false)));
+            let out = self.engine.step(Input::Reply(reply), self.now);
+            self.absorb(out);
+        }
     }
 
     /// Move both clocks and tick.
@@ -142,6 +166,18 @@ impl Sim {
                 token,
                 check,
                 reply: Ok(super::fixtures::status(busy)),
+            }),
+            _ => panic!("not a status call"),
+        }
+    }
+
+    /// Answer the status call that is due with `status`.
+    pub(super) fn status_answer_with(&mut self, status: tole_client::SessionStatus) {
+        match self.take(Lane::Status) {
+            Call::Status { token, check } => self.answer(Reply::Status {
+                token,
+                check,
+                reply: Ok(status),
             }),
             _ => panic!("not a status call"),
         }

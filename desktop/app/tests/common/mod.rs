@@ -72,6 +72,9 @@ pub struct Inner {
     pub opens: Vec<String>,
     pub closed: Vec<String>,
     pub task_calls: Vec<String>,
+    /// How many times a view of a task was built (`Source::task_view`): the
+    /// real driver builds the whole view every time.
+    pub task_view_reads: usize,
     pub refreshes: usize,
     pub wake: Option<Wake>,
     // The pages: what the drivers say and what the host asked of them.
@@ -139,6 +142,7 @@ impl Inner {
             opens: Vec::new(),
             closed: Vec::new(),
             task_calls: Vec::new(),
+            task_view_reads: 0,
             refreshes: 0,
             wake: None,
             queue: ApprovalsState::new(),
@@ -198,7 +202,8 @@ impl Source for Fake {
     }
 
     fn task_view(&self, session: &str) -> Option<TaskView> {
-        let s = self.0.borrow();
+        let mut s = self.0.borrow_mut();
+        s.task_view_reads += 1;
         s.tasks.iter().find(|t| t.0 == session)?.1.clone()
     }
 
@@ -445,6 +450,7 @@ pub fn task_view(phase: Phase, title: Option<&str>, link: LinkState) -> TaskView
         draft: String::new(),
         owner_rows: 0,
         driver: 1,
+        panel: tole_desktop_model::task::PanelFeed::default(),
     }
 }
 

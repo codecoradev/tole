@@ -65,6 +65,16 @@ pub(super) fn status(busy: bool) -> SessionStatus {
     )
 }
 
+/// A status that carries a usage report, as the serve gives one while no turn
+/// holds the session.
+pub(super) fn status_with_usage(busy: bool) -> SessionStatus {
+    from!(json!({"id": S, "entries": null, "busy": busy,
+        "usage_report": {"steps": 2, "prompt_tokens": 1200, "completion_tokens": 300,
+        "turns": [{"turn": 1, "cost_usd": 0.01}]},
+        "model": null, "effort": null, "contextWindow": 10000, "contextUsed": 2500,
+        "name": null, "snapshotAt": null, "stale": false}))
+}
+
 pub(super) fn cancelled(cancelled: bool) -> CancelReply {
     from!(json!({"cancelled": cancelled, "sessionId": S}))
 }

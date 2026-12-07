@@ -8,8 +8,13 @@
 //! thing once.
 
 use rune::{col, el, row, text, El};
+use tole_desktop_model::strings::skills as words;
 use tole_desktop_model::tokens::{size, Tone};
+use tole_desktop_model::{CopyOffer, CopyPlace};
 
+use crate::build::Build;
+use crate::focus::Stop;
+use crate::model::Host;
 use crate::tokens;
 
 /// A line of text under a name: muted, wraps.
@@ -189,4 +194,60 @@ pub fn partial(warning: &str, notes: &[String]) -> Option<El> {
             )
             .children(notes.iter().map(|n| line(n.clone()))),
     )
+}
+
+/// The last row of a card that has an offer: the command in mono, and "Copy the
+/// command" at its right. The press puts the command on the system clipboard
+/// and runs nothing (the owner pastes it in a terminal and reads what it shows
+/// before anything is approved). The button says "Copied" after a press. It
+/// is the `at`-th stop of the page's own copy buttons (`SkillsCopy`).
+pub fn copy_row<S: Host>(m: &Build, at: usize, offer: &CopyOffer) -> El {
+    let p = tokens::palette();
+    let copied = m.skills_copied_is(&offer.command);
+    let name = if copied {
+        words::COPIED
+    } else {
+        words::COPY_COMMAND
+    };
+    let command = offer.command.clone();
+    let button = el()
+        .key(super::keys::copy(at))
+        .role("button")
+        .label(words::copy_label(&offer.subject, &offer.command, copied))
+        .focusable(true)
+        .tab_index(m.tab_index(&Stop::SkillsCopy(at)))
+        .h(size::ROW_HEIGHT)
+        .min_w(size::BUTTON_MIN_WIDTH)
+        .px(size::PADDING)
+        .radius(size::RADIUS)
+        .border(size::HAIRLINE, tokens::color(p.line))
+        .center()
+        .hover_fill(tokens::color(p.raised))
+        .on_press_tx(move |s: &mut S, tx| {
+            s.shell_mut().skills_copied(&command);
+            tx.copy(command.clone());
+        })
+        .child(
+            text(name)
+                .font(tokens::body())
+                .color(tokens::color(if copied {
+                    p.text_faint
+                } else {
+                    p.text_secondary
+                }))
+                .nowrap()
+                .a11y_hidden(),
+        );
+    row()
+        .w_full()
+        .items_center()
+        .gap(size::GUTTER)
+        .child(mono(offer.command.clone()).grow(1.0).a11y_hidden())
+        .child(button)
+}
+
+/// The copy row of the card at `place`, when the model has an offer for it.
+pub fn copy_for<S: Host>(m: &Build, offers: &[CopyOffer], place: CopyPlace) -> Option<El> {
+    let at = offers.iter().position(|o| o.place == place)?;
+    Some(copy_row::<S>(m, at, &offers[at]))
 }

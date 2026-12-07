@@ -81,13 +81,37 @@
 # `automations-no-scheduler`, `automations-history`,
 # `automations-history-partial`, `automations-history-failed` and
 # `automations-hostile` (every word from outside). Tests:
-# `ui/tests/automations*.rs`.
+# `ui/tests/automations*.rs`. The history is live: a press on a row selects the
+# job in the driver, which reads `GET /cron/runs` for it once, again on the
+# refresh timer and on request, at most 100 rows newest first ("at least N older
+# runs are not shown" when cut, "Tole could not read what happened" when the
+# read failed, the last rows kept and marked), and the "Open in Approvals" link
+# of a run that stopped to ask is made only from a request still pending for
+# that run's session. Not drawn: the board's "Run now", "Edit", "New
+# automation", the Notifications card and the per-run notification tag (the
+# issue is list, toggle and history; the model has no data or call for them).
 
 # The Skills and Connected tools page (F3.7, boards S7 and S8): `ui/src/skills/`.
-# Read-only, as the model is: Tab and Refresh are the only presses (Refresh is
-# recorded for the host, `ShellModel::take_skills_refresh`); approving a skill
-# and trusting a tool stay terminal commands (`tole skills approve`,
-# `tole plugin approve`) and the page says so. The host hands a fresh read to
+# Read-only, as the model is: Tab, Refresh and "Copy the command" are the only
+# presses (Refresh is recorded for the host, `ShellModel::take_skills_refresh`);
+# approving a skill and trusting a tool stay terminal commands
+# (`tole skills approve`, `tole plugin approve`) and the page says so. Owner
+# decision, not an agent's: there is no in-app approve or trust. A card that
+# needs the owner (a draft, a skill on disk or changed, an approved skill whose
+# approval is not recorded, a tool that changed or is not trusted yet) has a
+# "Copy the command" button that puts the command that STARTS the review on the
+# clipboard (`tole skills drafts show <id>`, `tole skills approve <name>`,
+# `tole plugin diff <name>`, `tole plugin approve <name>`; the two approve
+# commands show every file or tool and ask before they record anything). The
+# window runs nothing and records nothing for the host; the button then says
+# "Copied". The commands are the model's (`SkillsPane::copy_offers`): a name is
+# put into one only when the RAW name, as the serve gave it and before any
+# cleaning, is one plain word `[A-Za-z0-9._-]{1,64}` (`good<U+200B>` or ` good`
+# clean to `good` but are not it; a cut,
+# spaced, quoted or `;`/`$(`-carrying name gets no button, never quoting), a
+# tab that is not read, being read or failed has none, and the buttons are Tab
+# stops after Refresh (`Stop::SkillsCopy`). Scenes `skills-copied` and
+# `tools-copied` draw the pressed state. Tests: `ui/tests/skills_copy.rs`. The host hands a fresh read to
 # `ShellModel::adopt_skills`, which keeps the owner's tab and writes the sidebar
 # count by the model's rule (`SkillsPageState::new_count`: both tabs added,
 # unknown while either is). Scenes (`--scene NAME`): the model's own
@@ -166,9 +190,21 @@
 # gate numbers; the gate is the owner's, on the real Mac):
 #   cargo run --profile perf -p tole-rune-harness --bin task_r3
 #
-# Not drawn yet: the side panel (Files, Changes, History, Usage; its model is
-# `tole_desktop_model::task::TaskPanel`), sending images (see above) and the S12
-# moments.
+# The side panel (board S3, #1031; `ui/src/task/panel/`, model
+# `tole_desktop_model::task::TaskPanel`): four tabs beside the transcript
+# (Files, Changes, History, Usage), a hide/show button, the Files search box and
+# sort, and per tab the states loading, empty, "not available", failed (the
+# model's words), stale and "partial" (still being read, or cut). Its scenes,
+# all `task-panel-NAME`: changes, changes-programs-only, changes-empty, changes-partial,
+# changes-reading, changes-stale, files, files-by-path, files-cut,
+# files-no-match, files-searched, files-unavailable, hidden, history,
+# history-cut, history-empty, usage, usage-failed, usage-partly-reported,
+# usage-unknown, hostile-changes, hostile-files, hostile-history, unnamed-changes,
+# unnamed-history.
+#
+# Not drawn yet: sending images (see above), the S12 moments, a jump from a History row to its place in the
+# transcript (a History row is drawn as a line, not a button: the model has the jump,
+# nothing is wired to it), and the file list of a task (no serve route).
 
 # The home page (board S2, #1030; `ui/src/home/`): the title, the folder chips
 # (the picker), the composer card (the folder the task will work in, the box,
@@ -322,12 +358,11 @@ is opened, before it is drawn):
   open tasks alone, with no empty header for the other folders). Presses are
   the host's (`LiveHost::pump` forwards a row to `Source::open_task`).
 
-What is still a placeholder: the rail's usage gauge is unknown
-(`PageHooks::usage` keeps its default), a task row has no preview and no reply
+What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
-listed has no time either). The task page's side panel and the usage gauge are in review (#1441), images
-cannot be sent from the composer yet (the tray is drawn, Send stays text-only)
-and Care is a statement, not a choice (the serve has no route for it). Nothing
+listed has no time either). Images cannot be sent from the composer yet (the tray
+is drawn, Send stays text-only) and Care is a statement, not a choice (the
+serve has no route for it). Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 
@@ -438,6 +473,39 @@ stream `GET /discussions/{id}/events`, which the driver does not use (it polls,
 so a discussion on screen is up to 5 s old, and says "may be out of date" after a
 missed read).
 
+### The task side panel and the rail's gauge
+
+Data comes only from what the serve gives, and no route is added for it:
+
+- **History** is the owner's prompts, **Changes** the files the session wrote,
+  edited or deleted (the tools `write_file`, `edit_file`, `delete_file`, by the
+  `path` of the call; any other call that changed something is counted as "and N
+  other changes", not listed), both read from the transcript the driver already
+  holds (`PanelFeed::of_transcript`). Both say "partial" while the history is
+  still being read (its own words when the read gave up at its page bound: "stopped", and with no rows "could not read this"), and when they were cut (the latest 200 rows are kept, a
+  file edited twice is one row).
+- **Usage** is `GET /sessions/{id}/status`: `usage_report` (steps, tokens, the
+  cost of the turns) and `contextWindow` / `contextUsed`. The driver reads it
+  once the history is in (a task used before) and after every turn that ends,
+  asks again a few times with a growing wait when the serve answers no report
+  (it does while a turn holds the session), and keeps the report of any status
+  answer. Unknown stays unknown: no report, no step that reported tokens, a
+  window or a used count of 0, or no turn with a cost is "Not reported", never a
+  zero; a usage never read is "not read yet".
+- **Files** has no serve route (the serve cannot list a task's files), so the tab
+  says "Tole cannot list the files of a task yet." and has no search box; it is
+  never an empty folder. The search and sort are built and tested (scene
+  `task-panel-files`) for when a route exists.
+- **The rail's gauge** (`PageHooks::usage`, `pages/usage.rs`) is the context
+  fullness of the task in the main area, from the same status read; nothing is
+  drawn when no task is shown, the task has no view yet, or the serve gave no
+  window or used count. It never shows another task's number.
+- Text from outside (prompts, paths, the serve's failure words) goes through the
+  model's `printable` when the panel takes it, is cut to a line (80 characters a
+  prompt, 160 a path) and never becomes part of an element key; the feed is also
+  bounded by the panel (200 prompts, 200 changes, 2,000 files, 200 files drawn)
+  whatever a driver gives it.
+
 ### Hand-check on a Mac
 
 ```sh
@@ -456,8 +524,14 @@ Check that the window does not redraw while idle (Activity Monitor, CPU near 0).
 Then, with the serve ready: Approvals lists a request a task is waiting on, and
 "Allow once" sends it once and moves it to Decided (with the serve stopped, the
 card says nothing was sent and the buttons stay); Automations shows the jobs and
-a switch pauses or resumes one only when the serve answers; Skills and tools
-reads both tabs and Refresh reads them again; the sidebar lists the sessions
+a switch pauses or resumes one only when the serve answers, and a press on a
+row opens "what happened" under the table (the run lines read from `GET
+/cron/runs`; stop the serve and the line reads "Tole could not read what
+happened" (the last rows stay, marked); a run that stopped to ask has "Open in Approvals", which
+picks that request on the Approvals page); Skills and tools
+reads both tabs, Refresh reads them again, and "Copy the command" on a card puts
+the command on the clipboard (paste it in a terminal: it must be exactly the
+line on the card, and it must not run anything by itself); the sidebar lists the sessions
 this folder's serve knows (compare with `tole sessions list`), and pressing a
 past one opens it in a tab, which reads "Opening this task again." and then
 shows its history and takes a prompt (a past task another Tole holds open says
@@ -482,3 +556,14 @@ serve stopped the page says nothing was sent; "Let Tole choose" is a quiet card
 with no Tab stop; Tab walks the form in reading order, a helper is a checkbox,
 rounds and budget are a radio group (VoiceOver reads them as such), and the text
 boxes take IME input.
+
+The task page's side panel: with a task open, the panel sits at the right of
+the transcript (Tab reaches the toggle, the four tabs, then Files' search and
+sort); a prompt sent
+shows in History at once, a file the task wrote shows in Changes after its step
+finished; Usage reads "Not reported" in a new task and the figures after the
+first turn ends; Files says it is not
+available; with a VoiceOver or a screen reader the tabs read as a tab list with
+the chosen one checked; a path with a right-to-left mark or a very long name is
+drawn as one cut line. The rail's gauge follows the task shown and goes away on
+the home page or a section.

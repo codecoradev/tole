@@ -67,6 +67,7 @@ fn a_page_that_cannot_be_trusted_leaves_the_history_incomplete_and_the_stream_op
         "never claims it is whole"
     );
     assert_eq!(sim.opened, vec![0], "the stream replays the rest");
+    assert!(v.panel.gave_up, "the panel is told the read stopped");
 }
 
 #[test]
@@ -79,6 +80,7 @@ fn a_history_that_never_ends_stops_at_the_page_bound() {
     }
     assert!(!sim.has(Lane::Read));
     assert!(!sim.view().history_complete);
+    assert!(sim.view().panel.gave_up);
     assert_eq!(sim.opened, vec![MAX_HISTORY_PAGES as u64]);
 }
 
@@ -87,6 +89,7 @@ fn a_new_session_has_no_history_and_its_stream_opens_at_once() {
     let sim = Sim::new(true);
     let v = sim.view();
     assert!(v.history_complete && !v.loading);
+    assert!(!v.panel.gave_up);
     assert_eq!(sim.opened, vec![0]);
     assert!(!sim.has(Lane::Read));
 }

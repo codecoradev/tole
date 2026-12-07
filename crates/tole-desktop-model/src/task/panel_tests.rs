@@ -173,6 +173,7 @@ fn usage_carries_the_context_line_and_unknown_stays_none() {
         prompt_tokens: Some(1_000),
         completion_tokens: Some(500),
         context_permille: Some(480),
+        cost_micros: None,
     });
     assert_eq!(
         p.usage().unwrap().context_text().as_deref(),
@@ -192,4 +193,56 @@ fn every_tab_has_a_label_from_the_string_table() {
         assert!(!tab.label().is_empty());
     }
     assert_eq!(PanelTab::Files.label(), strings::PANEL_TAB_FILES);
+}
+
+#[test]
+fn a_long_file_list_is_kept_to_a_bound_and_drawn_to_a_smaller_one_and_says_so() {
+    let mut p = TaskPanel::default();
+    let many: Vec<PanelFile> = (0..MAX_FILE_ROWS + 50)
+        .map(|n| file(&format!("f{n:05}.md"), 1, Some(n as u64)))
+        .collect();
+    p.files_loaded(many);
+    assert_eq!(p.files().len(), MAX_FILE_ROWS, "kept to the bound");
+    assert_eq!(
+        p.partial(PanelTab::Files),
+        Some(Partial::Cut(MAX_FILE_ROWS))
+    );
+    let (shown, more) = p.files_shown();
+    assert_eq!(shown.len(), VISIBLE_ROWS);
+    assert_eq!(more, MAX_FILE_ROWS - VISIBLE_ROWS);
+    assert_eq!(shown[0].path, "f01999.md", "newest first");
+    // A short list is drawn whole, with nothing more.
+    p.files_loaded(vec![file("a.md", 1, Some(1))]);
+    assert_eq!(p.files_shown().1, 0);
+    assert_eq!(p.partial(PanelTab::Files), None);
+}
+
+#[test]
+fn a_list_hidden_text_in_a_file_name_is_cleaned_before_it_is_drawn() {
+    let mut p = TaskPanel::default();
+    p.files_loaded(vec![file("a\u{202E}b\u{200B}\nc.md", 1, Some(1))]);
+    assert_eq!(p.files()[0].path, "ab c.md");
+    p.files_failed("x\u{202E}y\u{1b}[31m");
+    let PanelBody::Rows = p.body(PanelTab::Files, false) else {
+        panic!("kept rows go stale")
+    };
+    assert_eq!(
+        p.stale(PanelTab::Files),
+        Some(StaleWhy::Failed("xy [31m".into()))
+    );
+}
+
+#[test]
+fn the_context_line_never_reads_past_full() {
+    let said = |permille| {
+        PanelUsage {
+            context_permille: Some(permille),
+            ..PanelUsage::default()
+        }
+        .context_text()
+    };
+    assert_eq!(said(0).as_deref(), Some("Context 0%"));
+    assert_eq!(said(1000).as_deref(), Some("Context 100%"));
+    assert_eq!(said(1001).as_deref(), Some("Context 100%"));
+    assert_eq!(said(u16::MAX).as_deref(), Some("Context 100%"));
 }

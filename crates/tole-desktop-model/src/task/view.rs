@@ -22,6 +22,7 @@
 
 use super::composer::Composer;
 use super::event::ApprovalInfo;
+use super::panel_feed::PanelFeed;
 use super::resume::Resume;
 use super::status::{Phase, SendMode, StatusRow};
 use super::tabs::title;
@@ -84,6 +85,9 @@ pub struct TaskView {
     pub owner_rows: usize,
     /// Which driver this view is of; a new one has no viewport and no heights.
     pub driver: u64,
+    /// What the side panel shows: the prompts and file changes of the whole
+    /// task, bounded, and the usage once the driver has read it.
+    pub panel: PanelFeed,
     /// Whether the serve was asked to make this past task live, and how that
     /// went. Not the driver's: the host sets it ([`TaskView::with_resume`]).
     pub resume: Resume,
@@ -132,6 +136,7 @@ impl TaskView {
                 .filter(|item| matches!(item, Item::User { .. }))
                 .count(),
             driver,
+            panel: PanelFeed::of_transcript(&task.transcript, task.history_complete),
             resume: Resume::None,
         }
     }

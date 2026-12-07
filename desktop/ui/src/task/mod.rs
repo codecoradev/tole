@@ -35,6 +35,8 @@ pub mod fixtures;
 pub mod keys;
 pub mod list;
 pub mod page;
+pub mod panel;
+pub mod panel_scenes;
 pub mod prose;
 pub mod rows;
 pub mod scenes;

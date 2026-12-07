@@ -1,6 +1,7 @@
 //! The Skills tab: waiting for review, approved, blocked, archived by the
 //! tidy-up.
 
+use super::copy::plain_word;
 use crate::plain::printable;
 
 /// A skill of `GET /skills` (mapping of the client's `SkillRow`: `name`,
@@ -56,6 +57,12 @@ pub struct ReviewItem {
     pub name: String,
     pub reason: ReviewReason,
     pub draft_id: Option<String>,
+    /// The RAW name when it is one plain word (`copy::plain_word`), decided
+    /// before cleaning: the cleaned `name` drops hidden characters and trims,
+    /// so it can look like a word the skill's real name is not.
+    pub name_word: Option<String>,
+    /// The same for the draft's id.
+    pub id_word: Option<String>,
     pub description: Option<String>,
     pub created_at: Option<String>,
     pub hash: Option<String>,
@@ -77,6 +84,8 @@ pub struct ApprovedSkill {
     /// does not say who wrote a skill, nor when it was last used.
     pub source: Option<String>,
     pub unrecorded: bool,
+    /// The RAW name when it is one plain word, decided before cleaning.
+    pub name_word: Option<String>,
 }
 
 /// Why a skill is not used and is not simply waiting for a first approval.
@@ -141,15 +150,19 @@ impl SkillsView {
         view.review = drafts.into_iter().map(draft).collect();
         for s in skills {
             let name = printable(&s.name, 80);
+            let name_word = plain_word(&s.name);
             match classify(&s.state, &s.status) {
                 Class::Approved => view.approved.push(ApprovedSkill {
                     unrecorded: s.status.starts_with("approved, unrecorded"),
                     approved_at: s.approved_at.map(|t| printable(&t, 40)),
                     source: Some(printable(&s.source_text, 300)).filter(|t| !t.is_empty()),
                     name,
+                    name_word,
                 }),
                 Class::Review(reason) => view.review.push(ReviewItem {
                     name,
+                    name_word,
+                    id_word: None,
                     reason,
                     draft_id: None,
                     description: None,
@@ -178,6 +191,8 @@ impl SkillsView {
 fn draft(d: RawDraft) -> ReviewItem {
     ReviewItem {
         name: printable(&d.name, 80),
+        name_word: plain_word(&d.name),
+        id_word: plain_word(&d.id),
         reason: ReviewReason::SuggestedByTole,
         draft_id: Some(printable(&d.id, 80)),
         description: Some(printable(&d.description, 300)),

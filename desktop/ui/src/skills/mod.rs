@@ -3,7 +3,9 @@
 //! shell's [`SkillsUi`] holds it. Read-only, as the model is: there is no
 //! press that approves a skill, archives one or trusts a tool. That is a
 //! terminal command (`tole skills approve`, `tole plugin approve`) and the page
-//! says so; Tole itself can never do it.
+//! says so; Tole itself can never do it. The one extra press is "Copy the
+//! command" ([`parts::copy_row`]): it puts the command that starts the owner's
+//! review on the clipboard and nothing else.
 //!
 //! What a tab shows is the model's decision (`SkillsPageState::body`,
 //! `tab_badge`, `skills_inbox_is_empty`, `no_connected_tools`): a tab that was
@@ -73,7 +75,7 @@ pub fn page<S: Host>(m: &Build) -> El {
                         .min_w(0.0),
                 )
                 .child(toolbar::<S>(m))
-                .child(body(pane.call_out(page.tab), page))
+                .child(body::<S>(m, pane.call_out(page.tab), page))
                 .child(footnote(page)),
         )
 }
@@ -175,26 +177,26 @@ fn refresh<S: Host>(m: &Build) -> El {
 }
 
 /// The rows of the tab, or what stands in their place.
-fn body(call_out: bool, page: &SkillsPageState) -> El {
+fn body<S: Host>(m: &Build, call_out: bool, page: &SkillsPageState) -> El {
     let shown = match page.body(page.tab, call_out) {
         SkillsBody::NotLoaded => parts::plain(words::NOT_LOADED),
         SkillsBody::Loading => parts::plain(words::LOADING),
         SkillsBody::Failed(why) => parts::failure(words::LOAD_FAILED, &why),
-        SkillsBody::Rows => rows(page),
+        SkillsBody::Rows => rows::<S>(m, page),
     };
     col().key(keys::BODY).w_full().child(shown)
 }
 
 /// The tab's answer: the notes of a partial read first, so no list below them
 /// reads as complete.
-fn rows(page: &SkillsPageState) -> El {
+fn rows<S: Host>(m: &Build, page: &SkillsPageState) -> El {
     let notes = match page.tab {
         Tab::Skills => &page.skills.notes,
         Tab::ConnectedTools => &page.tools_notes,
     };
     let list = match page.tab {
-        Tab::Skills => skill_list::groups(page),
-        Tab::ConnectedTools => tools::cards(page),
+        Tab::Skills => skill_list::groups::<S>(m, page),
+        Tab::ConnectedTools => tools::cards::<S>(m, page),
     };
     col()
         .w_full()

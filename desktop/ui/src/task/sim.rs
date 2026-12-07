@@ -11,7 +11,8 @@
 //! calls nothing.
 
 use tole_desktop_model::task::{
-    ListLayout, TaskCall, TaskEvent, TaskState, TaskView, UserKind, Viewport, ASSUMED_ROW_HEIGHT,
+    ListLayout, PanelFile, PanelUsage, TaskCall, TaskEvent, TaskState, TaskView, UserKind,
+    Viewport, ASSUMED_ROW_HEIGHT,
 };
 
 /// One task read from a script of events.
@@ -26,6 +27,10 @@ pub struct TaskSim {
     refuse: bool,
     ignored: u64,
     loading: bool,
+    /// What a serve that could list files and report usage would give the
+    /// panel (a live serve cannot list files today).
+    files: Option<Vec<PanelFile>>,
+    usage: Option<PanelUsage>,
 }
 
 impl TaskSim {
@@ -41,6 +46,8 @@ impl TaskSim {
             refuse: false,
             ignored: 0,
             loading: false,
+            files: None,
+            usage: None,
         }
     }
 
@@ -54,6 +61,24 @@ impl TaskSim {
     /// The history is still being read (the page says it is opening).
     pub fn loading(mut self, on: bool) -> Self {
         self.loading = on;
+        self
+    }
+
+    /// The files a serve that can list them would give the panel.
+    pub fn with_files(mut self, files: Vec<PanelFile>) -> Self {
+        self.files = Some(files);
+        self
+    }
+
+    /// The usage a status read would give the panel.
+    pub fn with_usage(mut self, usage: PanelUsage) -> Self {
+        self.usage = Some(usage);
+        self
+    }
+
+    /// The history was read only in part (the first pages).
+    pub fn incomplete(mut self) -> Self {
+        self.task.history_complete = false;
         self
     }
 
@@ -76,6 +101,9 @@ impl TaskSim {
         let mut view = TaskView::of_state(&self.task, self.viewport, self.driver);
         view.ignored = self.ignored;
         view.loading = self.loading;
+        view.panel.complete &= !self.loading;
+        view.panel.files = self.files.clone();
+        view.panel.usage = self.usage;
         view
     }
 

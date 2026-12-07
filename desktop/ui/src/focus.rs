@@ -59,6 +59,10 @@ pub enum Stop {
     /// (`DiscussionsPage::stops`; its stops name a row by id and a helper by
     /// name, which `FocusTarget`, a `Copy` type, cannot).
     Discussion(DiscussionStop),
+    /// The `n`-th "Copy the command" button of the Skills and tools page, in
+    /// the order of the model's `SkillsPane::copy_offers` (the model's
+    /// `FocusTarget` is `Copy` and holds no offers).
+    SkillsCopy(usize),
 }
 
 thread_local! {
@@ -116,6 +120,9 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.state.section == Section::Discussions {
         stops.extend(m.discussions.page.stops().into_iter().map(Stop::Discussion));
     }
+    if m.state.section == Section::SkillsAndTools {
+        stops.extend((0..m.skills.pane.copy_offers().len()).map(Stop::SkillsCopy));
+    }
     stops
 }
 
@@ -145,6 +152,7 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
             let card = card_id(&m.approvals.queue, task);
             crate::task::keys::of_stop(*stop, task, card.as_deref())?
         }
+        Stop::SkillsCopy(at) => crate::skills::keys::copy(*at),
         Stop::Page(_) => return None,
     })
 }
