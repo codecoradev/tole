@@ -13,6 +13,8 @@
 //!   rule for plain `http://` (owner decision D6); a remote entry holds a
 //!   reference to its credential, never the text.
 //! - [`ServeState`]: what the supervisor of the local serve reports.
+//! - [`moment`]: the first-setup and recovery moments (boards S1, S11, S12):
+//!   what the window says, from its connection and reads, and the one next step.
 //! - [`Indicator`], [`Home`]: the header's connection indicator and the home
 //!   page, derived from [`ShellState`].
 //! - [`FocusTarget`]: the keyboard focus order of the shell.
@@ -42,6 +44,7 @@ mod home;
 mod home_compose;
 pub mod markdown;
 pub mod markdown_cache;
+mod moments;
 mod plain;
 mod prefs;
 mod section;
@@ -83,6 +86,9 @@ pub use home::{Home, HomeFolder};
 pub use home_compose::{
     first_words, folder_chip_name, home_stops, restore_words, start_button, starter_words,
     starters, starters_offered, HomeStop, StartButton, Starter,
+};
+pub use moments::{
+    moment, Glyph, Moment, MomentInput, MomentView, Next, Read, ReadSource, Reads, Step, StepState,
 };
 pub use plain::{is_hidden_char, printable, Load};
 pub use prefs::{
