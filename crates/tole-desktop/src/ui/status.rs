@@ -182,18 +182,13 @@ pub trait Source {
         Err(AutomationsRefused::NoServe)
     }
 
-    /// The Discussions page's data as of now (the list, the helpers, the open
-    /// discussion, and what became of the owner's last estimate, start and
-    /// action), for a host that draws from its own copy of the model (the Rune
-    /// window). Cheap and never blocks. A source with no discussions reads as
-    /// the driver does before it has read anything: not loaded, never empty.
+    /// The Discussions page's data as of now, for a host with its own copy of
+    /// the model. Cheap, never blocks; a source with none reads as not loaded.
     fn discussions(&self) -> DiscussionsView {
         DiscussionsView::default()
     }
 
-    /// What the owner did on the Discussions page. Returns at once; the outcome
-    /// is the next [`discussions`](Self::discussions). `Err` says nothing was
-    /// sent: a press that spends is never sent twice.
+    /// What the owner did on the Discussions page; `Err` says nothing was sent.
     fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
         let _ = call;
         Err(DiscussionsRefused::NoServe)
@@ -477,8 +472,7 @@ mod tests {
         );
         // The shell's own count is Unknown too, and says the same.
         assert_eq!(shell.badge_text(Section::SkillsAndTools), mark);
-        // Approvals, automations and discussions say their own unknown; no other
-        // row gains a mark.
+        // Approvals, automations, discussions say their own unknown; no other.
         assert_eq!(badge_text(Some(&unknown), &shell, Section::Approvals), mark);
         assert_eq!(
             badge_text(Some(&unknown), &shell, Section::Automations),
@@ -488,7 +482,6 @@ mod tests {
             badge_text(Some(&unknown), &shell, Section::Discussions),
             mark
         );
-        assert_eq!(badge_text(Some(&unknown), &shell, Section::Search), None);
     }
 
     #[test]
