@@ -427,9 +427,12 @@ fn a8_the_checklist_names_what_exists() {
     assert!(rules.len() >= 10, "{} rule rows", rules.len());
     for row in rules {
         let t = ticks(row);
+        // The test and the file are the last two ticked items of the row; the
+        // rule text before them may tick words of its own.
+        let n = t.len();
         let (test, file) = (
-            t.first().copied().unwrap_or(""),
-            t.get(1).copied().unwrap_or(""),
+            n.checked_sub(2).map_or("", |i| t[i]),
+            n.checked_sub(1).map_or("", |i| t[i]),
         );
         let text =
             std::fs::read_to_string(repo(file)).unwrap_or_else(|_| panic!("{row}: no file {file}"));
