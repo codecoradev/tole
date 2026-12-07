@@ -199,13 +199,13 @@ pub fn shell_captures() -> Vec<Capture> {
         capture(
             "shell-focus-home-folder",
             HOME,
-            "tab tab tab tab tab tab tab tab tab tab tab",
+            "tab tab tab tab tab tab tab tab tab tab tab tab",
             preview(),
         ),
         capture(
             "shell-focus-new-task",
             HOME,
-            "tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
+            "tab tab tab tab tab tab tab tab tab tab tab tab tab tab tab",
             connected(),
         ),
     ]

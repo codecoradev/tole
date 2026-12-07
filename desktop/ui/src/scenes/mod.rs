@@ -36,6 +36,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(crate::home::scenes::scenes());
     scenes.extend(crate::approvals::scenes::scenes());
     scenes.extend(crate::automations::scenes::scenes());
+    scenes.extend(crate::settings::scenes::scenes());
     scenes.extend(crate::skills::scenes::scenes());
     scenes.extend(crate::task::scenes::scenes());
     scenes

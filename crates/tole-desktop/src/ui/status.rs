@@ -24,6 +24,7 @@ use crate::driver::approvals::ApprovalsView;
 #[cfg(unix)]
 use crate::driver::automations::AutomationsView;
 use tole_desktop_model::approvals::ApprovalsState;
+use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::Resume;
 use tole_desktop_model::tokens::Tone;
@@ -141,6 +142,17 @@ pub trait Source {
     /// next [`skills_page`](Self::skills_page).
     fn refresh_skills(&self) {}
 
+    /// What the Settings pages last read (`GET /info`, `/models`, `/profiles`).
+    /// A source with no read, or no serve, reads as unread, never as empty.
+    fn settings_read(&self) -> SettingsFeed {
+        SettingsFeed::default()
+    }
+
+    /// The Settings pages opened or "Read again" was pressed: read the routes
+    /// now, off this thread (the result is the next `settings_read`). Calls
+    /// before the read starts are one read.
+    fn refresh_settings(&self) {}
+
     /// The Approvals page as of now. Cheap and never blocks. A source with no
     /// approvals reads as the driver does when nothing is known: the list is
     /// not known, never empty.
@@ -245,6 +257,14 @@ impl<T: Source + ?Sized> Source for std::rc::Rc<T> {
 
     fn refresh_skills(&self) {
         (**self).refresh_skills();
+    }
+
+    fn settings_read(&self) -> SettingsFeed {
+        (**self).settings_read()
+    }
+
+    fn refresh_settings(&self) {
+        (**self).refresh_settings();
     }
 
     #[cfg(unix)]

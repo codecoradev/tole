@@ -34,7 +34,7 @@ pub fn rail<S: Host>(m: &Build) -> El {
         .py(size::GUTTER)
         .gap(size::ROW_GAP)
         .fill(tokens::color(p.background))
-        .children(Section::ALL.iter().map(|s| tile::<S>(m, *s)))
+        .children(Section::RAIL.iter().map(|s| tile::<S>(m, *s)))
         .child(el().grow(1.0))
         .child(bottom::group(m))
 }
@@ -42,7 +42,13 @@ pub fn rail<S: Host>(m: &Build) -> El {
 /// One tile: the section's mark, its count, its press.
 fn tile<S: Host>(m: &Build, section: Section) -> El {
     let p = tokens::palette();
-    let selected = m.state.section == section;
+    // The Settings tile is checked while the Settings are open; a section tile
+    // is checked only while the Settings do not hold the area.
+    let selected = if section == Section::Settings {
+        m.settings_open()
+    } else {
+        m.state.section == section && !m.settings_open()
+    };
     let name = strings::section_label(section);
     let badge = m.state.badge_text(section);
     let mark = if selected {
@@ -67,7 +73,13 @@ fn tile<S: Host>(m: &Build, section: Section) -> El {
             rune::Color::TRANSPARENT
         })
         .hover_fill(tokens::color(p.raised))
-        .on_press(move |s: &mut S| s.shell_mut().dispatch(Action::SelectSection(section)))
+        .on_press(move |s: &mut S| {
+            if section == Section::Settings {
+                s.shell_mut().toggle_settings();
+            } else {
+                s.shell_mut().dispatch(Action::SelectSection(section));
+            }
+        })
         .child(
             icon(icons::section(section), tokens::rail_icon())
                 .color(tokens::color(mark))

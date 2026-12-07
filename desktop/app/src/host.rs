@@ -313,7 +313,7 @@ impl LiveHost {
         self.shell.set_list(groups);
     }
 
-    /// The four page hooks, in order, then the rail's gauge from what they left
+    /// The five page hooks, in order, then the rail's gauge from what they left
     /// in the model (the page shown is the one the gauge is about, so it is
     /// asked on every pump and not only on a change of the app). Whether any of
     /// them changed the model on its own account (see [`Frame::dirty`]).
@@ -328,6 +328,7 @@ impl LiveHost {
         self.pages.approvals(&mut frame);
         self.pages.automations(&mut frame);
         self.pages.skills(&mut frame);
+        self.pages.settings(&mut frame);
         self.pages.tasks(&mut frame);
         let usage = self.pages.usage(&mut frame);
         let moved = frame.shell.usage != usage;

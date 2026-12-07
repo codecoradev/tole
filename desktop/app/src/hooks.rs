@@ -21,7 +21,7 @@
 //!
 //! Every method has an empty default, so a page with no connection changes
 //! nothing and costs nothing ([`NoPages`] is all defaults, and is what a test
-//! that wants no page names). [`Pages`](crate::pages::Pages) connects the four
+//! that wants no page names). [`Pages`](crate::pages::Pages) connects the five
 //! pages and the sidebar's list, one module each, and is what the window opens
 //! with. A hook runs on the
 //! window's thread and must return at once (the `Source` calls are made to), and
@@ -31,7 +31,7 @@
 //!
 //! Two hooks have a default that is not empty, because the shell needs their
 //! value before any page exists: [`PageHooks::groups`] (the sidebar's task
-//! list) and [`PageHooks::usage`] (the rail's gauge). The four page hooks run on
+//! list) and [`PageHooks::usage`] (the rail's gauge). The five page hooks run on
 //! every pump (a page drains its presses on the frame they were made in).
 //! `groups` runs only when the app said something changed. `usage` runs on every
 //! pump, after the page hooks, because the gauge is about the page that is shown
@@ -97,6 +97,12 @@ pub trait PageHooks {
     /// The Skills and tools page: the page in, Refresh out
     /// (`Source::skills_page`, `Source::refresh_skills`).
     fn skills(&mut self, frame: &mut Frame<'_>) {
+        let _ = frame;
+    }
+
+    /// The Settings pages: the three reads in, Read again out
+    /// (`Source::settings_read`, `Source::refresh_settings`).
+    fn settings(&mut self, frame: &mut Frame<'_>) {
         let _ = frame;
     }
 
