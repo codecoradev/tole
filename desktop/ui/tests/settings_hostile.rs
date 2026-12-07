@@ -133,7 +133,13 @@ fn a_credential_in_each_drawn_field_is_never_drawn() {
         );
         for secret in secrets {
             let drawn = words_of(secret);
-            for part in ["abcdefghijklmnop", "0123456789abcdef", "AKIAIOSFODNN7EXAMPLE", "abcdef123456", "user:pw"] {
+            for part in [
+                "abcdefghijklmnop",
+                "0123456789abcdef",
+                "AKIAIOSFODNN7EXAMPLE",
+                "abcdef123456",
+                "user:pw",
+            ] {
                 assert!(!drawn.contains(part), "{field}: {secret} drawn as {part}");
             }
         }

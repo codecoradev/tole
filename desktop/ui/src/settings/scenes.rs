@@ -8,7 +8,8 @@
 //! says of it is the model's (`SettingsState::adopt` and the cards).
 
 use tole_desktop_model::settings::sample::{
-    broken_helper, helper, helpers, hostile_broken_helper, hostile_helper, hostile_serve, models, serve,
+    broken_helper, helper, helpers, hostile_broken_helper, hostile_helper, hostile_serve, models,
+    serve,
 };
 use tole_desktop_model::settings::{Group, RawHelper, RawModels, Read, SettingsFeed, MAX_HELPERS};
 use tole_desktop_model::task::PanelUsage;
