@@ -134,7 +134,11 @@ fn more_shapes_are_found() {
         "xoxe-1-abcdefghijkl",
         "xoxr-abcdefghijkl123",
         "SG.abcdefghijklmnop.qrstuvwxyz0123",
-        concat!("dop_v1", "_", "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"),
+        concat!(
+            "dop_v1",
+            "_",
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ),
         "https://0123456789abcdef0123456789abcdef@example.com/repo",
         "https://ghp_0123456789abcdef0123@github.com/org/repo",
         "https://example.com/cb?sig=abc123",
