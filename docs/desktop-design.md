@@ -150,8 +150,11 @@ the npm supply-chain rows. Rune views are Rust calling the model directly.
 **The GPUI renderer is frozen, not deleted.** `crates/tole-desktop/src/ui` and
 the offscreen render harness stay behind the off-by-default `gpui` feature until
 the Rune parity gate passes and the owner says go. No new GPUI views: fixes
-only. The pages still to build (#1035 to #1037; the approvals, automations and
-skills/tools pages of #1032 to #1034 are in, as model and view) are written **model first**
+only. The pages still to build (the first setup and the recovery moments of
+#1037, which exist as model only and are not drawn; the approvals, automations,
+skills/tools, Settings and discussions pages of #1032 to #1036 are in, as model
+and view, and #1035 and #1036 keep parts open, see docs/epics.md) are written
+**model first**
 (toolkit-neutral, in `tole-desktop-model` and the drivers) and get their Rune
 view when the gates pass.
 

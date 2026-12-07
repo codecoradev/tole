@@ -90,6 +90,8 @@ mod tests_approvals;
 #[cfg(test)]
 mod tests_automations;
 #[cfg(test)]
+mod tests_discussions;
+#[cfg(test)]
 mod tests_quit;
 
 use std::io;
@@ -210,6 +212,15 @@ impl App {
         f: impl FnOnce(&crate::driver::automations::Handle) -> R,
     ) -> Option<R> {
         self.backend.with_automations(f)
+    }
+
+    /// Call `f` with the discussions driver's handle, if there is a driver for
+    /// the serve that is there now (see [`Backend::with_discussions`]).
+    pub(crate) fn backend_discussions<R>(
+        &self,
+        f: impl FnOnce(&crate::driver::discussions::Handle) -> R,
+    ) -> Option<R> {
+        self.backend.with_discussions(f)
     }
 
     /// The index driver's view for the serve that is there now: unknown with

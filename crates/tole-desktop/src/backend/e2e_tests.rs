@@ -81,6 +81,27 @@ fn the_automations_page_is_read_over_the_same_api_and_its_handle_reaches_the_dri
 }
 
 #[test]
+fn the_discussions_page_is_read_over_the_same_api_and_its_handle_reaches_the_driver() {
+    let link = FakeLink::ready();
+    let api = known_api(0, 0);
+    link.queue_api(api.clone());
+    let rig = Rig::start(link.clone());
+    let v = rig.until("the discussions are known", |v| is_known(v, 0, 0));
+    assert_eq!(v.discussions.list.rows.len(), 1);
+    assert_eq!(v.discussions.helpers.helpers.len(), 1);
+    assert_eq!(api.discussions_calls(), 1, "one read, not one per driver");
+    let sent = rig.backend().with_discussions(|h| h.refresh());
+    assert_eq!(sent, Some(Ok(())));
+    // The rail's count follows the list, and is not a zero while nothing is read.
+    let mut shell = tole_desktop_model::ShellState::placeholder();
+    super::shell::apply(&mut shell, &v);
+    assert_eq!(
+        shell.discussions_need_you,
+        tole_desktop_model::Badge::Count(0)
+    );
+}
+
+#[test]
 fn the_drivers_are_stopped_when_the_serve_stops_being_ready() {
     let version_mismatch = ServeFailure::VersionMismatch {
         found: Some(1),
@@ -97,10 +118,10 @@ fn the_drivers_are_stopped_when_the_serve_stops_being_ready() {
         let rig = Rig::start(link.clone());
         rig.until("known", |v| is_known(v, 1, 0));
         link.set(gone.clone());
-        // Four approvals threads, four skills threads and five automations
-        // threads, joined.
+        // Four approvals threads, four skills threads, five automations
+        // threads and four discussions threads, joined.
         rig.wait_ticking("the drivers were stopped", |b| {
-            b.thread_report().joined >= 13
+            b.thread_report().joined >= 17
         });
         let v = rig.until("unknown", is_unknown);
         assert_eq!(v.serve, gone);
@@ -190,10 +211,10 @@ fn shutdown_stops_every_thread_and_leaves_the_serve_alone() {
     let backend = rig.backend.take().expect("running");
     let report = backend.shutdown(secs(5));
     // The worker and the ticker, the approvals driver's four threads, the
-    // skills driver's four, the automations driver's five, the index
-    // driver's three and the settings driver's one.
+    // skills driver's four, the automations driver's five, the discussions
+    // driver's four, the index driver's three and the settings driver's one.
     assert_eq!((report.panicked, report.detached), (0, 0), "{report:?}");
-    assert_eq!(report.joined, 19, "{report:?}");
+    assert_eq!(report.joined, 23, "{report:?}");
     assert_eq!(link.state(), running("1"), "the serve is not touched");
 }
 

@@ -21,6 +21,9 @@
 //! - [`approvals`]: the approvals queue (the first driver).
 //! - [`automations`]: the Automations page: the jobs, the history of one, and the
 //!   on/off switch, one pause or resume per press.
+//! - [`discussions`]: the Discussions page and the report of one discussion: the
+//!   list, the helpers, the open discussion, and the estimate, start, stop and
+//!   resume of the owner, one call per press.
 //! - [`settings`]: the Settings pages (read-only, read when asked: no timer).
 //! - [`index`]: the sidebar's list of sessions, past and live (read-only).
 //! - [`skills`]: the Skills and Connected tools pages (read-only).
@@ -45,6 +48,7 @@ pub mod api;
 pub mod approvals;
 pub mod automations;
 pub mod clock;
+pub mod discussions;
 pub mod guard;
 pub mod index;
 pub mod runtime;

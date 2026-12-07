@@ -3,6 +3,8 @@
 //! dead code.
 #![allow(dead_code)]
 
+pub mod discussions;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -18,6 +20,7 @@ use tole_desktop::ui::{Source, Status, TaskCall};
 use tole_desktop_model::approvals::{
     ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, Decision, FetchId, Scope, Tab,
 };
+use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
 use tole_desktop_model::is_hidden_char;
 use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
@@ -86,6 +89,8 @@ pub struct Inner {
     pub queue_calls: Vec<ApprovalsCall>,
     /// The automations driver's view.
     pub auto: AutomationsView,
+    /// The discussions driver (see `discussions`).
+    pub disc: discussions::Disc,
     /// The index driver's list (`Source::session_index`).
     pub index: SessionIndex,
     pub auto_refuse: Option<AutomationsRefused>,
@@ -150,6 +155,7 @@ impl Inner {
             queue_refuse: None,
             queue_calls: Vec::new(),
             auto: AutomationsView::not_loaded(),
+            disc: discussions::Disc::default(),
             index: SessionIndex::unknown(),
             auto_refuse: None,
             auto_calls: Vec::new(),
@@ -183,6 +189,7 @@ impl Source for Fake {
         shell.apply(Action::SetApprovalsPending(s.approvals));
         shell.apply(Action::SetSkillsNew(s.skills));
         shell.apply(Action::SetAutomationsOn(s.automations));
+        shell.apply(Action::SetDiscussionsNeedYou(s.disc.view.list.needs_you()));
         Status {
             serve: s.serve.clone(),
             skills_unknown: s.skills == Badge::Unknown,
@@ -249,6 +256,17 @@ impl Source for Fake {
         s.log.push("automations_call".into());
         s.auto_calls.push(call);
         s.auto_refuse.map_or(Ok(()), Err)
+    }
+
+    fn discussions(&self) -> DiscussionsView {
+        self.0.borrow().disc.view.clone()
+    }
+
+    fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("discussions_call".into());
+        s.disc.calls.push(call);
+        s.disc.refuse.map_or(Ok(()), Err)
     }
 
     fn skills_page(&self) -> Option<SkillsPane> {
@@ -373,7 +391,7 @@ pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     (host, handle, clock)
 }
 
-/// A host on a double with the four pages connected, and the clock as in
+/// A host on a double with the pages connected, and the clock as in
 /// [`host`]. The double starts with a ready serve.
 pub fn paged() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let (host, handle, clock) = host();

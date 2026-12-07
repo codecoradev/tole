@@ -1,4 +1,4 @@
-//! The five pages and the sidebar's list connected to the app: [`Pages`], the
+//! The six pages and the sidebar's list connected to the app: [`Pages`], the
 //! [`PageHooks`] of the live window.
 //!
 //! One small module per page, each a struct of its own with one `run` method
@@ -8,6 +8,8 @@
 //!   draws from), the owner's answers out, once each;
 //! - [`automations`]: the driver's page in, the switch, the pick and the
 //!   notice's dismissal out;
+//! - [`discussions`]: the driver's view in, the list, the cost check, the start,
+//!   stop and resume out, once each;
 //! - [`settings`]: the three reads in, Read again out;
 //! - [`skills`]: the driver's page in, Refresh out;
 //! - [`tasks`]: the open tasks and the view of each in, the calls of the task
@@ -40,6 +42,7 @@
 
 pub mod approvals;
 pub mod automations;
+pub mod discussions;
 pub mod groups;
 pub mod settings;
 pub mod skills;
@@ -58,6 +61,7 @@ use crate::hooks::{Frame, PageHooks};
 pub struct Pages {
     approvals: approvals::Approvals,
     automations: automations::Automations,
+    discussions: discussions::Discussions,
     groups: groups::Groups,
     settings: settings::Settings,
     skills: skills::Skills,
@@ -65,7 +69,7 @@ pub struct Pages {
 }
 
 impl Pages {
-    /// All five pages and the sidebar's list, connected.
+    /// All six pages and the sidebar's list, connected.
     pub fn new() -> Pages {
         Pages::default()
     }
@@ -78,6 +82,10 @@ impl PageHooks for Pages {
 
     fn automations(&mut self, frame: &mut Frame<'_>) {
         self.automations.run(frame);
+    }
+
+    fn discussions(&mut self, frame: &mut Frame<'_>) {
+        self.discussions.run(frame);
     }
 
     fn settings(&mut self, frame: &mut Frame<'_>) {

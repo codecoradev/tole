@@ -5,6 +5,7 @@ use tole_desktop_model::ServeState;
 
 use crate::driver::approvals::ApprovalsView;
 use crate::driver::automations::AutomationsView;
+use crate::driver::discussions::DiscussionsView;
 use crate::driver::skills::SkillsPageView;
 
 /// The serve and what its drivers know, as of one moment. A clone: the
@@ -22,6 +23,9 @@ pub struct BackendView {
     pub approvals: ApprovalsView,
     pub skills: SkillsPageView,
     pub automations: AutomationsView,
+    /// The Discussions page's data: not loaded (no rows, no count) when there
+    /// is no driver for the serve that is there now.
+    pub discussions: DiscussionsView,
     /// The tasks the app has open, in the order it opened them: the app's
     /// wish, which holds while the serve is down. Read each one by
     /// [`Backend::task_view`](super::Backend::task_view).

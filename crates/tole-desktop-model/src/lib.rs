@@ -39,6 +39,7 @@ mod automations;
 mod captures;
 mod connections;
 mod credential;
+pub mod discussions;
 mod endpoint;
 mod focus;
 mod folder_name;

@@ -64,7 +64,7 @@ fn counts() -> ShellState {
     preview_with([
         Action::SetApprovalsPending(Badge::Count(1)),
         Action::SetAutomationsOn(Badge::Count(2)),
-        Action::SetDiscussionsNeedYou(1),
+        Action::SetDiscussionsNeedYou(Badge::Count(1)),
         Action::SetSkillsNew(Badge::Count(2)),
     ])
 }
@@ -88,7 +88,7 @@ fn long_names() -> ShellState {
         status: ConnectionStatus::Connecting,
     }));
     state.apply(Action::SetApprovalsPending(Badge::Count(12)));
-    state.apply(Action::SetDiscussionsNeedYou(3));
+    state.apply(Action::SetDiscussionsNeedYou(Badge::Count(3)));
     state
 }
 

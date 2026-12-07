@@ -1,8 +1,8 @@
 //! The bodies the page frame holds for the shell's own states: the home page
 //! (board S2, in [`crate::home`]) and a section whose page is not built yet.
 //! The pages of the sections (approvals, automations, skills and tools,
-//! discussions, settings) are their own modules, written model first; until
-//! each exists its section says so, in the model's words.
+//! discussions, settings) are their own modules, written model first; a
+//! section whose module is not there yet says so, in the model's words.
 
 use rune::{col, text, El};
 use tole_desktop_model::{strings, Section};
@@ -30,6 +30,7 @@ pub fn body_in<S: Host>(m: &Build) -> El {
         Section::Approvals => crate::approvals::page::<S>(m),
         Section::Automations => crate::automations::page::<S>(m),
         Section::SkillsAndTools => crate::skills::page::<S>(m),
+        Section::Discussions => crate::discussions::page::<S>(m),
         _ => placeholder(),
     }
 }

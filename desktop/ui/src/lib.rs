@@ -27,6 +27,8 @@
 //! - [`approvals`]: the Approvals page and the approval card (boards S5, S4).
 //! - [`automations`]: the Automations page (board S6), its presses, scenes and
 //!   sample jobs.
+//! - [`discussions`]: the Discussions page and the report of a discussion
+//!   (boards S15 and S14), with the costly start behind one confirmed press.
 //! - [`settings`]: the Settings pages (boards S9, S10 and S16, and the Usage and
 //!   Advanced groups), read-only.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
@@ -42,6 +44,7 @@
 pub mod approvals;
 pub mod automations;
 pub mod build;
+pub mod discussions;
 pub mod fixtures;
 pub mod focus;
 pub mod frame;

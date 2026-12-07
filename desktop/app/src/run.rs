@@ -105,7 +105,7 @@ pub fn run(boot: Boot, pages: impl FnOnce() -> Box<dyn PageHooks> + 'static) -> 
     shown
 }
 
-/// [`run`] with the five pages connected ([`Pages`]): the shell, its sidebar,
+/// [`run`] with the pages connected ([`Pages`]): the shell, its sidebar,
 /// the home page and the pages of the app. This is the window the binary opens.
 pub fn run_shell(boot: Boot) -> Result<(), String> {
     run(boot, || Box::new(Pages::new()))
