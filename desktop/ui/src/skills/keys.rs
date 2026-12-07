@@ -70,6 +70,11 @@ pub fn card(group: Group, at: usize) -> String {
     format!("skills-card-{}-{at}", group.name())
 }
 
+/// The "Copy the command" button of the `at`-th offer of the tab on show.
+pub fn copy(at: usize) -> String {
+    format!("skills-copy-{at}")
+}
+
 /// A card of the tools list.
 pub fn tool_card(at: usize) -> String {
     format!("tools-card-{at}")
@@ -89,6 +94,7 @@ mod tests {
             keys.extend((0..3).map(|n| card(g, n)));
         }
         keys.extend((0..3).map(tool_card));
+        keys.extend((0..3).map(copy));
         let unique: HashSet<_> = keys.iter().collect();
         assert_eq!(unique.len(), keys.len());
     }

@@ -205,6 +205,8 @@ mod tests {
     fn item(reason: ReviewReason) -> ReviewItem {
         ReviewItem {
             name: "weekly".into(),
+            name_word: Some("weekly".into()),
+            id_word: None,
             reason,
             draft_id: None,
             description: None,

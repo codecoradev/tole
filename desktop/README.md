@@ -81,13 +81,37 @@
 # `automations-no-scheduler`, `automations-history`,
 # `automations-history-partial`, `automations-history-failed` and
 # `automations-hostile` (every word from outside). Tests:
-# `ui/tests/automations*.rs`.
+# `ui/tests/automations*.rs`. The history is live: a press on a row selects the
+# job in the driver, which reads `GET /cron/runs` for it once, again on the
+# refresh timer and on request, at most 100 rows newest first ("at least N older
+# runs are not shown" when cut, "Tole could not read what happened" when the
+# read failed, the last rows kept and marked), and the "Open in Approvals" link
+# of a run that stopped to ask is made only from a request still pending for
+# that run's session. Not drawn: the board's "Run now", "Edit", "New
+# automation", the Notifications card and the per-run notification tag (the
+# issue is list, toggle and history; the model has no data or call for them).
 
 # The Skills and Connected tools page (F3.7, boards S7 and S8): `ui/src/skills/`.
-# Read-only, as the model is: Tab and Refresh are the only presses (Refresh is
-# recorded for the host, `ShellModel::take_skills_refresh`); approving a skill
-# and trusting a tool stay terminal commands (`tole skills approve`,
-# `tole plugin approve`) and the page says so. The host hands a fresh read to
+# Read-only, as the model is: Tab, Refresh and "Copy the command" are the only
+# presses (Refresh is recorded for the host, `ShellModel::take_skills_refresh`);
+# approving a skill and trusting a tool stay terminal commands
+# (`tole skills approve`, `tole plugin approve`) and the page says so. Owner
+# decision, not an agent's: there is no in-app approve or trust. A card that
+# needs the owner (a draft, a skill on disk or changed, an approved skill whose
+# approval is not recorded, a tool that changed or is not trusted yet) has a
+# "Copy the command" button that puts the command that STARTS the review on the
+# clipboard (`tole skills drafts show <id>`, `tole skills approve <name>`,
+# `tole plugin diff <name>`, `tole plugin approve <name>`; the two approve
+# commands show every file or tool and ask before they record anything). The
+# window runs nothing and records nothing for the host; the button then says
+# "Copied". The commands are the model's (`SkillsPane::copy_offers`): a name is
+# put into one only when the RAW name, as the serve gave it and before any
+# cleaning, is one plain word `[A-Za-z0-9._-]{1,64}` (`good<U+200B>` or ` good`
+# clean to `good` but are not it; a cut,
+# spaced, quoted or `;`/`$(`-carrying name gets no button, never quoting), a
+# tab that is not read, being read or failed has none, and the buttons are Tab
+# stops after Refresh (`Stop::SkillsCopy`). Scenes `skills-copied` and
+# `tools-copied` draw the pressed state. Tests: `ui/tests/skills_copy.rs`. The host hands a fresh read to
 # `ShellModel::adopt_skills`, which keeps the owner's tab and writes the sidebar
 # count by the model's rule (`SkillsPageState::new_count`: both tabs added,
 # unknown while either is). Scenes (`--scene NAME`): the model's own
@@ -421,8 +445,14 @@ Check that the window does not redraw while idle (Activity Monitor, CPU near 0).
 Then, with the serve ready: Approvals lists a request a task is waiting on, and
 "Allow once" sends it once and moves it to Decided (with the serve stopped, the
 card says nothing was sent and the buttons stay); Automations shows the jobs and
-a switch pauses or resumes one only when the serve answers; Skills and tools
-reads both tabs and Refresh reads them again; the sidebar lists the sessions
+a switch pauses or resumes one only when the serve answers, and a press on a
+row opens "what happened" under the table (the run lines read from `GET
+/cron/runs`; stop the serve and the line reads "Tole could not read what
+happened" (the last rows stay, marked); a run that stopped to ask has "Open in Approvals", which
+picks that request on the Approvals page); Skills and tools
+reads both tabs, Refresh reads them again, and "Copy the command" on a card puts
+the command on the clipboard (paste it in a terminal: it must be exactly the
+line on the card, and it must not run anything by itself); the sidebar lists the sessions
 this folder's serve knows (compare with `tole sessions list`), and pressing a
 past one opens it in a tab, which reads "Opening this task again." and then
 shows its history and takes a prompt (a past task another Tole holds open says
