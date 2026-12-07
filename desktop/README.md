@@ -122,7 +122,8 @@
 # changes-reading, changes-stale, files, files-by-path, files-cut,
 # files-no-match, files-searched, files-unavailable, hidden, history,
 # history-cut, history-empty, usage, usage-failed, usage-partly-reported,
-# usage-unknown, hostile-changes, hostile-files, hostile-history.
+# usage-unknown, hostile-changes, hostile-files, hostile-history, unnamed-changes,
+# unnamed-history.
 #
 # Not drawn yet: attachments, a jump from a History row to its place in the
 # transcript (a History row is drawn as a line, not a button: the model has the jump,
