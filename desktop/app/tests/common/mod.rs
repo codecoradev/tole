@@ -77,6 +77,9 @@ pub struct Inner {
     /// real driver builds the whole view every time.
     pub task_view_reads: usize,
     pub refreshes: usize,
+    /// How many times a driver's page was asked for (`session_index`,
+    /// `approvals`, `automations`, `skills_page`): what a quiet pump must not do.
+    pub driver_reads: usize,
     pub wake: Option<Wake>,
     // The pages: what the drivers say and what the host asked of them.
     /// The approvals driver's queue (`Source::approvals_state`), and the
@@ -148,6 +151,7 @@ impl Inner {
             task_calls: Vec::new(),
             task_view_reads: 0,
             refreshes: 0,
+            driver_reads: 0,
             wake: None,
             queue: ApprovalsState::new(),
             queue_failures: 0,
@@ -232,7 +236,8 @@ impl Source for Fake {
     }
 
     fn approvals(&self) -> ApprovalsView {
-        let s = self.0.borrow();
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
         ApprovalsView::preview(&s.queue, NOW, s.queue_failures, s.queue_parked.clone())
     }
 
@@ -248,7 +253,9 @@ impl Source for Fake {
     }
 
     fn automations(&self) -> AutomationsView {
-        self.0.borrow().auto.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.auto.clone()
     }
 
     fn automations_call(&self, call: AutomationsCall) -> Result<(), AutomationsRefused> {
@@ -270,7 +277,9 @@ impl Source for Fake {
     }
 
     fn skills_page(&self) -> Option<SkillsPane> {
-        self.0.borrow().skills_pane.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.skills_pane.clone()
     }
 
     fn refresh_skills(&self) {
@@ -335,7 +344,9 @@ impl Source for Fake {
     }
 
     fn session_index(&self) -> SessionIndex {
-        self.0.borrow().index.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.index.clone()
     }
 
     fn task_resume(&self, session: &str) -> Resume {

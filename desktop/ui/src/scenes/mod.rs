@@ -40,6 +40,7 @@ pub fn all() -> Vec<Scene> {
     scenes.extend(crate::settings::scenes::scenes());
     scenes.extend(crate::skills::scenes::scenes());
     scenes.extend(crate::task::scenes::scenes());
+    scenes.extend(crate::moment::scenes::scenes());
     scenes
 }
 
