@@ -522,6 +522,23 @@ pub fn run_with_timeout_stdin(
     })
 }
 
+#[cfg(all(test, unix))]
+mod cancel_tests {
+    use super::*;
+
+    #[test]
+    fn a_set_cancel_token_kills_the_child() {
+        let cancel = crate::cancel::CancelToken::new();
+        cancel.cancel();
+        let start = std::time::Instant::now();
+        let mut cmd = Command::new("sleep");
+        cmd.arg("5");
+        let r = run_with_timeout_or_cancel(&mut cmd, Duration::from_secs(30), &cancel);
+        assert_eq!(r.unwrap_err(), CANCELLED);
+        assert!(start.elapsed() < Duration::from_secs(4));
+    }
+}
+
 #[cfg(test)]
 mod capture_hardening_tests {
     use super::*;
