@@ -101,4 +101,28 @@ mod tests {
         assert_eq!(Notice::of(&gave_up, false).unwrap().offer, None);
         assert_eq!(Notice::of(&ServeState::Starting, true).unwrap().offer, None);
     }
+
+    #[test]
+    fn the_last_words_of_a_serve_reach_the_notice_clean_and_cut() {
+        use tole_desktop_model::is_hidden_char;
+        let hostile = format!("\u{202e}boom\u{200b}\n\u{7}{}", "y".repeat(3_000));
+        for serve in [
+            ServeState::Failed(ServeFailure::StartFailed {
+                detail: hostile.clone(),
+            }),
+            ServeState::Failed(ServeFailure::GaveUp {
+                attempts: 3,
+                detail: hostile.clone(),
+            }),
+            ServeState::Failed(ServeFailure::DirectoryNotPrivate {
+                path: hostile.clone(),
+                reason: hostile.clone(),
+            }),
+        ] {
+            let text = Notice::of(&serve, true).unwrap().text;
+            assert!(!text.chars().any(is_hidden_char), "{text:?}");
+            assert!(text.contains("boom"), "{text:?}");
+            assert!(text.chars().count() < 600, "{} chars", text.chars().count());
+        }
+    }
 }
