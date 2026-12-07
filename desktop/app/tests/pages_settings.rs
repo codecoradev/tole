@@ -23,6 +23,7 @@ fn helper(name: &str) -> RawHelper {
         memory_room: Some("profile-x".into()),
         may_use: vec![],
         session_allow: vec!["read_file".into()],
+        allow_left_out: 0,
         error: None,
     }
 }

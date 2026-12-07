@@ -14,6 +14,7 @@ pub(super) fn helper(name: &str) -> RawHelper {
         memory_room: Some(format!("profile-{name}")),
         may_use: vec!["read_file".to_owned()],
         session_allow: vec!["read_file".to_owned(), "mcp:nginjen:*".to_owned()],
+        allow_left_out: 0,
         error: None,
     }
 }

@@ -36,6 +36,7 @@ pub fn helper(name: &str, persona: &str) -> RawHelper {
         memory_room: Some(format!("profile-{name}")),
         may_use: vec!["read_file".to_owned()],
         session_allow: vec!["read_file".to_owned(), "mcp:nginjen:*".to_owned()],
+        allow_left_out: 0,
         error: None,
     }
 }
@@ -59,6 +60,7 @@ pub fn broken_helper() -> RawHelper {
         memory_room: None,
         may_use: Vec::new(),
         session_allow: Vec::new(),
+        allow_left_out: 0,
         error: Some("profile.toml: expected a table".to_owned()),
     }
 }

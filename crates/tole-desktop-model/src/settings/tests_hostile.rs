@@ -31,6 +31,19 @@ fn the_lists_are_bounded() {
     let may = detail.cards.last().unwrap();
     assert_eq!(may.bullets.len(), MAX_ITEMS + 1);
     assert_eq!(may.bullets.last().map(String::as_str), Some("and 3 more"));
+    // Patterns the app already left out are counted into the same words.
+    let mut cut = helper("cut");
+    cut.session_allow = (0..MAX_ITEMS).map(|n| format!("tool{n}")).collect();
+    cut.allow_left_out = 7;
+    let detail = state(vec![cut]).helper_detail().unwrap();
+    let may = detail.cards.last().unwrap();
+    assert_eq!(may.bullets.last().map(String::as_str), Some("and 7 more"));
+    let mut both = helper("both");
+    both.session_allow = (0..MAX_ITEMS + 3).map(|n| format!("tool{n}")).collect();
+    both.allow_left_out = 7;
+    let detail = state(vec![both]).helper_detail().unwrap();
+    let may = detail.cards.last().unwrap();
+    assert_eq!(may.bullets.last().map(String::as_str), Some("and 10 more"));
 }
 
 /// Every text that comes from the serve, hostile, through every group and the
@@ -52,6 +65,7 @@ fn hostile_text_from_the_serve_is_clean_and_cut_everywhere() {
         memory_room: Some(evil("room")),
         may_use: vec![],
         session_allow: vec![evil("allow"), long.clone()],
+        allow_left_out: 0,
         error: None,
     };
     let broken = RawHelper {

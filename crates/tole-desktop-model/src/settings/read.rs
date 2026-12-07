@@ -63,6 +63,9 @@ pub struct RawHelper {
     pub may_use: Vec<String>,
     /// What a session opened with it is allowed without asking.
     pub session_allow: Vec<String>,
+    /// Allow patterns the app left out to bound its memory (it hands over at
+    /// most [`MAX_ITEMS`](super::MAX_ITEMS)); counted into "and N more".
+    pub allow_left_out: usize,
     /// A profile that could not be loaded is a row with only this.
     pub error: Option<String>,
 }

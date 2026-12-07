@@ -9,7 +9,7 @@
 //! says what happened in its own.
 
 use tole_client::{Error, Info, Models, Profile, Profiles};
-use tole_desktop_model::settings::{RawHelper, RawModels, RawServe, Read, MAX_HELPERS};
+use tole_desktop_model::settings::{RawHelper, RawModels, RawServe, Read, MAX_HELPERS, MAX_ITEMS};
 
 /// `GET /info`.
 pub fn serve_read(answer: Result<Info, Error>) -> Read<RawServe> {
@@ -69,23 +69,46 @@ fn failed<T>(e: &Error) -> Read<T> {
     }
 }
 
+/// The most characters of one text the app keeps per row. The page cuts every
+/// text far shorter (at most 200); this only bounds what the feed stores for a
+/// serve that sends a megabyte in one field.
+const MAX_TEXT_CHARS: usize = 1024;
+
+fn bounded(text: String) -> String {
+    match text.char_indices().nth(MAX_TEXT_CHARS) {
+        Some((end, _)) => text[..end].to_owned(),
+        None => text,
+    }
+}
+
+/// At most [`MAX_ITEMS`] texts, each bounded, and how many were left out.
+fn bounded_list(items: Vec<String>) -> (Vec<String>, usize) {
+    let left_out = items.len().saturating_sub(MAX_ITEMS);
+    let kept = items.into_iter().take(MAX_ITEMS).map(bounded).collect();
+    (kept, left_out)
+}
+
 fn helper(p: Profile) -> RawHelper {
+    let (session_allow, allow_left_out) = bounded_list(p.session_allow.unwrap_or_default());
     RawHelper {
-        name: p.name,
-        persona: p.persona,
+        name: bounded(p.name),
+        persona: p.persona.map(bounded),
         persona_chars: p.persona_chars,
         // Only the entries whose value is text: the tiers' model names and the
-        // name of the default tier. Anything else is not a model.
+        // name of the default tier. Anything else is not a model. At most
+        // MAX_ITEMS of them, as the page draws no more.
         models: p
             .models
             .into_iter()
             .flatten()
-            .filter_map(|(tier, v)| Some((tier, v.as_str()?.to_owned())))
+            .filter_map(|(tier, v)| Some((bounded(tier), bounded(v.as_str()?.to_owned()))))
+            .take(MAX_ITEMS)
             .collect(),
-        memory_room: p.memory_room,
-        may_use: p.may_use.unwrap_or_default(),
-        session_allow: p.session_allow.unwrap_or_default(),
-        error: p.error,
+        memory_room: p.memory_room.map(bounded),
+        may_use: bounded_list(p.may_use.unwrap_or_default()).0,
+        session_allow,
+        allow_left_out,
+        error: p.error.map(bounded),
     }
 }
 
@@ -182,6 +205,40 @@ mod tests {
         )
         .expect("rows");
         assert_eq!(helpers_read(Ok(exact)).left_out, 0);
+    }
+
+    #[test]
+    fn one_row_cannot_hold_an_unbounded_text_or_list() {
+        let big = "x".repeat(MAX_TEXT_CHARS * 5);
+        let many: Vec<_> = (0..MAX_ITEMS + 7).map(|n| format!("tool{n}")).collect();
+        let models: serde_json::Map<_, _> = (0..MAX_ITEMS + 9)
+            .map(|n| (format!("t{n}"), json!(big)))
+            .collect();
+        let p: Profiles = serde_json::from_value(json!({"profiles": [{
+            "name": big, "persona": big, "memory_room": big, "error": big,
+            "models": models, "may_use": many, "session_allow": many,
+        }]}))
+        .expect("profiles");
+        let Read::Ready(rows) = helpers_read(Ok(p)).read else {
+            panic!("ready")
+        };
+        let r = &rows[0];
+        let long = |s: &str| s.chars().count();
+        assert_eq!(long(&r.name), MAX_TEXT_CHARS);
+        assert_eq!(long(r.persona.as_deref().unwrap_or("")), MAX_TEXT_CHARS);
+        assert_eq!(long(r.memory_room.as_deref().unwrap_or("")), MAX_TEXT_CHARS);
+        assert_eq!(long(r.error.as_deref().unwrap_or("")), MAX_TEXT_CHARS);
+        assert_eq!(r.models.len(), MAX_ITEMS);
+        assert!(r.models.iter().all(|(_, v)| long(v) == MAX_TEXT_CHARS));
+        assert_eq!(
+            (r.may_use.len(), r.session_allow.len()),
+            (MAX_ITEMS, MAX_ITEMS)
+        );
+        assert_eq!(r.allow_left_out, 7, "an exact count of what was dropped");
+        // A text under the bound, with multibyte characters, is kept whole.
+        assert_eq!(bounded("héllo wörld".to_owned()), "héllo wörld");
+        let edge = "é".repeat(MAX_TEXT_CHARS + 1);
+        assert_eq!(bounded(edge).chars().count(), MAX_TEXT_CHARS);
     }
 
     #[test]

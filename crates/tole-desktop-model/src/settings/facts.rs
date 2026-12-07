@@ -147,7 +147,11 @@ impl Helper {
                 .map(|a| Shown::of(a, MAX_VALUE_CHARS))
                 .filter(|a| a.text() != Some(""))
                 .collect(),
-            allowed_cut: raw.session_allow.len().saturating_sub(MAX_ITEMS),
+            allowed_cut: raw
+                .session_allow
+                .len()
+                .saturating_sub(MAX_ITEMS)
+                .saturating_add(raw.allow_left_out),
             error: raw
                 .error
                 .as_deref()
