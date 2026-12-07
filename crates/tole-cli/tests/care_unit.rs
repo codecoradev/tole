@@ -355,7 +355,7 @@ fn a_tampered_record_can_only_tighten() {
 
 /// A helper (a delegated child, a cron job) is given the owner's allow list
 /// only while the session is at `configured`; below it only the deny entries
-/// stay, so nothing the helper does is pre-allowed.
+/// stay, so none of the owner's allow entries reach the helper.
 #[test]
 fn a_helpers_ceiling_is_the_owners_list_only_at_configured() {
     let owner: Vec<String> = ["write_*", "run_command", "!run_command rm*", "!git push*"]

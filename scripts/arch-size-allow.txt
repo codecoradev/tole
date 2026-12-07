@@ -36,7 +36,7 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 80612
+crate tole-cli 80556
 crate tole-core 62636
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
@@ -46,7 +46,7 @@ file crates/tole-cli/src/cron/mod.rs 1201
 file crates/tole-cli/src/cron/tick.rs 637
 file crates/tole-cli/src/cron/webhook.rs 780
 file crates/tole-cli/src/delegation/approver_tests.rs 570
-file crates/tole-cli/src/delegation/delegate.rs 1316
+file crates/tole-cli/src/delegation/delegate.rs 1306
 file crates/tole-cli/src/delegation/delegate_tests.rs 1752
 file crates/tole-cli/src/discuss/host.rs 1325
 file crates/tole-cli/src/discuss/host_tests.rs 1308

@@ -636,8 +636,11 @@ nothing to what a tool is allowed to do at all (a destructive tool is still neve
 offered to a session that has no interactive approver, at every level).
 
 The baseline is `configured` for a session opened in the normal way and
-`look_only` for one opened with `plan_mode`. A resumed session is never below the
-level its own log last recorded.
+`look_only` for one opened with `plan_mode`. A session that opens below
+`configured` records its level in its log, and a resumed session is never below
+`ask_first` when its log holds that entry (a resumed session builds its tools from
+the config, so a plan-mode session that is resumed has its write tools again, and
+every call that changes something asks the owner).
 
 **Total order, from the code.** `Configured < AskFirst < LookOnly`
 (`tole_cli::approvals::care::Care`, declaration order). The shared handle
@@ -657,15 +660,25 @@ log that cannot take the entry leaves the level as it was. The next tool call of
 the session sees the new level. On resume the level read back from the log is a
 floor: no entry reads as the baseline, any entry reads as at least `ask_first`,
 so a damaged log can only make a session stricter. A fork of a session starts at
-the floor of its source (the fork's log holds the entry).
+the floor of its source (the fork's log holds the entry; a fork whose entry cannot be
+written is removed again and the route answers `500`, so no fork is left that could
+start looser).
 
 **Helpers.** A child agent (`delegate`, `agent_start`) and a cron job the session
 creates are given the owner's allow list only while the session is at
-`configured`. At `ask_first` they are given the deny entries and no allow entry,
-whatever the request or the profile says, so what they do asks. The ceiling is
+`configured`. At `ask_first` they are given the deny entries and none of the
+owner's allow entries, whatever the request or the profile says, so what they do
+asks. A delegated child is still pre-allowed to report back to the session
+(`delegate_report`, which writes one capped report file; a child with a role also
+gets `handoff_submit`, one validated file), and nothing else; a cron job gets only
+the deny entries. The ceiling is
 read when the helper is started, and a helper that already runs cannot be
-tightened, so the route answers `409` and changes nothing while a helper the
-session started is running or queued; ask again when it has finished. A cron job
+tightened, so the route answers `409` and changes nothing while a helper is running
+or queued in the workspace's delegation log; ask again when it has finished. The log
+does not say which session started a helper, and a resumed session (after an eviction
+or a restart) has no memory of the helpers it started before, so a helper another
+session started counts too: the route may refuse for it, and never lets a session
+through for its own. A cron job
 made before the change keeps the list it was made with. Missions and cron runs
 build their own approver and keep the default level (`configured`); the route
 does not reach them.

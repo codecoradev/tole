@@ -42,7 +42,7 @@ pub struct CronCreateTool {
     workdir: PathBuf,
     /// The session's allow list: the most a created job may hold.
     creator_allow: Vec<String>,
-    /// The session's care: below `Configured` a job gets no allow entries.
+    /// The session's care: below `Configured` a job gets only the deny entries.
     care: crate::approvals::care::CareHandle,
 }
 

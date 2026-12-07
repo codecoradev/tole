@@ -41,7 +41,7 @@ pub fn care_reason(care: Option<TaskCare>) -> &'static str {
             "Tole follows your config: steps you allowed there run without asking, and any other step that changes something asks you first. You can make this task stricter; allowing more is done in your config."
         }
         Some(TaskCare::AskFirst) => {
-            "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts are given no pre-allowed steps either. Reading never asks. This cannot be loosened here."
+            "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts get none of your pre-allowed steps either, only the step that reports back to this task. Reading never asks. This cannot be loosened here."
         }
         Some(TaskCare::LookOnly) => {
             "This task was started in Look only mode: it can read, and nothing can be changed. It is fixed for the whole task."

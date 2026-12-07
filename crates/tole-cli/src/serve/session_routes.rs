@@ -65,18 +65,26 @@ pub(super) fn fork_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
             Err(e) => return (500, json!({"error": format!("forking {id}: {e}")})),
         };
     // A fork keeps the care of its source (a floor, as on resume): the route only
-    // tightens, so a fork never starts looser than the task it came from.
+    // tightens, so a fork never starts looser than the task it came from. The
+    // fork is not visible until this has been written: when it cannot be, the
+    // new file (the only one this route made) is removed, as `fork` itself does
+    // for a half-written copy, so no resumable fork is left to start looser.
     let mut forked = forked;
     let care = st.care.as_ref().map(|c| c.get());
     if let Some(level) = care.filter(|c| *c > tole_cli::approvals::care::Care::Configured) {
-        let write = tole_cli::approvals::care::record_write(level);
-        if let Err(e) = tole_core::storage::Storage::commit(
-            &mut forked,
-            tole_core::storage::Commit::new().register(write),
-        ) {
+        if let Err(e) = record_fork_floor(&mut forked, level) {
+            drop(forked);
+            let file = dir.join(format!("{new_id}.jsonl"));
+            let left = match std::fs::remove_file(&file) {
+                Ok(()) => String::new(),
+                Err(r) => format!(
+                    "; the fork file {} could not be removed: {r}",
+                    file.display()
+                ),
+            };
             return (
                 500,
-                json!({"error": format!("recording the care in the fork: {e}")}),
+                json!({"error": format!("recording the care in the fork: {e}{left}")}),
             );
         }
     }
@@ -93,6 +101,27 @@ pub(super) fn fork_route(state: &State, id: &str, body: &str) -> (u16, serde_jso
         200,
         json!({"id": new_id, "forkedFrom": id, "at": cut, "seq": cut_seq}),
     )
+}
+
+// Test hook: makes the write of a fork's care entry fail.
+#[cfg(test)]
+thread_local! {
+    pub(super) static FAIL_FLOOR_WRITE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Writes the care entry of a fork, the level of its source.
+fn record_fork_floor(
+    forked: &mut tole_core::storage::JsonlStorage,
+    level: tole_cli::approvals::care::Care,
+) -> Result<(), String> {
+    #[cfg(test)]
+    if FAIL_FLOOR_WRITE.with(|f| f.get()) {
+        return Err("injected failure".into());
+    }
+    let write = tole_cli::approvals::care::record_write(level);
+    tole_core::storage::Storage::commit(forked, tole_core::storage::Commit::new().register(write))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
 }
 
 /// `GET /sessions/{id}/tree` (#947): the session's family, from the same

@@ -1,7 +1,7 @@
 //! Helpers of a served session follow its care (#1378): a child agent the
 //! session delegates to and a cron job it creates are given the owner's allow
 //! list only while the session is at `configured`. Below it they get the deny
-//! entries and no allow entry, so what they do asks. Missions and cron runs
+//! entries and none of the owner's allow entries, so what they do asks. Missions and cron runs
 //! build their own approver and keep the default (`configured`).
 
 #![cfg(all(unix, feature = "shell-tools"))]
@@ -125,6 +125,32 @@ fn a_child_started_after_the_tightening_asks_and_one_started_before_is_seen() {
     let after = delegate(&h, json!({"task": "after"}));
     assert_eq!(after["allow"], json!(["!run_command rm*"]), "{after}");
     kill_children(&dir);
+}
+
+/// An evicted session that is resumed is a NEW host with a new handle and no
+/// memory of the goal it began before, while the helper it started keeps running
+/// with the allow list it had. The refusal must not depend on that memory: the
+/// helper is still in the delegation log, and a helper whose process is gone is
+/// settled, so it does not refuse for ever.
+#[test]
+fn a_resumed_session_still_sees_the_helper_it_started_before() {
+    let dir = TestDir::new("tole-care-child-resume");
+    let first = CareHandle::default();
+    let h = host(&dir, &first);
+    let out = delegate(&h, json!({"task": "long"}));
+    assert_eq!(out["allow"], json!(OWNER), "{out}");
+    drop(h); // evicted: the live map lets the host go, the helper runs on
+    let resumed = CareHandle::default();
+    let _h = host(&dir, &resumed);
+    assert!(
+        resumed.children_unsettled(),
+        "a resumed session must read the helper it started as running"
+    );
+    stop_children(&dir);
+    assert!(
+        !resumed.children_unsettled(),
+        "a helper whose process is gone does not refuse for ever"
+    );
 }
 
 /// The first file called `name` under `dir`, however deep.

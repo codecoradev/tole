@@ -140,7 +140,7 @@ mod tests {
             said(Some(TaskCare::AskFirst)),
             (
                 "Care: ask me first",
-                "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts are given no pre-allowed steps either. Reading never asks. This cannot be loosened here."
+                "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts get none of your pre-allowed steps either, only the step that reports back to this task. Reading never asks. This cannot be loosened here."
             )
         );
         assert_eq!(
@@ -172,7 +172,15 @@ mod tests {
         for care in all {
             let text =
                 format!("{} {}", words::care_label(care), words::care_reason(care)).to_lowercase();
-            for banned in ["delete", "destructive", "always", "whatever", "everything"] {
+            for banned in [
+                "delete",
+                "destructive",
+                "always",
+                "whatever",
+                "everything",
+                "no pre-allowed",
+                "nothing at all",
+            ] {
                 assert!(!text.contains(banned), "{care:?} says {banned:?}: {text}");
             }
         }

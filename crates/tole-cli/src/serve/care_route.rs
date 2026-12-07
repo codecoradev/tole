@@ -87,8 +87,8 @@ pub(super) fn route(state: &State, id: &str, body: &str) -> (u16, Value) {
         if handle.children_unsettled() {
             return Err((
                 409,
-                "a helper this task started is still running or queued, and it keeps what it \
-                 was given when it started: ask again when it has finished"
+                "a helper is still running or queued (it may be this task's, and it keeps what \
+                 it was given when it started): ask again when it has finished"
                     .into(),
             ));
         }

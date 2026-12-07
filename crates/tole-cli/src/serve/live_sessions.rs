@@ -110,6 +110,23 @@ pub(super) fn open_serve_session(
                     return Err((500, json!({"error": format!("recording the profile: {e}")})));
                 }
             }
+            // A session that opens below `configured` (plan mode) records its
+            // level too, before it is live, so that a later resume of the file
+            // starts no looser than `ask_first` (a resumed session builds its
+            // registry from the config, not from the level it had). A log that
+            // cannot take the entry must not serve the session.
+            if !loading && care.get() > Care::Configured {
+                let mut storage = session_state
+                    .storage
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner());
+                if let Err(e) = tole_core::storage::Storage::commit(
+                    &mut *storage,
+                    tole_core::storage::Commit::new().register(care::record_write(care.get())),
+                ) {
+                    return Err((500, json!({"error": format!("recording the care: {e}")})));
+                }
+            }
             // Cap the live map (the registry's admission rule): a
             // long-running daemon must not grow without bound
             // (CodeCora scan-3). Eviction drops only the in-memory

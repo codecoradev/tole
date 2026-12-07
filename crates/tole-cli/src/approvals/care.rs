@@ -9,8 +9,10 @@
 //! - [`Care::AskFirst`]: the allow list is not consulted, deny patterns
 //!   included. Every tool that is not read-only asks the owner, whatever the
 //!   owner pre-allowed. A helper agent the session starts (`delegate`,
-//!   `agent_start`) or a cron job it creates is given no allow entries either,
-//!   only the deny ones, so what it does asks too.
+//!   `agent_start`) or a cron job it creates is given none of the owner's allow
+//!   entries either, only the deny ones, so what it does asks too. A delegated
+//!   child is still pre-allowed to report back to the session
+//!   (`delegate_report`, and `handoff_submit` when it has a role).
 //! - [`Care::LookOnly`]: plan mode. No tool that changes anything is registered.
 //!   It is chosen when the session opens and cannot be reached afterwards (the
 //!   registry is fixed), so it is only ever a starting level.
@@ -52,10 +54,12 @@ impl Care {
     }
 }
 
-/// Whether a helper the session started is still unsettled (running or
+/// Whether a helper the session started may still be unsettled (running or
 /// queued). The delegation host implements it; the care route asks it, because
 /// a helper that is already running keeps the allow list it was given and a
-/// request cannot tighten it afterwards.
+/// request cannot tighten it afterwards. Unknown reads as running: after a
+/// resume the host cannot tell its own helpers from another session's, so any
+/// unsettled helper in the workspace's delegation log counts.
 pub trait ChildProbe: Send + Sync {
     fn unsettled(&self) -> bool;
 }
@@ -106,7 +110,8 @@ impl CareHandle {
 
     /// The allow list a helper or a cron job may be given at this level: the
     /// list as it is while the owner's allow list is in force, otherwise only
-    /// its deny entries (`!pattern`), so nothing the helper does is pre-allowed.
+    /// its deny entries (`!pattern`), so none of the owner's allow entries reach it
+    /// (the harness adds a delegated child's report tool afterwards).
     pub fn restrict(&self, allow: &[String]) -> Vec<String> {
         if self.allow_list_applies() {
             return allow.to_vec();

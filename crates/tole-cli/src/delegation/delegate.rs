@@ -174,7 +174,8 @@ pub struct Delegator {
     root: PathBuf,
     worktrees: bool,
     parent_allows: Vec<String>,
-    /// The session's care: below `Configured` a child gets no allow entries.
+    /// The session's care: below `Configured` a child gets none of the owner's
+    /// allow entries (the harness still adds its own report tool).
     care: crate::approvals::care::CareHandle,
     setup: Setup,
     log: PathBuf,
@@ -203,20 +204,7 @@ fn canonical(p: &Path) -> Result<String, String> {
         .ok_or_else(|| format!("delegate: {} is not UTF-8", c.display()))
 }
 
-impl crate::approvals::care::ChildProbe for Delegator {
-    /// A child of this goal that is running or queued.
-    fn unsettled(&self) -> bool {
-        let Some(goal) = self.node.lock().ok().and_then(|n| n.clone()) else {
-            return false;
-        };
-        // An unreadable log is treated as "a child may be running".
-        self.locked(|d| {
-            Ok(d.nodes()
-                .any(|n| n.goal_id == goal && n.parent.is_some() && !n.status.is_terminal()))
-        })
-        .unwrap_or(true)
-    }
-}
+mod probe;
 
 impl Delegator {
     /// The host for this session, or `None` where it may not delegate: a
@@ -454,7 +442,8 @@ impl Delegator {
             None if requested.is_empty() => self.parent_allows.clone(),
             None => requested,
         };
-        // Under `ask_first` nothing a child does is pre-allowed: only denies stay.
+        // Under `ask_first` none of the owner's allow entries reach a child: only the
+        // denies stay (the harness adds the child's report tool after this).
         let profile_allow = self.care.restrict(&profile_allow);
         let (tokens, steps, minutes) = tole_core::action_summary::budget_numbers(input);
         let budget = BudgetRequest {
@@ -1205,7 +1194,7 @@ impl Tool for DelegateTool {
         // parent's own.
         match (profile, requested.is_empty()) {
             _ if !self.host.care.allow_list_applies() => policy.push(
-                "child allowlist: none, this task asks first, so nothing the child does is pre-allowed (only deny entries stay)"
+                "child allowlist: none of yours, this task asks first, so what the child does asks (deny entries stay; it is pre-allowed only to report back to the session)"
                     .into(),
             ),
             (Some(_), false) => policy.push(
@@ -1240,7 +1229,8 @@ impl Tool for DelegateTool {
         let profile = input.get("profile").and_then(Value::as_str);
         let requested = tole_core::action_summary::requested_allow(input);
         let allow = if !self.host.care.allow_list_applies() {
-            "none (this task asks first; deny entries only)".to_string()
+            "none of yours (this task asks first; deny entries stay, and the child may report back)"
+                .to_string()
         } else if !requested.is_empty() {
             format!("{requested:?}")
         } else if profile.is_some() {
