@@ -5,7 +5,9 @@
 //! "Look only" chip, Stop and steer rules), [`Composer`], and [`TaskState`],
 //! which ties them together. The words are in [`crate::strings::task`].
 
+mod approval;
 mod call;
+mod care;
 mod composer;
 mod event;
 mod first;
@@ -33,10 +35,13 @@ mod tone;
 mod transcript;
 #[cfg(test)]
 mod transcript_tests;
+mod tray;
 mod view;
 mod viewport;
 
+pub use approval::{card_id, task_card, CardStops, TaskCard};
 pub use call::TaskCall;
+pub use care::TaskCare;
 pub use composer::{
     AttachError, Attachment, AttachmentId, Composer, Enter, EnterOutcome, FolderChip, Submission,
     MAX_IMAGES, MAX_IMAGE_BYTES,
@@ -61,6 +66,7 @@ pub use stops::{task_stops, StopsOf, TaskStop};
 pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
 pub use tone::{phase_tone, view_tone};
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};
+pub use tray::{attach_state, AttachState, Chip, ImageRoute, Tray};
 pub use view::{LinkState, TaskView, Viewport};
 pub use viewport::{visible, ListLayout, Visible, MAX_ROW_HEIGHT};
 

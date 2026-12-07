@@ -20,7 +20,7 @@
 use std::cell::Cell;
 
 use tole_desktop_model::approvals::PageStop;
-use tole_desktop_model::task::TaskStop;
+use tole_desktop_model::task::{card_id, task_card, TaskStop};
 use tole_desktop_model::{
     home_stops, AutomationsStop, FocusTarget, HomeStop, Section, SidebarStop,
 };
@@ -82,10 +82,11 @@ pub fn order(m: &ShellModel) -> Vec<Stop> {
     if m.notice().is_some_and(|n| n.offer.is_some()) {
         stops.push(Stop::Notice);
     }
-    if m.task.shown().is_some() {
+    if let Some(shown) = m.task.shown() {
         // The task page replaces the page of the section: its controls are
         // the model's `task_stops`, and the section's own are not drawn.
-        stops.extend(m.task.stops().into_iter().map(Stop::Task));
+        let card = task_card(&m.approvals.queue, shown, m.now_ms).map(|c| c.stops());
+        stops.extend(m.task.stops(card).into_iter().map(Stop::Task));
         return stops;
     }
     stops.extend(
@@ -137,7 +138,11 @@ pub fn key(stop: &Stop, m: &ShellModel) -> Option<String> {
         Stop::Automation(s) => return crate::automations::keys::stop(s, m),
         Stop::Page(FocusTarget::SkillsTab(t)) => crate::skills::keys::tab(*t),
         Stop::Page(FocusTarget::SkillsRefresh) => crate::skills::keys::REFRESH.to_owned(),
-        Stop::Task(stop) => crate::task::keys::of_stop(*stop, m.task.shown()?),
+        Stop::Task(stop) => {
+            let task = m.task.shown()?;
+            let card = card_id(&m.approvals.queue, task);
+            crate::task::keys::of_stop(*stop, task, card.as_deref())?
+        }
         Stop::SkillsCopy(at) => crate::skills::keys::copy(*at),
         Stop::Page(_) => return None,
     })

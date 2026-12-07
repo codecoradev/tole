@@ -41,7 +41,7 @@ pub fn scenes() -> Vec<Scene> {
         .enumerate()
         .map(|(at, script)| (format!("t-{}", at + 1), script.sim(false)))
         .collect();
-    vec![
+    let mut scenes = vec![
         one("task-working", working().sim(false)),
         one("task-writing", writing().sim(false)),
         one("task-done", finished().sim(false)),
@@ -62,5 +62,8 @@ pub fn scenes() -> Vec<Scene> {
             },
         ),
         page("task-three-tabs", three, "t-2", |_| {}),
-    ]
+    ];
+    scenes.extend(super::approval_scenes::scenes());
+    scenes.extend(super::compose_scenes::scenes());
+    scenes
 }
