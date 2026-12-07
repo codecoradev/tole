@@ -261,6 +261,17 @@ pub fn hostile_panel() -> Script {
         .busy(false)
 }
 
+/// A prompt and a file name made of nothing but invisible marks: once cleaned
+/// they are empty, and the panel must not draw a blank row for either.
+pub fn unnamed_panel() -> Script {
+    Script::new()
+        .said("\u{2800}\u{3164}")
+        .tool("write_file", "\u{2800}\u{3164}", Some(true))
+        .tool("edit_file", "notes/a.md", Some(true))
+        .answer("ok")
+        .busy(false)
+}
+
 /// Sample words a failed read of the panel carries (the serve's own, which the
 /// model cleans like any other).
 pub const FAILED_READ: &str = "the serve did not answer";

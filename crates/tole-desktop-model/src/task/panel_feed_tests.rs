@@ -472,3 +472,23 @@ fn a_task_that_only_ran_programs_has_something_to_say_not_an_empty_tab() {
     quiet.adopt(&feed_of(&state([said(1, "go")])), false);
     assert_eq!(quiet.body(PanelTab::Changes, false), PanelBody::Empty);
 }
+
+#[test]
+fn a_name_or_prompt_that_cleans_to_nothing_is_a_word_never_a_blank_row() {
+    let marks = "\u{2800}\u{3164}\u{200b}";
+    let mut panel = TaskPanel::default();
+    let mut feed = feed_of(&state(vec![said(1, marks)]));
+    feed.changes = vec![PanelChange {
+        path: marks.into(),
+        action: "edited".into(),
+    }];
+    feed.files = Some(vec![PanelFile {
+        path: marks.into(),
+        bytes: None,
+        time_ms: None,
+    }]);
+    panel.adopt(&feed, false);
+    assert_eq!(panel.changes()[0].path, words::UNNAMED_FILE);
+    assert_eq!(panel.history()[0].text, words::UNNAMED_PROMPT);
+    assert_eq!(panel.files()[0].path, words::UNNAMED_FILE);
+}

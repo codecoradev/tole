@@ -87,7 +87,7 @@ impl TaskPanel {
     /// The driver answers a Files read with the rows it got.
     pub fn files_loaded(&mut self, mut rows: Vec<PanelFile>) {
         for f in &mut rows {
-            f.path = printable(&f.path, MAX_PATH_CHARS);
+            f.path = super::panel::path_text(&f.path);
         }
         self.files.partial = (rows.len() > MAX_FILE_ROWS).then_some(Partial::Cut(MAX_FILE_ROWS));
         rows.truncate(MAX_FILE_ROWS);

@@ -43,6 +43,11 @@ pub const CHANGES_OTHER_ONE: &str =
 pub const HISTORY_SUMMARY: &str = "prompts";
 pub const HISTORY_SUMMARY_ONE: &str = "prompt";
 
+/// A name or a prompt that was nothing but invisible marks: a row says so
+/// instead of drawing a blank line.
+pub const UNNAMED_FILE: &str = "(no readable name)";
+pub const UNNAMED_PROMPT: &str = "(no readable text)";
+
 /// The rows are not all there is.
 pub const PARTIAL_READING: &str = "Still reading this task. The list may grow.";
 /// The history read gave up: said under the rows there are, or alone when

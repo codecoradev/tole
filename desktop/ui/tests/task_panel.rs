@@ -370,3 +370,30 @@ fn a_hostile_name_is_cut_not_stretched_across_the_panel() {
         );
     }
 }
+
+#[test]
+fn a_name_of_nothing_but_invisible_marks_is_a_word_never_a_blank_row() {
+    for (name, unnamed) in [
+        ("task-panel-unnamed-history", words::UNNAMED_PROMPT),
+        ("task-panel-hostile-files", words::UNNAMED_FILE),
+    ] {
+        let rt = scene(name);
+        let got = rows(&rt);
+        assert!(!got.is_empty(), "{name}: rows are drawn");
+        for (at, label) in got.iter().enumerate() {
+            assert!(!label.trim().is_empty(), "{name}: row {at} has no label");
+        }
+        assert!(
+            got.iter().any(|l| l.starts_with(unnamed)),
+            "{name}: the unnamed one says so: {got:?}"
+        );
+    }
+}
+
+#[test]
+fn a_change_the_transcript_cannot_name_is_counted_not_drawn_blank() {
+    let rt = scene("task-panel-unnamed-changes");
+    assert_eq!(rows(&rt), ["notes/a.md, edited"]);
+    let note = said(&rt, keys::PANEL_NOTE).expect("the count");
+    assert!(note.starts_with("1 other change was made"), "{note}");
+}

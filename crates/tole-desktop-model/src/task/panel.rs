@@ -209,6 +209,18 @@ pub const MAX_WHY_CHARS: usize = 160;
 /// Longest Files search text.
 pub const MAX_SEARCH_CHARS: usize = 100;
 
+/// A file name made safe to draw. A name that is empty once cleaned (it was
+/// only invisible marks) reads as the model's "no readable name": a row is never
+/// a blank line.
+pub(super) fn path_text(raw: &str) -> String {
+    let clean = printable(raw, MAX_PATH_CHARS);
+    if clean.is_empty() {
+        strings::panel::UNNAMED_FILE.to_owned()
+    } else {
+        clean
+    }
+}
+
 impl TaskPanel {
     /// What `tab` shows below its heading. `call_out` says a read of the
     /// tab's route is out now (the skills rule): an idle tab reads as
@@ -333,7 +345,7 @@ impl TaskPanel {
 
     pub fn changes_loaded(&mut self, mut rows: Vec<PanelChange>) {
         for c in &mut rows {
-            c.path = printable(&c.path, MAX_PATH_CHARS);
+            c.path = path_text(&c.path);
             c.action = printable(&c.action, MAX_ACTION_CHARS);
         }
         self.changes_rows = rows;
@@ -365,6 +377,9 @@ impl TaskPanel {
     pub fn history_loaded(&mut self, mut rows: Vec<PanelHistoryEntry>) {
         for h in &mut rows {
             h.text = printable(&h.text, MAX_HISTORY_CHARS);
+            if h.text.is_empty() {
+                h.text = strings::panel::UNNAMED_PROMPT.to_owned();
+            }
         }
         rows.sort_by_key(|h| h.seq);
         self.history_rows = rows;

@@ -7,7 +7,7 @@ use tole_desktop_model::ShellState;
 
 use super::fixtures::{
     edited, finished, hostile_files, hostile_panel, long, only_read, panel_files, panel_usage,
-    ran_programs, working, FAILED_READ, NOT_CONNECTED,
+    ran_programs, unnamed_panel, working, FAILED_READ, NOT_CONNECTED,
 };
 use super::sim::TaskSim;
 use crate::scenes::{model_of, Scene};
@@ -184,6 +184,18 @@ pub fn scenes() -> Vec<Scene> {
         scene(
             "task-panel-hostile-history",
             hostile_panel().sim(false),
+            PanelTab::History,
+            |_| {},
+        ),
+        scene(
+            "task-panel-unnamed-changes",
+            unnamed_panel().sim(false),
+            PanelTab::Changes,
+            |_| {},
+        ),
+        scene(
+            "task-panel-unnamed-history",
+            unnamed_panel().sim(false),
             PanelTab::History,
             |_| {},
         ),
