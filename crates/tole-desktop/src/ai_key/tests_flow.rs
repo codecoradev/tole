@@ -291,3 +291,21 @@ fn a_check_running_while_the_key_is_removed_cannot_bring_the_key_back() {
     assert_eq!(ai.setup(), Some(AiSetup::NotSet));
     assert!(ai.provider().is_none());
 }
+
+#[test]
+fn a_connect_that_cannot_restart_the_serve_says_the_old_key_may_still_be_in_use() {
+    let (ai, _store) = fresh();
+    let host = Host::answering(Some("openai/gpt-4o-mini"));
+    connect(&ai, &host, openrouter(), key()).unwrap();
+    assert_eq!(ai.restart_words(), None);
+    *host.refuse_restart.lock().unwrap() = true;
+    connect(&ai, &host, openrouter(), key()).unwrap();
+    assert_eq!(
+        ai.restart_words(),
+        Some(tole_desktop_model::strings::ai::KEY_NOT_YET_IN_USE)
+    );
+    // A later restart that works clears the warning.
+    *host.refuse_restart.lock().unwrap() = false;
+    check(&ai, &host).unwrap();
+    assert_eq!(ai.restart_words(), None);
+}

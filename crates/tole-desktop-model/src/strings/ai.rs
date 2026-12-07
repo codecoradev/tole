@@ -23,7 +23,8 @@ pub const SERVICE_ANOTHER: &str = "Another service";
 pub const SERVICE_ANOTHER_NOTE: &str = "Advanced: you type its address yourself";
 
 /// Said beside the key field once a key is saved.
-pub const KEYCHAIN_NOTE: &str = "Saved in your computer's keychain. It is never written to a file.";
+pub const KEYCHAIN_NOTE: &str =
+    "Saved in your computer's keychain. Tole never writes it to a file of its own.";
 pub const CHECK_BUTTON: &str = "Check my key";
 pub const REMOVE_BUTTON: &str = "Remove my key";
 pub const FIND_KEY_LINK: &str = "Where do I find my key?";
@@ -55,7 +56,7 @@ pub fn setup_note(setup: AiSetup) -> &'static str {
             "Tole could not reach the AI service. Check your internet connection and the address."
         }
         AiSetup::Unknown => {
-            "Tole is using your key, but it cannot tell whether the AI service accepts it. If a task fails, check that the key is right."
+            "Tole was started with your key, but it cannot tell whether the AI service accepts it. If a task fails, check that the key is right."
         }
     }
 }
@@ -124,6 +125,9 @@ pub const NO_KEYCHAIN: &str =
 /// restarted, so it may still be using the key it started with.
 pub const KEY_STILL_IN_USE: &str =
     "Your key was removed from the keychain, but Tole could not restart, so it may still be using it. Quit Tole completely to be sure it is gone.";
+/// The key is saved, but the running Tole could not be restarted with it.
+pub const KEY_NOT_YET_IN_USE: &str =
+    "Your key is saved, but Tole could not restart with it, so it may still be running with an older key. Quit Tole completely and open it again.";
 /// The keychain answered with a failure (locked, refused, broken).
 pub const KEYCHAIN_FAILED: &str =
     "The keychain did not let Tole save or read the key. Nothing was changed.";

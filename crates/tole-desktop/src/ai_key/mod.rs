@@ -85,6 +85,9 @@ struct Held {
     setup: Option<AiSetup>,
     service: Option<AiService>,
     provider: Option<Arc<ProviderEnv>>,
+    /// The last restart of the serve with the saved key failed, so the serve
+    /// that runs may not hold it (it can hold an older key).
+    not_restarted: bool,
 }
 
 /// The keychain and what the window knows of the key.
@@ -128,6 +131,18 @@ impl AiKey {
     /// "the host reports nothing".
     pub fn setup(&self) -> Option<AiSetup> {
         lock(&self.held).setup
+    }
+
+    /// What the owner is told when the key is saved but the serve could not be
+    /// restarted with it: the serve that runs may hold an older key, or none.
+    pub fn restart_words(&self) -> Option<&'static str> {
+        lock(&self.held)
+            .not_restarted
+            .then_some(tole_desktop_model::strings::ai::KEY_NOT_YET_IN_USE)
+    }
+
+    pub(crate) fn set_not_restarted(&self, failed: bool) {
+        lock(&self.held).not_restarted = failed;
     }
 
     /// The service the saved key is for.

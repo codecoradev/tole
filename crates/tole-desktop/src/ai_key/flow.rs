@@ -116,8 +116,10 @@ fn check_locked(ai: &AiKey, host: &dyn ServeHost) -> Option<AiSetup> {
     };
     ai.apply(AiEvent::CheckStarted);
     if host.set_provider(Some(Arc::clone(&provider))).is_err() {
+        ai.set_not_restarted(true);
         return Some(ai.apply(AiEvent::CheckFailed));
     }
+    ai.set_not_restarted(false);
     // A read that failed (the serve did not answer, or answered the desktop
     // with a status of its own such as a 401 for the desktop's credential) is
     // `None` here and is a failed check: never a fact about the AI service.
