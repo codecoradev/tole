@@ -7289,7 +7289,7 @@ dependencies = [
 
 [[package]]
 name = "tole-cli"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "anyhow",
  "base64 0.23.1",
@@ -7318,7 +7318,7 @@ dependencies = [
 
 [[package]]
 name = "tole-client"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "libc",
  "ring",
@@ -7333,7 +7333,7 @@ dependencies = [
 
 [[package]]
 name = "tole-core"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "base64 0.23.1",
  "libc",
@@ -7351,7 +7351,7 @@ dependencies = [
 
 [[package]]
 name = "tole-desktop"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "gpui-component",
  "gpui-pre",
@@ -7364,11 +7364,11 @@ dependencies = [
 
 [[package]]
 name = "tole-desktop-model"
-version = "0.12.0"
+version = "0.13.0"
 
 [[package]]
 name = "tole-tui"
-version = "0.12.0"
+version = "0.13.0"
 dependencies = [
  "crossterm",
  "ratatui",

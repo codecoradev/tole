@@ -9,8 +9,8 @@ Durable Rust agent harness: a conversational agent with risk-tiered approval
 gates, a write-once JSONL session log, and a register state machine — resumable
 after crashes, replayable forever.
 
-**Status:** v0.12.0 is the latest release (see [CHANGELOG.md](CHANGELOG.md); its
-BREAKING changes, each with how to opt out, are listed first under `[0.12.0]`; the
+**Status:** v0.13.0 is the latest release (see [CHANGELOG.md](CHANGELOG.md); its
+BREAKING changes, each with how to opt out, are listed first under `[0.13.0]`; the
 0.11 changes, each with its migration step, are in [docs/migrating-0.11.md](docs/migrating-0.11.md)).
 0.10 shipped the inline terminal UI (`tole-tui`, bare `tole` on a TTY). 0.11 is the
 automation and secrets release:
