@@ -11,6 +11,11 @@
 //!   action ([`Notice::unless_drawn_as`]): one button on screen, one Tab stop,
 //!   one press, one send. The moment's button is the one that stays, because
 //!   it sits next to the words that explain it.
+//! - **One sentence, one announcement.** A moment is drawn as a status region
+//!   whose name holds its title and first line, which are the serve's own
+//!   words; the notice above it says the same words. While a moment says the
+//!   notice's sentence and the notice has no button left, the notice is not
+//!   drawn ([`Notice::unless_said_by`]).
 //! - **A button only where it does something.** A moment's button is drawn
 //!   only while there is an app to press it on (`ShellModel::actionable`), as
 //!   the notice's is.
@@ -48,7 +53,8 @@ impl ShellModel {
     }
 
     /// The notice for the serve as it is, if there is one: the model's words,
-    /// and its button unless a moment draws the same button.
+    /// and its button unless a moment draws the same button; none when a
+    /// moment says the same sentence and there is no button left to draw.
     pub fn notice(&self) -> Option<Notice> {
         self.notice_with(self.moment_view().as_ref())
     }
@@ -56,7 +62,12 @@ impl ShellModel {
     /// [`ShellModel::notice`] for a moment already made (a build makes it once).
     pub(crate) fn notice_with(&self, moment: Option<&MomentView>) -> Option<Notice> {
         let notice = Notice::of(self.serve.as_ref()?, self.actionable)?;
-        Some(notice.unless_drawn_as(press_of(moment, self.actionable).map(|(action, _)| action)))
+        let notice =
+            notice.unless_drawn_as(press_of(moment, self.actionable).map(|(action, _)| action));
+        match moment {
+            Some(view) => notice.unless_said_by(&view.title, &view.lines),
+            None => Some(notice),
+        }
     }
 }
 
@@ -76,7 +87,7 @@ pub fn press_of(
 mod tests {
     use super::*;
     use std::time::Duration;
-    use tole_desktop_model::{Action, Reads, ServeFailure, ServeState, ShellState};
+    use tole_desktop_model::{strings, Action, Reads, ServeFailure, ServeState, ShellState};
     use tole_desktop_model::{Read, ReadSource};
 
     fn host(serve: ServeState, actionable: bool) -> ShellModel {
@@ -127,16 +138,26 @@ mod tests {
         let m = host(gave_up(), true);
         let view = m.moment_view().expect("a moment");
         let (action, _) = press_of(Some(&view), true).expect("a button");
-        let notice = m.notice().expect("the notice stays, in words");
-        assert_eq!(notice.offer, None, "the same button is not drawn twice");
         assert_eq!(Some(action), ServeState::owner_action(&gave_up()));
+        // The button is the moment's, and the moment says the serve's words
+        // (its first line), so the notice has nothing of its own left.
+        assert_eq!(view.lines[0], strings::serve_state_label(&gave_up()));
+        assert_eq!(m.notice(), None, "the same sentence is not said twice");
+        // Without the moment the notice is the one that says it and has the button.
+        let mut bare = host(gave_up(), true);
+        bare.moments = None;
+        assert_eq!(bare.notice().unwrap().text, view.lines[0]);
     }
 
     #[test]
     fn with_no_app_to_press_it_on_neither_draws_a_button() {
         let m = host(gave_up(), false);
         assert!(press_of(m.moment_view().as_ref(), false).is_none());
-        assert_eq!(m.notice().unwrap().offer, None);
+        assert_eq!(
+            m.notice(),
+            None,
+            "the moment says it, and no button is left"
+        );
     }
 
     #[test]

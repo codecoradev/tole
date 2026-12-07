@@ -46,8 +46,9 @@ fn a_button_that_a_moment_draws_is_the_only_one_for_its_action_and_the_only_stop
     assert_eq!(buttons_named(&tree, label), 1, "one button on screen");
     assert!(tree.key(keys::ACTION).is_some());
     assert!(tree.key(shell_keys::NOTICE_ACTION).is_none());
-    // The notice still says it, in words.
-    assert!(tree.key(shell_keys::NOTICE).is_some());
+    // The moment says the serve's words as its first line, so the notice is
+    // not drawn: one status for one sentence.
+    assert!(tree.key(shell_keys::NOTICE).is_none());
 }
 
 #[test]

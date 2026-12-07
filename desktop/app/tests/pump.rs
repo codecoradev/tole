@@ -6,7 +6,7 @@ mod common;
 
 use common::{boot_shell, host, installed, running, task_view};
 use tole_desktop::driver::task::LinkState;
-use tole_desktop_model::strings::StartProblem;
+use tole_desktop_model::strings::{serve_state_label, StartProblem};
 use tole_desktop_model::task::Phase;
 use tole_desktop_model::{
     Badge, ConnectionStatus, ListNote, OwnerAction, ServeFailure, ServeState, TaskGroupKey,
@@ -33,7 +33,11 @@ fn a_serve_that_is_starting_reads_as_connecting_with_nothing_known() {
     assert!(m.actionable);
     assert!(m.groups.is_none(), "no list is not an empty list");
     assert!(m.usage.is_none());
-    assert!(m.notice().is_some(), "the notice says it is starting");
+    // The starting moment says it in the serve's words, as its first line, so
+    // the notice stands down: one sentence, one announcement.
+    let moment = m.moment_view().expect("a starting moment");
+    assert_eq!(moment.lines[0], serve_state_label(&ServeState::Starting));
+    assert_eq!(m.notice(), None, "the moment says it is starting");
     assert_eq!(app.borrow().refreshes, 1);
     // The folder the app started in is the shell's first one.
     assert_eq!(m.state.folders[0].path, "/w/Invoices");
@@ -83,11 +87,15 @@ fn a_failure_offers_the_button_the_model_calls_for_and_a_press_goes_out_once() {
             a.changed = true;
         }
         host.pump();
-        // The moment draws the button; the notice keeps its words and does not
-        // offer a second button for the same action.
-        let notice = host.shell().notice().expect("a failure has a notice");
-        assert_eq!(notice.offer, None, "one button for one action");
+        // The moment draws the button and says the serve's words; the notice
+        // offers no second button for the same action and does not say them
+        // twice.
         let moment = host.shell().moment_view().expect("a failure has a moment");
+        assert_eq!(
+            moment.lines[0],
+            serve_state_label(&host.shell().serve.clone().unwrap())
+        );
+        assert_eq!(host.shell().notice(), None, "one button, one sentence");
         assert_eq!(press_of(Some(&moment), true).expect("a button").0, want);
         assert_eq!(
             host.shell().state.connection.status,
@@ -117,8 +125,10 @@ fn a_notice_has_no_button_when_there_is_no_app_to_press_it_on() {
         a.changed = true;
     }
     host.pump();
-    let notice = host.shell().notice().expect("a notice");
-    assert_eq!(notice.offer, None);
+    // No button anywhere; the moment says the serve's words, so no notice too.
+    let moment = host.shell().moment_view().expect("a moment");
+    assert_eq!(press_of(Some(&moment), false), None);
+    assert_eq!(host.shell().notice(), None);
 }
 
 #[test]
@@ -421,8 +431,13 @@ fn an_app_that_could_not_start_is_a_failure_with_no_button_and_nothing_to_end() 
     let m = host.shell();
     assert_eq!(m.state.connection.status, ConnectionStatus::Unreachable);
     assert!(!m.actionable);
-    let notice = m.notice().expect("it says so");
-    assert_eq!(notice.offer, None);
+    let moment = m.moment_view().expect("it says so");
+    assert_eq!(press_of(Some(&moment), false), None, "no button");
+    assert_eq!(
+        m.notice(),
+        None,
+        "the moment says it, the notice is not repeated"
+    );
     assert!(matches!(
         m.serve,
         Some(ServeState::Failed(ServeFailure::StartFailed { .. }))

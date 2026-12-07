@@ -57,11 +57,27 @@ fn the_title_and_the_first_line_are_the_label_and_are_not_read_twice() {
     let m = model("moment-page-stopped");
     let view = m.moment_view().unwrap();
     let rt = runtime(m);
-    // Inside the region: the notice above it may say the same words of its own.
+    // Inside the region, which is the one place the model's words are said.
     let words = Tree::of(&rt).words_under(keys::PAGE);
     assert!(words.contains(&view.label()));
     assert!(!words.contains(&view.title), "the title is the label");
     assert!(!words.contains(&view.lines[0]), "so is the first line");
+}
+
+#[test]
+fn a_page_moment_has_no_line_about_pages_that_are_not_on_screen() {
+    for name in PAGES {
+        let m = model(name);
+        let view = m.moment_view().unwrap();
+        let rt = runtime(m);
+        for said in Tree::of(&rt).words() {
+            assert_ne!(said, words::NOT_CURRENT_NOTE, "{name}");
+        }
+        assert!(
+            !view.lines.contains(&words::NOT_CURRENT_NOTE.to_owned()),
+            "{name}"
+        );
+    }
 }
 
 #[test]

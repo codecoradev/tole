@@ -26,6 +26,8 @@ mod steps;
 mod tests;
 #[cfg(test)]
 mod tests_hostile;
+#[cfg(test)]
+mod tests_words;
 
 use crate::strings::{self, moments as words};
 use crate::tokens::Tone;
@@ -319,7 +321,7 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
         ),
         Moment::Stopping => (
             words::STOPPING_TITLE,
-            vec![said(words::STOPPING_LINE), said(words::NOT_CURRENT_NOTE)],
+            vec![said(words::STOPPING_LINE)],
             Next::Nothing,
         ),
         Moment::Stopped => (
@@ -328,14 +330,10 @@ fn view(kind: Moment, input: MomentInput<'_>, serve: Option<&ServeState>) -> Mom
             Next::Words(said(words::STOPPED_NEXT)),
         ),
         Moment::NotSignedIn => (words::NOT_SIGNED_IN_TITLE, vec![serve_line], press(serve)),
-        Moment::Failed => (
-            words::FAILED_TITLE,
-            vec![serve_line, said(words::NOT_CURRENT_NOTE)],
-            press(serve),
-        ),
+        Moment::Failed => (words::FAILED_TITLE, vec![serve_line], press(serve)),
         Moment::Unreachable => (
             words::UNREACHABLE_TITLE,
-            vec![said(words::UNREACHABLE_LINE), said(words::NOT_CURRENT_NOTE)],
+            vec![said(words::UNREACHABLE_LINE)],
             Next::Nothing,
         ),
         Moment::Stale { failed } => (

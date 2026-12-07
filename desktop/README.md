@@ -681,7 +681,13 @@ board S1 (a centred title, a mark that is never the only sign, the model's lines
 the checklist with each step's state as a word, and the one next step). A
 `Next::Press` is one button that sends the same owner action as the notice's
 button (`ShellModel::press_owner_action`), and while it is drawn the notice does
-not draw a second one, so there is one button, one Tab stop and one send. A
+not draw a second one, so there is one button, one Tab stop and one send. The
+same goes for the words: a moment's title and first line are the serve's own
+sentence, which the notice also says, so while a moment says the notice's
+sentence and the notice has no button left, the notice is not drawn
+(`Notice::unless_said_by`): a reader hears it once. A page moment is drawn
+instead of every page, so it says nothing about "the other pages" (only the
+Reconnecting card, above a page that stays, says they may not be current). A
 `Next::Words` is plain text and `Next::Nothing` shows nothing. The key step stays
 "Unknown": there is no key form, no "Check my key" button and no AI-service
 chooser, because the serve has no route to save a key and the window cannot read
@@ -691,7 +697,8 @@ and tools, the sessions index), only while the serve is ready and only when
 something changed in the pump, and it leaves a source it cannot report out of
 `Reads` instead of guessing; a quiet pump asks no driver and rebuilds no view.
 Only a read that failed raises the stale card (it names those lists and says
-each page tells what it could not read); a list read in part, such as an index
+that those pages may show old information, or nothing, because a failed Tasks
+read with no task open draws nothing in the sidebar); a list read in part, such as an index
 cut after many sessions, stays a fact the model knows (`Read::Partial`) and the
 page that shows it says so (`ListNote::Partial`), but it raises no card. Scenes: `moment-page-*` and
 `moment-card-*` (twelve, hostile text included). The words a serve gives in its

@@ -40,6 +40,16 @@ impl Notice {
         self
     }
 
+    /// This notice, or none when a moment already says its sentence (as its
+    /// title or one of its lines) and the notice has no button of its own
+    /// left: the moment is drawn as a status region, and the same sentence in
+    /// the notice's status line would be announced twice. A notice that still
+    /// carries a button is kept: the button is not drawn anywhere else.
+    pub fn unless_said_by(self, title: &str, lines: &[String]) -> Option<Notice> {
+        let said = self.text == title || lines.contains(&self.text);
+        (self.offer.is_some() || !said).then_some(self)
+    }
+
     /// The notice for `serve`; none when it is ready.
     pub fn of(serve: &ServeState, actionable: bool) -> Option<Notice> {
         if serve.is_ready() {
@@ -130,6 +140,33 @@ mod tests {
         // The words and the tone never change.
         let dropped = notice.clone().unless_drawn_as(Some(own));
         assert_eq!((dropped.text, dropped.tone), (notice.text, notice.tone));
+    }
+
+    #[test]
+    fn a_notice_the_moment_already_says_is_dropped_unless_it_keeps_a_button() {
+        let stopped = Notice::of(&ServeState::Stopped, true).unwrap();
+        let line = |s: &str| s.to_owned();
+        // As the title, or as any line.
+        assert_eq!(stopped.clone().unless_said_by("Tole is stopped", &[]), None);
+        let lines = [line("Else"), line("Tole is stopped")];
+        assert_eq!(stopped.clone().unless_said_by("Title", &lines), None);
+        // Other words are left alone.
+        let other = [line("Tole is not running.")];
+        assert_eq!(
+            stopped.clone().unless_said_by("Title", &other),
+            Some(stopped.clone())
+        );
+        // A button that is still drawn here keeps the notice, words and all.
+        let gave_up = ServeState::Failed(ServeFailure::GaveUp {
+            attempts: 6,
+            detail: "exit 1".into(),
+        });
+        let with_button = Notice::of(&gave_up, true).unwrap();
+        let said = [with_button.text.clone()];
+        assert_eq!(
+            with_button.clone().unless_said_by("Title", &said),
+            Some(with_button)
+        );
     }
 
     #[test]

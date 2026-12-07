@@ -64,15 +64,16 @@ fn click(rt: &mut Runtime<LiveHost>, key: &str) {
 }
 
 #[test]
-fn a_starting_serve_is_drawn_as_a_notice_without_a_button() {
+fn a_starting_serve_is_said_once_by_its_moment_without_a_button() {
     let (mut rt, _app) = window();
     assert!(poll(&mut rt));
     let tree = rt.accessibility_tree();
-    let notice = node(&tree, keys::NOTICE).expect("the notice");
-    assert_eq!(
-        notice.label(),
-        Some(strings::serve_state_label(&ServeState::Starting).as_str())
-    );
+    // The moment's region names the serve's words; the notice does not say
+    // them again, so a reader hears them once.
+    assert!(node(&tree, keys::NOTICE).is_none(), "said once");
+    let sentence = strings::serve_state_label(&ServeState::Starting);
+    let page = node(&tree, tole_rune_ui::moment::keys::PAGE).expect("the moment");
+    assert!(page.label().is_some_and(|l| l.contains(&sentence)));
     assert!(
         node(&tree, keys::NOTICE_ACTION).is_none(),
         "starting has no button"
