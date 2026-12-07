@@ -1,4 +1,4 @@
-//! Make an open task stricter (#1378): the one call the window's care control
+//! Make an open task stricter: the one call the window's care control
 //! makes, and the rules it keeps before and after the serve answers.
 //!
 //! The serve is the authority (it refuses a looser level with a `409`), but
@@ -27,8 +27,23 @@ pub enum CareError {
     Failed(String),
 }
 
+/// The most characters of the serve's own words that reach the screen.
+const MAX_REASON: usize = 160;
+
 impl CareError {
-    /// What the window says about it.
+    /// A refusal's reason: the serve's words, cleaned and cut before any screen
+    /// sees them (control and bidirectional characters, length).
+    fn refused(message: &str) -> CareError {
+        CareError::Refused(tole_desktop_model::printable(message, MAX_REASON))
+    }
+
+    /// A failure's reason, from words that may come from outside.
+    fn failed(why: &str) -> CareError {
+        CareError::Failed(tole_desktop_model::printable(why, MAX_REASON))
+    }
+
+    /// What the window says about it. Every part that came from the serve was
+    /// cleaned and cut when the error was made.
     pub fn words(&self) -> String {
         match self {
             CareError::NotStricter => {
@@ -54,19 +69,22 @@ pub fn change_care(
     }
     let req = CareRequest::new(to.wire());
     let reply = guarded(|| api.set_care(session, &req))
-        .ok_or_else(|| CareError::Failed("the call failed".to_string()))?
+        .ok_or_else(|| CareError::failed("the call failed"))?
         .map_err(|e| match e {
             Error::Status {
                 status: 400..=499,
                 message,
                 ..
-            } => CareError::Refused(message),
-            other => CareError::Failed(other.to_string()),
+            } => CareError::refused(&message),
+            other => CareError::failed(&other.to_string()),
         })?;
+    // The answer must be about this task and name the level that was asked for:
+    // the serve answers the stricter of the two, and a request that passed the
+    // check above is stricter than the level the task had.
     match TaskCare::from_wire(&reply.care) {
-        Some(now) if now >= to => Ok(now),
-        _ => Err(CareError::Failed(
-            "the answer did not name a level this window knows".to_string(),
+        Some(now) if now == to && reply.id == session => Ok(now),
+        _ => Err(CareError::failed(
+            "the answer was not about this task or did not name the level asked for",
         )),
     }
 }
@@ -78,9 +96,9 @@ mod tests {
     use serde_json::Value;
     use tole_client::CareReply;
 
-    fn reply(care: &str, changed: bool) -> Result<CareReply, Error> {
+    fn reply(id: &str, care: &str, changed: bool) -> Result<CareReply, Error> {
         Ok(CareReply {
-            id: "s-1".into(),
+            id: id.into(),
             care: care.into(),
             changed,
         })
@@ -94,12 +112,15 @@ mod tests {
         }
     }
 
+    fn ask(api: &FakeApi) -> Result<TaskCare, CareError> {
+        change_care(api, "s-1", TaskCare::Configured, TaskCare::AskFirst)
+    }
+
     #[test]
     fn a_stricter_level_is_sent_and_the_answer_is_the_new_care() {
         let api = FakeApi::new();
-        api.reply_care(reply("ask_first", true));
-        let now = change_care(&*api, "s-1", TaskCare::Configured, TaskCare::AskFirst);
-        assert_eq!(now, Ok(TaskCare::AskFirst));
+        api.reply_care(reply("s-1", "ask_first", true));
+        assert_eq!(ask(&api), Ok(TaskCare::AskFirst));
         assert_eq!(
             api.care_calls(),
             vec![("s-1".to_string(), "ask_first".to_string())]
@@ -122,36 +143,75 @@ mod tests {
     }
 
     #[test]
-    fn a_refusal_of_the_serve_keeps_its_reason_and_changes_nothing_here() {
-        let api = FakeApi::new();
-        api.reply_care(Err(status(409, "a turn is running")));
-        let got = change_care(&*api, "s-1", TaskCare::Configured, TaskCare::AskFirst);
-        assert_eq!(
-            got,
-            Err(CareError::Refused("a turn is running".to_string()))
-        );
-        assert!(got.unwrap_err().words().contains("a turn is running"));
+    fn a_refusal_of_the_serve_keeps_its_reason_whatever_the_4xx() {
+        for code in [400, 403, 404, 409, 413] {
+            let api = FakeApi::new();
+            api.reply_care(Err(status(code, "a turn is running")));
+            let got = ask(&api);
+            assert_eq!(
+                got,
+                Err(CareError::Refused("a turn is running".to_string())),
+                "{code}"
+            );
+            assert!(got.unwrap_err().words().contains("a turn is running"));
+        }
     }
 
     #[test]
-    fn a_failed_call_or_an_unknown_or_looser_answer_is_not_believed() {
-        for answer in [
-            Err(status(500, "boom")),
-            reply("allow_all", true),
-            reply("", true),
-            reply("configured", true), // looser than the level asked for, impossible
+    fn a_server_error_or_a_call_with_no_answer_is_a_failure_not_a_refusal() {
+        let api = FakeApi::new();
+        api.reply_care(Err(status(500, "boom")));
+        assert!(matches!(ask(&api), Err(CareError::Failed(_))));
+        // Nothing scripted: the fake refuses the call with a status of its own.
+        let got = ask(&FakeApi::new());
+        assert!(
+            matches!(got, Err(CareError::Refused(_) | CareError::Failed(_))),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn an_answer_that_is_not_believed_changes_nothing() {
+        for (id, care) in [
+            ("s-1", "allow_all"),
+            ("s-1", ""),
+            ("s-1", "configured"), // looser than asked
+            ("s-1", "look_only"),  // stricter than asked: not what was asked
+            ("s-2", "ask_first"),  // about another task
+            ("", "ask_first"),
         ] {
             let api = FakeApi::new();
-            api.reply_care(answer);
-            let got = change_care(&*api, "s-1", TaskCare::Configured, TaskCare::AskFirst);
-            assert!(matches!(got, Err(CareError::Failed(_))), "{got:?}");
+            api.reply_care(reply(id, care, true));
+            let got = ask(&api);
+            assert!(
+                matches!(got, Err(CareError::Failed(_))),
+                "{id:?} {care:?} -> {got:?}"
+            );
         }
-        // No scripted answer: the fake refuses the call.
-        let api = FakeApi::new();
-        let got = change_care(&*api, "s-1", TaskCare::Configured, TaskCare::AskFirst);
-        assert!(matches!(
-            got,
-            Err(CareError::Failed(_)) | Err(CareError::Refused(_))
-        ));
+    }
+
+    /// What the serve says goes to a screen: control and bidirectional
+    /// characters are gone and the length is bounded, in every variant.
+    #[test]
+    fn the_serves_words_are_cleaned_and_cut_before_any_screen() {
+        let hostile = format!(
+            "bad\u{7}\n\u{1b}[2J\u{202E}evil\u{200B}{}",
+            "x".repeat(1 << 20)
+        );
+        for code in [409, 500] {
+            let api = FakeApi::new();
+            api.reply_care(Err(status(code, &hostile)));
+            let words = ask(&api).unwrap_err().words();
+            assert!(!words.chars().any(|c| c.is_control()), "{words:?}");
+            for hidden in ['\u{202E}', '\u{200B}'] {
+                assert!(!words.contains(hidden), "{words:?}");
+            }
+            assert!(
+                words.chars().count() < 260,
+                "{} characters",
+                words.chars().count()
+            );
+            assert!(words.contains("bad"));
+        }
     }
 }

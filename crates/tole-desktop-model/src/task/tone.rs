@@ -38,7 +38,7 @@ mod tests {
     #[rustfmt::skip]
     fn row(phase: Phase, started: bool) -> StatusRow {
         let counts = Counts::default();
-        StatusRow { phase, counts, steps: 0, look_only: false, started, complete: true, can_stop: false, send: SendMode::Send }
+        StatusRow { phase, counts, steps: 0, look_only: false, care: None, started, complete: true, can_stop: false, send: SendMode::Send }
     }
 
     #[test]

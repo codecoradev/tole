@@ -19,27 +19,35 @@ pub fn attach_error_text(error: AttachError) -> String {
 }
 
 /// The care of the task, as the composer says it (board S3: "Care: ask me
-/// first"). It is a statement, never a menu: no mark of a list on it.
-pub fn care_label(care: TaskCare) -> &'static str {
+/// first"). It is a statement, never a menu: no mark of a list on it. `None` is
+/// a task whose care the serve did not state (an older serve, or a word this
+/// window does not know): the window says it does not know, it never guesses.
+pub fn care_label(care: Option<TaskCare>) -> &'static str {
     match care {
-        TaskCare::Configured => "Care: as configured",
-        TaskCare::AskFirst => "Care: ask me first",
-        TaskCare::LookOnly => "Care: look only",
+        Some(TaskCare::Configured) => "Care: as configured",
+        Some(TaskCare::AskFirst) => "Care: ask me first",
+        Some(TaskCare::LookOnly) => "Care: look only",
+        None => "Care: not known",
     }
 }
 
-/// What the care means, said next to it. A task can be made stricter, never
-/// looser from here; allowing more is done in the config, in a terminal.
-pub fn care_reason(care: TaskCare) -> &'static str {
+/// What the care means, said next to it. Each sentence is what the window and
+/// the serve know and no more: reads never ask; what a task's own steps do is
+/// said, and so is what a helper it starts is given. A task can be made
+/// stricter, never looser from here; allowing more is done in the config.
+pub fn care_reason(care: Option<TaskCare>) -> &'static str {
     match care {
-        TaskCare::Configured => {
-            "Tole follows your config: what you allowed there runs, the rest asks, and a delete always asks. You can make this task stricter here; allowing more is done in your config."
+        Some(TaskCare::Configured) => {
+            "Tole follows your config: steps you allowed there run without asking, and any other step that changes something asks you first. You can make this task stricter; allowing more is done in your config."
         }
-        TaskCare::AskFirst => {
-            "Tole asks before it changes anything, whatever your config allows. This cannot be loosened here."
+        Some(TaskCare::AskFirst) => {
+            "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts are given no pre-allowed steps either. Reading never asks. This cannot be loosened here."
         }
-        TaskCare::LookOnly => {
-            "This task was started in Look only mode, so nothing can be changed. It is fixed for the whole task."
+        Some(TaskCare::LookOnly) => {
+            "This task was started in Look only mode: it can read, and nothing can be changed. It is fixed for the whole task."
+        }
+        None => {
+            "This server did not say how careful Tole is in this task, so this window cannot say either."
         }
     }
 }

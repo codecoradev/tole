@@ -2,14 +2,17 @@
 //! composer says it.
 //!
 //! A serve moves an open task up one order and nowhere else (`POST
-//! /sessions/{id}/care`, #1378): `Configured` < `AskFirst` < `LookOnly`. A task
+//! /sessions/{id}/care`): `Configured` < `AskFirst` < `LookOnly`. A task
 //! can be made stricter than it is, never looser; to allow more the owner
-//! edits the config in a terminal, and nothing here can do that. Reads never
-//! ask, so there is no level "ask me about reads", and "just do it" cannot go
-//! beyond what the owner's config allows: that level is `Configured`, and a
-//! delete still asks there. `LookOnly` (plan mode) is chosen when the task is
-//! made; no choice leads to it. [`TaskCare::choices`] lists only the levels
-//! stricter than the current one, so the window cannot offer a looser one.
+//! edits the config in a terminal, and nothing here can do that. The level the
+//! window draws is the one the serve states for the task (`StatusRow::care`);
+//! when it states none, or a word this window does not know, the window says it
+//! does not know and guesses nothing. Reads never ask, so there is no level
+//! "ask me about reads", and "just do it" cannot go beyond what the owner's
+//! config allows: that level is `Configured`. `LookOnly` (plan mode) is chosen
+//! when the task is made; no choice leads to it. [`TaskCare::choices`] lists
+//! only the levels stricter than the current one, so the window cannot offer a
+//! looser one.
 
 /// How careful a task is, from the loosest level to the strictest.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -23,16 +26,6 @@ pub enum TaskCare {
 }
 
 impl TaskCare {
-    /// The care of a task opened in plan mode or not (`StatusRow::look_only`),
-    /// for a serve that does not say its care.
-    pub fn of(look_only: bool) -> TaskCare {
-        if look_only {
-            TaskCare::LookOnly
-        } else {
-            TaskCare::AskFirst
-        }
-    }
-
     /// The word of the wire (`care` of the status and of the care request).
     pub fn wire(self) -> &'static str {
         match self {
@@ -40,6 +33,11 @@ impl TaskCare {
             TaskCare::AskFirst => "ask_first",
             TaskCare::LookOnly => "look_only",
         }
+    }
+
+    /// The level the serve states, if it states a word this window knows.
+    pub fn stated(word: Option<&str>) -> Option<TaskCare> {
+        word.and_then(TaskCare::from_wire)
     }
 
     /// The level a wire word names; `None` for any other word.
@@ -77,9 +75,28 @@ mod tests {
     const ALL: [TaskCare; 3] = [TaskCare::Configured, TaskCare::AskFirst, TaskCare::LookOnly];
 
     #[test]
-    fn care_of_a_task_without_a_stated_level_follows_how_it_was_started() {
-        assert_eq!(TaskCare::of(false), TaskCare::AskFirst);
-        assert_eq!(TaskCare::of(true), TaskCare::LookOnly);
+    fn the_stated_level_is_read_and_an_unknown_or_missing_word_is_not_guessed() {
+        assert_eq!(
+            TaskCare::stated(Some("configured")),
+            Some(TaskCare::Configured)
+        );
+        assert_eq!(
+            TaskCare::stated(Some("ask_first")),
+            Some(TaskCare::AskFirst)
+        );
+        assert_eq!(
+            TaskCare::stated(Some("look_only")),
+            Some(TaskCare::LookOnly)
+        );
+        for word in [
+            None,
+            Some(""),
+            Some("ASK_FIRST"),
+            Some("allow_all"),
+            Some("ask_first "),
+        ] {
+            assert_eq!(TaskCare::stated(word), None, "{word:?}");
+        }
     }
 
     #[test]
@@ -107,20 +124,62 @@ mod tests {
         }
     }
 
+    /// The exact sentences are pinned: a change of a word must be a change of
+    /// this test, read by someone who knows what the serve does.
     #[test]
-    fn the_words_say_what_is_true() {
-        let labels: Vec<_> = ALL.iter().map(|c| words::care_label(*c)).collect();
-        assert_eq!(words::care_label(TaskCare::AskFirst), "Care: ask me first");
-        for (i, a) in labels.iter().enumerate() {
-            assert!(a.starts_with("Care: "), "{a}");
-            assert!(labels.iter().skip(i + 1).all(|b| b != a), "{a}");
+    fn the_words_are_the_exact_sentences_each_level_makes_true() {
+        let said = |c| (words::care_label(c), words::care_reason(c));
+        assert_eq!(
+            said(Some(TaskCare::Configured)),
+            (
+                "Care: as configured",
+                "Tole follows your config: steps you allowed there run without asking, and any other step that changes something asks you first. You can make this task stricter; allowing more is done in your config."
+            )
+        );
+        assert_eq!(
+            said(Some(TaskCare::AskFirst)),
+            (
+                "Care: ask me first",
+                "Tole asks you before any step of this task that changes something, even one your config allows. Helpers it starts are given no pre-allowed steps either. Reading never asks. This cannot be loosened here."
+            )
+        );
+        assert_eq!(
+            said(Some(TaskCare::LookOnly)),
+            (
+                "Care: look only",
+                "This task was started in Look only mode: it can read, and nothing can be changed. It is fixed for the whole task."
+            )
+        );
+        assert_eq!(
+            said(None),
+            (
+                "Care: not known",
+                "This server did not say how careful Tole is in this task, so this window cannot say either."
+            )
+        );
+    }
+
+    /// What the window cannot know is never promised: no delete, no "always",
+    /// no claim that holds only for some sessions.
+    #[test]
+    fn no_sentence_promises_more_than_the_serve_does() {
+        let all = [
+            Some(TaskCare::Configured),
+            Some(TaskCare::AskFirst),
+            Some(TaskCare::LookOnly),
+            None,
+        ];
+        for care in all {
+            let text =
+                format!("{} {}", words::care_label(care), words::care_reason(care)).to_lowercase();
+            for banned in ["delete", "destructive", "always", "whatever", "everything"] {
+                assert!(!text.contains(banned), "{care:?} says {banned:?}: {text}");
+            }
         }
-        for care in ALL {
-            assert!(!words::care_reason(care).is_empty());
-        }
-        assert!(words::care_reason(TaskCare::AskFirst).contains("asks"));
-        assert!(words::care_reason(TaskCare::LookOnly).contains("Look only"));
-        // The owner's terminal is the only way to allow more, and it is said.
-        assert!(words::care_reason(TaskCare::Configured).contains("config"));
+        // The two levels that differ say different things.
+        assert_ne!(
+            words::care_reason(Some(TaskCare::Configured)),
+            words::care_reason(Some(TaskCare::AskFirst))
+        );
     }
 }

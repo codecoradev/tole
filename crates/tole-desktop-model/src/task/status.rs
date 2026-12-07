@@ -47,6 +47,10 @@ pub struct StatusRow {
     pub steps: usize,
     /// Opened in plan mode (no tool can change anything); fixed per session.
     pub look_only: bool,
+    /// The care the serve states for the task (`SessionStatus.care`); `None`:
+    /// not stated or not a word this window knows. A task opened in plan mode
+    /// starts as `LookOnly`.
+    pub care: Option<crate::task::TaskCare>,
     /// The task has at least one row.
     pub started: bool,
     /// The whole history was fed: only then can "nothing changed" be said.
@@ -86,6 +90,7 @@ pub fn status_row(
         counts: transcript.counts,
         steps: transcript.step_count(),
         look_only,
+        care: look_only.then_some(crate::task::TaskCare::LookOnly),
         started: !transcript.items.is_empty(),
         complete,
         can_stop: matches!(phase, Phase::Working | Phase::Resuming),

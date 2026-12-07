@@ -4,7 +4,7 @@
 //!
 //! Neither control does anything yet, and both say so where they are. The
 //! care is a statement here, not a menu: the serve can make a task stricter
-//! (`POST /sessions/{id}/care`, #1378, never looser) and the model lists what
+//! (`POST /sessions/{id}/care`, never looser) and the model lists what
 //! could be offered (`TaskCare::choices`), but the control is not drawn yet.
 //! The window's calls
 //! to the serve carry words only, so the image button is disabled with the
@@ -15,7 +15,7 @@
 
 use rune::{el, icon, row, text, El};
 use tole_desktop_model::strings::task as words;
-use tole_desktop_model::task::{attach_state, Chip, SendMode, TaskCare, TaskStop, TaskView};
+use tole_desktop_model::task::{attach_state, Chip, SendMode, TaskStop, TaskView};
 use tole_desktop_model::tokens::size;
 
 use super::keys;
@@ -29,7 +29,7 @@ use crate::{icons, tokens};
 /// label, and shown as the tooltip).
 pub fn care(view: &TaskView) -> El {
     let p = tokens::palette();
-    let care = TaskCare::of(view.status.look_only);
+    let care = view.status.care;
     let label = words::care_label(care);
     let reason = words::care_reason(care);
     el().key(keys::CARE)
