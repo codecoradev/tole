@@ -223,7 +223,8 @@ impl Worker {
         *lock(&self.feed) = SettingsFeed {
             serve,
             models,
-            helpers,
+            helpers: helpers.read,
+            helpers_left_out: helpers.left_out,
             reading: false,
         };
         handle::notify(&self.on_change);

@@ -40,6 +40,7 @@ fn answered(helpers: Vec<RawHelper>) -> SettingsFeed {
             default: Some("gpt-4o".into()),
         }),
         helpers: Read::Ready(helpers),
+        helpers_left_out: 0,
         reading: false,
     }
 }
@@ -147,6 +148,7 @@ fn a_failed_read_and_a_missing_route_are_kept_apart() {
         serve: Read::Ready(RawServe::default()),
         models: Read::Failed,
         helpers: Read::NotOffered,
+        helpers_left_out: 0,
         reading: false,
     };
     open(&mut host);

@@ -9,7 +9,7 @@
 //! says what happened in its own.
 
 use tole_client::{Error, Info, Models, Profile, Profiles};
-use tole_desktop_model::settings::{RawHelper, RawModels, RawServe, Read};
+use tole_desktop_model::settings::{RawHelper, RawModels, RawServe, Read, MAX_HELPERS};
 
 /// `GET /info`.
 pub fn serve_read(answer: Result<Info, Error>) -> Read<RawServe> {
@@ -35,11 +35,30 @@ pub fn models_read(answer: Result<Models, Error>) -> Read<RawModels> {
     }
 }
 
-/// `GET /profiles`.
-pub fn helpers_read(answer: Result<Profiles, Error>) -> Read<Vec<RawHelper>> {
+/// The profile rows kept and how many were left out.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Helpers {
+    pub read: Read<Vec<RawHelper>>,
+    /// Rows past [`MAX_HELPERS`], dropped here so that what the driver stores
+    /// and clones on every read is bounded; the model counts them as "more".
+    pub left_out: usize,
+}
+
+/// `GET /profiles`: at most [`MAX_HELPERS`] rows, the rest only counted.
+pub fn helpers_read(answer: Result<Profiles, Error>) -> Helpers {
     match answer {
-        Ok(p) => Read::Ready(p.profiles.into_iter().map(helper).collect()),
-        Err(e) => failed(&e),
+        Ok(p) => {
+            let left_out = p.profiles.len().saturating_sub(MAX_HELPERS);
+            let rows = p.profiles.into_iter().take(MAX_HELPERS).map(helper);
+            Helpers {
+                read: Read::Ready(rows.collect()),
+                left_out,
+            }
+        }
+        Err(e) => Helpers {
+            read: failed(&e),
+            left_out: 0,
+        },
     }
 }
 
@@ -97,7 +116,7 @@ mod tests {
 
     #[test]
     fn a_profile_row_maps_field_for_field_and_keeps_only_text_models() {
-        let Read::Ready(rows) = helpers_read(Ok(profiles())) else {
+        let Read::Ready(rows) = helpers_read(Ok(profiles())).read else {
             panic!("ready")
         };
         assert_eq!(rows.len(), 2);
@@ -146,8 +165,28 @@ mod tests {
     }
 
     #[test]
+    fn the_rows_are_bounded_and_the_rest_is_counted() {
+        let rows: Vec<_> = (0..MAX_HELPERS + 40)
+            .map(|n| json!({"name": format!("h{n}")}))
+            .collect();
+        let many: Profiles = serde_json::from_value(json!({ "profiles": rows })).expect("rows");
+        let got = helpers_read(Ok(many));
+        let Read::Ready(kept) = got.read else {
+            panic!("ready")
+        };
+        assert_eq!(kept.len(), MAX_HELPERS, "no row past the cap is kept");
+        assert_eq!(got.left_out, 40);
+        assert_eq!(kept.last().map(|r| r.name.as_str()), Some("h99"));
+        let exact: Profiles = serde_json::from_value(
+            json!({"profiles": (0..MAX_HELPERS).map(|n| json!({"name": format!("h{n}")})).collect::<Vec<_>>()}),
+        )
+        .expect("rows");
+        assert_eq!(helpers_read(Ok(exact)).left_out, 0);
+    }
+
+    #[test]
     fn a_404_is_not_offered_and_every_other_failure_is_failed() {
-        assert_eq!(helpers_read(Err(status(404))), Read::NotOffered);
+        assert_eq!(helpers_read(Err(status(404))).read, Read::NotOffered);
         assert_eq!(serve_read(Err(status(404))), Read::NotOffered);
         for e in [status(500), status(403), Error::Protocol("x".to_owned())] {
             assert_eq!(models_read(Err(e)), Read::Failed);

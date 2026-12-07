@@ -130,7 +130,8 @@ impl SettingsState {
         self.helpers_cut = feed
             .helpers
             .ready()
-            .map_or(0, |rows| rows.len().saturating_sub(MAX_HELPERS));
+            .map_or(0, |rows| rows.len().saturating_sub(MAX_HELPERS))
+            + feed.helpers_left_out;
         self.reading = feed.reading;
     }
 }

@@ -26,6 +26,7 @@ fn feed(helpers: Read<Vec<RawHelper>>) -> SettingsFeed {
         serve: Read::Ready(serve(Some("full"))),
         models: Read::Ready(models()),
         helpers,
+        helpers_left_out: 0,
         reading: false,
     }
 }
@@ -118,12 +119,14 @@ fn read_states() -> Vec<Scene> {
         serve: Read::Failed,
         models: Read::Failed,
         helpers: Read::Failed,
+        helpers_left_out: 0,
         reading: false,
     };
     let old = SettingsFeed {
         serve: Read::NotOffered,
         models: Read::NotOffered,
         helpers: Read::NotOffered,
+        helpers_left_out: 0,
         reading: false,
     };
     let read_only = SettingsFeed {

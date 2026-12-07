@@ -73,6 +73,9 @@ pub struct SettingsFeed {
     pub serve: Read<RawServe>,
     pub models: Read<RawModels>,
     pub helpers: Read<Vec<RawHelper>>,
+    /// Profile rows the app left out to bound its memory (it hands over at most
+    /// [`MAX_HELPERS`](super::MAX_HELPERS)); counted into "and N more".
+    pub helpers_left_out: usize,
     /// A read of the routes is out; what is shown is from the one before.
     pub reading: bool,
 }

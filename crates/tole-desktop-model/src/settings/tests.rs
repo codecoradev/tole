@@ -35,6 +35,7 @@ pub(super) fn read_all(helpers: Vec<RawHelper>) -> SettingsFeed {
             default: Some("gpt-4o".to_owned()),
         }),
         helpers: Read::Ready(helpers),
+        helpers_left_out: 0,
         reading: false,
     }
 }
@@ -158,6 +159,7 @@ fn a_read_that_is_out_says_reading_and_a_failure_says_so_in_the_models_words() {
     let shell = ShellState::new();
     let mut s = SettingsState::new();
     s.adopt(&SettingsFeed {
+        helpers_left_out: 0,
         reading: true,
         ..SettingsFeed::default()
     });
@@ -169,6 +171,7 @@ fn a_read_that_is_out_says_reading_and_a_failure_says_so_in_the_models_words() {
         serve: Read::Failed,
         models: Read::NotOffered,
         helpers: Read::Failed,
+        helpers_left_out: 0,
         reading: false,
     });
     let general = s.cards(Group::General, around(&shell));
@@ -184,6 +187,7 @@ fn a_read_that_is_out_says_reading_and_a_failure_says_so_in_the_models_words() {
     // A failed read that is read again shows the new read, not the old failure.
     s.adopt(&SettingsFeed {
         serve: Read::Failed,
+        helpers_left_out: 0,
         reading: true,
         ..SettingsFeed::default()
     });

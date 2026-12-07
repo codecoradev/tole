@@ -177,3 +177,16 @@ fn a_credential_in_any_text_the_serve_gave_is_hidden_wherever_it_is_drawn() {
         .iter()
         .all(|(label, _)| label != key));
 }
+
+#[test]
+fn rows_the_host_left_out_are_counted_as_more() {
+    let mut feed = read_all((0..MAX_HELPERS).map(|n| helper(&format!("h{n}"))).collect());
+    feed.helpers_left_out = 30;
+    let mut s = SettingsState::new();
+    s.adopt(&feed);
+    assert_eq!(s.helper_list().len(), MAX_HELPERS);
+    assert_eq!(s.helpers_cut(), 30);
+    feed.helpers_left_out = 0;
+    s.adopt(&feed);
+    assert_eq!(s.helpers_cut(), 0);
+}

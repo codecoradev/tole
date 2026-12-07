@@ -231,3 +231,22 @@ fn the_change_callback_runs_when_a_read_starts_and_when_it_ends() {
     let after = *rig.changes.0.lock().unwrap();
     assert_eq!(after - before, 2, "reading, then done");
 }
+
+#[test]
+fn a_long_profile_list_is_stored_bounded_and_the_rest_is_counted() {
+    use tole_desktop_model::settings::MAX_HELPERS;
+    let api = FakeApi::new();
+    api.reply_info(Ok(info()));
+    api.reply_models(Ok(models()));
+    let rows: Vec<_> = (0..MAX_HELPERS + 25)
+        .map(|n| json!({"name": format!("h{n}")}))
+        .collect();
+    api.reply_profiles(Ok(
+        serde_json::from_value(json!({ "profiles": rows })).expect("profiles")
+    ));
+    let rig = Rig::start(api);
+    rig.handle.refresh().unwrap();
+    let feed = rig.read_done();
+    assert_eq!(feed.helpers.ready().map(Vec::len), Some(MAX_HELPERS));
+    assert_eq!(feed.helpers_left_out, 25);
+}
