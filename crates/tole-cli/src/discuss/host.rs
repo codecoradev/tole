@@ -36,15 +36,17 @@ use std::sync::Arc;
 
 use serde_json::json;
 use tole_core::advisor::Budget;
+use tole_core::child_env::DiscussionScope;
 use tole_core::discussion::{
-    self, checker_request, participant_request, scribe_request, Contract, CriterionVerdict, Gate,
-    RoundSummary, MAX_CONTRIBUTION_CHARS, MAX_FALLBACK_REASON_CHARS,
+    self, checker_request, participant_request_with, scribe_request, Background, Contract,
+    CriterionVerdict, Gate, RoundSummary, MAX_CONTRIBUTION_CHARS, MAX_FALLBACK_REASON_CHARS,
 };
 use tole_core::discussion_log::{describe, DiscussionLog, Next, Reserve, State};
 use tole_core::entry::{Entry, EntryType};
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
 use tole_core::secrets::SecretSet;
 
+use super::helper_tools::{self, ToolDecision};
 use crate::config::Config;
 use crate::discussion_roles::{self, Role};
 
@@ -107,6 +109,13 @@ pub struct Voice {
 /// than the room still fit a smaller budget, but never one below the first
 /// call's own reservation.
 pub fn round_floor(c: &Contract) -> u64 {
+    round_floor_with(c, &[])
+}
+
+/// [`round_floor`] when every inline voice also reads `background` (#1038):
+/// the excerpts are part of each participant's request, so they are counted
+/// once per participant.
+pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
     let tokens = |req: Vec<(&'static str, String)>, reply: u64| {
         (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
     };
@@ -115,12 +124,29 @@ pub fn round_floor(c: &Contract) -> u64 {
         .iter()
         .map(|p| {
             tokens(
-                participant_request(c, 1, p, None, None),
+                participant_request_with(c, 1, p, None, None, background),
                 PARTICIPANT_REPLY_TOKENS,
             )
         })
         .sum();
     voices + tokens(checker_request(c, &[]), CHECKER_REPLY_TOKENS)
+}
+
+/// Longest part of the question the closing text repeats, in characters.
+const REPORT_QUESTION_CHARS: usize = 600;
+
+/// The question as the closing text shows it: all of a short one, the start
+/// of a long one with its length. The question may be 12 000 characters
+/// (#1038) and the closing text is capped, so repeating it whole would push
+/// the checklist and the last round out of what the owner reads; the whole
+/// question stays in the ledger's contract record.
+fn question_excerpt(q: &str) -> String {
+    let n = q.chars().count();
+    if n <= REPORT_QUESTION_CHARS {
+        return q.to_string();
+    }
+    let head: String = q.chars().take(REPORT_QUESTION_CHARS).collect();
+    format!("{head}\u{2026} ({n} characters; the whole question is in the discussion ledger)")
 }
 
 /// A discussion's budget carved from the goal's pot: `requested`, or half
@@ -162,6 +188,24 @@ pub trait Independent: Send + Sync {
     fn find(&self, key: &str) -> Result<Option<String>, String>;
     /// `None` while it runs; once ended, its contribution and what it spent.
     fn poll(&self, handle: &str) -> Result<Option<(String, u64)>, String>;
+    /// [`start`](Independent::start) for a helper whose owner allowed it the
+    /// connected tools of `scope` (#1039). A runner that cannot give a helper
+    /// tools refuses, never starts it without them.
+    fn start_scoped(
+        &self,
+        _who: &str,
+        _task: &str,
+        _tokens: u64,
+        _key: &str,
+        _scope: &DiscussionScope,
+    ) -> Result<String, String> {
+        Err("this runner cannot give a helper tools".into())
+    }
+    /// What the owner decided about the helper's tool requests so far
+    /// (#1039); none for a runner that has no approvals.
+    fn decisions(&self, _handle: &str) -> Result<Vec<ToolDecision>, String> {
+        Ok(Vec::new())
+    }
 }
 
 /// Independent participants as delegated `consult` children (#585): the
@@ -172,8 +216,34 @@ pub struct DelegateIndependent(pub Arc<crate::delegate::Delegator>);
 
 impl Independent for DelegateIndependent {
     fn start(&self, who: &str, task: &str, tokens: u64, key: &str) -> Result<String, String> {
-        self.0
-            .consult_participant(who, &format!("{}\n\n{task}", call_marker(key)), tokens)
+        self.0.consult_participant(
+            who,
+            &format!("{}\n\n{task}", call_marker(key)),
+            tokens,
+            None,
+        )
+    }
+    fn start_scoped(
+        &self,
+        who: &str,
+        task: &str,
+        tokens: u64,
+        key: &str,
+        scope: &DiscussionScope,
+    ) -> Result<String, String> {
+        self.0.consult_participant(
+            who,
+            &format!("{}\n\n{task}", call_marker(key)),
+            tokens,
+            Some(scope),
+        )
+    }
+    fn decisions(&self, handle: &str) -> Result<Vec<ToolDecision>, String> {
+        helper_tools::decisions(
+            &self.0.approvals_store(),
+            handle,
+            crate::delegated_approver::real_now(),
+        )
     }
     fn find(&self, key: &str) -> Result<Option<String>, String> {
         self.0.find_child(&call_marker(key))
@@ -285,6 +355,10 @@ pub struct Driver {
     poll_every: std::time::Duration,
     docs: Option<Box<dyn RoundDocs>>,
     notes: std::sync::Mutex<Vec<String>>,
+    /// The working folder the contract's background files are read from.
+    workdir: Option<std::path::PathBuf>,
+    /// The files, read once per driver (a resume reads them again).
+    background: std::sync::Mutex<Option<Arc<Vec<Background>>>>,
 }
 
 fn now_secs() -> u64 {
@@ -338,7 +412,71 @@ impl Driver {
             poll_every: std::time::Duration::from_secs(5),
             docs: None,
             notes: std::sync::Mutex::new(Vec::new()),
+            workdir: None,
+            background: std::sync::Mutex::new(None),
         }
+    }
+
+    /// The working folder the contract's background files are named
+    /// against (#1038). Without one, a contract with files cannot run.
+    pub fn with_workdir(mut self, workdir: impl Into<std::path::PathBuf>) -> Driver {
+        self.workdir = Some(workdir.into());
+        self
+    }
+
+    /// Seeds the background files with a read the caller already made (the
+    /// one the contract's digests came from), so the first run shows exactly
+    /// those and not a second read.
+    pub fn with_background(self, files: Vec<Background>) -> Driver {
+        if !files.is_empty() {
+            if let Ok(mut slot) = self.background.lock() {
+                *slot = Some(Arc::new(files));
+            }
+        }
+        self
+    }
+
+    /// Checks the contract's background files now: every name is validated,
+    /// every file read and compared with the digest the contract recorded. A
+    /// file that is gone or changed (or a name that is not plain) is an error
+    /// that no resume can cure: the owner starts a new discussion. [`run`]
+    /// does it before any step, so a run of scribe, checker or independent
+    /// voices only, and an edited ledger, are covered too.
+    ///
+    /// [`run`]: Driver::run
+    pub fn check_files(&self, c: &Contract) -> Result<(), String> {
+        self.background(c).map(|_| ())
+    }
+
+    /// The contract's background files as an inline voice reads them: read
+    /// and sanitized once per driver, refused if they no longer pass.
+    fn background(&self, c: &Contract) -> Result<Arc<Vec<Background>>, String> {
+        if c.files.is_empty() {
+            return Ok(Arc::default());
+        }
+        let mut slot = self.background.lock().map_err(|_| "poisoned".to_string())?;
+        if let Some(b) = slot.as_ref() {
+            // A seeded or earlier read: still the very files the contract
+            // recorded (by construction for a seed, checked here).
+            super::files::verify(&c.files, &c.file_sha256, b)?;
+            return Ok(Arc::clone(b));
+        }
+        let root = self.workdir.as_deref().ok_or(
+            "this discussion names background files, but this host has no working folder to read \
+             them from",
+        )?;
+        let read = super::files::load(root, &c.files, &self.secrets).map_err(|e| {
+            format!(
+                "{e}. The files are read from the folder `tole discuss` runs in ({}): resume \
+                 from the folder the discussion was started in, or start a new discussion",
+                root.display()
+            )
+        })?;
+        // The very files the discussion started with, or none.
+        super::files::verify(&c.files, &c.file_sha256, &read)?;
+        let b = Arc::new(read);
+        *slot = Some(Arc::clone(&b));
+        Ok(b)
     }
 
     /// Runs `names` (some of this driver's voices) as independent read-only
@@ -444,6 +582,7 @@ impl Driver {
     /// Records the contract: its participants must be this driver's
     /// voices, and its budget must fit what is left in the pot.
     pub fn start(&self, contract: Contract) -> Result<(), String> {
+        self.check_tools(&contract)?;
         if let Some(p) = contract
             .participants
             .iter()
@@ -469,6 +608,17 @@ impl Driver {
     /// error (a participant's provider failing, the ledger refusing a step)
     /// leaves the ledger resumable: run again to continue.
     pub fn run(&self) -> Result<Outcome, String> {
+        // Before any step: the background files are the contract's, or nothing
+        // runs (a no-op without files, cached after the first check).
+        let st = self.log.state()?;
+        if let Some(c) = &st.contract {
+            // Helpers are needed only while a step can still start one: the
+            // stop, the close and a finished discussion's outcome run without.
+            if helper_tools::needs_helpers(&st.next()) {
+                self.check_tools(c)?;
+            }
+            self.check_files(c)?;
+        }
         loop {
             let st = self.log.state()?;
             match st.next() {
@@ -551,10 +701,20 @@ impl Driver {
     ) -> Result<Option<String>, String> {
         let what = format!("participant-{who}");
         let id = st.contract.as_ref().map_or("", |c| c.id.as_str());
+        // The owner's allowance, if any (#1039): what this helper may ask for,
+        // from the ledger as it stands now.
+        let scope = st
+            .contract
+            .as_ref()
+            .filter(|c| !c.tools.is_empty())
+            .map(|c| helper_tools::scope(st, c));
         let (call, handle) = match st.open_call(round, &what) {
             Some((call, Some(handle))) => (call, handle),
             open => {
-                let task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
+                let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
+                if let Some(s) = &scope {
+                    task = format!("{task}\n\n{}", helper_tools::task_note(&s.tools));
+                }
                 let (call, need) = match open {
                     Some((call, None)) => {
                         let need = st.reservations.get(&call).map_or(0, |r| r.tokens);
@@ -572,7 +732,10 @@ impl Driver {
                 let found = runner.find(&key)?;
                 let handle = match found {
                     Some(h) => Ok(h),
-                    None => runner.start(who, &task, need, &key),
+                    None => match &scope {
+                        Some(s) => runner.start_scoped(who, &task, need, &key, s),
+                        None => runner.start(who, &task, need, &key),
+                    },
                 }
                 .map_err(|e| {
                     format!(
@@ -585,12 +748,87 @@ impl Driver {
             }
         };
         loop {
-            if let Some((text, spent)) = runner.poll(&handle)? {
+            let ended = runner.poll(&handle)?;
+            if scope.is_some() {
+                let mut recorded = self.record_decisions(runner, &handle);
+                if ended.is_some() && recorded.is_err() {
+                    // The last poll is the last time the answers can be read,
+                    // so it is tried once more.
+                    recorded = self.record_decisions(runner, &handle);
+                }
+                if let Err(e) = recorded {
+                    let text = discussion::sanitize(&e, &self.secrets, 300).text;
+                    if ended.is_some() {
+                        // Settling now would lose an approved use for good:
+                        // the helper stays bound and unsettled, so a resume
+                        // polls it again and records what is still there.
+                        return Err(format!(
+                            "{who}'s tool approvals in round {round} were not recorded in the \
+                             ledger: {text}"
+                        ));
+                    }
+                    // Still running: the answers are read again on the next
+                    // poll. One note, however long it lasts.
+                    self.note_once(text);
+                }
+            }
+            if let Some((text, spent)) = ended {
                 self.log.settle(&call, spent, (self.now)())?;
                 self.pot.charge(spent);
                 return Ok(Some(text));
             }
             std::thread::sleep(self.poll_every);
+        }
+    }
+
+    /// Copies the owner's answers about helper `handle`'s tool requests into
+    /// the ledger, once per request (#1039). Every answer is tried; the first
+    /// failure is returned. The caller decides what it means: while the helper
+    /// runs the answers are read again on the next poll, and on its last poll
+    /// the discussion stops there (resumable) rather than settle the helper
+    /// without them.
+    fn record_decisions(&self, runner: &dyn Independent, handle: &str) -> Result<(), String> {
+        let found = runner
+            .decisions(handle)
+            .map_err(|e| format!("tool approvals could not be read: {e}"))?;
+        let mut first = None;
+        for d in found {
+            if let Err(e) = self
+                .log
+                .tool_approval(&d.req, &d.tool, d.verdict, (self.now)())
+            {
+                first.get_or_insert(format!("tool approval {} was not recorded: {e}", d.req));
+            }
+        }
+        first.map_or(Ok(()), Err)
+    }
+
+    /// A contract that allows helper tools needs every participant seated as
+    /// an independent helper (inline voices have no tools): refused loudly
+    /// otherwise, rather than run without them, and a name no connected tool
+    /// can have is refused too (#1039).
+    fn check_tools(&self, c: &Contract) -> Result<(), String> {
+        if c.tools.is_empty() {
+            return Ok(());
+        }
+        if let Some(t) = c.tools.iter().find(|t| !discussion::tool_name_ok(t)) {
+            return Err(format!(
+                "discussion `{}` allows {t:?}, which is not a connected tool name",
+                c.id
+            ));
+        }
+        match c
+            .participants
+            .iter()
+            .find(|p| !self.independent.contains_key(*p))
+        {
+            None => Ok(()),
+            Some(p) => Err(format!(
+                "discussion `{}` allows helper tools ({}), but participant `{p}` is not seated as \
+                 an independent helper here: it would run without them",
+                c.id,
+                c.tools.join(", ")
+            )),
         }
     }
 
@@ -707,12 +945,20 @@ impl Driver {
         let voice = self.voices.get(who).ok_or_else(|| {
             format!("participant `{who}` has no profile here (was it removed from the config?)")
         })?;
-        let mut req = participant_request(
+        // An independent reviewer reads the files itself with its read-only
+        // tools (the contract names them); an inline voice is shown excerpts.
+        let background = if self.independent.contains_key(who) {
+            Arc::default()
+        } else {
+            self.background(contract)?
+        };
+        let mut req = participant_request_with(
             contract,
             round,
             who,
             st.prior_summary(round),
             st.own_previous(who, round),
+            &background,
         );
         if let Some(persona) = &voice.persona {
             req[0].1 = format!(
@@ -838,7 +1084,7 @@ impl Driver {
         };
         let mut out = vec![
             format!("Discussion `{}`: {}.", c.id, describe(outcome)),
-            format!("Question: {}", c.question),
+            format!("Question: {}", question_excerpt(&c.question)),
             format!(
                 "Rounds: {}; tokens used: {} of {}.",
                 st.summaries.keys().max().copied().unwrap_or(0),
@@ -854,7 +1100,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                round_floor(c)
+                round_floor_with(c, &self.background(c).unwrap_or_default())
             ));
         }
         match st.verdicts.iter().next_back() {
@@ -898,6 +1144,15 @@ impl Driver {
     fn note(&self, n: String) {
         if let Ok(mut v) = self.notes.lock() {
             v.push(n);
+        }
+    }
+
+    /// [`note`](Driver::note), unless the same note is already there.
+    fn note_once(&self, n: String) {
+        if let Ok(mut v) = self.notes.lock() {
+            if !v.contains(&n) {
+                v.push(n);
+            }
         }
     }
 

@@ -239,7 +239,7 @@ impl<'a> TurnPlan<'a> {
 }
 
 impl TurnPlan<'_> {
-    fn provider(&self, storage: &impl Storage) -> Result<Box<dyn Provider>, TurnRunError> {
+    pub fn provider(&self, storage: &impl Storage) -> Result<Box<dyn Provider>, TurnRunError> {
         session_provider(
             self.cfg.clone(),
             storage,

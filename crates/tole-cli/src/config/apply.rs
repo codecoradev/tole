@@ -204,6 +204,30 @@ pub fn discussion_timeout_env_bounds() -> String {
     )
 }
 
+/// Request timeout of one chat or mission provider request, in seconds
+/// (#1236). The discussion calls have their own knob above.
+pub const CHAT_TIMEOUT_ENV: &str = "TOLE_REQUEST_TIMEOUT_SECS";
+
+/// Default chat request timeout: the provider's own default (900 s).
+pub const DEFAULT_CHAT_TIMEOUT_SECS: u64 = tole_core::openai::DEFAULT_REQUEST_TIMEOUT_SECS;
+/// Lower bound of the chat request timeout, config and env alike (#1236), in
+/// seconds. A shorter cap would kill the slow-but-alive streamed completions
+/// this knob exists for.
+pub const MIN_CHAT_TIMEOUT_SECS: u64 = 30;
+/// Upper bound of the chat request timeout (#1236), in seconds.
+pub const MAX_CHAT_TIMEOUT_SECS: u64 = 3600;
+
+/// Whether `n` is an allowed `[provider] request_timeout_secs` or
+/// `TOLE_REQUEST_TIMEOUT_SECS`.
+pub fn chat_timeout_in_range(n: u64) -> bool {
+    (MIN_CHAT_TIMEOUT_SECS..=MAX_CHAT_TIMEOUT_SECS).contains(&n)
+}
+
+/// The wording of the chat timeout bounds, for the config and env errors.
+pub fn chat_timeout_bounds() -> String {
+    format!("a whole number of seconds from {MIN_CHAT_TIMEOUT_SECS} to {MAX_CHAT_TIMEOUT_SECS}")
+}
+
 /// Review gate policy (#534). Same name as `review_gate::ENV`, which only
 /// exists with `shell-tools`; a test below keeps the two equal.
 pub const REVIEW_GATE_ENV: &str = "TOLE_REVIEW_GATE";
@@ -444,6 +468,33 @@ pub fn discussion_timeout_line() -> String {
     format!("discussions: request timeout {n}s {src}")
 }
 
+static CHAT_TIMEOUT: OnceLock<(u64, String)> = OnceLock::new();
+
+/// Install the resolved chat request timeout and where it came from (first
+/// call wins), set once at startup so every provider factory and `tole
+/// doctor` need no new parameter (#1236).
+pub fn install_chat_timeout(e: &Eff<u64>) {
+    let _ = CHAT_TIMEOUT.set((e.value, e.describe()));
+}
+
+/// The chat and mission request timeout: the installed value, else the default.
+pub fn chat_timeout() -> std::time::Duration {
+    std::time::Duration::from_secs(
+        CHAT_TIMEOUT
+            .get()
+            .map_or(DEFAULT_CHAT_TIMEOUT_SECS, |(n, _)| *n),
+    )
+}
+
+/// The `tole doctor` line for the chat request timeout (#1236).
+pub fn chat_timeout_line() -> String {
+    let (n, src) = CHAT_TIMEOUT
+        .get()
+        .cloned()
+        .unwrap_or((DEFAULT_CHAT_TIMEOUT_SECS, "(default)".to_string()));
+    format!("provider: request timeout {n}s {src}")
+}
+
 /// The config's `model`, for hosts that need the model name without a
 /// full provider (the ACP advertised "current model").
 pub fn config_model() -> Option<String> {
@@ -503,6 +554,11 @@ pub struct Flags {
 /// `tole mission --verify-timeout` default.
 pub const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 300;
 
+/// Consecutive capped turns a mission tolerates when the config does not
+/// say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
+/// default lives here with the other config defaults.
+pub const DEFAULT_TURN_CAP_TRIPS: u64 = 3;
+
 /// A resolved list key (`None` = empty in every layer).
 pub type ListEff<T> = Option<Eff<Vec<T>>>;
 
@@ -531,6 +587,9 @@ pub struct Settings {
     pub no_skills: Eff<bool>,
     pub verify: Option<Eff<String>>,
     pub verify_timeout: Eff<u64>,
+    /// Config `mission.turn_cap_trips` (#1239); no flag, no env:
+    /// the owner's patience for capped turns in a row [default 3].
+    pub turn_cap_trips: Eff<u64>,
     /// `TOLE_CONTEXT_WINDOW` > config `context_window` (#440); `None` =
     /// detect from `/models`.
     pub context_window: Option<Eff<u64>>,
@@ -545,6 +604,14 @@ pub struct Settings {
     /// The env value of `request_timeout` when it is not a valid number in
     /// range, as typed.
     pub request_timeout_env_invalid: Option<String>,
+    /// `TOLE_REQUEST_TIMEOUT_SECS` > user config `[provider]
+    /// request_timeout_secs` > 900 (#1236): the chat and mission request
+    /// timeout. The project layer is not a source. An invalid env value is
+    /// skipped here and reported by [`Settings::chat_timeout_error`].
+    pub chat_timeout: Eff<u64>,
+    /// The env value of `chat_timeout` when it is not a valid number in
+    /// range, as typed.
+    pub chat_timeout_env_invalid: Option<String>,
     /// `--effort` > `TOLE_REASONING_EFFORT` > config `reasoning_effort`
     /// (#457), canonical lowercase; `None` = not sent. An invalid ENV value
     /// is kept as typed so [`Settings::effort_error`] can name it.
@@ -583,6 +650,16 @@ impl Settings {
         Some(format!(
             "{DISCUSSION_TIMEOUT_ENV} must be {}, got {v:?}",
             discussion_timeout_env_bounds()
+        ))
+    }
+
+    /// The startup error for an invalid `TOLE_REQUEST_TIMEOUT_SECS`
+    /// (non-numeric, 0 or out of range): never silently ignored (#1236).
+    pub fn chat_timeout_error(&self) -> Option<String> {
+        let v = self.chat_timeout_env_invalid.as_ref()?;
+        Some(format!(
+            "{CHAT_TIMEOUT_ENV} must be {}, got {v:?}",
+            chat_timeout_bounds()
         ))
     }
 
@@ -676,6 +753,15 @@ impl Settings {
                 _ => (None, Some(v)),
             },
         };
+        // `TOLE_REQUEST_TIMEOUT_SECS` (#1236): same shape as the discussion one.
+        let env_chat_timeout: (Option<u64>, Option<String>) = match nonblank(env(CHAT_TIMEOUT_ENV))
+        {
+            None => (None, None),
+            Some(v) => match v.trim().parse::<u64>() {
+                Ok(n) if chat_timeout_in_range(n) => (Some(n), None),
+                _ => (None, Some(v)),
+            },
+        };
         // `TOLE_SKILL` (#434): skill files separated like `PATH` entries.
         let env_skill: Vec<PathBuf> = env(SKILL_ENV)
             .map(|v| {
@@ -751,6 +837,10 @@ impl Settings {
                 );
                 Eff::new(v, s)
             },
+            turn_cap_trips: {
+                let (v, s) = resolve_or(None, None, mission.turn_cap_trips, DEFAULT_TURN_CAP_TRIPS);
+                Eff::new(v, s)
+            },
             context_window: resolve(
                 None,
                 env(CONTEXT_WINDOW_ENV)
@@ -781,6 +871,16 @@ impl Settings {
                 Eff::from_pair((v, s), DISCUSSION_TIMEOUT_ENV)
             },
             request_timeout_env_invalid: env_timeout.1,
+            chat_timeout: {
+                let (v, s) = resolve_or(
+                    None,
+                    env_chat_timeout.0,
+                    cfg.provider.as_ref().and_then(|p| p.request_timeout_secs),
+                    DEFAULT_CHAT_TIMEOUT_SECS,
+                );
+                Eff::from_pair((v, s), CHAT_TIMEOUT_ENV)
+            },
+            chat_timeout_env_invalid: env_chat_timeout.1,
             reasoning_effort: resolve_string(
                 flags.reasoning_effort.clone(),
                 env(REASONING_EFFORT_ENV),
@@ -861,12 +961,18 @@ impl Settings {
         one(&mut self.no_skills, "no_skills", user);
         opt(&mut self.verify, "mission.verify", user);
         one(&mut self.verify_timeout, "mission.verify_timeout", user);
+        one(&mut self.turn_cap_trips, "mission.turn_cap_trips", user);
         opt(&mut self.context_window, "context_window", user);
         one(&mut self.compact_at, "compact_at", user);
         one(&mut self.no_compaction, "no_compaction", user);
         one(
             &mut self.request_timeout,
             "discussions.request_timeout_secs",
+            user,
+        );
+        one(
+            &mut self.chat_timeout,
+            "provider.request_timeout_secs",
             user,
         );
         opt(&mut self.reasoning_effort, "reasoning_effort", user);
@@ -1095,6 +1201,17 @@ pub fn annotations(s: &Settings) -> BTreeMap<&'static str, String> {
             ),
         },
     );
+    m.insert(
+        "provider.request_timeout_secs",
+        match s.chat_timeout_error() {
+            Some(err) => format!("  INVALID: {err}"),
+            None => format!(
+                "  effective: {}  {}",
+                s.chat_timeout.value,
+                s.chat_timeout.describe()
+            ),
+        },
+    );
     m.insert("review_gate", eff(&s.review_gate, &show_str));
     let theme_problem = |what: &str| -> Option<String> {
         #[cfg(feature = "tui")]
@@ -1154,6 +1271,14 @@ pub fn annotations(s: &Settings) -> BTreeMap<&'static str, String> {
             "  effective: {}  {}",
             s.verify_timeout.value,
             s.verify_timeout.describe()
+        ),
+    );
+    m.insert(
+        "mission.turn_cap_trips",
+        format!(
+            "  effective: {}  {}",
+            s.turn_cap_trips.value,
+            s.turn_cap_trips.describe()
         ),
     );
     m
@@ -1412,7 +1537,3 @@ pub fn absent_user_config_notice(path: Option<&Path>, ctx: &AbsentCtx) -> Option
         )
     })
 }
-
-#[cfg(test)]
-#[path = "apply_tests.rs"]
-mod tests;

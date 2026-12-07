@@ -12,12 +12,18 @@ fn is_unsafe(c: char) -> bool {
             c,
             '\u{00AD}'
                 | '\u{061C}'
+                | '\u{115F}'
+                | '\u{1160}'
                 | '\u{180E}'
                 | '\u{200B}'..='\u{200F}'
                 | '\u{2028}'..='\u{202E}'
                 | '\u{2060}'..='\u{2064}'
                 | '\u{2066}'..='\u{2069}'
+                | '\u{2800}'
+                | '\u{3164}'
                 | '\u{FEFF}'
+                | '\u{FFA0}'
+                | '\u{E0000}'..='\u{E007F}'
         )
 }
 
@@ -42,6 +48,14 @@ pub(crate) fn sanitize(s: &str) -> String {
 /// Single-line context (tool lines, approval, footer): `\n` becomes ` ⏎ `.
 pub(crate) fn one_line(s: &str) -> String {
     clean(s, " ⏎ ")
+}
+
+pub(crate) fn clip(s: &str, max: usize) -> String {
+    if s.chars().count() <= max {
+        return s.to_string();
+    }
+    let cut: String = s.chars().take(max).collect();
+    format!("{cut}…")
 }
 
 #[cfg(test)]

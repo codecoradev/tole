@@ -64,6 +64,13 @@ From a client of `tole serve` (the same bearer token as every route):
   `{"decision": "allow", "confirm": "<the same id>"}` (and optionally
   `"fingerprint"`). See [mobile-control.md](mobile-control.md).
 
+The children these requests come from can be started by a server session itself
+(#994): a model on a `tole serve` session has `delegate` and `discuss` like one
+on the CLI, so the start is first an `apr-` approval of the same list, and only
+then do the child's own `dap-` requests appear. A `--plan-mode` server or a
+plan-mode session has neither tool, and a read-only device token reads the list
+but gets `403` on a decision.
+
 `tole audit <goal>` lists the goal's requests: who decided, at which level, and
 what became of each (consumed, denied, expired).
 
@@ -74,6 +81,10 @@ mission stops and hands in its report as usual, so its parent sees a finished
 child that could not do that step (`tole audit` shows the request as `decided
 deny` or `expired (timeout), never decided`). Nothing ran. To retry, delegate
 again, or allow the pattern up front in the child's `--allow` or profile.
+
+The same applies to a mission you start yourself with nobody at the terminal:
+see [mission-patterns.md](mission-patterns.md) for what to pre-approve and how
+to resume.
 
 ## Letting a parent answer (`chain`)
 

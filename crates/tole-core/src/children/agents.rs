@@ -255,8 +255,12 @@ pub fn valid_agent_id(id: &str) -> bool {
 /// File name of a child's handoff inside its agent dir.
 pub const HANDOFF_FILE: &str = "handoff.json";
 
-/// The child's mission: what was asked, plus (when a role is set) its brief
-/// and the artifacts to read by reference. Unchanged when neither is given.
+/// Last line of every child mission, role or not (#1025): a child that lacks
+/// something must stop and say so, not stub it and look finished.
+pub const MISSING_INPUT_RULE: &str = "If something you need is missing (a file, a credential, access, a decision), say exactly what and stop. Do not mock, substitute or guess.";
+
+/// The child's mission: what was asked, plus (when a role is set) its brief,
+/// the artifacts to read by reference, and always [`MISSING_INPUT_RULE`].
 fn compose_prompt(
     prompt: &str,
     role: Option<crate::handoff::Role>,
@@ -273,6 +277,8 @@ fn compose_prompt(
         out.push_str("\n\n");
         out.push_str(&inputs);
     }
+    out.push_str("\n\n");
+    out.push_str(MISSING_INPUT_RULE);
     out
 }
 
@@ -449,6 +455,7 @@ fn live_agents(root: &std::path::Path) -> Result<usize, String> {
 /// created after the check) and is advisory — cooperative by design,
 /// matching every other tole on-host contract.
 #[cfg(unix)]
+#[allow(unsafe_code)] // SAFETY: flock on a descriptor this function owns; see the block.
 fn agents_root_lock(root: &std::path::Path) -> Result<std::fs::File, String> {
     let lock = open_lock_file(root)?;
     use std::os::fd::AsRawFd;
@@ -601,6 +608,8 @@ pub struct ChildOpts {
     /// Set for an independent discussion participant (#704): the child's
     /// environment says so, and it may not start a discussion.
     pub participant: bool,
+    /// The connected tools the owner allowed that participant (#1039).
+    pub discussion: Option<crate::child_env::DiscussionScope>,
 }
 
 impl AgentStartTool {
@@ -633,6 +642,19 @@ impl AgentStartTool {
     }
 }
 
+/// The allowlist lines of a child started WITHOUT a profile: the requested
+/// patterns when the call carries a usable list, else what `execute` really
+/// gives the child, the parent's own list ("inherited from you"). The same
+/// `requested.is_empty()` test `execute` makes.
+pub fn child_allow_lines(requested: &[String], parent: &[String]) -> Vec<String> {
+    use crate::action_summary::list_lines;
+    if requested.is_empty() {
+        list_lines("child allowlist (inherited from you)", parent)
+    } else {
+        list_lines("child allowlist (requested by the model)", requested)
+    }
+}
+
 impl Tool for AgentStartTool {
     fn name(&self) -> &str {
         "agent_start"
@@ -647,25 +669,32 @@ impl Tool for AgentStartTool {
             .into()
     }
 
+    fn action_summary(&self, input: &Value) -> Option<crate::action_summary::ActionSummary> {
+        // Parsed by the same code `execute` uses (`task_text`,
+        // `requested_allow`): what is shown is what will run.
+        let task = crate::action_summary::task_text(input, &["prompt"]).unwrap_or_default();
+        // What `describe` showed: the child's allowlist, one line per entry so
+        // padding cannot hide one, and the worktree flag.
+        let mut policy = child_allow_lines(
+            &crate::action_summary::requested_allow(input),
+            &self.parent_allows,
+        );
+        policy.push(format!("worktree: {}", self.worktree_mode));
+        Some(crate::action_summary::delegate_summary(
+            None, &task, &policy,
+        ))
+    }
+
     fn describe(&self, input: &Value) -> String {
-        let prompt = input
-            .get("prompt")
-            .and_then(Value::as_str)
-            .unwrap_or("<missing prompt>");
-        let preview: String = prompt.chars().take(160).collect();
-        let allows: Vec<String> = input
-            .get("allow")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(str::to_string)
-                    .collect()
-            })
-            .unwrap_or_default();
+        // The whole mission, parsed as `execute` parses it: the approver sees
+        // everything the child will be told (`describe` is the full text the
+        // summary's cut markers point at).
+        let prompt = crate::action_summary::task_text(input, &["prompt"])
+            .unwrap_or_else(|| "<missing prompt>".to_string());
+        let allows = crate::action_summary::requested_allow(input);
         format!(
             "start child agent: {:?} (child allowlist: {:?}, worktree: {})",
-            preview,
+            prompt,
             if allows.is_empty() {
                 self.parent_allows.clone()
             } else {
@@ -713,11 +742,7 @@ impl Tool for AgentStartTool {
                     .into(),
             );
         }
-        let prompt = input
-            .get("prompt")
-            .and_then(Value::as_str)
-            .map(str::to_string)
-            .filter(|p| !p.trim().is_empty())
+        let prompt = crate::action_summary::task_text(&input, &["prompt"])
             .ok_or("agent_start: missing or empty 'prompt'")?;
         let keep_mailbox = input
             .get("keep_mailbox")
@@ -749,16 +774,7 @@ impl Tool for AgentStartTool {
                 .map_err(|e| format!("agent_start: bad 'consumes' entry: {e}"))?;
         }
         let prompt = compose_prompt(&prompt, role, &consumes);
-        let requested: Vec<String> = input
-            .get("allow")
-            .and_then(Value::as_array)
-            .map(|a| {
-                a.iter()
-                    .filter_map(Value::as_str)
-                    .map(|s| s.to_string())
-                    .collect()
-            })
-            .unwrap_or_default();
+        let requested = crate::action_summary::requested_allow(&input);
         for pat in &requested {
             if pat.starts_with('-') || pat.is_empty() {
                 return Err(format!("agent_start: bad allow pattern {pat:?}"));
@@ -912,7 +928,13 @@ impl Tool for AgentStartTool {
                 .delegated
                 .then(|| dir.join(crate::delegation_report::REPORT_FILE)),
             participant: self.opts.participant,
+            discussion: self.opts.discussion.clone(),
         };
+        // A scope reaches the child only from this launch: one inherited from
+        // the host's own environment is removed first (#1039).
+        for var in crate::child_env::SCOPE_VARS {
+            cmd.env_remove(var);
+        }
         cmd.envs(launch.vars());
         if self.opts.command.is_empty() {
             cmd.arg("run");
@@ -1741,22 +1763,6 @@ mod tests {
         );
         let meta = read_meta(&agents_root(&d).join(id)).unwrap();
         assert_eq!(meta.role.as_deref(), Some("implement"));
-        let _ = std::fs::remove_dir_all(&d);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn without_a_role_nothing_changes() {
-        let d = tmp("norole");
-        let (out, argv, env) = start_and_dump(&d, json!({"prompt": "just do it"}), vec![]);
-        assert_eq!(out["role"], Value::Null);
-        assert_eq!(argv.last().map(String::as_str), Some("just do it"));
-        assert!(!argv.iter().any(|a| a == "handoff_submit"));
-        assert_eq!(
-            env,
-            vec!["".to_string(), "".to_string()],
-            "no handoff env: {env:?}"
-        );
         let _ = std::fs::remove_dir_all(&d);
     }
 

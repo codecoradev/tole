@@ -63,11 +63,18 @@ fn names(reg: &ToolRegistry) -> Vec<String> {
         .collect()
 }
 
-fn registry(policy: &FacePolicy, workspace: &Path, todo: bool) -> ToolRegistry {
-    let setup = tole_cli::delegate::Setup {
+fn setup() -> tole_cli::delegate::Setup {
+    tole_cli::delegate::Setup {
         data_dir: tole_core::paths::tole_data_dir(),
         ..Default::default()
-    };
+    }
+}
+
+/// The roster of `policy`; with `session`, the tools only a face that runs
+/// a session registers (the task list, history search) against a scratch
+/// session of its own.
+fn registry(policy: &FacePolicy, workspace: &Path, session: bool) -> ToolRegistry {
+    let setup = setup();
     let roster = roster_for(
         policy,
         RosterInputs {
@@ -82,8 +89,12 @@ fn registry(policy: &FacePolicy, workspace: &Path, todo: bool) -> ToolRegistry {
     .unwrap();
     let mut reg =
         tole_cli::tool_roster::build(AllowlistApprover::allow_only(vec![]), roster).unwrap();
-    if todo {
+    if session {
         tole_cli::tool_roster::register_todo(&mut reg, &[], false).unwrap();
+        let dir = workspace.join(format!("scratch-{}", policy.name));
+        std::fs::create_dir_all(&dir).unwrap();
+        let scratch = tole_core::storage::JsonlStorage::create(&dir, "face-parity", None).unwrap();
+        tole_core::tools::history::register(&mut reg, &scratch).unwrap();
     }
     reg
 }
@@ -97,7 +108,8 @@ fn observed(base: &TestDir) -> BTreeMap<String, BTreeMap<&'static str, bool>> {
         out.entry(name).or_default().insert(face, true);
     };
     // CLI, mcp-server and cron are built through the shared roster, plus the
-    // todo tools where the face registers them (CLI, cron; not `tole mcp`).
+    // session tools (todo, history search) where the face runs a session
+    // (CLI, cron; not `tole mcp`).
     let mut cli_reg = registry(&FacePolicy::CLI, &w, true);
     // The CLI's skills step (the same `apply_skills` a server session runs at
     // creation, #945), whose sections the prompt comparison below includes.
@@ -124,6 +136,9 @@ fn observed(base: &TestDir) -> BTreeMap<String, BTreeMap<&'static str, bool>> {
         tole_cli::session::assemble::ServerSkills::new(vec![], false).unwrap(),
     );
     tole_cli::session::owner_mcp::set(vec![]).unwrap();
+    // The setup `tole serve` installs from the owner's config (#994): the
+    // same one the CLI face above was built with.
+    tole_cli::session::owner_delegation::set(setup());
     let session = tole_cli::session_host::open_session(
         "face-parity",
         w.to_str().unwrap(),

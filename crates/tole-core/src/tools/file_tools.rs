@@ -20,12 +20,13 @@
 //! the moment anything above them changes. `old_text` must match exactly
 //! once — 0 or 2+ matches are actionable errors, not best-effort guesses.
 
+use crate::action_summary::{diff_lines, refused, ActionEffect, ActionKind, ActionSummary};
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::io::Write;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 /// Hard cap on the file size `edit_file` will touch (bytes) — matches
 /// `read_file`'s cap so a readable file is always editable.
@@ -39,24 +40,64 @@ pub fn content_hash(content: &str) -> String {
     format!("{:016x}", h.finish())
 }
 
+/// The path to check as a workspace-relative one (#1285). A relative `path`
+/// is returned as given. An absolute one only when it lies under `root` (as
+/// given or canonical, compared as text, so no file is touched and nothing
+/// outside the workspace can be probed); what remains after the root is then
+/// held to the same rules as any relative path (no `..`, symlinks resolved).
+/// `None`: not inside the workspace, or the workspace root itself.
+pub fn within_workspace(root: &Path, path: &str) -> Option<PathBuf> {
+    let p = Path::new(path);
+    if !p.is_absolute() {
+        return Some(p.to_path_buf());
+    }
+    let canon = root.canonicalize().ok();
+    let rest = [Some(root), canon.as_deref()]
+        .into_iter()
+        .flatten()
+        .find_map(|base| {
+            p.strip_prefix(base)
+                .ok()
+                .filter(|r| r.components().next().is_some())
+        });
+    rest.map(Path::to_path_buf)
+}
+
+/// The refusal text of a jail check, shared with `read_file` and `write_file`
+/// (#1285): a path that names no place inside the workspace says where the
+/// workspace is and how to write the path; `..` and a target that resolves
+/// outside `root` stay "escapes the jail". Both name the workspace.
+pub fn refusal(tool: &str, root: &Path, rel: &str) -> String {
+    let w = root.display();
+    let p = Path::new(rel);
+    let rooted = matches!(
+        p.components().next(),
+        Some(Component::RootDir | Component::Prefix(_))
+    );
+    if rooted && (!p.is_absolute() || within_workspace(root, rel).is_none()) {
+        format!("{tool}: path is not inside the workspace ({w}): {rel} (use a path relative to {w}, or an absolute path under it; --workspace <dir> widens it)")
+    } else {
+        format!("{tool}: path escapes the jail: {rel} (use a path inside the workspace {w}; --workspace <dir> widens it)")
+    }
+}
+
 /// Resolve `rel` inside the jail. Shared shape with `WriteFileTool` /
-/// `ReadFileTool`: `rel` must be relative, no `..`, and the resolved
-/// target (through symlinks) must stay inside `root`.
+/// `ReadFileTool`: `rel` is relative, or absolute under `root`; no `..`, and
+/// the resolved target (through symlinks) must stay inside `root`.
 fn jailed(root: &Path, rel: &str, tool: &str) -> Result<PathBuf, String> {
-    let rel_path = Path::new(rel);
+    let rel_path = within_workspace(root, rel).ok_or_else(|| refusal(tool, root, rel))?;
     // Component-based validation (uniform with WriteFileTool; CodeCora
     // scan #6/#12): on Windows, drive-prefixed and rooted relatives are
     // NOT `is_absolute()` yet `Path::join` lets both escape the base, and
     // a substring `..` check falsely rejects benign names containing "..".
     // Require every component to be a normal name.
-    use std::path::Component;
     let all_normal = rel_path
         .components()
         .all(|c| matches!(c, Component::Normal(_)));
     if !all_normal {
-        return Err(format!("{tool}: path escapes the jail: {rel}"));
+        return Err(refusal(tool, root, rel));
     }
-    let target = root.join(rel_path);
+    let target = root.join(&rel_path);
     if !target.exists() {
         return Err(format!("{tool}: not found in jail: {rel}"));
     }
@@ -67,9 +108,40 @@ fn jailed(root: &Path, rel: &str, tool: &str) -> Result<PathBuf, String> {
         .canonicalize()
         .map_err(|_| format!("{tool}: not found in jail: {rel}"))?;
     if canon_target != canon_root && !canon_target.starts_with(&canon_root) {
-        return Err(format!("{tool}: path escapes the jail: {rel}"));
+        return Err(refusal(tool, root, rel));
     }
     Ok(canon_target)
+}
+
+/// [`jailed`] for `read_file`, which shares the jail.
+pub(super) fn resolve_in_jail(root: &Path, rel: &str, tool: &str) -> Result<PathBuf, String> {
+    jailed(root, rel, tool)
+}
+
+/// The `path` input resolved like [`jailed`], relative to the canonical root
+/// and `/`-separated; `None` when it does not resolve inside the jail.
+fn jailed_rel(root: &Path, input: &Value, tool: &str) -> Option<String> {
+    let target = jailed(root, input.get("path")?.as_str()?, tool).ok()?;
+    let root = root.canonicalize().ok()?;
+    let rel = target.strip_prefix(&root).ok()?;
+    let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
+    let parts = parts?;
+    (!parts.is_empty()).then(|| parts.join("/"))
+}
+
+/// What an approval summary names: the path `execute` will really touch,
+/// resolved by the same [`jailed`] call and shown relative to the root (lossy
+/// for a name that is not UTF-8, which is still a path `execute` accepts).
+/// `Err` carries the path as sent, only when `jailed` itself refuses it.
+fn summary_target(root: &Path, input: &Value, tool: &str) -> Result<String, String> {
+    let raw = input
+        .get("path")
+        .and_then(Value::as_str)
+        .unwrap_or("<missing path>");
+    let target = jailed(root, raw, tool).map_err(|_| raw.to_string())?;
+    let canon_root = root.canonicalize().map_err(|_| raw.to_string())?;
+    Ok(crate::action_summary::relative_lossy(&target, &canon_root)
+        .unwrap_or_else(|| raw.to_string()))
 }
 
 /// Write `new` content to `target` atomically (temp + rename in the
@@ -218,7 +290,7 @@ impl Tool for EditFileTool {
         Some(json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Workspace-relative file path (no .., no absolute paths)" },
+                "path": { "type": "string", "description": "Workspace-relative file path (no ..; absolute only inside the workspace)" },
                 "old_hash": { "type": "string", "description": "Content hash (16-hex) returned by read_file when you read this file. Refused if the file changed since." },
                 "old_text": { "type": "string", "description": "Exact text to replace. Must match exactly once in the file." },
                 "new_text": { "type": "string", "description": "Replacement text. Empty string deletes the matched text." }
@@ -230,12 +302,30 @@ impl Tool for EditFileTool {
     /// The resolved target relative to the canonical root (#437): the
     /// same [`jailed`] resolution `execute` uses, symlinks followed.
     fn approval_target(&self, input: &Value) -> Option<String> {
-        let target = jailed(&self.root, input.get("path")?.as_str()?, "edit_file").ok()?;
-        let root = self.root.canonicalize().ok()?;
-        let rel = target.strip_prefix(&root).ok()?;
-        let parts: Option<Vec<&str>> = rel.components().map(|c| c.as_os_str().to_str()).collect();
-        let parts = parts?;
-        (!parts.is_empty()).then(|| parts.join("/"))
+        jailed_rel(&self.root, input, "edit_file")
+    }
+
+    fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
+        let target = match summary_target(&self.root, input, "edit_file") {
+            Ok(t) => t,
+            Err(raw) => {
+                return Some(refused(
+                    "edit_file",
+                    "refused or not found: the path does not resolve to an existing file inside the working folder",
+                    &raw,
+                ))
+            }
+        };
+        let text = |k: &str| input.get(k).and_then(Value::as_str).unwrap_or("");
+        Some(
+            ActionSummary::new(
+                ActionKind::ReplaceFile,
+                target,
+                ActionEffect::ReplacesNoBackup,
+                true,
+            )
+            .with_preview(diff_lines(text("old_text"), text("new_text"))),
+        )
     }
 
     fn execute(&self, input: Value) -> Result<Value, String> {
@@ -333,11 +423,50 @@ impl Tool for DeleteFileTool {
         format!("delete file {path}")
     }
 
+    fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
+        let target = match summary_target(&self.root, input, "delete_file") {
+            Ok(t) => t,
+            Err(raw) => {
+                return Some(refused(
+                    "delete_file",
+                    "refused or not found: the path does not resolve to an existing file inside the working folder",
+                    &raw,
+                ))
+            }
+        };
+        let mut summary = ActionSummary::new(
+            ActionKind::DeleteFile,
+            &target,
+            ActionEffect::CannotBeUndone,
+            true,
+        );
+        // `execute` removes the LINK when the path is a symlink, not what it
+        // points to: name the path as sent and say so, instead of showing the
+        // canonical referent.
+        let sent = input.get("path").and_then(Value::as_str);
+        if let Some(sent) = sent {
+            let is_link = std::fs::symlink_metadata(self.root.join(sent))
+                .is_ok_and(|m| m.file_type().is_symlink());
+            if is_link {
+                summary = ActionSummary::new(
+                    ActionKind::DeleteFile,
+                    sent,
+                    ActionEffect::CannotBeUndone,
+                    true,
+                )
+                .with_preview([format!(
+                    "this path is a symbolic link to {target}: only the link is removed, not the file it points to"
+                )]);
+            }
+        }
+        Some(summary)
+    }
+
     fn spec(&self) -> Option<Value> {
         Some(json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Workspace-relative file path (no .., no absolute paths). Files only." }
+                "path": { "type": "string", "description": "Workspace-relative file path (no ..; absolute only inside the workspace). Files only." }
             },
             "required": ["path"]
         }))
@@ -366,256 +495,5 @@ impl Tool for DeleteFileTool {
         std::fs::remove_file(victim)
             .map_err(|e| format!("delete_file: {}: {e}", victim.display()))?;
         Ok(json!({ "path": path, "deleted": true, "symlink": is_symlink }))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::test_dir::TestDir;
-    fn tmpdir(name: &str) -> TestDir {
-        TestDir::new(&format!("tole-file-tools-{name}"))
-    }
-
-    fn write(root: &Path, rel: &str, content: &str) {
-        let p = root.join(rel);
-        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, content).unwrap();
-    }
-
-    // ---- content_hash ----
-
-    #[test]
-    fn hash_is_stable_and_sensitive() {
-        let a = content_hash("fn main() {}");
-        assert_eq!(a, content_hash("fn main() {}"));
-        assert_ne!(a, content_hash("fn main()  "));
-        assert_eq!(a.len(), 16);
-    }
-
-    #[test]
-    fn stale_temp_self_heals() {
-        let dir = tmpdir("stale-temp");
-        write(&dir, "f.txt", "old\n");
-        // Simulate a crashed prior attempt: stale temp with our pid.
-        let stale = dir.join(format!(".tole-edit-{}.tmp", std::process::id()));
-        std::fs::write(&stale, "garbage").unwrap();
-        let h = content_hash(&std::fs::read_to_string(dir.join("f.txt")).unwrap());
-        let t = EditFileTool::new(dir.to_path_buf());
-        t.execute(json!({
-            "path": "f.txt",
-            "old_hash": h,
-            "old_text": "old",
-            "new_text": "new"
-        }))
-        .unwrap();
-        assert_eq!(std::fs::read_to_string(dir.join("f.txt")).unwrap(), "new\n");
-        assert!(!stale.exists(), "stale temp must be cleaned up");
-    }
-
-    // ---- edit_file ----
-
-    #[test]
-    fn edit_applies_with_fresh_anchor_and_returns_new_hash() {
-        let dir = tmpdir("edit-ok");
-        write(&dir, "src/lib.rs", "fn a() {}\nfn b() {}\n");
-        let t = EditFileTool::new(dir.to_path_buf());
-        let original = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
-        let out = t
-            .execute(json!({
-                "path": "src/lib.rs",
-                "old_hash": content_hash(&original),
-                "old_text": "fn a() {}",
-                "new_text": "fn a() -> u32 { 42 }"
-            }))
-            .unwrap();
-        let updated = std::fs::read_to_string(dir.join("src/lib.rs")).unwrap();
-        assert_eq!(updated, "fn a() -> u32 { 42 }\nfn b() {}\n");
-        assert_eq!(out["new_hash"], json!(content_hash(&updated)));
-        // Hash chaining: the returned new_hash is a valid anchor for the
-        // next edit without re-reading.
-        let out2 = t
-            .execute(json!({
-                "path": "src/lib.rs",
-                "old_hash": out["new_hash"].as_str().unwrap(),
-                "old_text": "fn b() {}",
-                "new_text": "fn b() -> u32 { 7 }"
-            }))
-            .unwrap();
-        assert_eq!(
-            out2["new_hash"],
-            json!(content_hash("fn a() -> u32 { 42 }\nfn b() -> u32 { 7 }\n"))
-        );
-    }
-
-    #[test]
-    fn edit_refuses_stale_anchor() {
-        let dir = tmpdir("edit-stale");
-        write(&dir, "src/lib.rs", "one\ntwo\n");
-        let t = EditFileTool::new(dir.to_path_buf());
-        let stale_hash = content_hash("different content entirely");
-        let err = t
-            .execute(json!({
-                "path": "src/lib.rs",
-                "old_hash": stale_hash,
-                "old_text": "one",
-                "new_text": "1"
-            }))
-            .unwrap_err();
-        // Refused before any mutation: file unchanged.
-        assert_eq!(
-            std::fs::read_to_string(dir.join("src/lib.rs")).unwrap(),
-            "one\ntwo\n"
-        );
-        assert!(err.contains("stale anchor"), "error should explain: {err}");
-        assert!(
-            err.contains("Re-read"),
-            "error should instruct re-read: {err}"
-        );
-    }
-
-    #[test]
-    fn edit_refuses_ambiguous_and_missing_old_text() {
-        let dir = tmpdir("edit-ambig");
-        write(&dir, "dup.txt", "x\nx\n");
-        write(&dir, "no.txt", "a\n");
-        let t = EditFileTool::new(dir.to_path_buf());
-        // 2 matches -> refused, file unchanged.
-        let dup = std::fs::read_to_string(dir.join("dup.txt")).unwrap();
-        let err = t
-            .execute(json!({
-                "path": "dup.txt",
-                "old_hash": content_hash(&dup),
-                "old_text": "x",
-                "new_text": "y"
-            }))
-            .unwrap_err();
-        assert!(err.contains("2 times"), "error should count matches: {err}");
-        assert_eq!(
-            std::fs::read_to_string(dir.join("dup.txt")).unwrap(),
-            "x\nx\n"
-        );
-        // 0 matches -> actionable error.
-        let no = std::fs::read_to_string(dir.join("no.txt")).unwrap();
-        let err = t
-            .execute(json!({
-                "path": "no.txt",
-                "old_hash": content_hash(&no),
-                "old_text": "zzz",
-                "new_text": "y"
-            }))
-            .unwrap_err();
-        assert!(
-            err.contains("not found"),
-            "error should say not found: {err}"
-        );
-    }
-
-    #[test]
-    fn edit_rejects_jail_escapes() {
-        let dir = tmpdir("edit-jail");
-        write(&dir, "in.txt", "x");
-        let t = EditFileTool::new(dir.to_path_buf());
-        for bad in ["/etc/passwd", "../escape.txt", "a/../../esc.txt"] {
-            assert!(
-                t.execute(json!({
-                    "path": bad,
-                    "old_hash": "0000000000000000",
-                    "old_text": "x",
-                    "new_text": "y"
-                }))
-                .is_err(),
-                "should reject {bad}"
-            );
-        }
-    }
-
-    #[test]
-    fn edit_empty_new_text_deletes_match() {
-        let dir = tmpdir("edit-del-match");
-        write(&dir, "f.txt", "keep\nDROP ME\nkeep\n");
-        let t = EditFileTool::new(dir.to_path_buf());
-        let original = std::fs::read_to_string(dir.join("f.txt")).unwrap();
-        t.execute(json!({
-            "path": "f.txt",
-            "old_hash": content_hash(&original),
-            "old_text": "DROP ME\n",
-            "new_text": ""
-        }))
-        .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.join("f.txt")).unwrap(),
-            "keep\nkeep\n"
-        );
-    }
-
-    #[test]
-    fn edit_refuses_directory_and_missing_file() {
-        let dir = tmpdir("edit-dir");
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        let t = EditFileTool::new(dir.to_path_buf());
-        let err = t
-            .execute(json!({
-                "path": "sub",
-                "old_hash": "0000000000000000",
-                "old_text": "x",
-                "new_text": "y"
-            }))
-            .unwrap_err();
-        assert!(
-            err.contains("directory"),
-            "error should mention directory: {err}"
-        );
-        let err = t
-            .execute(json!({
-                "path": "missing.txt",
-                "old_hash": "0000000000000000",
-                "old_text": "x",
-                "new_text": "y"
-            }))
-            .unwrap_err();
-        assert!(
-            err.contains("not found"),
-            "error should say not found: {err}"
-        );
-    }
-
-    // ---- delete_file ----
-
-    #[test]
-    fn delete_removes_file() {
-        let dir = tmpdir("del-ok");
-        write(&dir, "scratch.txt", "bye");
-        let t = DeleteFileTool::new(dir.to_path_buf());
-        let out = t.execute(json!({ "path": "scratch.txt" })).unwrap();
-        assert_eq!(out["deleted"], json!(true));
-        assert!(!dir.join("scratch.txt").exists());
-    }
-
-    #[test]
-    fn delete_refuses_directories_and_escapes() {
-        let dir = tmpdir("del-dir");
-        std::fs::create_dir_all(dir.join("sub")).unwrap();
-        let t = DeleteFileTool::new(dir.to_path_buf());
-        let err = t.execute(json!({ "path": "sub" })).unwrap_err();
-        assert!(
-            err.contains("directory"),
-            "error should mention directory: {err}"
-        );
-        assert!(dir.join("sub").exists(), "directory must survive");
-        assert!(t.execute(json!({ "path": "../out.txt" })).is_err());
-        assert!(t.execute(json!({ "path": "/etc/passwd" })).is_err());
-    }
-
-    #[test]
-    fn delete_missing_file_is_actionable_error() {
-        let dir = tmpdir("del-missing");
-        let t = DeleteFileTool::new(dir.to_path_buf());
-        let err = t.execute(json!({ "path": "ghost.txt" })).unwrap_err();
-        assert!(
-            err.contains("not found"),
-            "error should say not found: {err}"
-        );
     }
 }

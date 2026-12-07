@@ -10,21 +10,26 @@ event stream ship with #524, image upload and read with #558; see the UI epic #5
 ## The surface uteke-mobile consumes
 
 All routes live under `tole serve` (bearer-token auth, or HTTP Basic with
-`--auth basic` (#742, "HTTP Basic auth" below), on everything except `/health`;
+`--auth basic` (#742, "HTTP Basic auth" below), or a per-device token (#1320, "Device tokens"
+below), on everything except `/health` and `/ready`;
 decisions revalidate per request; auth failures are rate-limited per source IP).
 
 | Action | Route | Notes |
 |---|---|---|
+| Probe readiness (an orchestrator, a container `HEALTHCHECK`) | `GET /ready` (#1017) | `200 {"status":"ok"}` when serve can do its work, `503 {"status":"not ready"}` when it cannot (the `checks` only with a credential), see [`GET /ready`](#get-ready). No token needed, like `/health` |
+| Probe the server | `GET /info` (#1024) | `200 {"version", "protocolVersion", "features", "scope"}`: the binary version, the wire contract version, the feature names this server has and what the calling token may do (`full` or `read-only`), see [`GET /info`](#get-info). Behind the token, like every route but `/health` and `/ready` |
 | List sessions | `GET /sessions` | id + busy per session (+ `profile` when it has one, #740) |
 | Start a mission | `POST /sessions` `{cwd}` → `POST /sessions/{id}/prompt` `{text}` | the prompt is the mission goal (`tole mission` semantics chain turns; a serve prompt runs ONE turn; for chained turns use `POST /missions` below, #947) |
 | Mission status | `GET /sessions/{id}/status` | busy flag, entry count, model, effort, context window, name (#573), `usage_report` (tokens, cache-hit rate, request-size split; #211), mission cost report (`fact/mission` register, #201) |
-| **Pending approvals** | `GET /approvals` | queue entries: id, session, tool, status; expires to denied after 15 min |
+| **Pending approvals** | `GET /approvals` | queue entries: id, session, tool, status, and a `summary` (below); expires to denied after 15 min |
 | **Approve / deny** | `POST /approvals/{id}/decision` `{"decision":"allow"\|"deny"}` | allow = one-shot for exactly that (session, tool+input) + automatic resume; deny = recorded verdict. Only the first decision counts: the same verdict again answers `200` with `"resuming":false` and audits and resumes nothing; the opposite verdict, or any decision on an entry that already expired, answers `409` with the current `status`. An allow for a session this server no longer hosts (evicted from the 256-session live map, or the server restarted) with no cron run parked on it answers `409` with `"resuming":false` and an `error` saying the decision is recorded but nothing was resumed (reopen with `POST /sessions {"resume":"<id>"}` and send a new prompt); it never answers `202`. A session with a pending approval is never evicted, and eviction takes the least recently used idle session |
-| **Delegated children's approvals** | `GET /approvals` (entries with `source: "delegation"`), `POST /approvals/dap-…/decision` `{"decision":"allow","confirm":"<the same id>"\|"deny","fingerprint"?}` (#714) | the durable queue of delegated children, next to the list above: id, goal, node, tool, target, redacted `display`, age, seconds left, `fingerprint`, the `chain` of levels, and `text` (the whole request fenced as data, as `tole delegation approvals show` prints it). The same bearer token as every route. `allow` must repeat the id as `confirm` (no id, prefix or pattern means "all": `400`); only a pending request is decided (`409` with the reason for an expired, consumed, already decided or settled one, `404` unknown); the decision is bound to the request's fingerprint and recorded `via: serve`; the server refuses (`403`) when it runs under an agent session. No session is resumed (the child is already waiting). Requests exist only when `[delegation] approvals` is on |
-| Prompt stops for an approval | `POST /sessions/{id}/prompt` answers `200 {"stopReason":"approval_required","approval":{"id","tool","status":"pending",…}}` (#571) | `approval` is the `GET /approvals` row (`description` is sanitized to one line but not length-capped, as there) of the entry THIS turn queued for this session, found by a queue snapshot taken before the turn; its `id` is what `POST /approvals/{id}/decision` takes. If that entry expired or was decided before the lookup, `approval` is omitted: use `GET /approvals?session=<id>`. A stop that queued nothing (a pre-tool hook denial, a blocked stop gate, an unknown tool, a provider failure, a loop) stays `refusal`; ACP and the MCP session tool keep their own vocabulary (`refusal`) |
+| **Delegated children's approvals** | `GET /approvals` (entries with `source: "delegation"`), `POST /approvals/dap-…/decision` `{"decision":"allow","confirm":"<the same id>"\|"deny","fingerprint"?}` (#714) | the durable queue of delegated children, next to the list above: id, goal, node, tool, target, redacted `display`, age, seconds left, `fingerprint`, the `chain` of levels, and `text` (the whole request fenced as data, as `tole delegation approvals show` prints it). The same bearer token as every route. `allow` must repeat the id as `confirm` (no id, prefix or pattern means "all": `400`); only a pending request is decided (`409` with the reason for an expired, consumed, already decided or settled one, `404` unknown); the decision is bound to the request's fingerprint and recorded `via: serve`; the server refuses (`403`) when it runs under an agent session. No session is resumed (the child is already waiting). Requests exist only when `[delegation] approvals` is on. The children are those a server session's own `delegate` tool starts (#994: server sessions have `delegate` and `discuss` like the CLI; the start is an `apr-` approval of this list, a `--plan-mode` server or a plan-mode session has neither), so a client that follows `apr-` approvals also follows `dap-` ones. A read-only device token reads this list and gets `403` on the decision |
+| Prompt stops for an approval | `POST /sessions/{id}/prompt` answers `200 {"stopReason":"approval_required","approval":{"id","tool","status":"pending",…}}` (#571) | `approval` is the `GET /approvals` row (summary included) (`description` is sanitized to one line but not length-capped, as there) of the entry THIS turn queued for this session, found by a queue snapshot taken before the turn; its `id` is what `POST /approvals/{id}/decision` takes. If that entry expired or was decided before the lookup, `approval` is omitted: use `GET /approvals?session=<id>`. A stop that queued nothing (a pre-tool hook denial, a blocked stop gate, an unknown tool, a provider failure, a loop) stays `refusal` (its `problem` says which, see [Problem of a stopped turn](#problem-of-a-stopped-turn-1023)); ACP and the MCP session tool keep their own vocabulary (`refusal`) |
+| Prompt on an interrupted turn | `POST /sessions/{id}/prompt` answers `409 {"error":"interrupted turn","state":"planning"}` (#1230) | The session's log ends in a turn that never settled, because the server died while the turn was in flight (a kill, a crash, an OOM kill): the user message is durable, the answer is not. `state` is the register (`planning` after a model call was cut off; `tool_call`, `awaiting_approval`, `executing` or `settling` for a cut-off tool step). The `409` is what a session answers until a resume has settled it: `POST /sessions {"resume":"<id>"}` settles it (see [Resume by id](#resume-by-id-524)), after which the prompt is accepted. Nothing is written for a refused prompt. It is a defined state, not a server error: do not retry it, resume. A turn parked at an approval or after a denial is not this state: the next prompt is accepted. The `409` of a running turn keeps its own body (`session is busy running a turn` on `POST /sessions/{id}/prompt`, no `state`) |
 | Cancel a turn | `POST /sessions/{id}/cancel` (#178) | the turn settles `cancelled`, durably |
 | Steer a turn | `POST /sessions/{id}/interrupt` `{text, urgent?}` (#377) | `202` queued; delivered at the turn's next safe point (after the running tool, before the next model call) as an attributed user-role entry, nothing is lost. `urgent` also withdraws a tool call that has not started. `409` when no turn is running, `400` for blank/oversized text or a full queue (16 pending) |
 | Detach a turn | `POST /sessions/{id}/detach` (#217) | `202`; the running tool settles, the turn ends `detached` (resumable) and background jobs keep running, nudging the session when they finish. `409` when no turn is running |
+| Follow a discussion | `GET /discussions/{id}/events?after=<seq>` (#1094) | Server-Sent Events: a small `changed` signal per ledger step, see [Following a discussion](#following-a-discussion-1094) |
 | Live events | `GET /sessions/{id}/events?after=<seq>` (#524) | Server-Sent Events, see [Event stream](#event-stream-524); replays the log from a `seq`, then follows it |
 | Start in plan mode | `POST /sessions` `{cwd, "plan_mode": true}` (#947) | the same registry filter as `--plan-mode`: mutation tools (write, run_command, agent_start, todo_write, ...) are ABSENT from the session's tool list, not asked about. Answers `planMode: true`. A request can only turn it on: `false` or absence leaves the default, and a `tole serve --plan-mode` process keeps every session in plan mode. `400` for a non-boolean, or combined with `resume` |
 | Start with a profile | `POST /sessions` `{cwd, "profile": "<name>"}` (#740) | persona, allow list, memory room and model of a user-config profile, see [Session profiles](#session-profiles-740) |
@@ -33,6 +38,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Read the transcript | `GET /sessions/{id}/entries?after=<seq>&limit=<n>` (#524) | one page of the session's log, see [Transcript read](#transcript-read-524); works while a turn runs |
 | Upload an image | `POST /sessions/{id}/images` (raw body, #558) | returns `{id, mime, bytes, fnv1a64}`; see [Images](#images-558) |
 | Prompt with images | `POST /sessions/{id}/prompt` `{text, images: [<id>]}` (#558) | the turn records the references, never the blob |
+| Prompt a retry cannot repeat | `POST /sessions/{id}/prompt` `{text, request_id}` (#1355) | `request_id` is optional (1 to 128 characters of `A-Za-z0-9._:-`, else `400`) and is recorded on the turn's user entry in the log. The same id again for the same session answers the original answer with `200` and `"duplicate":true`, runs no turn and calls no model; while that turn still runs, or when it ended without an answer, it is `409` with a `reason` and the `entry` of the original; with another `text`, `409`. See [Prompt request id](#prompt-request-id-1355) |
 | Read an image | `GET /sessions/{id}/images/{fnv1a64}` (#558) | only images recorded in that session's log |
 | Cost report | `GET /sessions/{id}/status` | the `mission` register: turns, steps, tokens, wall time, per-risk-tier tool calls |
 | Fork a session | `POST /sessions/{id}/fork` `{"at"?: <seq>}` (#947) | `200 {"id", "forkedFrom", "at", "seq"}`: a NEW session file in the same sessions directory, the lineage up to the settled entry whose `seq` (as `GET …/entries` shows it) is `at`, default the last settled one; same `JsonlStorage::fork` as the TUI `/fork` and `tole branch`, and the source is never touched. The fork is not made live: `POST /sessions {"resume": "<id>"}` opens it. `404` unknown session, `409` while a turn runs, `400` for a bad `at`, an unknown seq or an entry that is not a settled final assistant message |
@@ -43,7 +49,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Set the session model | `POST /sessions/{id}/model` `{"model": "<id>"}` (#574) | `200 {"id", "model"}`: writes the `fact/model` register the TUI `/model` writes (through `session_settings`), so it survives `resume`. The request carries an id only, never a provider URL or key: the session keeps the server's provider configuration. `400` for a missing, blank or control-character id and for an id that is not in `GET /models` (exact match), `404` unknown session, `409` while a turn runs |
 | Set the thinking level | `POST /sessions/{id}/effort` `{"effort": "minimal" \| "low" \| "medium" \| "high" \| null}` (#574) | `200 {"id", "effort"}` (canonical level, or `null`): writes or clears `fact/reasoning_effort` as the TUI `/thinking` and `--effort` do; `null` (or `"unset"`) goes back to the default. An invalid level is a `400`, never coerced; `404` unknown session, `409` while a turn runs |
 | Start a mission | `POST /missions` `{"goal", "max_steps"?, "max_minutes"?, "max_tokens"?}` (#947) | `202 {"id", "status": "running"}`. A mission is its own session (its own pinned mission prompt and writer lock, as `tole mission` makes one), so it is NOT under `/sessions/{id}`; it runs the CLI's own loop (`mission::run_mission_outcome`) on a background thread over the serve workspace root. The `fact/mission` summary and the session file are the ones the CLI writes; `POST /sessions {"resume": "<id>"}` opens the session after it ends. The owner's configuration, never the request, decides everything else: the **verify command** and its timeout (`[mission] verify`, `verify_timeout` of the user config, read at start-up like `tole mission`), the budget **ceilings** (the `tole mission` tier, trusted tier or config `max_*`; a request may ask for less, a value above is a `400`), the workspace, the allow list and the sandbox. A body with a `verify` key, or any key besides the four above, is a `400` and starts nothing. Write approvals queue in the same `GET /approvals` queue under the mission id (the mission stops at the first, as the CLI does). `409` while another mission runs (one at a time) and on a `--plan-mode` server, `400` for a bad body |
-| Read a mission | `GET /missions/{id}` (#947) | `200 {"id", "status", "running", ...}`: `status` is `running` or how it ended (the CLI's: `complete`, `exhausted_steps`, `exhausted_tokens`, `exhausted_time`, `verify_failed`, `verify_refused`, `stopped` for an approval stop, a cancel or a provider failure, `error`); once ended also `turns`, `steps`, `tokens`, `wallSeconds` and `summary` (the `fact/mission` register), and `error` when the run could not start. A mission of an earlier server process is read from its session file. `404` unknown |
+| Read a mission | `GET /missions/{id}` (#947) | `200 {"id", "status", "running", ...}`: `status` is `running` or how it ended (the CLI's: `complete`, `exhausted_steps`, `exhausted_tokens`, `exhausted_time`, `exhausted_turn_cap` (3 turns in a row ended at the 32-step per-turn cap, #1239; one such turn alone does not end a mission), `verify_failed`, `verify_refused`, `stopped` for an approval stop, a cancel or a provider failure, `error`); once ended also `turns`, `steps`, `tokens`, `wallSeconds` and `summary` (the `fact/mission` register), and `error` when the run could not start. A mission of an earlier server process is read from its session file. `404` unknown |
 | Cancel a mission | `POST /missions/{id}/cancel` (#947) | `202 {"id", "cancelled": true}`; the running turn is cancelled and the mission ends `stopped` with its durable summary. `404` unknown, `409` when it has already ended |
 
 The round trip the app must support (the cross-repo acceptance):
@@ -64,6 +70,131 @@ The round trip the app must support (the cross-repo acceptance):
 3. `POST /approvals/{id}/decision` — allow or deny.
 4. `202` (allow) means the resume is running; `GET /sessions/{id}/status`
    until `busy` clears.
+
+## Percent-encoding of ids
+
+A client sends every path segment and query value percent-encoded (`tole-client` leaves `A-Za-z0-9-_.~` and writes
+every other byte as `%XX`), and the server decodes the ones it reads as an id or a name: the session id of
+`/sessions/{id}/...`, the approval id, the mission, discussion and cron job ids, the image hash, and the `job` of
+`GET /cron/runs?job=<id or name>` and the `session` of `GET /approvals?session=<id>`. The path is split on the raw `/`
+and `?` first and the query on `&`, so an encoded `/`, `?` or `&` is part of one value and never a new segment,
+parameter or route. A `%` without two hex digits, or bytes that are not UTF-8, is a `400`. A value that decodes to a
+`/`, a NUL or a control character is not decoded (it names nothing: the usual `404`). Decoding happens once
+(`%252F` is the text `%2F`) and `+` is a plus, not a space: encode a space as `%20`. The decoded value meets the
+same rules as before (a session id is `[A-Za-z0-9_-]`, 1 to 64), so an escaped form of a valid id is that id and
+nothing else becomes valid. `/hooks/<route>` is not part of this: it is for webhook senders, matched as written.
+
+## Approval summary (#1041)
+
+Every approval row (`GET /approvals`, the `approval` of an `approval_required` stop, the `approval_requested` /
+`approval_resolved` events; the TUI prompt shows its one-line sentence) carries the same structured, code-derived `summary` of what the call
+will do, so a client does not word it from the tool name and arguments. It is built where the request is created (the
+tool's own `action_summary`, called by the registry before the approver is asked), from the tool and its input only.
+`kind`, `effect`, `insideWorkspace` and the English wording come from code; `target` and `preview` carry strings the
+model sent (a path, a command, a profile name, the arguments) and are shown as data, sanitized and redacted, not
+validated. The summary never changes the risk tier: the tier stays the authority.
+
+```json
+"summary": {
+  "kind": "create_file",
+  "target": "Reports/Weekly report.txt",
+  "effect": "adds",
+  "insideWorkspace": true,
+  "targetTruncated": false,
+  "preview": ["+ Done", "+ Next"],
+  "previewTruncated": false
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `create_file`, `replace_file`, `delete_file`, `run_program`, `use_connected_tool`, `start_discussion`, `delegate` or `unknown`. A client treats a code it does not know as `unknown`. |
+| `target` | A path relative to the working folder (symlinks resolved; for `delete_file` of a symlink, the link as sent), a command line (tokens re-quoted exactly as `describe` shows them, so `printf 'a b'` differs from `printf a b`; a line that does not split reads `<unparsable command: ...>` followed by the line), `<server>.<tool>` for a connected tool, `profile <name> (requested by the model)` or the participant names for a delegation or discussion, or the tool name for `unknown`. One safe line, at most 1000 characters. |
+| `effect` | `adds`, `replaces_no_backup`, `cannot_be_undone`, `runs_program`, `uses_connected_tool`, `starts_discussion`, `starts_child` or `unknown`. |
+| `insideWorkspace` | `true` only when the tool confirmed the target resolves inside the working folder. Always `false` for programs, connected tools and a path that escapes. |
+| `targetTruncated` | `true` when `target` was cut. |
+| `preview` | At most 12 lines of at most 400 characters: `-` / `+` lines for a file change (a removed block cannot push the new text out: with both sides present each gets half of the lines), `$ command` for a program, the policy lines (child allowlist, worktree, mode, budget, rounds, each marked "requested by the model" when it is the model's request) then the task or question for a delegation or discussion, the raw arguments for a connected tool or an unknown tool. Raw data, not wording. |
+| `previewTruncated` | `true` when `preview` is not all of it. |
+
+A cut keeps the head AND the tail and names the omitted amount inside the text (`... (N more characters, see the full
+description) ...`; a last line `... (N more lines, ...) ...` when lines were dropped; `+N more entries` for a list), and
+sets `targetTruncated` / `previewTruncated`. **The whole text is in the row's `description`**: it is the tool's own
+description (what the tool says about this call: the full command, the resolved repository, the allowlist), redacted
+with the secret set but never cut or bounded, and the summary is the bounded view of it. A client that shows a
+truncated summary should show `description` too, or offer it. Lists the human grants (a child's allowlist, the
+participants of a discussion) get ONE preview line per entry up to 6, then a `+N more entries` line, so padding a list
+cannot push an entry into a hidden middle; a budget shows its `tokens` / `steps` / `minutes` and only counts other keys.
+
+The English wording is a pair of tables keyed by `kind` and `effect` (`tole_core::action_summary::KIND_TEXT`,
+`EFFECT_TEXT`), so a client translates by code and never parses a sentence. Rules a client can rely on:
+
+- **What is shown is what runs.** Every field of the `agent_start`, `delegate` and `discuss` summaries is parsed by the
+  code their `execute` runs, not by a second reading of the input: the allowlist is the array's string entries (a lone
+  string or non-string entries are no request, so the child inherits and the summary says `child allowlist (inherited
+  from you)` with the parent's own list), a profile's allowlist is the profile's own and cannot be read by the summary
+  (`the profile's own list`; an `allow` next to a profile reads `REFUSED`), the task is the first string of `task` /
+  `prompt`, and the budget shows only the `tokens` / `steps` / `minutes` that are unsigned integers. A path a file tool
+  would refuse (outside the working folder, not found) is `kind: "unknown"` with `refused ...: <path>` as the detail,
+  never "creates a new file"; a resolved path whose name is not valid UTF-8 is shown lossy and marked, not refused.
+- **What the summary does not show.** It shows what the model asked for and the allowlist that results, not everything a
+  child is given: `discuss` `modes` (a `reviewer` participant is a read-only consult child session with workspace access,
+  an inline one holds no tools; the summary lists only the participant names), the harness-owned tools `agent_start` adds
+  to a child (`handoff_submit` for a `role` child, `delegate_report` for a delegated one: each writes one bounded file at a
+  path the harness chose), the parent's deny patterns appended to a child's list when `allow` is given (they only narrow
+  it), and, for `agent_start`, `role`, `consumes` and `keep_mailbox` (`delegate` shows `role`). None of these adds an allow
+  the shown list lacks. The `discuss` summary re-reads its own fields instead of sharing a parser with `discuss`, which
+  refuses a malformed input. `describe`, and so the row's `description`, is not cut for the task, the question or a
+  connected tool's arguments, which is why the summary's cut markers can point at it.
+- **Unknown tool.** A tool without a summary of its own (`git`, `gh`, `gitea`, `cron_create`, ...) is `kind: "unknown"`,
+  `effect: "unknown"`, `target` the tool name, the tool's own description as the first preview line (`the tool's own
+  description: ...`, so the resolved repository or the exact argv is there) and the raw input after it: "use the tool
+  <name>", never a reassuring sentence.
+- **Connected (MCP) tools.** Always `use_connected_tool` with `<server>.<tool>`, and the tier is `Write`. The server's
+  description and any other metadata are not used.
+- **Time of the check.** `create_file` / `replace_file` is decided when the request is made. The serve queue holds an
+  entry for up to 15 minutes, and the file can appear or vanish before an allow; the wording says "did not exist when
+  asked" for that reason, and the replayed call does what the tool does at that later time.
+- **Secrets.** Target and preview are redacted with the process secret set as one text BEFORE they are split into
+  lines and cut (a secret on the cut or spanning lines leaves no prefix), and again with the `web_fetch` header
+  secrets when the row is served.
+- **Older rows.** The field is additive: a row queued without a summary has no `summary` key, and a summary missing the
+  optional fields (`insideWorkspace`, `targetTruncated`, `preview`, `previewTruncated`) still loads with their defaults.
+- **The TUI prompt** is the summary's one-line sentence (what the call does and its effect), then ` :: ` and the tool's whole text character for character as before (`<tool> — <description> → <target>`), uncut; it does not show the preview lines or the flags; `job_start` reads `start job: ...` there and its summary says it STARTS A BACKGROUND JOB.
+- **ACP.** The `title` of a `session/request_permission` is the summary as one line (`<what it does> — <its effect>`, plus the tool's own text for a tool without a summary of its own): control and bidi characters are made visible, and the target is shown as the summary bounds it (at most 1000 characters, a longer one cut in the middle with the true omitted count and `see rawInput`). The tool's own text of an unknown-kind call is bounded the same way and, only when the whole title would pass 1500 characters, its tail is cut with a count; the effect sentence is never cut. Options, tool-call id and risk are unchanged.
+- **The stdio prompt** (the plain-terminal CLI paths) prints the sentence on a `does:` line between `tool:` and `what:`, which still holds the tool's whole text; every printed value is neutralized to one line; a request without a summary has no `does:` line.
+- **Where it is not shown yet.** The delegated children's approvals
+  (`source: "delegation"`, which keep their own `display` and `text`) and the webhook events still use the older text
+  and carry no `summary`; see `docs/faces.md`.
+
+## Problem of a stopped turn (#1023)
+
+`POST /sessions/{id}/prompt` answers a turn that did not end with an answer with a `problem` object
+next to the fields it always had. A client tells "the provider failed" from "a loop was detected" by
+`problem.kind`, without parsing English. `stopReason`, `text` and `approval` keep their values and
+meaning (an approval stop is still `approval_required`, every other stop still `refusal`,
+`max_tokens`, `cancelled` or `detached` as before); `problem` is added, and is absent from a final
+answer (`end_turn`) and from a cancel or a detach.
+
+```json
+{"stopReason": "refusal",
+ "problem": {"kind": "provider", "subject": null, "retryable": true,
+             "detail": "http status: 429 Too Many Requests — slow down"}}
+```
+
+| Field | Meaning |
+|---|---|
+| `kind` | `provider` (the provider failed after its retries), `storage`, `loop` (the loop guard tripped), `unknown_tool`, `stop_gate` (a turn-end gate denied the answer too often), `approval` (the turn stopped on a call that needs an approval), `internal`, `budget` (the step budget ran out). An open vocabulary: a client treats a kind it does not know as a generic problem. |
+| `subject` | What it is about: the tool of a `loop`, `unknown_tool` or `approval`; `null` otherwise. Always present. Redacted and at most 256 bytes. |
+| `retryable` | `true` for a provider failure (the provider failed after its retries, so the same prompt MAY succeed again with nobody changing anything: a rate limit, an outage; a permanent refusal such as a 400 is also `true` in this first cut, a client must not retry in a loop); `false` when a decision, a fix or another prompt is needed first. |
+| `detail` | Optional. The technical text for a "show details" disclosure (a provider message, a gate's output). **Redacted with the session's secrets** (the process secret set: environment secrets, the provider key, webhook and serve credentials, `web_fetch` header values) and THEN cut to 4096 bytes, so a cut never leaves part of a secret behind. Data, not wording: never parse it. |
+
+There is no wording in the answer: a client words a problem from `kind` and `subject`. Not covered
+yet: a turn that fails with a storage error still answers `500 {"error": "<text>"}` without a
+`problem`, the answer of the approval-resume thread (`202`, no turn outcome is reported there) and
+the event stream (no frame carries the outcome of a turn). The ACP face carries the same object in
+`result._meta.tole.problem`; `stopReason` there stays in the fixed ACP vocabulary
+(`end_turn`, `max_tokens`, `refusal`, `cancelled`), and the `_meta` key is the extension point the
+ACP schema reserves on every type.
 
 ## Status JSON fields
 
@@ -132,7 +263,9 @@ session's log, so a client that connects late or reconnects can render history:
 - It reads the session **file** (replayed read-only, a torn tail is skipped, never
   truncated), not the live storage handle, so it works while a turn is in flight and
   shows entries as soon as they are durable. Cost is a replay of the file per call.
-- `400` for a bad `after`/`limit`, `404` for an unknown (not live) session, `401`
+- `400` for a bad `after`/`limit`, `404` for an unknown (not live) session, `404`
+  (`session transcript not found`) when a live session's file or its directory has
+  been removed from outside (#915; never a `500` with a raw OS error), `401`
   without the token. A session that is not live (after a serve restart) is not readable
   until it is resumed (see below).
 - Entries carry tool inputs and outputs. The token already grants approval authority
@@ -165,6 +298,69 @@ restart or from a second device. `GET /sessions` stays the live list (`id`, `bus
   `skipped`, never replayed) and 64 MiB in total. A torn or unreadable file is skipped (`skipped`), never an error.
 - `401` without the token, like every route.
 
+## Discussions (#1042)
+
+The owner's `tole discuss` over serve: read, dry run, start, resume and stop. They are the same library
+(`tole_cli::discuss`) the terminal uses; the routes only turn a request into its arguments and an error into a
+status. Starting is the owner's action under the server's auth, at depth 0 (inline, read-only voices with no tools),
+with the contract, participant, budget and file rules of `tole discuss start`. A discussion that a terminal started
+with `--tool` (helpers with the owner's named connected tools, #1039) can be listed, shown and stopped from here, but
+not resumed while it is open: the `/discussions` routes start no helper children, so that resume is refused and the
+terminal's `tole discuss resume` continues it (a stop and a finished discussion need no host). A discussion a model starts with the
+`discuss` tool (a server session has it since #994) is an approval of this list's first kind, not started from here: it runs on a thread of the server within its carved budget, shows here as `state: running`, and a resume of it while it runs answers `409`; a stop works as for any discussion.
+
+| Action | Route | Answer |
+|---|---|---|
+| List | `GET /discussions` | `{"discussions": [{"id", "status", "rounds", "tokens_used", "budget", "question"}]}`, the rows of `tole discuss list --json` (without the server's directory); `status` is `open`, `closed (<gate>)` or `unreadable` (then `error`). Ids sort ascending, at most 200 |
+| Show | `GET /discussions/{id}` | the audit view of `tole discuss show --json`: `question`, `criteria`, `participants`, `budget`, `max_rounds`, `tokens_used`, `open_calls`, per round the `speakers`, the scribe's `summary` (decisions, claims, `disagreements` with each position, open questions, actions) or the speakers when it was passed on as written, the claim-checker's `checklist`, the `gate` and the `tokens`, and the `outcome` (`gate`, `why` and the report `text`) once closed. Never a raw contribution. Every string is redacted. `state` is `running` (a thread of this server drives it), `closed` or `interrupted`. `404` unknown, `400` malformed id |
+| Start | `POST /discussions` | `202 {"id", "status": "running", "plan", "advice"}` and returns at once; the discussion runs on a thread of the server. The body is the estimate's. Refused before anything is spent or written: the estimate's `400`s, `409` for an id that is already taken and on a `--plan-mode` server. There is no limit on how many discussions run at once; each one's own budget bounds it |
+| Resume | `POST /discussions/{id}/resume` | `tole discuss resume` for one that is open and not running (`state: interrupted`: a crash, a failed call). `202 {"id", "status": "running"}`; `409` when it is closed, already running or on a `--plan-mode` server; `404` unknown. No body: nothing can be changed. A file that is gone or changed since the start is refused, as on the CLI |
+| Stop | `POST /discussions/{id}/stop` | `200 {"id", "outcome", "state"}`. The ledger's own escalation (`stopped`), which no participant text can start or delay: a running discussion closes at its next step (`state: running` until then), one nobody runs is closed now. Repeating it, or stopping a closed one, changes nothing. Allowed on every server: it only ends spending. `404` unknown |
+| Estimate | `POST /discussions/estimate` | the dry run of `tole discuss start --dry-run`: `{"plan", "advice", "participants", "max_rounds", "max_calls", "budget_tokens", "round_floor_tokens", "files"}`. Validates the contract, the participants and the background files; writes nothing and calls no model |
+
+Not here yet, and left to the owner (see the open questions of #1042): continuing a discussion with a note for the next
+round or reopening a closed one (the ledger has no owner-note event and a closed discussion is final), per-discussion
+tool allowance (#1039; it is the terminal's `--tool`, see `docs/faces.md`). A running discussion is followed on its own event
+stream, `GET /discussions/{id}/events` (below), not on a session's.
+
+The request body carries what the owner types for `tole discuss start`: `question`, `criteria`, `participants`,
+`budget_tokens` (required), `max_rounds`, `files` and `id`. Any other key (`tools`, `allow`, `profile`, `modes`,
+`secrets`, ...) is a `400` naming it. `participants` are profile names of the server OWNER's user config, read per
+request; a built-in role or an unknown name is a `400`. `files` are paths inside the serve workspace root, confined
+and read by the library exactly as `--file` is (a path outside it, a symlink, a FIFO, a file over 1 MiB, more than 4,
+a duplicate are refused). The contract's own rules (question length, 1 to 12 criteria, a positive budget, at most 10
+rounds) are the CLI's, because the library applies them.
+
+## Cron jobs (#1042)
+
+`GET /cron/runs` (below, the pull delivery target) is joined by the job list and two controls. They read and write
+the same cron ledger `tole cron` does, through `tole_cli::cron::view`.
+
+| Action | Route | Answer |
+|---|---|---|
+| List jobs | `GET /cron/jobs` | `{"jobs": [{"id", "name", "schedule", "timezone", "mode", "state", "next_run", "next", "last", "missed", "blocked", "created_by", "awaiting_review"}], "scheduler": {"alive", "host", "age_seconds"}}`. `state` is `active` or `paused`; `next_run` is Unix seconds (`null` while paused); `last` is the last run's status; `created_by` is `cli` (saved by its owner) or `agent` (the `cron_create` tool); `awaiting_review` is true for an agent's job nobody has enabled. `scheduler` says whether a ticker has passed lately and where it runs (`serve` for `tole serve --cron`, `tick` for `tole cron tick`) |
+| Run history | `GET /cron/runs?job=<id or name>&limit=<n>` | unchanged (#579): newest first, at most 500, each with its redacted output capped at 16 KiB. `job` is an id, else a name (case-insensitive ASCII), percent-encoded when it has a space or a non-ASCII letter. `404` for an unknown `job` |
+| Pause | `POST /cron/jobs/{id}/pause` | `200 {"id", "state": "paused"}`. Any job, on any server: a paused job has less authority |
+| Resume | `POST /cron/jobs/{id}/resume` | `200 {"id", "state": "active"}` for a job its owner stands behind (saved with `tole cron create`, or an agent's job the owner already enabled). `403` for an agent's job nobody enabled: reviewing and enabling it is trust approval and stays `tole cron resume <id>` at a terminal. `409` on a `--plan-mode` server. The owner's review record (`enabled_by`) is never written over serve |
+
+A job is addressed by its `id` (the name does not resolve; a wrong id is `404`). There is no route to create, edit,
+remove or run a job: those stay local-only owner actions (a job carries a prompt, an allow list and, for a script, a
+command run with the owner's authority).
+
+## Profiles, skills and connected tools (#1042)
+
+Three read-only views for the Helpers and Skills and tools pages. They answer from the owner's own files and change
+nothing; **no other verb is a route** (`POST`, `PUT`, `PATCH` or `DELETE` on these paths is `404`), because writing a
+profile, approving or revoking a skill or a connected tool, and changing the allow list stay with the owner at a
+terminal (`docs/faces.md`, "Owner actions that are not serve routes"). A test snapshots the owner's data directory and
+sends every such verb to every such path: nothing changes.
+
+| Action | Route | Answer |
+|---|---|---|
+| Profiles | `GET /profiles` | `{"profiles": [{"name", "persona", "persona_chars", "models", "memory_room", "may_use", "session_allow"}]}` from the user config (re-read per request; none under `--no-config`). `persona` is the first line of the persona file (200 characters at most); `models` has the tiers the profile sets (`light`, `standard`, `heavy`, `advisor`) and its `default` tier name; `may_use` is the profile's own allow list and `session_allow` what a session opened with it gets on this server (#740). Secret grants, skill paths and the rest of the persona are not shown. A profile that cannot be loaded is a row with `name` and `error` |
+| Skills | `GET /skills` | `{"skills", "drafts", "archived", "notes"}`. `skills`: every skill found from the serve workspace with `state` (`approved`, `changed` since its approval, `not_approved`, `refused` by the ledger, `unreadable`), its hash against the approved one, source and last ledger lines. `drafts`: skills the agent proposed that wait for review (`skill_propose`), with `tainted` when the session read untrusted text. `archived`: skills the curator moved to the archive. A part that cannot be read is a line in `notes` (`skills not read: ...`, `drafts not read: ...` for a draft store that cannot be listed or a draft that cannot be read, `archive not read: ...` for a curator ledger that cannot be read): a non-empty `notes` means the lists may be incomplete, so show unknown, not zero. A store or ledger that does not exist yet is empty, with no note |
+| Connected tools | `GET /tools` | `{"servers", "notes", "probed": false}`. The owner's `--mcp-server` list against the plugin lock: per server `trust` (`trusted`, `changed`, `not_trusted`, `removed` for revoked or no longer configured), `state` (the sentence `tole plugin list` prints), tier, source, version, approval time, granted secret names and sandbox. **No server is started to answer**, so a manifest that changed since approval is not found here: a server the lock admits reads `locked (not probed: ...)` and `tole plugin list` at a terminal does the live check |
+
 ## Resume by id (#524)
 
 `POST /sessions {"resume": "<id>", "cwd"?: "..."}` makes an existing session live
@@ -178,9 +374,20 @@ session's JSONL is what survives).
   resuming it from another directory is a `404`.
 - Success: `200 {"sessionId", "workspace", "resumed": true, "alreadyLive": false}`; the
   session keeps its history (read it with `GET …/entries`) and takes new prompts.
+- **Interrupted turn** (#1230): when the log ends in a turn the server's death cut off, the
+  answer also carries `"interrupted": true` (additive; absent otherwise) and the resume has
+  already settled it: an open tool call is failed with its outcome UNKNOWN and never re-run,
+  then `error: interrupted` and the register goes to `final` (`settle_interrupted`, appends
+  only). No model is called and no tool runs, so a reconnect costs nothing and the route stays
+  instant. **The prompt that was cut off is not answered**: the model sees it on its next
+  request, but the client resends it (or a new one), and that prompt is accepted. A second
+  resume is the already-live answer and writes nothing. `tole resume <id>` is the other way
+  to recover: it continues the turn by calling the model. A serve-side continue is not built.
 - **Already live**: `200 {"sessionId", "resumed": false, "alreadyLive": true, "busy": <bool>}`.
   Nothing is reopened or replaced, so a running turn is never disturbed; a client that
-  reconnects mid-turn gets its id back together with the `busy` flag.
+  reconnects mid-turn gets its id back together with the `busy` flag. An idle live session
+  that holds a cut-off turn (a failed provider call) is settled and says `"interrupted":
+  true`; a busy one, or one with an approval pending, is never touched.
 - `404` no such session in that directory; `400` bad id or a `resume` that is not a string;
   `409` another process (a TUI, a second `tole serve`) holds the session's writer lock;
   `503` at the live-session cap with every session busy or holding a pending approval.
@@ -268,7 +475,8 @@ Two kinds of frames, deliberately separate:
   the server's overall connection cap but cannot starve `/approvals` and `/prompt`. A comment
   heartbeat (`: ping`) goes out after 15 s without any write and ends a stream whose peer is gone
   (the write fails); `TOLE_SERVE_HEARTBEAT_SECS` (1 to 3600) changes the interval, e.g. behind a proxy
-  with a short idle timeout.
+  with a short idle timeout. The proxy settings that keep the stream unbuffered (Caddy, nginx) and a
+  probe that checks them are in [container.md](container.md).
   `401` without the token, `404` for a session that is not live (resume it first), `400` for a
   bad `after`.
 - **Cost.** Following the log is one `stat` per poll (about every 150 ms) while nothing
@@ -277,6 +485,43 @@ Two kinds of frames, deliberately separate:
 - **Browsers.** `EventSource` cannot send an `Authorization` header: a web client reads the
   stream with `fetch` and its own SSE parser (or the token has to be passed another way, a
   decision left to the web client, #529).
+
+## Following a discussion (#1094)
+
+`GET /discussions/{id}/events?after=<seq>` is a Server-Sent Events stream (`text/event-stream`, same bearer token) of one
+discussion, so a client follows it to its close without polling `GET /discussions/{id}`. A discussion is not a session, so
+it has its own stream (one per discussion, not one for all of them, which a client opens as many as it follows) fed by
+the discussion's own ledger, and it is a **signal, not a copy of the ledger**: a frame says that the ledger moved and
+where the discussion stands, and the client answers it with `GET /discussions/{id}`, the redacted audit view above.
+
+| `event:` | `id:` | Data |
+|---|---|---|
+| `changed` | the ledger `seq` | `{seq, round, step, tokens_used, closed}`. `seq` is the position of the last ledger line; `step` is what the ledger says must happen next (`contribute`, `summarize`, `check`, `decide`, `finish`, `done`); `round` the round that step belongs to |
+| `ready` | none | `{id, after, lastSeq, busy}`, sent after the first look at the ledger (`busy` is whether this server drives the discussion) |
+| `state` | none | `{state}`: `running` or `interrupted` flipped (a failed call, a resume), which the ledger does not record. Best effort, not replayed; `ready.busy` tells the state at the start |
+| `closed` | none | `{id}`: the discussion is closed; the stream ends |
+
+- **No polling, no loss, no repeat.** Frames are level signals: several ledger steps between two looks of the server (it
+  checks the ledger file about every 150 ms, one `stat` when it did not change) are one `changed` frame at the latest
+  `seq`, so nothing a client needs is skipped, only merged. A client that reconnects with `?after=<last seq seen>` (or
+  `Last-Event-ID`; an explicit `after` wins) gets one `changed` frame at once when the ledger is past it, and none when it
+  is not, so a dropped connection resumes without missing or repeating a frame. `tole-client`
+  `Client::follow_discussion` does this, with the same reconnect policy as `follow_events`, and ends on `closed`.
+- **Nothing a participant wrote reaches the stream.** The frames hold numbers, a flag, one word from a closed set and the id:
+  no contribution, digest, question, criterion or closing text, redacted or not (read those with `GET /discussions/{id}`).
+  Every frame still passes the process secret set, the one of that route, before it is written. A test plants a secret in
+  a contribution, a digest and the closing text and proves none of it is on the stream.
+- **When it ends.** `closed` ends it (also for a discussion that was already closed when the stream opened). A server that
+  shuts down ends it without `closed` and the client reconnects. A discussion that is open but not driven (`interrupted`)
+  keeps the stream open, with heartbeats, until a resume or a stop; `POST /discussions/{id}/resume` shows as `state: running`.
+  A ledger that cannot be read for about 3 s in a row (deleted, garbled, replaced by a link) ends the stream without a frame;
+  the reconnect gets the `404` or `500` of the first look. A ledger replaced by another readable one is not detected. A peer that
+  closed its connection is noticed within about 150 ms and frees its slot.
+- **Limits.** Counted in the same 8 open streams as a session's (the 9th gets `429`), heartbeat and
+  `TOLE_SERVE_HEARTBEAT_SECS` as in the [event stream](#event-stream-524). `401` without the token, `404` `no such
+  discussion`, `400` for a bad id or `after`. A ledger that cannot be read is a `500` that names no path.
+- `GET /info` lists the feature `discussions.events`. The frames are the `discussionEvents` group of the
+  committed JSON Schema (`crates/tole-client/schema/tole-client.schema.json`; `changed`, `ready`, `state`, `closed`).
 
 ## Images (#558)
 
@@ -329,15 +574,386 @@ curl -H "Authorization: Bearer $TOKEN" -o shot.png \
   removing a session does not remove its uploads; they keep counting against the quotas until
   removed by hand from the directory above. A cleanup is a follow-up.
 
+## Prompt request id (#1355)
+
+A client that loses the connection during `POST /sessions/{id}/prompt` (a phone, a gateway, a proxy) cannot
+tell whether the prompt was accepted: the answer comes only when the turn ends. A blind retry then asks the
+model twice, spends the tokens twice and can repeat a Write. An optional `request_id` makes the submission
+safe to repeat:
+
+```bash
+curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser","request_id":"7f3c-1"}' \
+  http://127.0.0.1:7801/sessions/$ID/prompt
+```
+
+- **The id** is a string of 1 to 128 characters from `A-Za-z0-9._:-`, chosen by the client (a UUID will do),
+  one per submission. Any other value, a number or an empty string included, is `400 {"error": ...}` and
+  nothing runs. `null` is the same as no field. An id that looks like a secret (a key or token shape, which
+  the log would store masked) is `400` too, since it could not be found again.
+- **Where it lives.** The server writes it on the user entry of the turn in the session log
+  (`payload.request_id`; `GET /sessions/{id}/entries` shows it). The log answers a repeat, so it holds after a
+  restart of the server (reopen the session with `POST /sessions {"resume"}`); nothing is kept in memory. A log
+  written before the field has none and replays as before.
+- **A repeat of a turn that ended with an answer** is `200` with the original `stopReason` (`end_turn`) and
+  `text`, plus `"duplicate": true` and `"entry"` (the id of the user entry that carried the id). No turn runs,
+  no model is called and nothing is appended to the log.
+- **A repeat while that turn still runs** is `409 {"error", "reason": "running", "entry"}`, `entry` being the
+  original user entry: wait (`busy` in `GET /sessions/{id}/status`, or the event stream), then send the same id
+  again for the answer. A new prompt under another id while a turn runs is the plain `409` of a busy session.
+- **A repeat of a turn that ended without an answer** (a provider failure, a cancel, a stop that waits for an
+  approval) is `409` with `"reason": "no_answer"` and the `entry`: the id is spent and nothing is asked again.
+  Read the log and resolve it (an approval, a resume), or send the prompt again under a NEW id.
+- **The same id with another `text`** is `409` with `"reason": "different_prompt"` and the `entry`; nothing
+  runs. The text is compared as the log stores it (after redaction, so a prompt with a key in it still matches
+  its own repeat): on a session's first prompt the host may append recalled memory, and that block is not part
+  of the comparison.
+- **The scope of an id** is one session's log: the same id in another session is a new submission, and a fork
+  starts with the ids of the history it copied. The images of a prompt are not part of the comparison.
+- **No field** keeps every behavior above this section as it was: no `duplicate`, no `entry`, nothing recorded.
+- `GET /info` lists the feature `prompt.request_id`. A server without it ignores the field, so a client that
+  retries a prompt by itself checks `features` first (`Info::has("prompt.request_id")`). `tole-client` sends the
+  id with `PromptRequest::with_request_id`, and its reply carries `duplicate` and `entry`; the client still
+  never retries a call on its own.
+
 ## Auth model
 
 The serve credential, the token or the Basic password, **is approval authority**
 (see the threat model): a
-phone holding it can let code write to the box. Practical scoping until
-dedicated device tokens exist (#follow-up): run missions under a
-dedicated OS user, keep `--allow`/`--trust` minimal on the serve
-process, and treat the token as a revocable secret (rotate = restart
-serve).
+phone holding it can let code write to the box. That holds for the shared token and Basic. A
+`read-only` device token (#1320, "Device tokens" below) cannot answer an approval or change
+anything. Whatever the credential: run missions under a dedicated OS user, keep `--allow`/`--trust`
+minimal on the serve process, and treat the shared token as a revocable secret (rotate = restart
+serve; a device token is revoked alone, with no restart).
+
+## Device tokens (#1320)
+
+`tole serve` accepts, next to the shared bearer token and Basic (both `full`, unchanged), a
+**per-device token**: one named secret per device, with a scope, made by the owner at a terminal
+(below) and sent as `Authorization: Bearer tole_dt_...`.
+
+- `full` is what the shared token can do.
+- `read-only` may read and nothing else: `GET` on `/health`, `/info`, `/ready`, `/models`,
+  `/sessions`, `/sessions/index`, `/sessions/{id}`, `.../status`, `.../entries`, `.../events`,
+  `.../tree`, `.../images/{hash}`, `/approvals` (the list), `/missions/{id}`, `/discussions`,
+  `/discussions/{id}`, `.../events`, `/profiles`, `/skills`, `/tools`, `/cron/jobs` and
+  `/cron/runs`. **Every other request is refused with `403 {"error":"this token is read-only"}`
+  before the route runs**: every `POST` (open or resume a session, prompt, cancel, interrupt,
+  detach, fork, compact, name, model, effort, image upload, missions, discussions including
+  `estimate`, cron pause and resume, **the answer to an approval**), any other method, and any path
+  that is not in the list (a route added later is refused until it is listed, so a read-only token
+  fails closed). There is no read-only `POST`: `POST /discussions/estimate` computes and writes
+  nothing, but it is a `POST` and is refused. A read-only token can list approvals and never
+  answer one, allow or deny, a delegated child's included. The refusal comes
+  before the route runs (its body has been read off the socket and is dropped unused), so nothing is
+  partly done.
+  `POST /hooks/{name}` is signed by the sender and does not read the token, so a token of any
+  scope changes nothing there.
+- A token sent in `Authorization` is checked on every route except `/health` (never checked, even
+  with a bad credential) and `/ready` without a credential (with one it is checked). A wrong, an unknown and a revoked token get the same `401 {"error":"unauthorized"}`
+  as a wrong shared token (the same bytes, with the Basic challenge when Basic is on) and count
+  towards the per-IP failure limit like any wrong credential. A token of the wrong shape (a mistyped shared token, say) costs no
+  file access; one of the right shape costs one `stat` of the token file and a comparison over the
+  active hashes with no early exit, whether it is unknown or revoked. A token added or revoked is
+  seen on the next request, without a restart.
+- `GET /info` reports `"scope": "full"` or `"read-only"` for the calling credential (the shared
+  token and Basic are `full`). `tole-client` reads it as `Info::scope`.
+- The last-used time is written at most once per 15 minutes per token, on the request's own
+  thread, never once per request; a write that fails is dropped.
+- **`--transport mcp` does not take device tokens**: its tools are not routes that can be
+  classified, so only the shared token and Basic open it, and a device token there is a `401`.
+- A token file that cannot be used (a damaged line, a wider mode, over its size cap), at start-up or
+  later, refuses every device token (`401`) and is said on stderr when a token is refused for it,
+  once per change of its state (and by `tole serve token list`); the shared token and Basic are
+  unaffected.
+- **Revoking a token ends the event streams it opened** (`/sessions/{id}/events`,
+  `/discussions/{id}/events`): the token is asked again on every pass of the stream (150 ms), and a
+  revoked one gets a plain close with no frame, then a `401` on reconnect. A replay of a long transcript is checked every 64 entries too. A stream opened with the
+  shared token or Basic is never cut by a revoke. The check is fail closed: a transient I/O error on
+  the token file (retried after 5 seconds) also ends device-token streams until the retry, and the
+  client reconnects. An open stream does not refresh the last-used time of its token (only
+  authenticating a request does). A read-only token cannot hold the last 2 of the
+  8 event-stream slots (its 7th stream is `429`), so it cannot lock the owner out of them.
+- **A read-only token still reads everything**: full transcripts, tool outputs, the text of pending
+  approvals, `/cron/runs`, `/skills`, `/tools`. A leaked read-only token is a loss of
+  confidentiality equal to the shared token's; what it cannot do is change anything or answer an
+  approval.
+- A read-only upload over 1 MiB gets `413` (the ordinary body ceiling), not `403`; both come before
+  any side effect.
+- Residual: an agent session that can write the data dir could append an `add` line to the token
+  file (#601; `add` refuses under a session, but an interpreter that edits the file is not
+  stopped). The failed-auth limiter is per peer IP: behind a reverse proxy every client shares
+  the proxy's address, so a revoked device that keeps retrying locks out everyone behind it
+  (see the container notes on real-IP handling).
+- No token value reaches a log, an error, `/info` or a webhook: the server only ever holds its
+  SHA-256, and compares it without an early exit.
+
+At a terminal, as the owner:
+
+```
+tole serve token add <name> --scope read-only|full   # prints the token once, on stdout
+tole serve token list                                # names, scopes, times; never a token
+tole serve token revoke <name>
+```
+
+- The token is `tole_dt_` and 43 characters (256 bits from the OS random source). It is printed once
+  and cannot be shown again: only its SHA-256 is stored, with the name, the scope, the time of
+  creation and a last-used time that `tole serve` fills in. The token goes to stdout alone, before
+  anything else is said (if it cannot be written, for example to a closed pipe, the new token is
+  revoked at once and the command fails); the sentence about it goes to stderr, last. It is never
+  an argument, so `T=$(tole serve token add phone --scope read-only)` keeps it out of the process
+  list **for `add` only**: using `$T` later in a command line shows it to every local process.
+- The file is `serve-tokens.jsonl` in the tole data dir (`$CODECORA_HOME/tole`), mode 0600, in a
+  directory that is not group or world writable; a wider file is refused, not repaired. It is
+  append-only by convention (no tole code rewrites it; the file system does not enforce it): a
+  revoke is a new line. The last component of the token file and of its lock is opened with
+  `O_NOFOLLOW` (unix only); parent directories are followed, as for the other tole stores. The
+  owner of the file is not compared with the effective uid, so the protection is the mode of the
+  file and directory, not who owns them. A name is `[a-z0-9][a-z0-9._-]{0,63}`, unique among
+  active tokens, and at most 64 tokens are active; errors show a name quoted and escaped.
+- A line that does not read back, a name added twice, a hash added twice (a revoked one included),
+  a revoke of a name that is not active, or a newer record version makes the store unusable (every
+  command fails with the line number and writes nothing; no device token is valid until the owner
+  repairs the file by hand). Nothing is guessed, because a skipped revoke line would bring a
+  revoked token back. For the same reason **restoring the file from a backup brings back every
+  token revoked since the backup was taken: rotate all tokens after a restore.**
+- `add` and `revoke` refuse under an agent session (#684): a token holder or a model never mints or
+  revokes tokens. `list` shows no token and no hash.
+- `Live::lookup` holds a mutex while it reloads the file and `Live::touch` writes synchronously, so
+  they run on the REST face's connection thread (one per connection) and would need `spawn_blocking`
+  in an async host. Last-used lines are never compacted: after 3 MiB of
+  file they stop being recorded. A reload that fails with an I/O error is retried after 5 seconds
+  or when the file changes; a corrupt, unsafe or oversized file stays refused until it changes.
+
+## Local socket and per-launch credential (#1043)
+
+`tole serve --socket <path>` listens on a Unix domain socket (macOS, Linux) instead of TCP.
+It is for a client on the same machine, the desktop, and it answers exactly what the TCP listener
+answers: the same routes, the same bearer token (or Basic) check, the same per-peer auth-failure
+limiter (every socket peer shares one bucket) and the same event stream. Only the listener
+differs. `--socket` replaces `--bind` and `--port` (giving both is an error) and serves the REST
+transport only (`--transport mcp` stays on TCP).
+
+On Windows the same `--socket` binds a named pipe (the argument names it through a hash, so
+paths never appear in the pipe namespace): the same routes, token check, limiter and event stream
+behind the same listener seam, with the Windows boundary below. A pipe peer counts as loopback
+like a socket peer. `--token-fd` stays Unix-only (inherited descriptors have no Windows
+equivalent here); a Windows launcher hands the token with `--token-file`, which serve checks
+with the plain rules there (a regular file, no link or FIFO, at most 4 KiB — the owner-only
+`0600` requirement with `--socket` is the Unix rule).
+
+```bash
+# A launcher makes a fresh token per start and hands it over a pipe (here: stdin is the pipe).
+printf '%s' "$TOKEN" | tole serve --socket "$XDG_RUNTIME_DIR/tole/serve.sock" --token-fd 0
+curl --unix-socket "$XDG_RUNTIME_DIR/tole/serve.sock" http://localhost/health
+```
+
+- **The directory is the boundary.** The socket's parent directory is created `0700`. Serve
+  refuses to start when that directory is a link, is not a directory, is owned by someone else
+  or has any group or other permission (so `/tmp` itself is refused: use a private
+  subdirectory), when the socket path is a link or any file that is not a socket, and when the path
+  is longer than a socket address holds (103 bytes on macOS, 107 on Linux). The socket file is
+  set to `0600`. A stop by SIGTERM or SIGINT drains and then removes the socket file (only the
+  file this serve bound; also when the grace runs out or a second signal arrives, see
+  [Shutdown](#shutdown-on-sigterm-and-sigint-1014)). A serve that is killed (SIGKILL, a crash)
+  leaves the file behind, and the next start removes it, as below. On Windows there is no
+  directory around a pipe: the pipe itself carries the boundary, see its row in
+  [the threat model](threat-model.md) (`PIPE_REJECT_REMOTE_CLIENTS`, the default security
+  descriptor of the creating user, the first-instance second-start refusal).
+- **One serve per socket path.** A start takes an exclusive `flock` on `<socket>.lock` in the
+  same private directory and holds it for the life of the process (the kernel drops it when
+  the process ends, however it ends; the lock file itself stays). A second start on the same
+  path is refused with "already runs on it or is starting", naming the version when the
+  running serve answers `/health`. Two starts at once cannot delete each other's socket. On
+  Windows the first pipe instance is created with `FILE_FLAG_FIRST_PIPE_INSTANCE`: the kernel
+  refuses the create while any instance of the name exists and releases the name when the last
+  handle closes, however the process ends — a killed serve leaves no pipe file behind, and the
+  refused second start gets the same "already runs on it or is starting" wording (without the
+  `/health` version, which the refusal path does not probe).
+- **Stale sockets.** Under that lock, an existing socket is removed only when nothing answers
+  on it (`connection refused`). A socket that answers is never taken over, so a second desktop
+  window or a CLI client attaches to the running serve (`GET /health`, below) instead of
+  starting another.
+- **The token is still required**, on every route but `/health` and `/ready`. The socket narrows who can
+  reach serve; it does not replace the credential. The per-launch token reaches serve in one of
+  two ways, never on the command line and never in the environment:
+  - `--token-fd <n>`: read to the end from an inherited file descriptor (at most 4 KiB, then the
+    descriptor is closed). Not a terminal, not 1 or 2. The parent writes the token into a pipe,
+    closes the write end and passes the read end. The token lives as long as that serve process.
+  - `--token-file <path>`: as always (a regular file, no link or FIFO, at most 4 KiB). With
+    `--socket` the file must also be owned by the current user and have no group or other
+    permission (`0600`), ideally inside the same private directory.
+  `--token` (visible in the process list) and `TOLE_SERVE_TOKEN` (the environment) still work
+  where they did, but a launcher that wants the local boundary should use neither.
+  The descriptor keeps the token from other users and from the argument list and environment;
+  it does not hide it from other processes of the same user (they can read the launcher's
+  memory, or connect to the socket themselves and need only the token to act).
+  `--token-fd` waits at most 5 seconds for the writer to close its end, then fails with an
+  error that does not contain the token.
+- **Webhook routes** (`/hooks/...`) keep their own gate. A socket peer counts as a loopback
+  client, so a route the owner configured as `insecure_loopback` (unsigned, loopback only)
+  loads with `--socket` too and lets any process of the same user fire its job over the socket
+  without the per-launch token. That route is the owner's explicit choice; do not configure
+  one on a serve whose token is meant to separate the desktop from the user's other processes.
+- **Failed-auth limiter.** Every socket peer shares one bucket (a socket has no peer address):
+  10 wrong tokens in 60 s answer `429` to everything else for the rest of the window, including
+  the right token. `GET /health` and `GET /ready` are exempt on the socket (they need no token), so a client can
+  still see that serve is up. A same-user process holding a stale token can therefore lock the
+  desktop out of the authenticated routes for the window. TCP is unchanged (per source IP,
+  `/health` limited too).
+
+### `GET /health`
+
+No auth. Besides `{"status":"ok"}` it reports what a client needs to decide whether to attach:
+
+```json
+{"status":"ok","protocol":1,"version":"0.12.0"}
+```
+
+`protocol` is the version of the serve wire contract (`SERVE_PROTOCOL_VERSION`); it is raised
+only for a change a client written against the previous number cannot handle, never for a new
+route or field. `version` is the `tole` binary's version. A client refuses a serve whose
+`protocol` it does not know. The fields are on both listeners.
+
+### `GET /ready`
+
+No credential needed, on both listeners, like `/health`. `/health` is liveness (the process
+answers); `/ready` is readiness (it can do its work), the route for a container `HEALTHCHECK`
+(`scripts/container/healthcheck.sh` reads the status code) and for an orchestrator's readiness probe.
+Without a credential the answer is the status code and one word:
+
+```json
+{"status":"ok"}
+```
+
+`200` and `"status":"ok"` when every check holds, `503` and `"status":"not ready"` when one does
+not. A caller that sends the token (or HTTP Basic) as for any route (a wrong one is `401`, as
+elsewhere) also gets which check failed, and nobody gets a path, a setting or an error text:
+
+```json
+{"status":"not ready","checks":{"state":false,"cron":true,"webhook":true}}
+```
+
+The checks, each `true` when it does not apply (so even `checks` does not say what is configured):
+
+- `state`: a file can be created and removed in the tole data directory, in the cron directory when
+  `--cron` is given or a webhook destination is configured, and in `--sessions-dir` when it is
+  given (a read-only volume, one with no free inode, or a path that is not a directory; a volume that still has inodes but no free blocks is not proven to fail the probe, which writes no byte). A directory that does
+  not exist yet is probed at its nearest existing parent and is never created. Without
+  `--sessions-dir` the sessions live in each session's workspace and are not probed.
+- `cron`: with `--cron`, this process's in-process ticker wrote its heartbeat (`ticker.json`, the file
+  `tole cron status` reads) within the last 180 s. It is `false` until the first pass, a few
+  milliseconds after the start, and after a ticker that stopped or cannot record. The file is
+  shared: a standalone `tole cron tick` or a second serve on the same cron directory overwrites
+  it, and the check then flaps to `false` until this process's next pass (once a minute).
+- `webhook`: every webhook sender thread of this serve (the outbound sender and the approval-event
+  sender, started only for a configured destination) is still running.
+
+The state check is the only one that touches the disk, and its answer is reused for 5 seconds:
+callers that arrive together share one probe (one file created and removed per probed directory), so
+a flood of requests costs at most that every 5 seconds, however many connections it uses. A probe
+that takes longer than 2 seconds (a hung mount) counts as not ready and none is started again while
+it is stuck. A probe killed in mid-write can leave an empty `.ready-probe-*` file; a later probe skips
+a name that is taken, so a serve restarted as pid 1 in a container is not refused by it. While serve
+drains after SIGTERM every route answers `503`, this one included. `tole-client` has no method for it: it is
+a probe for a process manager, and a client attaches with `health()` and `info()`.
+
+### `GET /info`
+
+Authenticated like every route but `/health` and `/ready` (a missing or wrong credential is `401`). It lets a
+client check the server it reached before it relies on a route or a field:
+
+```json
+{"version":"0.12.0","protocolVersion":1,"features":["approvals","compact","cron","delegation.approvals","detach","discussions","discussions.events","effort","entries","events.sse","fork","hooks","images","interrupt","mcp","missions","models","profiles","prompt.request_id","resume","session.name","sessions.index","skills","tools","tree"],"scope":"full"}
+```
+
+- `version` is the `tole` binary's version, and `protocolVersion` the number `GET /health` reports
+  as `protocol` (`SERVE_PROTOCOL_VERSION`): a client that refuses a protocol it does not know may
+  use either route.
+- `features` is a sorted list of stable names, one per route group of this document (`entries`,
+  `events.sse`, `resume`, `images`, `approvals`, `delegation.approvals`, `fork`, `compact`,
+  `missions`, `models`, `sessions.index`, `profiles`, `prompt.request_id`, ...). A name is never renamed or removed
+  without a protocol bump; a newer server may list more, and a client ignores the ones it does
+  not know. Two names depend on the process: `mcp` (this binary can list connected MCP servers,
+  `GET /tools`) and `auth.basic` (the server also accepts HTTP Basic, `--auth basic`).
+- `scope` (#1320) is what the calling credential may do: `full` (the shared token, Basic and a
+  `full` device token) or `read-only`. A client treats a word it does not know as `read-only`. A
+  server older than this field omits it and has no read-only tokens.
+- Nothing else is reported: no path, user name, key, token name or configuration value.
+- A server older than the route answers `404 {"error": "not found"}`. `tole-client` has
+  `Client::info()` and `Info::has(name)`.
+
+## Wire compatibility (#1024)
+
+The serve API is **additive-only**. Graphical clients (the desktop, Flutter, web), the chat
+gateway and `tole-client` are written against the bodies, routes and event frames in this
+document, and an old client must keep working against a newer `tole serve`.
+
+**Allowed in any release (additive):** a new route; a new key in a response body; a new
+optional key in a request body; a new SSE event name; a new entry `type` or a new key in an
+entry's `payload`; a new word in a vocabulary this document calls open (a `kind` or `effect`
+code, a `status`), which clients already read as "unknown".
+
+**A break:** removing or renaming a route, a response key, an SSE event or an entry `type`;
+changing the JSON type of a key or what a value means (including turning a number's unit or a
+string's vocabulary into another); making an optional request key required, or refusing input
+the document says is accepted; changing a status code this document names. A break
+
+1. raises `SERVE_PROTOCOL_VERSION` (`tole_cli::protocol`; reported as `protocol` by
+   `GET /health`, see above), and
+2. gets a line under `### BREAKING` in `CHANGELOG.md`, and
+3. is an owner decision: say so in the PR.
+
+**Clients ignore what they do not know:** unknown keys in a body or an entry payload, unknown SSE
+event names (`tole-client` keeps them as `Event::Other`), unknown codes in an open vocabulary. A
+client that refuses an unknown key turns every additive release into a break.
+
+**Entries are the ledger.** `GET /sessions/{id}/entries` and the `entry` frames return the
+`Entry` the append-only session file holds. A change to `Entry` or to a payload the turn loop
+writes is therefore also a ledger-format change: old session files must keep replaying, and
+AGENTS.md section 4 (callers, impact, tests to rerun) applies.
+
+**What makes a change visible.** None of these is a substitute for review; each fails a build
+when the surface moves, so the change is made on purpose:
+
+| Check | Pins |
+|---|---|
+| `cargo test -p tole-cli --test client_routes` | the route table: every route `serve.rs` registers is listed, answered by a real serve, in this document and (unless allowlisted) in `tole-client` |
+| `cargo test -p tole-cli --test serve_wire_routes` | golden JSON of the read routes (`/info` included) and of the refusals (`tests/golden/serve/routes/`) |
+| `cargo test -p tole-cli --test serve_wire_entries` | golden transcripts, one per way a turn ends, with every entry kind; the session file's lines; one sample of each event frame (`tests/golden/serve/entries/`, `ledger/`, `events/`) |
+| `cargo test -p tole-core --test entry_wire` | the `Entry` serialization byte for byte, and the line the storage layer writes |
+| `scripts/client-schema.sh check` (CI job `Client schema`) | the JSON Schema of every request, response and event type of `tole-client` |
+
+A golden file that differs is accepted with `TOLE_UPDATE_GOLDEN=1 cargo test -p tole-cli --test
+<name>`; review the diff: only added lines are additive. Values that change from run to run (ids,
+clocks, paths, the binary version, the size of the prompt) are replaced by placeholders before the
+comparison; the `seq` numbers are replaced by their rank, so a new log line does not rewrite every
+file.
+
+`GET /info` (above) is the capability probe: a client that needs to know whether a route group
+exists tests its name in `features`. A server older than `GET /info` answers `404 {"error": "not
+found"}` to it, and such a server is the one to treat as "older" (a client may still call a route
+it needs and read a `404` the same way).
+
+## Shutdown on SIGTERM and SIGINT (#1014)
+
+`tole serve` (REST and `--transport mcp`) handles SIGTERM and SIGINT (Unix; on Windows Ctrl+C
+still ends the process at once). The handler only counts the signal; the rest runs on ordinary
+threads. From then on every new request is answered `503` (`GET /health` and `GET /ready` too, with
+`Retry-After: 1`), event streams end once their turn has settled, the cron ticker and the
+webhook senders stop (a delivery attempt already in flight is finished, a cron run already
+started is not waited for and is recovered from the ledger at the next start, as after a
+crash), and every running turn is ended through the existing detach path: its prompt answers
+`stopReason: "detached"`, the log stays append-only and the session resumes with a new
+prompt (a running mission is cancelled the way `POST /missions/{id}/cancel` does). A detach
+takes effect when the model call or tool that is running settles, so the wait is as long as
+that call, up to the grace period: `--shutdown-grace <secs>` (or `TOLE_SERVE_SHUTDOWN_GRACE`;
+default 20, `0` does not wait, at most 3600). Serve exits `0` once nothing is left running, and
+`1` when the grace runs out (the stderr line says what was left; the turn is cut where it
+stands, as a kill would cut it) or when a second signal arrives. On the local socket the
+socket file is removed and `<socket>.lock` is released only after the drain, so a supervisor
+that waits for the lock never sees a serve that is still finishing a turn. Set the stop timeout
+of the process manager above the grace (`docker stop` waits 10 s by default, `systemctl stop`
+90 s) or lower the grace to fit it. Without a signal nothing changes.
 
 ## HTTP Basic auth (#742, first slice)
 
@@ -378,7 +994,7 @@ curl -u owner:"$PASSWORD" http://127.0.0.1:7801/sessions
   still make the server hash, once per request, up to the per-IP limit below.
 - **One check for every route.** The bearer token and Basic go through the same
   `Authenticator::check`, in the REST face (including the event stream, entries, images,
-  approvals, cron and the upload path), and in `--transport mcp`. Everything but `/health`
+  approvals, cron and the upload path), and in `--transport mcp`. Everything but `/health`, `/ready`
   and the webhook routes is behind it. Webhooks (`POST /hooks/<route>`) keep their own
   signature gate: a valid Basic header does not open one and a signature needs no Basic
   credential. With `--auth basic` a bearer token that is set (`--token-file`,
@@ -404,6 +1020,9 @@ curl -u owner:"$PASSWORD" http://127.0.0.1:7801/sessions
   **refused** unless `--allow-insecure-basic` says TLS ends in front of this server (a
   container that must bind `0.0.0.0` behind its proxy, say). The static token does not have
   this refusal (unchanged).
+- **Reaching it from `tole-client`.** The Rust client connects to the proxy's `https://` address
+  (`Client::connect`, or `TlsTransport` to trust a private CA) and verifies its certificate; there is
+  no way to turn that off (#1071). It sends the bearer token only; Basic has no client yet.
 - **Credentials are never logged**: the server writes no request header anywhere, an error
   names the flag or file and never a value, and the secret set covers the hash. The password
   itself is never known to the server, only checked per request.

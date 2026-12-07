@@ -20,6 +20,7 @@
 //! `read_file` covers the observed workflows; add only with a real use
 //! case.
 
+use crate::action_summary::ActionSummary;
 use crate::run_command::RunCommandTool;
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
@@ -83,6 +84,7 @@ fn children_of(parent: u32) -> Vec<u32> {
 /// in a session of its own, and the death of the init takes every process of
 /// the PID namespace with it, while killing the launcher alone would leave
 /// them all running (a job's sandbox does not die with its parent).
+#[allow(unsafe_code)] // SAFETY: kill/killpg of a process this function started; see the blocks.
 pub fn kill_detached(mut child: std::process::Child) {
     #[cfg(unix)]
     {
@@ -269,6 +271,15 @@ impl Tool for JobStartTool {
         Risk::Write
     }
 
+    fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
+        // The same program summary as `run_command`, plus the one fact that
+        // makes it different: it starts detached and outlives this turn.
+        let mut s = crate::run_command::command_summary(input);
+        s.preview
+            .push("STARTS A BACKGROUND JOB: it keeps running after this turn".into());
+        Some(s)
+    }
+
     fn summary(&self) -> String {
         let mut s = String::from(
             "Start a long-running command as a background job; returns a job id to poll with job_poll.",
@@ -320,7 +331,7 @@ impl Tool for JobStartTool {
         }
         // RC-1 (threat model): the SAME destructive-argv refusal as
         // run_command — detached execution is not an exemption.
-        crate::subprocess::check_destructive_argv(&argv)?;
+        crate::program_path::check_command_argv(&argv, &self.root)?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }

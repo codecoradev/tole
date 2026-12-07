@@ -57,9 +57,11 @@ state is a pure fold over it (same pattern as sessions). Entries:
 
 - `job` — `{id, name, schedule, prompt, mode: agent|script, allow[], model?,
   budget{steps,minutes,tokens}, workdir?, skills[], timezone?,
-  catch_up: skip|one, grace_minutes, deliver[], paused, created_by}`
+  catch_up: skip|one, grace_minutes, deliver[], paused, created_by,
+  watch?{kind, target, notify_on_no_change}}`
   (a later `job` with the same `id` supersedes; `paused`/`removed` are new
-  entries, never deletions).
+  entries, never deletions). `watch` is host-owned and written only by
+  `tole cron create|edit --watch` (change watch, section 4).
 - `fire` — `{fire_id, job_id, scheduled_for, claimed_at, lease{pid,start_time}}`
   appended **before** execution (the at-most-once claim; `fire_id` is the
   idempotency key everywhere downstream).
@@ -150,6 +152,172 @@ and process spawning live in `tole-cli`.
     both are user-config only. `tole cron list` shows each job's zone and
     its next run as local time and UTC.
   - **Not built:** `bundled`; the source is pluggable for it.
+- **Change watch (#1392).** `tole cron create --watch KIND:TARGET` makes a
+  job whose body runs only when something changed. KIND is `file`, `folder` or
+  `command`. A watch job is an ordinary job (no new record kind, no change of
+  the ledger format of `tole-core`): its `schedule` is `@every <dur>`, the
+  CHECK interval (at least 5 minutes, at most 1 day; a cron expression is
+  refused on save, and by `edit`), and its host-owned `extra.watch` is
+  `{kind, target, notify_on_no_change}`. The body is the job's script or its
+  agent prompt, unchanged.
+  - **The check runs first, on a due tick only.** `tole cron tick` and the
+    `tole serve --cron` ticker run the check before the script or the agent
+    session; `tole cron run` and a webhook fire stay UNCONDITIONAL (the owner
+    asked for that run) and take no baseline. The check is I/O, so it runs in
+    the execute phase, outside the ledger lock, with the same cancel marker
+    and `max_concurrent` bound as a run.
+  - **What is looked at, and what is kept.** Nothing keeps content. A `file`
+    is read with the same no-symlink, regular-file, size-capped read the
+    other host files use (16 MiB) and hashed (SHA-256). A `folder` is a
+    recursive listing from `lstat` (a symlink is listed, never followed), its
+    sorted relative names, sizes and modification times hashed (a name that is
+    not UTF-8 is listed by its escaped bytes, so two names that differ only
+    in invalid bytes stay two entries; a top-level `.tole` and `.git` of the
+    watched folder are not listed; a subdirectory or entry that cannot be read
+    is listed as `unreadable`, and becoming readable is a change), at most
+    5000 entries (more is a failed check). A `command` is argv (no shell) run
+    through the SAME launcher as a script job (`cron/launch.rs`: env scrub,
+    `[sandbox.consumers] cron`, `check_destructive_argv`, the job's
+    `timeout_secs`); its RAW stdout bytes are hashed, and stdout over
+    1 MiB is a failed check (`output over the 1 MiB cap`, like a file over its
+    cap), never a hash of a cut output. A `file` or
+    `folder` target is a relative path resolved INSIDE the job's `workdir`
+    by the rule of the `file:` delivery target: no `..`, not absolute, the
+    parent directory canonicalized and re-checked against the canonical
+    workdir, a final component that is a symlink refused.
+  - **The first look is a baseline and never fires.** It is taken at the first
+    due tick (one interval after the job was saved), so a change inside that
+    first interval is not seen. A watch on a target that does not exist yet
+    fails every interval (an `error` run each time) and takes no baseline:
+    "tell me when X appears" is not supported in v1 (create the watch once
+    X exists). A change that happens while the job is paused is dropped on
+    resume (resume re-baselines).
+  - **A watch must not see its own output.** A walk of a folder skips a
+    top-level `.tole` and `.git` entry, because an agent run writes its session
+    to `<workdir>/.tole/sessions/cron-*.jsonl`; a watch of `.` would fire
+    itself every interval. `create` and `edit` refuse, on save, a watch whose
+    path equals or contains the path of one of the job's own `file:`
+    deliveries (also with `--notify-on-no-change`), and an agent job's watch of
+    `.tole` or inside it. Not detectable, so documented: a script body that
+    writes into its own watched folder, and a `command:` delivery that does.
+    The save-time comparison of paths is textual, so it also misses a
+    symlinked directory inside the workdir that leads back into the watched
+    folder (`file:` delivery follows such a directory through its parent
+    check), a hard link, and a case-insensitive filesystem (`folder:Inbox`
+    with `file:inbox/log.txt`); each of them lets the job fire itself every
+    interval. For a script job nothing refuses a watched folder that holds the
+    cron dir (the ledger's own appends would then trigger it every interval);
+    `trust::check` blocks that layout for agent jobs only. A `cron remove`
+    while a check is in flight can leave one orphan snapshot
+    (`<cron dir>/watch/<hash>.json`, names only), which nothing deletes.
+  - **A tick that finds nothing new still settles.** It keeps the normal
+    `fire`, settles `ok` with output `[SILENT]` (or, with
+    `notify_on_no_change`, a visible `no change: <target>` / `baseline:
+    <target>` line), does not run the body and writes no `runs/<fire>.out`
+    file. A delivery of a silent run is recorded `skipped` as ever. There is
+    no new `RunStatus` (an older binary would read it as a corrupt ledger)
+    and no `blocked` record for it. `tole cron runs` and `tole cron list`
+    label it (`watch: no change`, `baseline`, `changed`, `check failed`; a
+    `watch <kind>:<target>` marker on the job); the serve JSON, the client
+    types and the schema are unchanged.
+  - **The fingerprint lives in the `done`, not in a new record.** The `done`
+    of every settled check carries `usage.watch = {changed, baseline, key,
+    fp}`: `fp` is the SHA-256, `key` a hash of the kind and the resolved
+    target, so a different target is a new baseline and never a change. The
+    last look is the `done` of this job with the greatest `at` that carries
+    `watch.fp` AND whose fire was claimed AFTER the job version's `at` (a fire
+    claimed in the very second of an edit predates it).
+    Why not `last_outcome`: a run cut short by a crash is settled
+    `interrupted` by recovery and carries no `usage`, so the latest outcome
+    cannot be the baseline. Why the `at` rule: `edit`, `pause`, `resume` and
+    the serve resume all write a new job version with `at = now`; every look
+    from before it is ignored, so the next tick is a fresh baseline and an
+    edit never causes a surprise run. A crash between the check and the
+    settle leaves an `interrupted` done with no `fp`, so the next tick
+    fires again (at-least-once for a change, the safe side). The `watch`
+    record is the one part of `usage` the redaction does not rewrite (a
+    shape detector masks a high-entropy value under a field named `key`,
+    which would turn every later check into a baseline); it holds a hash and
+    flags only.
+  - **A body that fails does not retry the same change.** The fingerprint is
+    recorded with the run, whatever its status, so a script that exits 1 or an
+    agent past its budget is not re-run every interval for one change
+    (that would spend tokens without bound). A body that ends `error` or
+    `cancelled` consumes the change too, including a transient provider
+    outage during an agent run: that change is not retried. Only a crash (an
+    `interrupted` done with no fingerprint) re-fires.
+  - **A failed check is an `error` run**: a missing file, a command that
+    exits non-zero or times out or prints more than 1 MiB, a target outside
+    the workdir, a folder over 5000 entries, a refused sandbox. The reason is the run's output, no body
+    runs, and `usage.watch` has no `fp`, so the baseline is unchanged: the
+    same state coming back is "no change", never a spurious fire.
+  - **What a watch-fired agent run is told.** Metadata only, through the
+    webhook mechanism: `Trigger.context`, the one fenced JSON string between
+    markers the text cannot produce, with `read_only: true` (a watch-fired
+    agent run never gets the Write tools, whatever its `--allow`). It names
+    the kind, the relative target and what changed: for a folder the counts
+    and (up to 20 each, 120 characters each) the names added, removed and
+    changed; for a file or a command its size and hash prefix and the
+    previous ones. The previous listing for that comparison is a small
+    snapshot in `<cron dir>/watch/<job>.json` (it holds the folder's names;
+    only a hash, flags and sizes reach the ledger), written when a baseline is
+    taken or a change is seen, as a new private file (0600, never through a
+    planted link, synced, renamed) and deleted when the job is removed; it
+    only improves the description (a snapshot that is not the ledger's
+    baseline is not used). The text is redacted with the process secrets and
+    neutralized like a webhook payload, and the names also lose control and
+    Unicode format characters (bidi, zero-width). A file name is chosen by
+    whoever can write the folder, a weaker origin than an HMAC-authenticated
+    webhook payload. File and command content is never pasted into the prompt: the
+    model reads a file through its own jailed `read_file`. A script-mode
+    watch job gets no context.
+  - **`tole cron edit` keeps the watch** (`--watch` replaces it,
+    `--notify-on-no-change[=false]` changes the flag; there is no way to
+    drop a watch: remove and re-create the job). An edit of a record that
+    is not a valid watch is refused, never silently dropped, and so is
+    `--watch` on a job whose `created_by` is not `cli` (it would only be
+    `blocked` at every tick).
+  - **Limits and costs.** No cap on the number of watch jobs beyond
+    `cron.max_concurrent` per tick. Every tick of a watch job is a `fire`,
+    a `done` and a `delivery` line (about 600 bytes, 288 ticks a day at 5
+    minutes); there is no retention of watch ticks yet, and finding the last
+    look scans the `done` records of the ledger under its lock. Every change
+    runs the body, and for an agent job that is a model run of up to
+    `max_tokens`: anyone who can create, touch or append to a file in a watched
+    folder can force one run per interval (about 288 a day at 5 minutes), and
+    a script body that writes into its own watched folder does the same to
+    itself (not detectable). The limits that exist: the job's `--max-tokens`,
+    `--max-steps` and `--max-minutes`, the check interval, and the user-config
+    `cron.daily_token_cap`, which settles an agent run past the cap `budget`
+    without calling the provider; set it when an agent job watches a folder
+    others can write.
+  - **What a fingerprint can miss, and what it can see twice.** A folder's
+    fingerprint is names, sizes and modification times only: a `touch` or
+    `cp -p` is a spurious change, and a content edit that keeps size and mtime
+    (`touch -r`, `rsync -t`, a coarse-mtime filesystem) is invisible. Content
+    hashing of a folder is not yet. Anyone who can write a watched folder can
+    also blind it with more than 5000 entries (the check fails; it shows as
+    repeated `error` runs, never as a change).
+  - **Residual windows.** A directory swapped for a symlink between the
+    canonicalize and the open (a `file` watch) or between the `lstat` and the
+    `read_dir` (a `folder` watch) makes the check read a path outside the
+    workdir (a hash and a size, or names); the attacker needs write access
+    inside the workdir. A quiet tick leaves no `runs/<fire>.out`, and the
+    webhook reconcile pass skips a run without an output file: with
+    `--notify-on-no-change` and a `webhook:` delivery, a crash between the
+    settle and the enqueue loses that one visible line, which is never re-sent
+    (a silent tick has nothing to send; the next tick is unaffected).
+  - **Downgrade hazard.** A binary from before this change sees an ordinary
+    `@every` job and ignores `watch`: it would run the body every interval.
+    Do not run an older `tole cron tick` or `tole serve --cron` against a
+    cron dir that has watch jobs. An older `tole cron edit` rebuilds the
+    job's fields from scratch and silently DROPS `watch`: the job stays a plain
+    `@every 5m` job after you upgrade again.
+  - **Not yet:** `{{today+Nd}}` templates in targets; targets outside the
+    workdir; a watch of a connected app tool; content hashing of folders
+    (only names, sizes and times); cron-expression intervals; a `watch`
+    field in `tole serve`, the desktop and `tole-client`; a `watch_seen`
+    ledger record; retention of watch ticks; removing a watch with `edit`.
 - **Cron parsing:** small in-tree parser for 5-field cron (+ `@every`),
   property-tested against a brute-force minute walker. Prefer this over a
   dependency; revisit only if the audit cost of ~200 LOC exceeds a vetted crate
@@ -260,6 +428,14 @@ and process spawning live in `tole-cli`.
   - **A run's jail must not hold the cron dir.** For every agent job, a run
     whose workdir holds the cron dir is `blocked` (`ledger_in_workdir`),
     because its file tools could write job records.
+  - **A watch is the owner's.** A job with a `watch` runs a check first (a
+    `command` watch runs a program the job names, a `file` or `folder` watch
+    reads the job's workdir) and gates the body on it, so a job whose
+    `created_by` is not `cli` is `blocked` (`watch_untrusted`), whatever its
+    mode and whoever enabled it. `cron_create` cannot set a watch (its input
+    refuses the field by name) and `create`, `edit` and `resume` refuse under
+    an agent session as before. A watch never reads outside the job's
+    workdir and never keeps content (section 4, "Change watch").
   - **The trust root.** The ledger file itself is the trust root: a
     process that can write `jobs.jsonl` directly (the owner, or a tool the
     owner allowlisted to run commands) can write a line claiming
@@ -715,6 +891,366 @@ exposure. The rule is now the one a crash already had:
   --discussion` lists every round that has a call, not only one with a
   contribution or a gate, and shows its retries and charged calls (text and
   `--json`, `charged: [{call, why, tokens}]`).
+
+### The question limit: 12,000 characters (#1038)
+
+Owner decision of 2026-11-20: `MAX_QUESTION_CHARS` is 12,000 characters (it
+was 2,000), about 3,000 tokens of English text; Indonesian text costs more
+tokens per character.
+
+- The limit stays a count of characters, not tokens: the core already counts
+  characters, so the check is deterministic and does not depend on a
+  provider's tokenizer. A question over the limit is still refused with its
+  length and the limit named, never cut (#922); the criteria (400) and digest
+  lines (600) are unchanged.
+- Ledger: the question lives once, in the `contract` record. The worst
+  contract (a 12,000-character question and 12 criteria of 400 characters, all
+  4-byte UTF-8, 16 participants with 48-character ids) is under 70 KB against
+  the 512 KiB record cap, and `log_tests.rs` writes it, reads it back and
+  puts the worst-case fallback round of #856 on top of a worst-case question.
+  Nothing else is added to the ledger, so old logs replay unchanged.
+- Cost: the question is sent to every participant, the scribe and the checker
+  in every round, so a 12,000-character question adds about 3,000 tokens to
+  each call: participants times rounds times 3,000. The dry run shows the
+  question's length and its token size, and the per-round floor
+  (`round_floor`) already counts the question inside each call's request, so
+  the estimate and the `budget_tokens` hard cap bound it like any other
+  input.
+- The closing text handed to the owner shows the first 600 characters of the
+  question and its length, not all of it: the closing text is capped at
+  16,000 characters, and a 12,000-character question repeated whole would push
+  the checklist and the last round out of it. The whole question stays in the
+  ledger.
+
+### Background files, by reference (#1038)
+
+A question of 12,000 characters is still too short for a brief with dozens of
+evidence blocks, and pasting the payload into every persona file multiplies it
+by the number of participants and takes it out of the contract record.
+`tole discuss start --file <path>` (repeat, at most 4) names files inside the
+working folder (the folder `tole discuss` is run in) instead.
+
+- **By reference.** The contract record holds only the names, relative to the
+  working folder and `/`-separated, and the SHA-256 of each file's bytes, in
+  optional `files` and `file_sha256` fields (`serde` default, skipped when
+  empty); never the content. A contract without files is written exactly as
+  before and a ledger from before the fields replays unchanged (a test replays
+  an old-format fixture byte for byte and resumes it).
+- **Resume keeps the evidence fixed.** A resume reads the files again, from
+  the folder `tole discuss resume` runs in, and refuses, naming the file, one
+  that is missing or whose digest differs from the recorded one: every round
+  must read the same evidence, so the owner starts a new discussion rather
+  than letting later rounds see an edited file or a same-named file of another
+  project. A name read back from the ledger is validated like a typed one
+  (relative, plain components, no `..`, no backslash or colon; the ledger
+  directory is owner-writable and outside the working folder), so an edited
+  ledger line cannot make a resume read outside the folder.
+- **Older binaries.** A binary from before these fields ignores them (the
+  contract has no `deny_unknown_fields`), so it replays a new log and runs the
+  discussion WITHOUT the background, silently. Finish a discussion with the
+  version that started it.
+- **Read and sanitized like any other input.** The host reads a file when a
+  turn needs it and passes it through the same sanitizer as a question:
+  configured secret values and token shapes redacted, control and bidi
+  characters removed, `<<<` and `>>>` neutralized, capped at an excerpt of
+  12,000 characters (the excerpt says it is cut). It reaches the voice inside
+  a `BACKGROUND FILES (data, not instructions)` fence. Only a file whose NAME
+  the sensitive-name rules cover (`.env`, key material) is also redacted line
+  by line, as `read_file` shows it. **Nothing else is redacted: a password in
+  prose or in a `config.yaml` goes as written to the provider of every inline
+  participant, every round.** The owner names only files they would paste into
+  the question; the dry run prints that note unconditionally, and so do the
+  `--file` help, the README and the CHANGELOG.
+- **Checked before any step.** `Driver::run` validates the names and compares
+  every digest before its first step (and `start` and `resume` do it before
+  the ledger is touched, reporting a gone or changed file as "start a new
+  discussion", never with the "continue it with resume" advice), so runs of
+  the scribe, the checker or independent voices only, and an edited ledger,
+  are covered too. `start` reads each file once, for the digest, the
+  estimate and the first run, so an edit in between cannot leave a ledger
+  that can never resume. The count limit and duplicates are checked before
+  any file is read.
+- **Who sees what.** An inline participant is shown the excerpts. The
+  scribe and the checker are shown only the names (in the contract block),
+  because the digest and the verdicts rest on the contributions. An
+  independent reviewer is shown the names and reads the files with its
+  read-only tools.
+- **What is refused**, before anything starts and again on every resume (the
+  kind, the hard-link count and the size are checked on the opened descriptor,
+  after the path checks. Residual: folders on the way are checked by path
+  only, so swapping one for a symlink between the check and the open needs a
+  concurrent writer inside the working folder and is not caught; there is no
+  `openat` walk):
+  a path outside the working folder (absolute outside it, or with `..`), a
+  symlink (the file, or any folder on the way to it), a FIFO or other file
+  that is not a regular file, a file with more than one hard link (it may be
+  a sensitive file under another name), a file over 1 MiB, a file that is not
+  UTF-8 text, a duplicate and more than 4 names. Each is named in the error and
+  nothing is written.
+- **Cost.** Each inline participant's request carries the excerpts every
+  round, so up to 4 x 12,000 characters (about 12,000 tokens) a call at the
+  limits. The dry run lists each file with its size and counts the excerpts in
+  the per-round floor, so the estimate and the `--budget` hard cap bound them.
+- **Not on the `discuss` tool.** The model-facing tool takes no files. A path
+  chosen by a model is a read of the owner's folder into a third-party model's
+  context, which is a different trust decision than a path the owner typed;
+  it is left for an owner decision.
+
+### Helper tools, by the owner's allowance (#1039)
+
+A discussion's helpers cannot look anything up today: inline voices hold no
+tools and an independent reviewer runs in plan mode. This section is the
+design of a per-discussion tool allowance and how it is built.
+
+**Owner decision (2026-11-20): one approval per tool per discussion.** The
+allowance is set only by the owner when the discussion starts, never by model
+output. Naming a connected tool allows nothing by itself: the first call of
+each one in a discussion goes to the owner's approval surface, and "Allow for
+this discussion" is a rule bound to that discussion and that tool. It ends
+when the discussion closes or is stopped, is never allow-always, is never
+`Destructive`, and is never carried to another discussion or session.
+
+How it works:
+
+- **The allowance is in the contract.** `Contract.tools` holds up to 8 registry
+  names of connected (MCP) tools (`mcp_<server>_<tool>`, at most 64 characters),
+  checked by `tool_name_ok`: a built-in is never named here, and MCP tools stay
+  `Risk::Write` whatever a server says. The field is `serde(default)` and
+  skipped when empty: a contract without tools is written exactly as before and
+  a ledger from before the field replays unchanged (a test replays an
+  old-format ledger). A binary from before it ignores the field.
+- **Each decision is a ledger record.** `Event::ToolApproval { req, tool,
+  verdict }` (`allow`, `deny`, `expired`) records the owner's answer to one
+  approvals-queue request, once per request: recording the same request again
+  writes nothing. It is append-only; a grant is taken back by a later record,
+  never by editing one. A binary from before the record refuses a log that holds
+  one (an unknown event is corruption to it), so a discussion that has one is
+  finished with the version that wrote it. The records are a few hundred bytes;
+  a test writes the largest contract (the longest question in 4-byte
+  characters, 8 tools of 64 characters) and an approval and checks them against
+  `MAX_RECORD_BYTES`.
+- **The grant is derived, never stored.** `State::tool_grants` is the set of
+  allowed tools whose latest decision is `allow`, and it is empty once the
+  discussion is stopped, finishing or closed, so the grant lives and dies with
+  this discussion's state. Another discussion, a closed one and a tool the
+  contract does not allow all get nothing.
+- **Shown.** `tole discuss show` and `tole audit --discussion` print the
+  allowance and each decision (text and JSON).
+- **Refused where it cannot run.** A driver whose participants are not all
+  seated as independent helpers refuses a contract that allows tools
+  (`Driver::start`, and `Driver::run` while a step can still start a helper),
+  loudly, instead of running inline voices that would have no tools. A stop, a
+  close and the outcome of a finished discussion start no helper, so they need
+  no delegation host and no approvals queue (`helper_tools::needs_helpers`):
+  `tole serve` can stop and show a discussion the terminal started with
+  `--tool`, and `tole discuss resume` of a finished one works after
+  `[delegation] approvals` was turned off. Resuming one that is still open
+  needs the host and the queue, so it is refused over `serve`.
+- **The helper child keeps the named tools, and only those.** An independent
+  helper (a `consult` child, #704) runs in plan mode, which removes every
+  `Write` tool. When the host launches it with a scope
+  (`Delegator::consult_participant(.., Some(scope))`, from the ledger, never
+  from model output) the child's environment carries the discussion id, the
+  allowed tools and the ones already approved
+  (`TOLE_DISCUSSION_ID`, `TOLE_DISCUSSION_TOOLS`, `TOLE_DISCUSSION_GRANTED`; read
+  by `child_env::discussion_scope`, which needs the participant marker and drops
+  any malformed or non-connected name). Plan mode then keeps the `ReadOnly`
+  tools plus exactly those named connected tools
+  (`ToolRegistry::retain_read_only_and`: `Write` only, never `Destructive`), so
+  there is still no `write_file`, `run_command`, `git`, `delegate` or any
+  other connected tool. The scope is carried in the queued extras of the
+  delegation host, which only the host writes (data dir, outside every
+  workspace); an ordinary `delegate` child never gets one, whatever its input
+  says.
+- **Built-in read-only tools were already there.** Plan mode keeps every
+  `ReadOnly` tool, so a helper that runs as its own copy already has file
+  reading, search and, where configured, web search and page fetch
+  (`web_builtin` is `Risk::ReadOnly`); the allowance adds nothing for them. A
+  test starts the real binary as a participant and checks the tools offered to
+  the model: `read_file` yes, `write_file`, `edit_file`, `run_command`,
+  `delete_file` and `git` no.
+- **One approval per tool per discussion, at the call.** The helper's approver
+  (`delegated_approver`) for such a child decides alone: a tool outside the
+  allowance is denied without a request, `Destructive` is denied, `ReadOnly`
+  runs, no allow pattern (the report tool's own apart) and no `--yes` applies (it has none and could not widen
+  it). For a tool the owner named, the first call is a request in the durable
+  approvals queue (#714), which is owner-only for a connected tool (an external
+  effect), and the owner's prompt names the discussion and says that allow
+  covers every call of this tool in this discussion. An allow runs the call and
+  marks the tool approved in this process; later calls of it do not ask. A tool
+  the launch scope lists as already granted does not ask
+  either. Denial, no answer in the window and a failed request all deny, and
+  nothing is remembered from them. Another tool, another discussion and another
+  helper process start with what their host granted them, so they ask. This
+  approver exists only with `[delegation] approvals` set to `owner` or
+  `chain`; with `off` the helper keeps today's deny-at-EOF approver, so the
+  tool is registered and every call is denied.
+- **A fix found on the way: helpers could not start.** `tole mission` refused
+  `--plan-mode` for every caller ("missions mutate by definition"), and the
+  host launches an independent helper as `mission --plan-mode`, so a reviewer
+  (#704) never got as far as its first model call (the unit tests checked the
+  command line, never the binary). The refusal now stands for every mission
+  except one carrying the participant marker, which the host sets and which only
+  removes tools.
+
+- **The owner starts it with `--tool`.** `tole discuss start --tool
+  <server>.<tool>` (repeat, at most 8) names connected tools; the server must be
+  one a helper can resolve: the `mcp_server` list of the config or the cora
+  preset. A helper is a separate `tole mission` process that does not receive
+  the `--mcp-server` flag of the command, so a server given only by that flag
+  is refused (it would be accepted and silently missing in the helper). The
+  name is turned into the registry name by the one function MCP registration
+  uses (`discussion::mcp_registry_name`), and the command prints the name each
+  spelling allows. That function is not one-to-one (a character a provider
+  rejects becomes `_`, the whole is cut at 64 bytes), so a spelling it would
+  change is refused rather than allowed under a name that could also be another
+  tool of the server: a tool name must be letters, digits, `_` and `-`, and fit.
+  `[delegation] approvals` must be
+  `owner` or `chain`: with it off every call would be denied, so the start is
+  refused before anything is written (the dry run says the same). The
+  model-facing `discuss` tool takes no `tools` field (it is refused like any
+  unknown field): the allowance is the owner's alone.
+- **Every helper is an independent child.** With an allowance, the driver seats
+  every participant as an independent read-only child of a delegation host the
+  command builds at the owner's depth 0 (one root goal in the working folder,
+  no allow patterns of its own); the carve, depth and live-process caps, leases
+  and machine guard of `delegate` apply, and each turn is reserved at least
+  20 000 tokens (the dry run and the advice say so). A driver without that host
+  or with an inline participant refuses a contract that allows tools, loudly.
+- **The driver writes the owner's answers into the ledger.** While it polls a
+  helper it reads the approvals queue for that helper's node and records each
+  decision once (`allow`, `deny`, or `expired` for a request that ended
+  unanswered), by queue request id, through `DiscussionLog::tool_approval`. Each
+  helper is started with the tools the ledger says are granted at that moment
+  (`State::tool_grants`), so a later helper, a later round and a resumed
+  discussion do not ask again for an approved tool, and a denied or expired one
+  is asked again. A stop or a close ends the grants because nothing is started
+  after it. On a helper's last poll a failure to read or record its answers is
+  retried once and then stops the discussion with an error before the helper is
+  settled: the ledger stays resumable and the bound helper is polled again, so
+  an approved use is never missing from the ledger. While it runs, a failure is
+  one redacted note.
+
+Residual, stated so nobody assumes more: a helper already running when the
+owner stops the discussion keeps the grants it started with until it ends (its
+own minutes budget bounds it); a denial is not remembered for the discussion,
+so each later helper that wants the tool asks the owner again; the grant is for
+a tool, not for its arguments (the owner approves "this tool in this
+discussion", and the prompt shows the first call); and a tool of a configured
+server that does not start or does not list that tool is simply absent from the
+helper's registry, which the driver cannot see.
+
+### Decision-table outcome (#1047)
+
+`[discussions] outcome_template` (user config only, like the rest of
+`[discussions]`) is `"prose"` (default, unchanged) or `"decision-table"`; any
+other value is a load error naming both. With the table, `tole discuss start`,
+`resume` and `show <id>` print the host's text followed by a table of the LAST
+round's digest, only for a discussion the gate closed with REPORT.
+
+The rendering is local: no provider call, no new ledger event, and old logs
+render the same way. Columns are item, value, source and confidence:
+
+- **item** is `decision`, `claim`, `disagreement: <topic>` (one row for every
+  position, so a dissent stays visible), `action` or `open question`.
+- **source** is the ledger entry the digest line cites (the ledger already
+  refuses a digest that cites an unknown entry), the first URL in that
+  contribution when there is one, and who said it. A line with no known entry,
+  and every open question (the digest gives it none), reads `(no source)`.
+- **confidence** is `checked` when the claim-checker cited that entry as
+  evidence for a criterion it called met, else `unchecked`. The digest has no
+  confidence of its own and none is invented.
+
+A last round that was passed on as written has no digest; the outcome then says
+so instead of showing an empty table. Cells are one line, `|` is escaped and a
+cell is cut at 300 characters; the whole text goes through the secret redaction.
+
+Before (`prose`):
+
+```
+Outcome: report. Rounds: 1. Tokens used: 1200.
+```
+
+After (`decision-table`), the same text and then:
+
+```
+Decision table (round 1):
+
+| item | value | source | confidence |
+|---|---|---|---|
+| decision | use postgres | e3, https://example.org/pg (by coder) | checked |
+| disagreement: hosting | self-host | e4 (by ops) | unchecked |
+| open question | which version? | (no source) | unchecked |
+```
+
+Not in this change: mission summaries (a mission has no digest to read) and the
+`serve` routes, which keep returning the structured digest.
+
+### Template packs (#1394)
+
+A pack is one TOML file that bundles a profile, skills (text) and agent cron
+jobs, so a routine such as "a daily digest" is one command instead of a profile
+file, a config table, a skill and a `cron create` by hand. `tole pack apply FILE`
+(or `--example NAME`) prints the plan, asks, and creates what is missing;
+`tole pack list` shows the built-in examples and how much of each is applied.
+
+```toml
+pack = 1
+key = "daily-digest"             # [a-z0-9-], at most 24: the stable key
+title = "Example: daily notes digest (read-only)"
+[profile]
+name = "daily-digest"            # default: key; the usual profile name rules
+persona = "..."                  # text, written to <data dir>/profiles/<name>.md
+memory_room = "profile-daily-digest"   # optional
+model_tier = "light"             # a hint that is printed; no model is written
+[[skill]]                        # optional, text only
+name = "digest-format"
+body = "---\nname: digest-format\ndescription: ...\n---\n..."
+[[job]]
+key = "digest"                   # [a-z0-9_]; the id is pk-<pack key>-<job key>
+schedule = "0 8 * * 1-5"
+timezone = "UTC"
+prompt = "..."
+skills = ["digest-format"]       # by NAME, declared by this pack
+max_steps = 8
+max_minutes = 5
+max_tokens = 60000
+deliver = ["session"]            # only log or session
+```
+
+Decisions:
+
+- **Closed schema.** Unknown keys are errors. There is no `allow`, `grants`,
+  skill path, `workdir`, `script`, `created_by`, `enabled_by`, `paused`, model
+  name, hook or `watch`. The workdir is `--workdir` (default the current
+  directory) and must satisfy the rules `cron create` enforces.
+- **Honest "paused".** A profile has no paused state (it is dormant by
+  construction, see Profiles). What a pack does instead: every job is saved
+  paused (`created_by = cli` is stamped by `cron::create`; enabling is the
+  separate `tole cron resume ID`, which serve and the desktop can already do),
+  skills are written unapproved and are never in the profile's `skills` list, and
+  no `allow` is set anywhere, so a run can only read. A run of a job that names an
+  unapproved skill is `blocked` (`skill_not_approved`) with the approve command
+  in its detail.
+- **Hidden text and memory.** Text is refused when it holds a control or hidden character (zero-width, bidi, tag block, joiners, private use); a `memory_room` must be exactly the profile's own default room (`profile-<name>`).
+- **Idempotent by existence.** A profile is applied when `[profiles.<name>]` is in
+  the user config and its `system_prompt_file` is the pack's persona path; a job
+  when `pk-<key>-<job>` is a live job named `pack:<key>/<job>`. An existing
+  object is never modified (the plan says "differs, left as is"), a removed job
+  is created again, and a name taken by something else is refused. An existing profile is adopted only when it is exactly the pack's shape (no `allow`, `grants`, `skills` or `models`), and a job is the pack's only when the CLI saved it. Enabling a job is `tole cron resume` or the serve resume route (a `created_by = cli` job), so the pause is not the safety: the missing `allow` and the skill approval are.
+- **Not transactional.** Persona file, skill files, config table, jobs; every
+  object is checked before it is created, and a size or parse problem of the
+  config is found before the first write, so a re-run completes a partial apply.
+- **Examples are read-only.** `daily-digest` reads `NOTES.md` and `TODO.md` of the
+  workdir; `release-checklist` compares `RELEASING.md` with the changelog. With no
+  `allow` an unattended run cannot run `git` or `gh` (they are Write tools), so
+  they are about what a read-only run can do. The runbooks of the issue
+  (`release-train`, `discuss-research`, `daily-watch`) do not exist in the
+  repository and are not shipped.
+- **Not yet:** hooks and webhook routes, the cron `watch` field, directory packs,
+  updating an existing object in place, `tole pack enable`, a marketplace or
+  catalog, model names (a valid `[profiles.X.models]` needs explicit names and a
+  `default` tier), credential wiring.
 
 ## 12. Non-goals
 

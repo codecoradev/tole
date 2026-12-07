@@ -95,6 +95,7 @@ fn owner_servers_go_through_the_lock_and_refused_ones_leave_one_notice_each() {
         tole_cli::session::assemble::ServerSkills::new(vec![], true).unwrap(),
     );
     tole_cli::session::owner_mcp::set(owner.clone()).unwrap();
+    tole_cli::session::owner_delegation::set(Default::default());
     assert_eq!(tole_cli::session::owner_mcp::specs(), owner.as_slice());
     // The list is set once: a second call cannot replace it.
     assert!(

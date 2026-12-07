@@ -29,8 +29,8 @@ use std::path::Path;
 #[rustfmt::skip]
 const KERNEL_MODULES: &[&str] = &[
     "session", "tools", "paths", "secrets",
-    "sanitize", "tool", "approval", "provider", "cancel", "interrupt",
-    "ledger", "turn", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone",
+    "sanitize", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
+    "ledger", "turn", "problem", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone",
 ];
 #[rustfmt::skip]
 const ENGINE_MODULES: &[&str] = &[
@@ -38,7 +38,7 @@ const ENGINE_MODULES: &[&str] = &[
     "integrations",
     "delegation", "discussion",
     "plugin_scan",
-    "router", "advisor", "skills", "web", "mcp", "plugin_lock", "session_guard", "run_command", "jobs", "ccimport",
+    "router", "advisor", "skills", "web", "mcp", "plugin_lock", "session_guard", "program_path", "run_command", "jobs", "ccimport",
     "plugin_launcher",
 ];
 #[rustfmt::skip]

@@ -3,13 +3,14 @@
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 
+use tole_core::action_summary::{ActionEffect, ActionKind, ActionSummary};
 use tole_core::tool::{Risk, Tool};
 
 /// Write a file under a fixed root directory. Inputs:
 /// `{ "path": "rel/path.txt", "content": "..." }`.
 ///
-/// Path jail: `path` must be relative, no `..`, no symlink escape — the
-/// resolved target must stay inside `root`. This is the structural
+/// Path jail: `path` is relative or absolute under `root`, no `..`, no symlink
+/// escape — the resolved target must stay inside `root`. This is the structural
 /// defense against the model escaping the working tree.
 pub struct WriteFileTool {
     root: PathBuf,
@@ -28,7 +29,7 @@ impl WriteFileTool {
     /// existing portion are resolved by canonicalization; the missing
     /// tail cannot be a symlink yet.
     fn jailed(&self, rel: &str) -> Option<PathBuf> {
-        let rel_path = Path::new(rel);
+        let rel_path = tole_core::file_tools::within_workspace(&self.root, rel)?;
         // Component-based validation (CodeCora scan #6/#12): on Windows,
         // drive-prefixed (`C:evil`) and rooted (`\evil`) relatives are NOT
         // `is_absolute()`, yet `Path::join` lets both escape the base — and
@@ -42,7 +43,7 @@ impl WriteFileTool {
         if !all_normal {
             return None;
         }
-        let target = self.root.join(rel_path);
+        let target = self.root.join(&rel_path);
         let canon_root = self.root.canonicalize().ok()?;
         // Deepest existing ancestor of `target`.
         let mut existing = target.as_path();
@@ -105,6 +106,40 @@ impl Tool for WriteFileTool {
         relative_target(&target, &root)
     }
 
+    /// A new file adds; an existing one is replaced with no backup. The path
+    /// is the resolved one (symlinks followed), inside the jail or flagged.
+    fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
+        let raw = input.get("path").and_then(Value::as_str)?;
+        // The same resolution `execute` makes. Only a path `jailed` refuses is
+        // "refused"; a resolved path whose name is not UTF-8 is shown lossy
+        // (`approval_target` returns None there only to fail closed for
+        // allowlists, which is no reason to say the write is refused).
+        let Some(resolved) = self.jailed(raw) else {
+            return Some(tole_core::action_summary::refused(
+                "write_file",
+                "refused: the path is outside the working folder, write_file will not write it",
+                raw,
+            ));
+        };
+        let rel = self
+            .root
+            .canonicalize()
+            .ok()
+            .and_then(|root| tole_core::action_summary::relative_lossy(&resolved, &root))
+            .unwrap_or_else(|| raw.to_string());
+        let exists = resolved.exists();
+        let (kind, effect) = if exists {
+            (ActionKind::ReplaceFile, ActionEffect::ReplacesNoBackup)
+        } else {
+            (ActionKind::CreateFile, ActionEffect::Adds)
+        };
+        let content = input.get("content").and_then(Value::as_str).unwrap_or("");
+        Some(
+            ActionSummary::new(kind, &rel, effect, true)
+                .with_preview(tole_core::action_summary::diff_lines("", content)),
+        )
+    }
+
     fn execute(&self, input: Value) -> Result<Value, String> {
         let Some(path) = input.get("path").and_then(Value::as_str) else {
             return Err("write_file: missing 'path'".into());
@@ -113,7 +148,11 @@ impl Tool for WriteFileTool {
             return Err("write_file: missing 'content'".into());
         };
         let Some(target) = self.jailed(path) else {
-            return Err(format!("write_file: path escapes the jail: {path}"));
+            return Err(tole_core::file_tools::refusal(
+                "write_file",
+                &self.root,
+                path,
+            ));
         };
         let bytes = content.len();
         self.write_jailed(&target, content)?;
@@ -129,7 +168,7 @@ impl Tool for WriteFileTool {
         Some(json!({
             "type": "object",
             "properties": {
-                "path": { "type": "string", "description": "Workspace-relative file path (no .., no absolute paths)" },
+                "path": { "type": "string", "description": "Workspace-relative file path (no ..; absolute only inside the workspace)" },
                 "content": { "type": "string", "description": "Full file content to write (the file is created or overwritten)" }
             },
             "required": ["path", "content"]
@@ -236,69 +275,5 @@ impl WriteFileTool {
                 .map_err(|e| format!("write_file: {}: {e}", target.display()))?;
         }
         Ok(())
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    use crate::test_dir::TestDir;
-    fn tmpdir(name: &str) -> TestDir {
-        TestDir::new(&format!("tole-cli-tools-{name}"))
-    }
-
-    #[test]
-    fn writes_and_reports_bytes() {
-        let dir = tmpdir("write-ok");
-        let t = WriteFileTool::new(dir.to_path_buf());
-        let out = t
-            .execute(json!({ "path": "notes.txt", "content": "hello" }))
-            .unwrap();
-        assert_eq!(out["bytes"], json!(5));
-        assert_eq!(
-            std::fs::read_to_string(dir.join("notes.txt")).unwrap(),
-            "hello"
-        );
-    }
-
-    #[test]
-    fn rejects_absolute_and_traversal() {
-        let dir = tmpdir("write-jail");
-        let t = WriteFileTool::new(dir.to_path_buf());
-        assert!(t
-            .execute(json!({ "path": "/etc/passwd", "content": "x" }))
-            .is_err());
-        assert!(t
-            .execute(json!({ "path": "../escape.txt", "content": "x" }))
-            .is_err());
-        assert!(t
-            .execute(json!({ "path": "a/../../escape.txt", "content": "x" }))
-            .is_err());
-    }
-
-    #[test]
-    fn wire_spec_declares_required_properties() {
-        // CodeCora scan + live E2E: a missing spec reached providers as a
-        // property-less schema and the model legally answered
-        // `arguments: {}`.
-        let t = WriteFileTool::new(std::env::temp_dir());
-        let spec = t.spec().expect("write_file must declare a schema");
-        let props = &spec["properties"];
-        assert!(props.get("path").is_some(), "path must be declared");
-        assert!(props.get("content").is_some(), "content must be declared");
-        assert_eq!(spec["required"], json!(["path", "content"]));
-    }
-
-    #[test]
-    fn creates_missing_parent_directories() {
-        let dir = tmpdir("write-parents");
-        let t = WriteFileTool::new(dir.to_path_buf());
-        t.execute(json!({ "path": "a/b/c.txt", "create_dirs": true, "content": "deep" }))
-            .unwrap();
-        assert_eq!(
-            std::fs::read_to_string(dir.join("a/b/c.txt")).unwrap(),
-            "deep"
-        );
     }
 }

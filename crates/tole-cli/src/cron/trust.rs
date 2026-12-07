@@ -12,7 +12,8 @@
 //!   pattern is one of the creator's, and each of the creator's deny (`!`)
 //!   patterns is kept;
 //! - it is never a script job (a script runs a command with the owner's
-//!   authority).
+//!   authority), and it never has a `watch` (a `command` watch runs one too,
+//!   #1392).
 //!
 //! The creator fields cannot be changed by a later line of the same live
 //! job (the ledger fold keeps the creating line's values,
@@ -90,6 +91,14 @@ pub fn check(job: &Job, cron_dir: &Path) -> Result<(), (&'static str, String)> {
                 ),
             ));
         }
+    }
+    // A watch runs a check first (a `command` watch runs a program) and gates the
+    // body on it: only the owner's job may have one (#1392).
+    if job.extra.contains_key("watch") && !by_owner(job) {
+        return Err((
+            "watch_untrusted",
+            "only a job saved with `tole cron create --watch` may watch something".into(),
+        ));
     }
     if by_owner(job) {
         return Ok(());

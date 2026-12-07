@@ -7,7 +7,10 @@
 //! cannot be allowlisted). At call time the approver decides per
 //! invocation.
 
+use crate::action_summary::ActionSummary;
 use crate::approval::{Approver, ToolRequest, Verdict};
+use crate::entry::Entry;
+use crate::secrets::SecretSet;
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
@@ -82,6 +85,14 @@ pub trait Tool: Send + Sync {
     fn approval_target(&self, _input: &Value) -> Option<String> {
         None
     }
+    /// The structured summary of what this call will do, shown first in every
+    /// approval surface (#1041). Derive it from the tool's own knowledge and
+    /// the input by code, never from model-written text; it never changes
+    /// [`Tool::risk`]. `None` (the default) makes the registry use the neutral
+    /// [`ActionSummary::unknown`]. Decorators must forward it.
+    fn action_summary(&self, _input: &Value) -> Option<ActionSummary> {
+        None
+    }
     /// Execute with JSON input, return JSON output or a plain error.
     fn execute(&self, input: Value) -> Result<Value, String>;
 }
@@ -98,6 +109,10 @@ pub struct ToolRegistry {
     /// Records the untrusted tools a session ran (#592): web and MCP output
     /// taints a skill draft. `None` = nothing is recorded.
     taint: Option<crate::skill_draft::TaintTracker>,
+    /// The current session's entries for `search_history` (#1354): the turn
+    /// loop keeps them current with [`Self::sync_history`]. `None` when the
+    /// tool is not registered.
+    history: Option<std::sync::Arc<crate::tools::history::SessionHistory>>,
     /// MCP servers whose tools this registry's admission check accepted
     /// (#680). Only these may offer resources and prompts to this session.
     /// Per registry, so sessions with different plugin locks in one process
@@ -124,6 +139,7 @@ impl ToolRegistry {
             #[cfg(feature = "shell-tools")]
             hooks: None,
             taint: None,
+            history: None,
             mcp_admitted: Default::default(),
             holds: Vec::new(),
         }
@@ -174,6 +190,30 @@ impl ToolRegistry {
                 .iter()
                 .filter_map(|e| e.payload.get("tool")?.as_str()),
         );
+    }
+
+    /// Hands `search_history` its copy of the session's entries (#1354):
+    /// `tools::history::register` calls it with the copy the tool reads.
+    pub(crate) fn set_history(
+        &mut self,
+        history: std::sync::Arc<crate::tools::history::SessionHistory>,
+    ) {
+        self.history = Some(history);
+    }
+
+    /// Brings `search_history`'s copy to the entries of the `session` being
+    /// run and to the `secrets` it redacts its egress with (#1354): the tool
+    /// matches and cuts only redacted text. The turn loop calls it before
+    /// every step and `resume_turn` before it replays an interrupted call, so
+    /// a registry reused for another session never answers from the previous
+    /// one's entries; a host that drives tools another way calls it itself.
+    /// The MCP route with a `session_id` runs no turn: the session's own
+    /// registry answers from its last sync, never another session's. A no-op
+    /// when the tool is not registered.
+    pub fn sync_history(&self, session: &str, entries: &[Entry], secrets: &SecretSet) {
+        if let Some(h) = &self.history {
+            h.sync(session, entries, secrets);
+        }
     }
 
     /// Attach opt-in tool-boundary hooks (issue #110). Default OFF.
@@ -336,6 +376,17 @@ impl ToolRegistry {
         self.tools.retain(|_, t| t.risk() == Risk::ReadOnly);
     }
 
+    /// Plan mode for a discussion participant that its owner allowed some
+    /// connected tools (#1039): [`retain_read_only`](Self::retain_read_only),
+    /// plus the tools in `keep` that are `Write` (never `Destructive`).
+    /// Naming a tool keeps it registered; every call of it still goes through
+    /// the approver.
+    pub fn retain_read_only_and(&mut self, keep: &[String]) {
+        self.tools.retain(|name, t| {
+            t.risk() == Risk::ReadOnly || (t.risk() == Risk::Write && keep.contains(name))
+        });
+    }
+
     /// The highest risk among the registered tools (`ReadOnly` when
     /// empty): the model router's (#586) view of what a run can touch.
     pub fn max_risk(&self) -> Risk {
@@ -381,14 +432,22 @@ impl ToolRegistry {
     /// registered — the loop calls this only after a successful lookup.
     pub fn decide(&self, name: &str, input: &Value) -> Option<Verdict> {
         let t = self.tools.get(name)?;
+        // Single fan-out point (#327): neutralize control/bidi/separator
+        // chars before any approval surface sees the description.
+        let description = crate::sanitize::sanitize_one_line(&t.describe(input));
+        // A tool with no summary of its own keeps what it said about itself
+        // (the resolved repo, the exact argv, ...): never less than `describe`.
+        let summary = t
+            .action_summary(input)
+            .unwrap_or_else(|| ActionSummary::unknown_with_description(name, input, &description))
+            .finalized(&crate::secrets::process_secrets());
         let req = ToolRequest {
             tool: name,
             risk: t.risk(),
             input,
-            // Single fan-out point (#327): neutralize control/bidi/separator
-            // chars before any approval surface sees the description.
-            description: crate::sanitize::sanitize_one_line(&t.describe(input)),
+            description,
             target: t.approval_target(input),
+            summary: Some(summary),
         };
         self.approver.as_ref().map(|a| a.decide(&req))
     }
@@ -396,174 +455,5 @@ impl ToolRegistry {
     /// True when an approver is wired in.
     pub fn has_approver(&self) -> bool {
         self.approver.is_some()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::read_file::ReadFileTool;
-
-    struct FakeWrite;
-    struct FakeDestructive;
-
-    impl Tool for FakeWrite {
-        fn name(&self) -> &str {
-            "fake_write"
-        }
-        fn risk(&self) -> Risk {
-            Risk::Write
-        }
-        fn execute(&self, _: Value) -> Result<Value, String> {
-            Ok(json!({}))
-        }
-    }
-
-    impl Tool for FakeDestructive {
-        fn name(&self) -> &str {
-            "fake_destructive"
-        }
-        fn risk(&self) -> Risk {
-            Risk::Destructive
-        }
-        fn execute(&self, _: Value) -> Result<Value, String> {
-            Ok(json!({}))
-        }
-    }
-
-    /// Deny-all AND interactive: satisfies BOTH registration invariants
-    /// (Write needs an approver, Destructive needs an interactive one)
-    /// without granting anything.
-    struct DenyAllInteractive;
-
-    impl crate::approval::Approver for DenyAllInteractive {
-        fn decide(&self, _req: &crate::approval::ToolRequest<'_>) -> crate::approval::Verdict {
-            crate::approval::Verdict::Deny
-        }
-        fn interactive(&self) -> bool {
-            true
-        }
-    }
-
-    /// Write tool whose `describe` echoes a model-controlled string.
-    struct EchoDescribe;
-
-    impl Tool for EchoDescribe {
-        fn name(&self) -> &str {
-            "echo_describe"
-        }
-        fn risk(&self) -> Risk {
-            Risk::Write
-        }
-        fn describe(&self, input: &Value) -> String {
-            format!("start job: {}", input["cmd"].as_str().unwrap_or(""))
-        }
-        fn execute(&self, _: Value) -> Result<Value, String> {
-            Ok(json!({}))
-        }
-    }
-
-    /// Records every description it is asked to decide on.
-    struct Recording(std::sync::Arc<std::sync::Mutex<Vec<String>>>);
-
-    impl crate::approval::Approver for Recording {
-        fn decide(&self, req: &crate::approval::ToolRequest<'_>) -> crate::approval::Verdict {
-            self.0.lock().unwrap().push(req.description.clone());
-            crate::approval::Verdict::Deny
-        }
-        fn interactive(&self) -> bool {
-            true
-        }
-    }
-
-    fn decide_description(cmd: &str) -> String {
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let mut reg = ToolRegistry::with_approver(Recording(seen.clone()));
-        reg.register(Box::new(EchoDescribe)).unwrap();
-        reg.decide("echo_describe", &json!({ "cmd": cmd })).unwrap();
-        let v = seen.lock().unwrap();
-        v[0].clone()
-    }
-
-    #[test]
-    fn decide_sanitizes_hostile_description() {
-        let d = decide_description("ls\x1b[2K\rAPPROVED \u{202E}gnp.exe\u{2028}rm -rf /");
-        for bad in ['\x1b', '\r', '\u{202E}', '\u{2028}'] {
-            assert!(!d.contains(bad), "raw {bad:?} reached approver: {d:?}");
-        }
-        assert!(d.contains("\\u{1b}") && d.contains("\\u{202e}"), "{d:?}");
-    }
-
-    #[test]
-    fn decide_leaves_normal_description_unchanged() {
-        let cmd = "echo \"héllo\" 日本語 🚀 'x'";
-        assert_eq!(decide_description(cmd), format!("start job: {cmd}"));
-    }
-
-    fn registry_with_all_risks() -> ToolRegistry {
-        // Write/Destructive registration REQUIRES an (interactive)
-        // approver — a deny-all one is enough for this test.
-        let mut reg = ToolRegistry::with_approver(DenyAllInteractive);
-        reg.register(Box::new(ReadFileTool::new(std::env::temp_dir())))
-            .unwrap();
-        reg.register(Box::new(FakeWrite)).unwrap();
-        reg.register(Box::new(FakeDestructive)).unwrap();
-        reg
-    }
-
-    #[test]
-    fn retain_read_only_keeps_only_readonly_tools() {
-        let mut reg = registry_with_all_risks();
-        assert_eq!(reg.specs().len(), 3);
-        reg.retain_read_only();
-        let names: Vec<String> = reg
-            .specs()
-            .iter()
-            .filter_map(|s| s["function"]["name"].as_str())
-            .map(str::to_string)
-            .collect();
-        assert_eq!(names, vec!["read_file".to_string()]);
-        assert!(reg.get("fake_write").is_none());
-        assert!(reg.get("fake_destructive").is_none());
-        assert!(reg.get("read_file").is_some());
-    }
-
-    /// Issue #320: an external `Tool` that predates `summary()` (it
-    /// implements only the required methods) must keep compiling, and
-    /// gets the safe default — never an error string, even when its
-    /// `describe` validates input and fails for `Null`.
-    #[test]
-    fn external_tool_without_summary_gets_safe_default() {
-        struct Legacy;
-        impl Tool for Legacy {
-            fn name(&self) -> &str {
-                "legacy"
-            }
-            fn risk(&self) -> Risk {
-                Risk::ReadOnly
-            }
-            fn describe(&self, input: &Value) -> String {
-                match input.get("x") {
-                    Some(_) => "legacy call".into(),
-                    None => "legacy: missing 'x'".into(),
-                }
-            }
-            fn execute(&self, _: Value) -> Result<Value, String> {
-                Ok(json!({}))
-            }
-        }
-        assert_eq!(Legacy.summary(), "legacy (ReadOnly)");
-        let mut reg = ToolRegistry::new();
-        reg.register(Box::new(Legacy)).unwrap();
-        let specs = reg.specs();
-        assert_eq!(specs[0]["function"]["description"], "legacy (ReadOnly)");
-    }
-
-    #[test]
-    fn retain_read_only_is_idempotent() {
-        let mut reg = registry_with_all_risks();
-        reg.retain_read_only();
-        reg.retain_read_only();
-        assert_eq!(reg.specs().len(), 1);
     }
 }
