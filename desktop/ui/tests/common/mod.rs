@@ -150,8 +150,26 @@ impl Tree {
 
     /// Every word the tree holds: names, descriptions and texts.
     pub fn words(&self) -> Vec<String> {
+        self.words_of(self.walk())
+    }
+
+    /// The words of the element keyed `key` and everything inside it.
+    pub fn words_under(&self, key: &str) -> Vec<String> {
+        let mut nodes = Vec::new();
+        let at = self
+            .0
+            .nodes
+            .iter()
+            .find(|(_, n)| n.author_id() == Some(key));
+        if let Some((id, _)) = at {
+            self.visit(*id, &mut nodes);
+        }
+        self.words_of(nodes)
+    }
+
+    fn words_of(&self, nodes: Vec<&Node>) -> Vec<String> {
         let mut out = Vec::new();
-        for n in self.walk() {
+        for n in nodes {
             out.extend(self.name(n));
             out.extend(n.description().map(str::to_owned));
             out.extend(n.value().map(str::to_owned));

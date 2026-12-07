@@ -123,6 +123,8 @@ mod engine_send_tests;
 #[cfg(test)]
 mod engine_stop_tests;
 #[cfg(test)]
+mod engine_usage_tests;
+#[cfg(test)]
 mod engine_watch_tests;
 #[cfg(test)]
 mod fixtures;

@@ -199,6 +199,10 @@ pub mod size {
     pub const SWITCH_WIDTH: f32 = 36.0;
     pub const SWITCH_HEIGHT: f32 = 20.0;
     pub const SWITCH_KNOB: f32 = 14.0;
+    /// The side panel of the task page (board S3): its width when open.
+    pub const PANEL_WIDTH: f32 = 340.0;
+    /// Height of a row of the panel's lists (a file, a change, a prompt).
+    pub const PANEL_ROW_HEIGHT: f32 = 30.0;
     /// First window size.
     pub const WINDOW_WIDTH: f32 = 1200.0;
     pub const WINDOW_HEIGHT: f32 = 780.0;

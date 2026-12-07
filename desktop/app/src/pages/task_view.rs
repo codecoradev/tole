@@ -2,7 +2,8 @@
 //!
 //! The task page reads `tole_desktop_model::task::TaskView`, the model's mirror
 //! of the driver's own view (which the Rune crates cannot name). The two have
-//! the same fields except three that only the driver's approval answers use:
+//! the same fields (the side panel's feed included: its text is cleaned again
+//! by the model when the page takes it) except three that only the driver's approval answers use:
 //! `deciding`, `undecidable` and `approvals_stale` are left out. The card a task
 //! shows is drawn from the Approvals queue the page uses (see
 //! `pages::approvals`), not from this view's `approvals` (which only say that
@@ -44,6 +45,7 @@ pub fn model_view(view: &DriverView) -> TaskView {
         draft: view.draft.clone(),
         owner_rows: view.owner_rows,
         driver: view.driver,
+        panel: view.panel.clone(),
         // The driver knows nothing of a resume: the host says it (`Tasks::read`).
         resume: Resume::None,
     }

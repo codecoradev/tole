@@ -33,6 +33,7 @@ mod ids;
 mod refresh;
 mod sending;
 mod stream;
+pub(in crate::driver::task) mod usage;
 mod watching;
 
 use std::cell::RefCell;
@@ -41,7 +42,7 @@ use std::time::Duration;
 
 use tole_client::{Error, StreamItem};
 use tole_desktop_model::approvals::Decision;
-use tole_desktop_model::task::{Link, StatusRow, TaskEvent};
+use tole_desktop_model::task::{Link, PanelUsage, StatusRow, TaskEvent};
 
 use super::calls::{Call, Lane, Reply};
 use super::store::Store;
@@ -110,6 +111,7 @@ struct Glance {
     cards: Vec<String>,
     stale: bool,
     undecidable: Vec<String>,
+    usage: Option<PanelUsage>,
 }
 
 pub(super) use crate::driver::shared::now::millis;
@@ -138,6 +140,7 @@ pub(in crate::driver::task) struct Engine {
     sending: sending::Sending,
     watch: watching::Watching,
     refresh: refresh::Refresh,
+    usage: usage::Usage,
     deciding: deciding::Deciding,
     /// The serve's own ids of the cards the model shows.
     ids: RefCell<ids::ApprovalIds>,
@@ -157,6 +160,7 @@ impl Engine {
             sending: Default::default(),
             watch: Default::default(),
             refresh: Default::default(),
+            usage: Default::default(),
             deciding: Default::default(),
             ids: Default::default(),
             link: Default::default(),
@@ -172,7 +176,7 @@ impl Engine {
         };
         self.last_seen = Some(now);
         if self.fresh {
-            self.finish_history(true, &mut out);
+            self.finish_history(true, now, &mut out);
         } else {
             self.hist.begin();
             self.store.lock().facts.loading = true;
@@ -237,6 +241,7 @@ impl Engine {
             cards: run.approvals.iter().map(|a| a.id.clone()).collect(),
             stale: run.approvals_stale,
             undecidable: shared.facts.undecidable.clone(),
+            usage: shared.facts.usage,
         }
     }
 
@@ -246,6 +251,13 @@ impl Engine {
     fn reply(&mut self, reply: Reply, now: Now, out: &mut Out) -> bool {
         let quiet = matches!(reply, Reply::Status { .. } | Reply::Approvals(..));
         let before = quiet.then(|| self.glance());
+        // Whoever asked, a status answer says what the session used.
+        if let Reply::Status {
+            reply: Ok(status), ..
+        } = &reply
+        {
+            self.note_usage(status);
+        }
         let _ = match reply {
             Reply::Entries(after, result) => self.history_reply(after, result, now, out),
             Reply::Approvals(token, result) => self.refresh_reply(token, result, now),
@@ -254,6 +266,7 @@ impl Engine {
                 check,
                 reply,
             } => self.status_reply(token, check, reply, now),
+            Reply::Usage(token, reply) => self.usage_reply(token, reply, now),
             Reply::Prompt(generation, result) => self.prompt_reply(generation, result, now),
             Reply::Cancel(result) => self.cancel_reply(result, now),
             Reply::Interrupt(result) => self.steer_reply(result, now),
@@ -276,7 +289,9 @@ impl Engine {
         changed |= self.prompt_abandon(now, out);
         changed |= self.watch_sync(now);
         changed |= self.watch_tick(now);
+        self.usage_sync(now);
         self.status_next(now, out);
+        self.usage_next(now, out);
         self.refresh_next(now, out);
         changed |= self.decide_next(out);
         changed
