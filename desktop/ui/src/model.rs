@@ -63,6 +63,9 @@ pub struct ShellModel {
     /// The owner's presses on the Automations page the host has not taken,
     /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
     pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
+    /// The Discussions page: the model's page, the form's two fields and the
+    /// presses not yet taken (see `discussions`).
+    pub discussions: crate::discussions::DiscussionsUi,
     /// The open tasks and the one in the main area (board S3).
     pub task: TaskPage,
     owner_action: Option<OwnerAction>,

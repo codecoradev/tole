@@ -27,6 +27,8 @@
 //! - [`approvals`]: the Approvals page and the approval card (boards S5, S4).
 //! - [`automations`]: the Automations page (board S6), its presses, scenes and
 //!   sample jobs.
+//! - [`discussions`]: the Discussions page and the report of a discussion
+//!   (boards S15 and S14), with the costly start behind one confirmed press.
 //! - [`skills`]: the Skills and Connected tools page (boards S7 and S8).
 //! - [`task`]: the task page (board S3): the strip, the transcript window and
 //!   the composer, with the model's rules and a state of its own ([`task::TaskPage`]).
@@ -39,6 +41,7 @@
 pub mod approvals;
 pub mod automations;
 pub mod build;
+pub mod discussions;
 pub mod fixtures;
 pub mod focus;
 pub mod frame;

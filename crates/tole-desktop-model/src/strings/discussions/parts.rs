@@ -8,7 +8,18 @@ use crate::tokens::Tone;
 
 pub const ESTIMATE_TITLE: &str = "What it will cost";
 pub const ESTIMATE_STALE: &str = "The form changed. Check the cost again before you start.";
+pub const ROUNDS_TITLE: &str = "Rounds";
+pub const NO_ROUNDS: &str = "No round has finished yet.";
 pub const CRITERIA_TITLE: &str = "What a good answer needs";
+
+/// "3 helpers are not shown." for the ones the list has no room for or could
+/// not name.
+pub fn helpers_not_shown(n: usize) -> String {
+    match n {
+        1 => "1 helper is not shown.".to_owned(),
+        n => format!("{n} helpers are not shown."),
+    }
+}
 
 /// The colour meaning of the tag of a row: green for a report that is ready or
 /// a discussion that runs, amber for one that needs the owner, grey otherwise,
@@ -124,6 +135,12 @@ mod tests {
             "Which tool?, Report ready, 2 rounds \u{b7} 1,000 of 60,000 tokens"
         );
         assert!(row_label(&row("open", None)).starts_with("Discussion without a question, Open"));
+    }
+
+    #[test]
+    fn helpers_left_out_are_counted() {
+        assert_eq!(helpers_not_shown(1), "1 helper is not shown.");
+        assert_eq!(helpers_not_shown(3), "3 helpers are not shown.");
     }
 
     #[test]

@@ -166,6 +166,7 @@ impl ShellState {
         state.apply(Action::SetApprovalsPending(Badge::Count(0)));
         state.apply(Action::SetSkillsNew(Badge::Count(0)));
         state.apply(Action::SetAutomationsOn(Badge::Count(0)));
+        state.apply(Action::SetDiscussionsNeedYou(Badge::Count(0)));
         state
     }
 

@@ -244,7 +244,7 @@ impl LiveHost {
         self.shell.usage = usage;
     }
 
-    /// The four page hooks, in order. Whether any of them changed the model on
+    /// The page hooks, in order. Whether any of them changed the model on
     /// its own account (see [`Frame::dirty`]).
     fn run_hooks(&mut self, live: &dyn Live, changed: bool) -> bool {
         let mut frame = Frame {
@@ -256,6 +256,7 @@ impl LiveHost {
         };
         self.pages.approvals(&mut frame);
         self.pages.automations(&mut frame);
+        self.pages.discussions(&mut frame);
         self.pages.skills(&mut frame);
         self.pages.tasks(&mut frame);
         frame.dirty

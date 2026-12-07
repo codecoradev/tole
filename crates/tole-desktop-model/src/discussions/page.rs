@@ -271,7 +271,7 @@ impl DiscussionsPage {
     }
 
     /// The report that is open, when it is the one that was picked.
-    fn open_report(&self) -> Option<&super::report::Report> {
+    pub fn open_report(&self) -> Option<&super::report::Report> {
         let Pane::Report(id) = &self.pane else {
             return None;
         };

@@ -28,7 +28,7 @@ mod fixtures;
 mod host;
 mod list;
 mod page;
-mod parts;
+pub(crate) mod parts;
 mod preview;
 mod state;
 
