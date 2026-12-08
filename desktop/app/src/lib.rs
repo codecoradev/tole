@@ -38,6 +38,8 @@ pub mod hooks;
 #[cfg(unix)]
 pub mod host;
 #[cfg(unix)]
+mod host_open;
+#[cfg(unix)]
 mod host_prefs;
 #[cfg(unix)]
 pub mod live;

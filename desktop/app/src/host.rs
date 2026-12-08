@@ -37,7 +37,7 @@ use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::{
-    Action, ConnectionStatus, FolderId, OpenOutcome, OwnerAction, Reads, ServeState, ShellState,
+    Action, ConnectionStatus, FolderId, OwnerAction, Reads, ServeState, ShellState,
 };
 use tole_rune_ui::{shell, Host, ShellModel};
 
@@ -51,7 +51,7 @@ use crate::start::{self, Outcome, Starting};
 const CLOCK_STEP_MS: u64 = 60_000;
 
 /// The most opens of a folder the opener may be asked for at once.
-const MAX_OPENING: usize = 4;
+pub(super) const MAX_OPENING: usize = 4;
 
 /// While an open has not been answered, look again this often (the opener
 /// answers from its own thread and wakes nothing).
@@ -74,11 +74,11 @@ pub struct LiveHost {
     pub(super) pages: Box<dyn PageHooks>,
     pub(super) clock: Box<dyn Fn() -> u64>,
     /// Shows a folder in the file manager: "Open the folder".
-    opener: Box<dyn FolderOpener>,
+    pub(super) opener: Box<dyn FolderOpener>,
     /// The opens the opener has not answered: its ticket and the task.
-    opening: Vec<(u64, String)>,
+    pub(super) opening: Vec<(u64, String)>,
     /// The ticket of the next open.
-    next_ticket: u64,
+    pub(super) next_ticket: u64,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
     pub(super) open_problem: Option<StartProblem>,
@@ -328,38 +328,6 @@ impl LiveHost {
             start::abandon(&mut self.shell);
         }
         true
-    }
-
-    /// The folders the owner asked to open, each once, to the opener, and the
-    /// answers it has for earlier ones, to the pages of their tasks. Needs no
-    /// app (the serve is not asked) and never waits: the opener does its disk
-    /// work elsewhere. A press for a task whose open has not been answered
-    /// waits for that answer and is dropped, and so is one past
-    /// [`MAX_OPENING`] (said as a failure). Whether the model changed.
-    fn open_folders(&mut self) -> bool {
-        let mut any = false;
-        for request in self.shell.take_folder_requests() {
-            any = true;
-            if self.opening.iter().any(|(_, task)| *task == request.task) {
-                continue;
-            }
-            if self.opening.len() >= MAX_OPENING {
-                self.shell.folder_opened(&request.task, OpenOutcome::Failed);
-                continue;
-            }
-            let ticket = self.next_ticket;
-            self.next_ticket += 1;
-            self.opening.push((ticket, request.task));
-            self.opener.start(ticket, &request.target);
-        }
-        for (ticket, outcome) in self.opener.finished() {
-            if let Some(at) = self.opening.iter().position(|(t, _)| *t == ticket) {
-                let (_, task) = self.opening.remove(at);
-                self.shell.folder_opened(&task, outcome);
-                any = true;
-            }
-        }
-        any
     }
 
     /// A start from the home page that the app has not answered: look at the

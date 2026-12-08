@@ -3,13 +3,10 @@
 
 use std::rc::Rc;
 
-use super::host::system_now_ms;
 use super::host::LiveHost;
-use super::host::{PrefsSaver, DEBOUNCE_MS};
-use crate::hooks::NoPages;
+use super::host::PrefsSaver;
 use crate::live::Slot;
 use tole_desktop_model::ShellState;
-use tole_rune_ui::ShellModel;
 
 impl LiveHost {
     /// Sets the debounce window for the preferences save (DEBOUNCE_MS by
@@ -37,40 +34,22 @@ impl LiveHost {
     ) -> Self {
         // The restored values ride on the shell model's own prefs (clamped by
         // `ViewPrefs::restored`); the stored section selects the page the
-        // window opens with, and the folder list is synced after so unknown
-        // ids drop. The stored snapshot equals what was restored — the pump
-        // then saves exactly when the owner changes something.
-        let mut shell = ShellModel::new(state);
-        // The same seeding `LiveHost::new` does, plus the restored prefs: the
-        // app is there to press the notice's buttons on (actionable), and the
-        // first-setup moment reports nothing known until the first pump.
-        shell.actionable = slot.is_live();
-        shell.moments = Some(tole_desktop_model::Reads::none());
-        shell.prefs = restored.clone();
-        shell.state.section = restored.last_section();
+        // window opens with. Everything else is `LiveHost::new`'s seeding.
+        let mut host = LiveHost::new(state, slot);
+        host.shell.prefs = restored.clone();
+        host.shell.state.section = restored.last_section();
         // The folder list is synced after the restore so unknown ids drop; the
         // stored snapshot is built from the SYNCED prefs — otherwise the first
         // pump would see a difference and save the dropped ids back (erasing
-        // the stored collapsed groups).
-        shell.prefs.sync_folders(&shell.state.folders);
-        let synced = shell.prefs.clone();
-        Self {
-            shell,
-            slot,
-            stored_prefs: Some(crate::prefs_store::StoredPrefs::of(
-                &synced,
-                tole_desktop_model::tokens::size::WINDOW_WIDTH as u32,
-            )),
-            save_prefs: Some(saver),
-            pages: Box::new(NoPages),
-            clock: Box::new(system_now_ms),
-            open_problem: None,
-            starting: None,
-            refreshed: false,
-            minute: None,
-            last_change_ms: None,
-            debounce_ms: DEBOUNCE_MS,
-        }
+        // the stored collapsed groups). The pump then saves exactly when the
+        // owner changes something.
+        host.shell.prefs.sync_folders(&host.shell.state.folders);
+        host.stored_prefs = Some(crate::prefs_store::StoredPrefs::of(
+            &host.shell.prefs,
+            tole_desktop_model::tokens::size::WINDOW_WIDTH as u32,
+        ));
+        host.save_prefs = Some(saver);
+        host
     }
 
     /// Saves the sidebar preferences when the model's differ from the stored
