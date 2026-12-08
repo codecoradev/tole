@@ -38,9 +38,19 @@ fn host(dir: &Path, care: &CareHandle) -> Arc<Delegator> {
         home: None,
         data_dir: Some(data),
         probe: None,
+        // The resource guard must never queue the stand-in: a queued helper
+        // has no process, so the tests below (which end the process and wait
+        // for the helper to settle) would depend on the machine's load, free
+        // memory and CPU count. On one busy CPU the default load limit queued
+        // it (the nightly "Tests on one CPU" job).
         thresholds: Some(Thresholds {
             spawn_interval_secs: 0,
             machine_max_live: 1024,
+            max_load_per_cpu: f64::MAX,
+            min_free_memory_mb: 0,
+            child_memory_mb: 0,
+            min_free_disk_mb: 0,
+            min_free_pids_percent: 0,
             ..Thresholds::default()
         }),
     };
