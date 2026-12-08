@@ -6,7 +6,6 @@
 mod common;
 
 use common::{boot_shell, installed};
-use std::path::PathBuf;
 use tole_desktop_model::tokens::size;
 use tole_desktop_model::PrefsAction;
 use tole_desktop_model::Section;
@@ -14,27 +13,21 @@ use tole_rune_app::host::LiveHost;
 
 use tole_rune_ui::Host as _;
 
-/// A temp config dir as HOME, so the test never touches the real file.
-fn temp_home() -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("tole-1447-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("temp dir");
-    dir
-}
-
 #[test]
 fn a_prefs_change_is_saved_once_and_equal_values_are_not_saved_again() {
-    let home = temp_home();
-    std::env::set_var("HOME", &home);
     let (handle, slot) = installed();
     let saved_handle = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let saved_ref = std::rc::Rc::clone(&saved_handle);
-    let mut host = LiveHost::with_prefs(
+    // The stored preferences are named, not read from a file: the host looks
+    // at no environment variable and no directory in this test.
+    let mut host = LiveHost::with_prefs_from(
         boot_shell(),
         std::rc::Rc::clone(&slot),
         Box::new(move |prefs: &tole_desktop_model::ViewPrefs| {
             saved_ref.borrow_mut().push(prefs.sidebar_width());
             Ok(())
         }),
+        tole_desktop_model::ViewPrefs::default(),
     )
     .with_debounce(0);
     host.pump();
@@ -58,17 +51,43 @@ fn a_prefs_change_is_saved_once_and_equal_values_are_not_saved_again() {
         "no change, no save"
     );
     let _ = handle;
-    std::fs::remove_dir_all(&home).ok();
+}
+
+/// A change made after the last pump, inside the debounce window, is saved when
+/// the window closes, and only once.
+#[test]
+fn a_change_inside_the_debounce_window_is_saved_on_quit() {
+    let (handle, slot) = installed();
+    let saves = std::rc::Rc::new(std::cell::Cell::new(0u32));
+    let counter = std::rc::Rc::clone(&saves);
+    let mut host = LiveHost::with_prefs_from(
+        boot_shell(),
+        std::rc::Rc::clone(&slot),
+        Box::new(move |_: &tole_desktop_model::ViewPrefs| {
+            counter.set(counter.get() + 1);
+            Ok(())
+        }),
+        tole_desktop_model::ViewPrefs::default(),
+    )
+    .with_debounce(60_000);
+    host.pump();
+    let folder = host.shell().state.folders[0].id;
+    host.shell_mut()
+        .prefs
+        .apply(PrefsAction::ToggleGroup(folder));
+    // The change is made after the pump and the window has not passed.
+    host.flush_pending_prefs();
+    assert_eq!(saves.get(), 1, "the quit saves the pending change");
+    host.flush_pending_prefs();
+    assert_eq!(saves.get(), 1, "nothing is pending the second time");
+    let _ = handle;
 }
 
 #[test]
 fn the_restored_section_selects_the_page_the_window_opens_with() {
-    let home = temp_home();
-    std::env::set_var("HOME", &home);
     // The stored prefs name the Approvals section (index 2 of ALL).
     let restored = view_prefs_restored(320, &[], 2);
     assert_eq!(restored.last_section(), Section::Approvals);
-    std::fs::remove_dir_all(&home).ok();
 }
 
 // A tiny alias so the test reads without the full path each time.

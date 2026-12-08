@@ -206,12 +206,14 @@ impl LiveHost {
     /// Saves the pending preferences now, if the model's drifted from the
     /// stored ones. Called from `quit_app`; the pump's own save is debounced.
     pub fn flush_pending_prefs(&mut self) {
-        if self.save_prefs.is_none() || self.last_change_ms.is_none() {
-            return;
-        }
         if let Some(saver) = self.save_prefs.as_ref() {
             let window_width = tole_desktop_model::tokens::size::WINDOW_WIDTH as u32;
             let now = crate::prefs_store::StoredPrefs::of(&self.shell.prefs, window_width);
+            // Compared with what was stored, not with the debounce clock: a
+            // change made after the last pump is still saved on quit.
+            if self.stored_prefs.as_ref() == Some(&now) {
+                return;
+            }
             self.last_change_ms = None;
             self.stored_prefs = Some(now);
             if let Err(why) = saver(&self.shell.prefs) {

@@ -22,13 +22,24 @@ impl LiveHost {
     /// Points the host at the stored preferences (read and applied onto
     /// `state` here) and at the saver. Called once before the first pump.
     pub fn with_prefs(state: ShellState, slot: Rc<Slot>, saver: PrefsSaver) -> Self {
+        let restored =
+            crate::prefs_store::load(tole_desktop_model::tokens::size::WINDOW_WIDTH as u32);
+        Self::with_prefs_from(state, slot, saver, restored)
+    }
+
+    /// [`with_prefs`](Self::with_prefs) over preferences already read: the
+    /// host does not look for a file, so a test names what was "stored".
+    pub fn with_prefs_from(
+        state: ShellState,
+        slot: Rc<Slot>,
+        saver: PrefsSaver,
+        restored: tole_desktop_model::ViewPrefs,
+    ) -> Self {
         // The restored values ride on the shell model's own prefs (clamped by
         // `ViewPrefs::restored`); the stored section selects the page the
         // window opens with, and the folder list is synced after so unknown
         // ids drop. The stored snapshot equals what was restored — the pump
         // then saves exactly when the owner changes something.
-        let restored =
-            crate::prefs_store::load(tole_desktop_model::tokens::size::WINDOW_WIDTH as u32);
         let mut shell = ShellModel::new(state);
         // The same seeding `LiveHost::new` does, plus the restored prefs: the
         // app is there to press the notice's buttons on (actionable), and the
@@ -77,11 +88,12 @@ impl LiveHost {
             self.last_change_ms = None;
             return;
         }
-        // Debounced: a sidebar drag changes the width every frame, and a write
-        // with fsync per frame would stutter it. The save runs when the values
-        // have been stable for the debounce window — a drift starts the clock,
-        // a new drift restarts it. A debounce of 0 saves on the first pump
-        // after the drift (a test's setting; the window uses DEBOUNCE_MS).
+        // Throttled: a sidebar drag changes the width every frame, and a write
+        // with fsync per frame would stutter it. The first drift starts the
+        // clock and the save runs once the debounce window has passed, so a
+        // long drag saves once per window (the clock is not restarted by each
+        // further change). A debounce of 0 saves on the first pump after the
+        // drift (a test's setting; the window uses DEBOUNCE_MS).
         let now_ms = (self.clock)();
         if self.debounce_ms == 0 {
             // No debounce: save on the first pump after the drift (a test's

@@ -11,9 +11,10 @@
 //! scanning for the four keys, tolerantly — anything unreadable is
 //! defaults.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use tole_desktop_model::ViewPrefs;
 
@@ -26,10 +27,24 @@ const SCHEMA_VERSION: u32 = 1;
 /// elsewhere `$XDG_CONFIG_HOME/Tole` or `~/.config/Tole`. Created on first
 /// write (owner-only is the umask's job; the file holds no secret).
 pub fn config_dir() -> Option<PathBuf> {
-    let home = std::env::var_os("HOME")
+    config_dir_in(
+        std::env::var_os("HOME"),
+        std::env::var_os("XDG_CONFIG_HOME"),
+        cfg!(target_os = "macos"),
+    )
+}
+
+/// [`config_dir`] from the values it reads, so a test names them instead of
+/// changing the process environment (which every other thread reads).
+pub fn config_dir_in(
+    home: Option<OsString>,
+    xdg_config_home: Option<OsString>,
+    macos: bool,
+) -> Option<PathBuf> {
+    let home = home
         .map(PathBuf::from)
         .filter(|p| !p.as_os_str().is_empty())?;
-    if cfg!(target_os = "macos") {
+    if macos {
         return Some(
             home.join("Library")
                 .join("Application Support")
@@ -38,7 +53,7 @@ pub fn config_dir() -> Option<PathBuf> {
     }
     // Non-macOS: the XDG base dir, absolute only (a relative XDG_CONFIG_HOME
     // is meaningless as a config root and would move with the cwd).
-    let base = std::env::var_os("XDG_CONFIG_HOME")
+    let base = xdg_config_home
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".config"));
@@ -141,9 +156,15 @@ pub fn load(window_width: u32) -> ViewPrefs {
 
 /// [`load`] against an explicit window width.
 pub fn load_against(window_width: u32) -> ViewPrefs {
-    let Some(path) = prefs_path() else {
-        return ViewPrefs::default();
-    };
+    match prefs_path() {
+        Some(path) => load_from(&path, window_width),
+        None => ViewPrefs::default(),
+    }
+}
+
+/// The preferences stored in the file at `path`: defaults when it is missing,
+/// unreadable or of another schema version.
+pub fn load_from(path: &Path, window_width: u32) -> ViewPrefs {
     let Ok(text) = fs::read_to_string(path) else {
         return ViewPrefs::default();
     };
@@ -175,19 +196,33 @@ pub fn save_against(prefs: &ViewPrefs, window_width: u32) -> Result<(), String> 
     let Some(dir) = config_dir() else {
         return Err("no home directory: the preferences cannot be stored".into());
     };
+    save_to(&dir.join(FILE_NAME), prefs, window_width)
+}
+
+/// [`save_against`] to the file at `path` (its directory is created).
+pub fn save_to(path: &Path, prefs: &ViewPrefs, window_width: u32) -> Result<(), String> {
     let stored = StoredPrefs::of(prefs, window_width);
-    fs::create_dir_all(&dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
-    let path = dir.join(FILE_NAME);
-    let tmp = dir.join(format!("{FILE_NAME}.tmp"));
+    let dir = path.parent().unwrap_or_else(|| Path::new("."));
+    fs::create_dir_all(dir).map_err(|e| format!("cannot create {}: {e}", dir.display()))?;
+    // One temp name per process, so two running instances never rename each
+    // other's half-written bytes into place.
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(format!(".{}.tmp", std::process::id()));
+    let tmp = PathBuf::from(tmp);
     {
         let mut f =
             fs::File::create(&tmp).map_err(|e| format!("cannot create {}: {e}", tmp.display()))?;
         let json = stored.to_json();
         f.write_all(json.as_bytes())
             .map_err(|e| format!("cannot write {}: {e}", tmp.display()))?;
-        f.sync_all().ok();
+        // A failed fsync must not publish a file that may be truncated after a
+        // crash: drop the temp file and report it.
+        if let Err(e) = f.sync_all() {
+            let _ = fs::remove_file(&tmp);
+            return Err(format!("cannot sync {}: {e}", tmp.display()));
+        }
     }
-    fs::rename(&tmp, &path)
+    fs::rename(&tmp, path)
         .map_err(|e| format!("cannot move {} over {}: {e}", tmp.display(), path.display()))?;
     Ok(())
 }
@@ -219,6 +254,14 @@ mod tests {
         assert_eq!(back.last_section(), prefs.last_section());
     }
 
+    /// A directory of this test's own: no test shares a path with another,
+    /// and none reads or sets an environment variable.
+    fn own_dir(name: &str) -> PathBuf {
+        let dir = std::env::temp_dir().join(format!("tole-prefs-{name}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        dir
+    }
+
     #[test]
     fn corrupt_or_foreign_text_is_defaults_not_an_error() {
         assert_eq!(StoredPrefs::from_json("not json at all"), None);
@@ -227,11 +270,26 @@ mod tests {
             None,
             "a future schema is not ours"
         );
-        let prefs = load(window()); // a missing file reads defaults
+        let dir = own_dir("corrupt");
+        let path = dir.join(FILE_NAME);
+        // A missing file reads defaults.
+        let missing = load_from(&path, window());
         assert_eq!(
-            prefs.sidebar_width(),
+            missing.sidebar_width(),
             tole_desktop_model::SIDEBAR_DEFAULT_WIDTH
         );
+        // So does a file of junk, and a file of a later schema.
+        std::fs::create_dir_all(&dir).expect("dir");
+        for junk in ["not json at all", "{\"version\":2}"] {
+            std::fs::write(&path, junk).expect("write");
+            let read = load_from(&path, window());
+            assert_eq!(
+                read.sidebar_width(),
+                tole_desktop_model::SIDEBAR_DEFAULT_WIDTH,
+                "{junk}"
+            );
+        }
+        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
@@ -249,26 +307,46 @@ mod tests {
 
     #[test]
     fn save_writes_atomically_and_load_reads_it_back() {
-        // The test's own config dir via HOME: a temp dir, so the test never
-        // touches the real user's file.
-        let dir = std::env::temp_dir().join(format!("tole-prefs-test-{}", std::process::id()));
-        std::env::set_var("HOME", &dir);
+        let dir = own_dir("round-trip");
+        let path = dir.join(FILE_NAME);
         let prefs = ViewPrefs::restored(300, &[1], 1, window());
-        save_against(&prefs, window()).expect("saves");
-        let path = prefs_path().expect("a config dir under the temp HOME");
+        save_to(&path, &prefs, window()).expect("saves");
         let text = std::fs::read_to_string(&path).expect("the file exists");
         assert!(text.contains("\"sidebar_width\":300"));
         assert!(text.contains("\"last_section\":1"));
-        let back = load_against(window());
+        let back = load_from(&path, window());
         assert_eq!(back.sidebar_width(), 300);
         assert_eq!(back.last_section(), Section::Search);
         assert_eq!(back.collapsed(), &[FolderId(1)]);
         // No temp file left behind.
-        if let Some(tmp) = prefs_path() {
-            let mut os = tmp.into_os_string();
-            os.push(".tmp");
-            assert!(!std::path::PathBuf::from(os).exists());
-        }
+        let mut tmp = path.as_os_str().to_owned();
+        tmp.push(".tmp");
+        assert!(!PathBuf::from(tmp).exists());
         std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn the_config_dir_follows_the_platform_and_never_a_relative_base() {
+        let home = || Some(OsString::from("/home/a"));
+        let tole = |p: &str| Some(PathBuf::from(p));
+        assert_eq!(
+            config_dir_in(home(), None, true),
+            tole("/home/a/Library/Application Support/Tole")
+        );
+        assert_eq!(
+            config_dir_in(home(), None, false),
+            tole("/home/a/.config/Tole")
+        );
+        assert_eq!(
+            config_dir_in(home(), Some("/x/cfg".into()), false),
+            tole("/x/cfg/Tole")
+        );
+        assert_eq!(
+            config_dir_in(home(), Some("relative".into()), false),
+            tole("/home/a/.config/Tole"),
+            "a relative XDG_CONFIG_HOME would move with the cwd"
+        );
+        assert_eq!(config_dir_in(None, None, false), None, "no home, no dir");
+        assert_eq!(config_dir_in(Some("".into()), None, false), None);
     }
 }
