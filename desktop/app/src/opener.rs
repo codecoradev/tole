@@ -30,7 +30,9 @@
 use std::io::{self, ErrorKind};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::Arc;
 
 use tole_desktop_model::{FolderTarget, OpenOutcome};
 
@@ -96,17 +98,51 @@ pub fn run(path: &Path, spawn: &dyn Fn(Command) -> io::Result<()>) -> OpenOutcom
     }
 }
 
+/// The most worker threads (each with the program it started, waited for)
+/// that may be alive at once. A worker lives until its program ends, which can
+/// be long after the answer ("opened") went back, so presses made faster than
+/// the file manager exits cannot pile up threads and processes: the one past
+/// the bound is told as a failure.
+pub const MAX_WORKERS: usize = 8;
+
+/// One of the [`MAX_WORKERS`] places, given back when it is dropped (also when
+/// the worker panics).
+#[derive(Debug)]
+struct Place(Arc<AtomicUsize>);
+
+impl Place {
+    /// A place, or `None` when all are taken.
+    fn take(live: &Arc<AtomicUsize>) -> Option<Place> {
+        if live.fetch_add(1, Ordering::SeqCst) >= MAX_WORKERS {
+            live.fetch_sub(1, Ordering::SeqCst);
+            return None;
+        }
+        Some(Place(Arc::clone(live)))
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// The file manager of this computer, started as a program.
 #[derive(Debug)]
 pub struct SystemOpener {
     tx: Sender<(u64, OpenOutcome)>,
     rx: Receiver<(u64, OpenOutcome)>,
+    live: Arc<AtomicUsize>,
 }
 
 impl Default for SystemOpener {
     fn default() -> Self {
         let (tx, rx) = channel();
-        SystemOpener { tx, rx }
+        SystemOpener {
+            tx,
+            rx,
+            live: Arc::new(AtomicUsize::new(0)),
+        }
     }
 }
 
@@ -114,11 +150,16 @@ impl FolderOpener for SystemOpener {
     fn start(&self, ticket: u64, target: &FolderTarget) {
         let path = std::path::PathBuf::from(target.path());
         let tx = self.tx.clone();
+        let Some(place) = Place::take(&self.live) else {
+            let _ = tx.send((ticket, OpenOutcome::Failed));
+            return;
+        };
         let worker = std::thread::Builder::new()
             .name("open-folder".into())
             .spawn({
                 let tx = tx.clone();
                 move || {
+                    let _place = place;
                     let answered = tx.clone();
                     let outcome = run(&path, &|mut command| {
                         let mut child = command.spawn()?;
@@ -151,6 +192,23 @@ mod tests {
 
     fn target(path: &str) -> FolderTarget {
         FolderTarget::new(FolderId(0), "Folder", path).expect("an absolute path")
+    }
+
+    #[test]
+    fn workers_are_bounded_and_a_place_comes_back_when_its_worker_ends() {
+        let live = Arc::new(AtomicUsize::new(0));
+        let held: Vec<Place> = (0..MAX_WORKERS)
+            .map(|_| Place::take(&live).expect("a free place"))
+            .collect();
+        assert!(Place::take(&live).is_none(), "all places are taken");
+        assert_eq!(
+            live.load(Ordering::SeqCst),
+            MAX_WORKERS,
+            "a refusal takes none"
+        );
+        drop(held);
+        assert_eq!(live.load(Ordering::SeqCst), 0);
+        assert!(Place::take(&live).is_some(), "a place came back");
     }
 
     /// What a spawn seam saw: the program and its arguments.
