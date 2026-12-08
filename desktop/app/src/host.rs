@@ -57,20 +57,42 @@ pub struct Pump {
 
 /// The state of the Rune window.
 pub struct LiveHost {
-    shell: ShellModel,
-    slot: Rc<Slot>,
-    pages: Box<dyn PageHooks>,
-    clock: Box<dyn Fn() -> u64>,
+    pub(super) shell: ShellModel,
+    pub(super) slot: Rc<Slot>,
+    pub(super) pages: Box<dyn PageHooks>,
+    pub(super) clock: Box<dyn Fn() -> u64>,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
-    open_problem: Option<StartProblem>,
+    pub(super) open_problem: Option<StartProblem>,
     /// A start from the home page the app has not answered yet.
-    starting: Option<Starting>,
+    pub(super) starting: Option<Starting>,
     /// The app was read at least once.
-    refreshed: bool,
+    pub(super) refreshed: bool,
     /// The minute `shell.now_ms` was last set for.
-    minute: Option<u64>,
+    pub(super) minute: Option<u64>,
+    /// The stored sidebar preferences, as the file holds them. A model whose
+    /// preferences differ is saved (the owner's #1387 persistence).
+    pub(super) stored_prefs: Option<crate::prefs_store::StoredPrefs>,
+    /// When the preferences last drifted from the stored ones (the host's
+    /// clock, in ms). The save is debounced: a sidebar drag changes the width
+    /// every frame, and writing per frame would stutter it.
+    pub(super) last_change_ms: Option<u64>,
+    /// The debounce window in ms (DEBOUNCE_MS; a test can set 0).
+    pub(super) debounce_ms: u64,
+    /// Saves the preferences: injected, so the tests can point it at a
+    /// temporary directory.
+    pub(super) save_prefs: Option<PrefsSaver>,
 }
+
+/// The saver the host calls when the sidebar preferences drift: words when
+/// the file could not be written.
+pub type PrefsSaver = Box<dyn Fn(&tole_desktop_model::ViewPrefs) -> Result<(), String>>;
+
+/// How long the preferences must be stable before a save runs: a sidebar
+/// drag changes the width every frame, and writing per frame stutters it.
+pub(super) const DEBOUNCE_MS: u64 = 1_000;
+
+impl LiveHost {}
 
 impl fmt::Debug for LiveHost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -123,6 +145,10 @@ impl LiveHost {
             starting: None,
             refreshed: false,
             minute: None,
+            stored_prefs: None,
+            save_prefs: None,
+            last_change_ms: None,
+            debounce_ms: DEBOUNCE_MS,
         }
     }
 
@@ -169,8 +195,29 @@ impl LiveHost {
 
     /// End the app in order, once; the report is for stderr. `None` when there
     /// is no app (it never started, or it was ended already).
-    pub fn quit_app(&self) -> Option<String> {
+    pub fn quit_app(&mut self) -> Option<String> {
+        // A pending debounced save is flushed here: the owner closing the
+        // window must not lose the last change (the pump's save only runs
+        // while the window pumps).
+        self.flush_pending_prefs();
         self.slot.quit()
+    }
+
+    /// Saves the pending preferences now, if the model's drifted from the
+    /// stored ones. Called from `quit_app`; the pump's own save is debounced.
+    pub fn flush_pending_prefs(&mut self) {
+        if self.save_prefs.is_none() || self.last_change_ms.is_none() {
+            return;
+        }
+        if let Some(saver) = self.save_prefs.as_ref() {
+            let window_width = tole_desktop_model::tokens::size::WINDOW_WIDTH as u32;
+            let now = crate::prefs_store::StoredPrefs::of(&self.shell.prefs, window_width);
+            self.last_change_ms = None;
+            self.stored_prefs = Some(now);
+            if let Err(why) = saver(&self.shell.prefs) {
+                eprintln!("tole-desktop-rune: the sidebar preferences could not be stored: {why}");
+            }
+        }
     }
 
     /// One turn of the loop between the model and the app. See the module docs.
@@ -197,10 +244,16 @@ impl LiveHost {
             None => dirty |= self.abandon_start(),
         }
         dirty |= self.tick_clock();
-        Pump {
-            dirty,
-            look_in: self.until_next_minute(),
-        }
+        self.save_prefs_when_changed();
+        // A pending debounced save needs a wake-up before the next minute,
+        // else the change would wait until the minute tick to be written.
+        let prefs_pending = self.last_change_ms.is_some();
+        let look_in = if prefs_pending {
+            std::time::Duration::from_millis(self.debounce_ms)
+        } else {
+            self.until_next_minute()
+        };
+        Pump { dirty, look_in }
     }
 
     /// The owner's presses, each to the app once. Taken (and dropped) even when

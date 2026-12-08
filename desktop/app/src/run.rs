@@ -29,15 +29,22 @@ use crate::hooks::{NoPages, PageHooks};
 use crate::host::{view, LiveHost};
 use crate::live::Slot;
 use crate::pages::Pages;
+use crate::prefs_store;
 
 /// Start the app for `boot` and make the window's state for it. An app that
 /// cannot start gives a host that says why (see [`LiveHost::unstarted`]).
 pub fn start(boot: &Boot, slot: &Rc<Slot>, pages: Box<dyn PageHooks>) -> LiveHost {
     let state = boot.shell();
+    // The stored preferences are restored inside `with_prefs` (they ride on
+    // the shell model's own prefs, clamped by `ViewPrefs::restored`, and the
+    // stored section selects the page the window opens with). The stored
+    // snapshot goes to the host so the pump saves exactly when the model's
+    // preferences drift from the file.
     match App::start(boot) {
         Ok(app) => {
             slot.install(Box::new(app));
-            LiveHost::new(state, Rc::clone(slot)).with_pages(pages)
+            LiveHost::with_prefs(state, Rc::clone(slot), Box::new(prefs_store::save))
+                .with_pages(pages)
         }
         Err(err) => LiveHost::unstarted(state, Rc::clone(slot), err.to_string()).with_pages(pages),
     }
