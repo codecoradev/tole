@@ -74,6 +74,14 @@ pub fn scenes() -> Vec<Scene> {
             PanelTab::Files,
             |_| {},
         ),
+        // A serve that says it has nothing for the tab (the model keeps the
+        // state for it; the live feed no longer asks for it).
+        scene(
+            "task-panel-files-unavailable",
+            finished().sim(false),
+            PanelTab::Files,
+            |m| panel_of(m).set_unavailable(PanelTab::Files),
+        ),
         scene(
             "task-panel-files-cut",
             finished().sim(false).with_files(

@@ -118,7 +118,10 @@ pub struct Inner {
     /// The folders "Open the folder" was asked to show, as paths, in order.
     pub folders_opened: Vec<String>,
     /// What the opener double answers.
-    pub open_folder_answer: OpenOutcome,
+    /// (`None`: nothing yet, as a disk that does not answer).
+    pub open_folder_answer: Option<OpenOutcome>,
+    /// The tickets it has not answered.
+    pub open_folder_held: Vec<u64>,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -178,7 +181,8 @@ impl Inner {
             resumes: Vec::new(),
             resume_states: Vec::new(),
             folders_opened: Vec::new(),
-            open_folder_answer: OpenOutcome::Opened,
+            open_folder_answer: Some(OpenOutcome::Opened),
+            open_folder_held: Vec::new(),
         }
     }
 }

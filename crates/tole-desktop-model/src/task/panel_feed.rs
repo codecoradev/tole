@@ -23,7 +23,7 @@ use crate::strings::panel as words;
 
 use super::event::ToolEffect;
 use super::panel::{
-    PanelChange, PanelFile, PanelHistoryEntry, PanelUsage, Partial, TabState, TaskPanel,
+    path_key, PanelChange, PanelFile, PanelHistoryEntry, PanelUsage, Partial, TabState, TaskPanel,
     MAX_HISTORY_CHARS,
 };
 use super::panel_files::MAX_FILE_ROWS;
@@ -87,7 +87,8 @@ impl PanelFeed {
     /// `usage` is `None` and `files` is `None`.
     pub fn of_transcript(transcript: &Transcript, complete: bool) -> PanelFeed {
         let mut prompts: Vec<PanelHistoryEntry> = Vec::new();
-        let mut edits: Vec<PanelChange> = Vec::new();
+        // Each change with the identity of its path (see `path_key`).
+        let mut edits: Vec<(String, PanelChange)> = Vec::new();
         let (mut history_cut, mut changes_cut, mut other) = (false, false, 0u32);
         for (row, item) in transcript.items.iter().enumerate() {
             match item {
@@ -115,11 +116,15 @@ impl PanelFeed {
                             (Some(action), Some(path)) if !path.trim().is_empty() => {
                                 // The latest change to a path replaces the
                                 // earlier one.
-                                edits.retain(|c| c.path != path);
-                                edits.push(PanelChange {
-                                    path: path.to_owned(),
-                                    action: action.to_owned(),
-                                });
+                                let key = path_key(path);
+                                edits.retain(|(k, _)| *k != key);
+                                edits.push((
+                                    key,
+                                    PanelChange {
+                                        path: path.to_owned(),
+                                        action: action.to_owned(),
+                                    },
+                                ));
                                 if edits.len() > MAX_CHANGE_ROWS * 2 {
                                     edits.drain(..MAX_CHANGE_ROWS);
                                     changes_cut = true;
@@ -140,7 +145,8 @@ impl PanelFeed {
             edits.drain(..edits.len() - MAX_CHANGE_ROWS);
             changes_cut = true;
         }
-        edits.reverse(); // the latest change first
+        // The latest change first.
+        let edits: Vec<PanelChange> = edits.into_iter().rev().map(|(_, c)| c).collect();
         PanelFeed {
             history: prompts,
             history_cut,

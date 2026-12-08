@@ -286,3 +286,32 @@ fn words_from_outside_are_drawn_clean_and_never_in_a_key() {
         assert!(!key.contains("evil") && !key.contains("passwd"), "{key:?}");
     }
 }
+
+#[test]
+fn the_card_is_not_there_in_any_state_where_the_task_is_not_over() {
+    use tole_desktop_model::task::Resume;
+    use tole_rune_ui::task::fixtures::{noted, waiting, writing, wrote_report};
+    use tole_rune_ui::task::TaskSim;
+    let sims: Vec<(&str, TaskSim)> = vec![
+        ("working", working().sim(false)),
+        ("waiting for an OK", waiting().sim(false)),
+        ("writing the answer", writing().sim(false)),
+        ("a note sent to the turn", noted().sim(false)),
+    ];
+    for (name, sim) in sims {
+        let rt = open(shell_one(sim));
+        assert!(!has(&rt, keys::DONE_AREA), "{name}");
+        assert!(!has(&rt, keys::DONE_OPEN), "{name}");
+    }
+    // A finished task that the serve is asked to open again is not over yet.
+    let sim = wrote_report().sim(false);
+    let mut rt = open(host_shell(&[(ID, &sim)]));
+    assert!(has(&rt, keys::DONE_AREA), "the same task, finished");
+    rt.state
+        .shell
+        .task
+        .set_view(ID, sim.view().with_resume(Resume::Resuming));
+    rt.invalidate();
+    common::settle(&mut rt);
+    assert!(!has(&rt, keys::DONE_AREA), "resuming");
+}

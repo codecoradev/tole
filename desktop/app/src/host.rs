@@ -11,7 +11,8 @@
 //!    is open), a task row to `open_task`. What a refused one says is the
 //!    model's words on the home page ([`ShellModel::start_problem`]);
 //!    "Open the folder" is the one press that does not go to the app: the
-//!    opener ([`crate::opener`]) is asked at once, and its answer goes to the
+//!    opener ([`crate::opener`]) is asked at once (its disk work is on a thread
+//!    of its own) and its answer, on this pump or a later one, goes to the
 //!    task's page;
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
@@ -36,7 +37,7 @@ use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::{
-    Action, ConnectionStatus, FolderId, OwnerAction, Reads, ServeState, ShellState,
+    Action, ConnectionStatus, FolderId, OpenOutcome, OwnerAction, Reads, ServeState, ShellState,
 };
 use tole_rune_ui::{shell, Host, ShellModel};
 
@@ -48,6 +49,13 @@ use crate::start::{self, Outcome, Starting};
 /// The shell shows relative times down to the minute, so the clock is read again
 /// at each minute and the model changes (and redraws) no more often than that.
 const CLOCK_STEP_MS: u64 = 60_000;
+
+/// The most opens of a folder the opener may be asked for at once.
+const MAX_OPENING: usize = 4;
+
+/// While an open has not been answered, look again this often (the opener
+/// answers from its own thread and wakes nothing).
+const OPENING_STEP: Duration = Duration::from_millis(100);
 
 /// What one [`LiveHost::pump`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -67,6 +75,10 @@ pub struct LiveHost {
     pub(super) clock: Box<dyn Fn() -> u64>,
     /// Shows a folder in the file manager: "Open the folder".
     opener: Box<dyn FolderOpener>,
+    /// The opens the opener has not answered: its ticket and the task.
+    opening: Vec<(u64, String)>,
+    /// The ticket of the next open.
+    next_ticket: u64,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
     pub(super) open_problem: Option<StartProblem>,
@@ -147,7 +159,9 @@ impl LiveHost {
             slot,
             pages: Box::new(NoPages),
             clock: Box::new(system_now_ms),
-            opener: Box::new(SystemOpener),
+            opener: Box::new(SystemOpener::default()),
+            opening: Vec::new(),
+            next_ticket: 0,
             open_problem: None,
             starting: None,
             refreshed: false,
@@ -263,13 +277,19 @@ impl LiveHost {
         dirty |= self.tick_clock();
         self.save_prefs_when_changed();
         // A pending debounced save needs a wake-up before the next minute,
-        // else the change would wait until the minute tick to be written.
+        // else the change would wait until the minute tick to be written; an
+        // open of a folder that is still out is looked at again soon.
         let prefs_pending = self.last_change_ms.is_some();
-        let look_in = if prefs_pending {
+        let base = if prefs_pending {
             std::time::Duration::from_millis(self.debounce_ms)
         } else {
             self.until_next_minute()
         };
+        let look_in = base.min(if self.opening.is_empty() {
+            Duration::MAX
+        } else {
+            OPENING_STEP
+        });
         Pump { dirty, look_in }
     }
 
@@ -310,15 +330,34 @@ impl LiveHost {
         true
     }
 
-    /// The folders the owner asked to open, each once, to the opener; what it
-    /// says goes back to the page of the task. Needs no app: the serve is not
-    /// asked. Whether any was taken.
+    /// The folders the owner asked to open, each once, to the opener, and the
+    /// answers it has for earlier ones, to the pages of their tasks. Needs no
+    /// app (the serve is not asked) and never waits: the opener does its disk
+    /// work elsewhere. A press for a task whose open has not been answered
+    /// waits for that answer and is dropped, and so is one past
+    /// [`MAX_OPENING`] (said as a failure). Whether the model changed.
     fn open_folders(&mut self) -> bool {
-        let requests = self.shell.take_folder_requests();
-        let any = !requests.is_empty();
-        for request in requests {
-            let outcome = self.opener.open(&request.target);
-            self.shell.folder_opened(&request.task, outcome);
+        let mut any = false;
+        for request in self.shell.take_folder_requests() {
+            any = true;
+            if self.opening.iter().any(|(_, task)| *task == request.task) {
+                continue;
+            }
+            if self.opening.len() >= MAX_OPENING {
+                self.shell.folder_opened(&request.task, OpenOutcome::Failed);
+                continue;
+            }
+            let ticket = self.next_ticket;
+            self.next_ticket += 1;
+            self.opening.push((ticket, request.task));
+            self.opener.start(ticket, &request.target);
+        }
+        for (ticket, outcome) in self.opener.finished() {
+            if let Some(at) = self.opening.iter().position(|(t, _)| *t == ticket) {
+                let (_, task) = self.opening.remove(at);
+                self.shell.folder_opened(&task, outcome);
+                any = true;
+            }
         }
         any
     }

@@ -245,3 +245,30 @@ fn a_name_is_cut_and_the_card_reads_as_one_phrase() {
     assert!(d.label().starts_with(words::REGION) && d.label().contains(&d.summary));
     assert!(d.has_details());
 }
+
+#[test]
+fn a_change_the_card_cannot_name_is_never_beside_the_safe_line() {
+    // A change row whose action the card does not know: listed as nothing, but
+    // the task did change something, so it is neither "nothing changed" nor safe.
+    let (mut view, _) = shown(vec![asked(), answer(5)], false, true);
+    view.panel.changes.push(PanelChange {
+        path: "a.txt".into(),
+        action: "renamed".into(),
+    });
+    let mut panel = TaskPanel::default();
+    panel.adopt(&view.panel, view.loading);
+    let d = TaskDone::of(&view, &panel).expect("done");
+    assert_eq!(d.assurance, Assurance::Unsure);
+    assert_eq!(d.safe, None);
+    assert_ne!(d.summary, words::SUMMARY_NOTHING_CHANGED);
+    // The same in a look-only task.
+    let (mut view, _) = shown(vec![asked(), answer(5)], true, true);
+    view.panel.changes.push(PanelChange {
+        path: "a.txt".into(),
+        action: "renamed".into(),
+    });
+    let mut panel = TaskPanel::default();
+    panel.adopt(&view.panel, view.loading);
+    let d = TaskDone::of(&view, &panel).expect("done");
+    assert_eq!((d.assurance, d.safe), (Assurance::Unsure, None));
+}

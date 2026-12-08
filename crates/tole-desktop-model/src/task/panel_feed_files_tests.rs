@@ -76,3 +76,75 @@ fn files_the_serve_cannot_list_are_the_ones_the_history_says_tole_wrote_never_a_
     panel.adopt(&changed, false);
     assert_eq!(panel.files_search(), "a.");
 }
+
+#[test]
+fn one_file_named_two_ways_is_one_row_and_one_count() {
+    let mut events = vec![said(1, "go")];
+    events.extend(call(10, "write_file", Some("./a.md"), true));
+    events.extend(call(12, "edit_file", Some("a.md"), true));
+    events.extend(call(14, "edit_file", Some("sub//b.md/"), true));
+    events.extend(call(16, "edit_file", Some("sub/./b.md"), true));
+    events.extend(call(18, "write_file", Some("/a.md"), true));
+    // Marks that clean away are the same file as the one without them.
+    events.extend(call(20, "edit_file", Some("c\u{200b}.md"), true));
+    events.extend(call(22, "edit_file", Some("c.md"), true));
+    let feed = feed_of(&state(events));
+    let rows: Vec<_> = feed
+        .changes
+        .iter()
+        .map(|c| (c.path.as_str(), c.action.as_str()))
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("c.md", "edited"),
+            ("/a.md", "written"),
+            ("sub/./b.md", "edited"),
+            ("a.md", "edited"),
+        ]
+    );
+    // The absolute path is another place and stays its own row.
+    let mut panel = TaskPanel::default();
+    panel.adopt(&feed, false);
+    assert_eq!(panel.files().len(), 4);
+}
+
+#[test]
+fn a_listing_with_no_times_is_ordered_by_path_and_the_history_keeps_its_order() {
+    let file = |path: &str| PanelFile {
+        path: path.into(),
+        bytes: None,
+        time_ms: None,
+        action: None,
+    };
+    let mut panel = TaskPanel::default();
+    panel.adopt(
+        &PanelFeed {
+            files: Some(vec![file("c.md"), file("a.md"), file("b.md")]),
+            complete: true,
+            ..PanelFeed::default()
+        },
+        false,
+    );
+    assert_eq!(panel.files_sort(), FilesSort::Newest);
+    let paths: Vec<_> = panel.files().iter().map(|f| f.path.as_str()).collect();
+    assert_eq!(
+        paths,
+        ["a.md", "b.md", "c.md"],
+        "no time: a stable path order"
+    );
+    // Equal times tie by path too.
+    let mut timed = vec![file("b.md"), file("a.md")];
+    for f in &mut timed {
+        f.time_ms = Some(5);
+    }
+    panel.adopt(
+        &PanelFeed {
+            files: Some(timed),
+            complete: true,
+            ..PanelFeed::default()
+        },
+        false,
+    );
+    assert_eq!(panel.files()[0].path, "a.md");
+}

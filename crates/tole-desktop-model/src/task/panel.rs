@@ -231,6 +231,22 @@ pub(super) fn path_text(raw: &str) -> String {
     }
 }
 
+/// The identity of a path for the Changes de-duplication: the cleaned text the
+/// rows show ([`path_text`]) with the empty and `.` parts dropped, so `./a`,
+/// `a` and `a/` are one file. A leading `/` is kept: it is another place.
+pub(super) fn path_key(raw: &str) -> String {
+    let clean = path_text(raw);
+    let parts: Vec<&str> = clean
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.is_empty() {
+        return clean;
+    }
+    let lead = if clean.starts_with('/') { "/" } else { "" };
+    format!("{lead}{}", parts.join("/"))
+}
+
 impl TaskPanel {
     /// What `tab` shows below its heading. `call_out` says a read of the
     /// tab's route is out now (the skills rule): an idle tab reads as

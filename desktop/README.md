@@ -248,12 +248,13 @@
 # model's words), stale and "partial" (still being read, or cut). Its scenes,
 # all `task-panel-NAME`: changes, changes-programs-only, changes-empty, changes-partial,
 # changes-reading, changes-stale, files, files-by-path, files-cut,
-# files-no-match, files-searched, files-unavailable, hidden, history,
+# files-no-match, files-searched, files-unavailable, files-empty, files-folder,
+# files-folder-empty, files-folder-missing, hidden, history,
 # history-cut, history-empty, usage, usage-failed, usage-partly-reported,
 # usage-unknown, hostile-changes, hostile-files, hostile-history, unnamed-changes,
 # unnamed-history.
 #
-# Not drawn yet: sending images (see above), the S12 moments inside a task, a jump from a History row to its place in the
+# Not drawn yet: sending images (see above), the question, problem and welcome-back moments of S12 inside a task (the "All done" card is drawn, scenes `task-done-*`), a jump from a History row to its place in the
 # transcript (a History row is drawn as a line, not a button: the model has the jump,
 # nothing is wired to it), and the file list of a task (no serve route).
 
@@ -569,9 +570,15 @@ Data comes only from what the serve gives, and no route is added for it:
   window or a used count of 0, or no turn with a cost is "Not reported", never a
   zero; a usage never read is "not read yet".
 - **Files** has no serve route (the serve cannot list a task's files), so the tab
-  says "Tole cannot list the files of a task yet." and has no search box; it is
-  never an empty folder. The search and sort are built and tested (scene
-  `task-panel-files`) for when a route exists.
+  lists the files the history says Tole saved or edited (never a folder, none
+  that were deleted), each with what was done to it, and says that is what it
+  lists; a task that wrote nothing says so. "Open the folder" at the top asks the
+  desktop host (not the serve) to show the task's folder in the file manager; it
+  is drawn only for a task whose folder is known, and a failed open is told in the
+  model's words under it. A serve that could list the files would give the same
+  rows (scene `task-panel-files`); the state "Tole cannot list the files of a task
+  yet." is kept for a host that says a tab has nothing (scene
+  `task-panel-files-unavailable`).
 - **The rail's gauge** (`PageHooks::usage`, `pages/usage.rs`) is the context
   fullness of the task in the main area, from the same status read; nothing is
   drawn when no task is shown, the task has no view yet, or the serve gave no

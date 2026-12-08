@@ -59,17 +59,29 @@ fn an_open_group_adds_its_fold_and_its_technical_link() {
     assert!(stops(&rt).contains(&TaskStop::Technical(1)));
     // The open group and the Done card fill the list, so reaching a control in
     // it scrolls it and "Jump to latest" appears part-way through the walk:
-    // that button has its own test below, and the order of the rest is the
-    // model's.
+    // that button has its own test below. Apart from it, Tab visits the model's
+    // whole order, stop for stop.
     common::settle(&mut rt);
-    let (want, seen) = walk(&mut rt);
-    let without = |keys: Vec<String>| -> Vec<String> {
-        keys.into_iter().filter(|k| k != keys::JUMP).collect()
-    };
-    let (want, seen) = (without(want), without(seen));
-    let n = want.len().min(seen.len());
-    assert!(want.contains(&keys::technical(1)) && n > 20, "{want:?}");
-    assert_eq!(seen[..n], want[..n]);
+    let shell = &rt.state.shell;
+    let want: Vec<String> = focus::order(shell)
+        .iter()
+        .filter_map(|s| focus::key(s, shell))
+        .filter(|k| k != keys::JUMP)
+        .collect();
+    assert!(want.contains(&keys::technical(1)));
+    assert!(want.contains(&keys::DONE_DETAILS.to_owned()));
+    let mut seen = Vec::new();
+    for _ in 0..want.len() + 2 {
+        tab(&mut rt, false);
+        let at = Tree::of(&rt).focused_key().unwrap_or_default();
+        if at != keys::JUMP {
+            seen.push(at);
+        }
+        if seen.len() == want.len() {
+            break;
+        }
+    }
+    assert_eq!(seen, want);
 }
 
 #[test]

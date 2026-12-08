@@ -158,7 +158,7 @@ impl TaskDone {
         }
         let listed: usize = counts.iter().sum();
         let may_be_more = other > 0 || unsettled || in_part;
-        let nothing = listed == 0 && status.counts.changed == 0 && !may_be_more;
+        let nothing = changes.is_empty() && status.counts.changed == 0 && !may_be_more;
         let (assurance, summary, safe) = if nothing && look_only {
             (
                 Assurance::LookOnly,

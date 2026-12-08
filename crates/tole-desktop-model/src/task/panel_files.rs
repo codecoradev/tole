@@ -25,8 +25,8 @@ pub const VISIBLE_ROWS: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FilesSort {
     /// Newest first (by the file's time; a row with no time last; ties by
-    /// path). A list in which no row has a time (the history gives none) keeps
-    /// the order of the source, which is the latest change first.
+    /// path). The rows derived from the history, which gives no times, keep
+    /// the order they come in: the latest change first.
     #[default]
     Newest,
     /// By path, ascending.
@@ -134,7 +134,10 @@ impl TaskPanel {
             .collect();
         match self.files_sort {
             FilesSort::Path => rows.sort_by(|a, b| a.path.cmp(&b.path)),
-            FilesSort::Newest if rows.iter().all(|f| f.time_ms.is_none()) => {}
+            // The history gives no times, but its rows come latest first, which
+            // is the order to keep. A listing with no times has no order of its
+            // own: it falls to the path tie-break below.
+            FilesSort::Newest if self.files_derived => {}
             FilesSort::Newest => rows
                 .sort_by(|a, b| (Reverse(a.time_ms), &a.path).cmp(&(Reverse(b.time_ms), &b.path))),
         }

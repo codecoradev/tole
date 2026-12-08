@@ -118,6 +118,10 @@ fn each_state_of_a_tab_says_what_it_is_in_the_models_words() {
         Some(tole_desktop_model::strings::done::FILES_EMPTY)
     );
     assert_eq!(
+        state("task-panel-files-unavailable").as_deref(),
+        Some(words::FILES_UNAVAILABLE)
+    );
+    assert_eq!(
         state("task-panel-usage-unknown").as_deref(),
         Some(words::NOT_READ)
     );

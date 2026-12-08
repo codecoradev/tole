@@ -453,3 +453,25 @@ fn a_name_or_prompt_that_cleans_to_nothing_is_a_word_never_a_blank_row() {
     assert_eq!(panel.history()[0].text, words::UNNAMED_PROMPT);
     assert_eq!(panel.files()[0].path, words::UNNAMED_FILE);
 }
+
+#[test]
+fn the_feed_says_the_turn_ended_by_answering_only_for_a_finished_answer() {
+    let answer = |seq| TaskEvent::AnswerEntry {
+        seq,
+        text: "done".into(),
+    };
+    assert!(feed_of(&state([said(1, "go"), answer(2)])).answered);
+    // Nothing yet, a prompt alone, a draft being written, and a call after the
+    // answer are not the end of a turn by answering.
+    assert!(!feed_of(&state([])).answered);
+    assert!(!feed_of(&state([said(1, "go")])).answered);
+    let draft = TaskEvent::TextDelta { text: "wri".into() };
+    assert!(!feed_of(&state([said(1, "go"), draft])).answered);
+    let mut after = vec![said(1, "go"), answer(2)];
+    after.extend(call(10, "write_file", Some("a.md"), true));
+    assert!(!feed_of(&state(after)).answered);
+    // A panel keeps it for the Done moment.
+    let mut panel = TaskPanel::default();
+    panel.adopt(&feed_of(&state([said(1, "go"), answer(2)])), false);
+    assert!(panel.answered());
+}

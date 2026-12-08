@@ -59,14 +59,14 @@ fn the_press_opens_the_tasks_folder_once_and_not_through_the_serve() {
 #[test]
 fn what_the_opener_says_of_a_failed_open_reaches_the_page_and_a_new_press_forgets_it() {
     let (mut host, app) = with_task();
-    app.borrow_mut().open_folder_answer = OpenOutcome::NotFound;
+    app.borrow_mut().open_folder_answer = Some(OpenOutcome::NotFound);
     host.shell_mut().open_task_folder("s1");
     host.pump();
     let pane = host.shell().task.pane("s1").expect("a pane");
     assert_eq!(pane.done.folder_note(), Some(OPEN_NOT_FOUND));
 
     // The next press clears the old answer at once, before the host answers.
-    app.borrow_mut().open_folder_answer = OpenOutcome::Opened;
+    app.borrow_mut().open_folder_answer = Some(OpenOutcome::Opened);
     host.shell_mut().open_task_folder("s1");
     let pane = host.shell().task.pane("s1").expect("a pane");
     assert_eq!(pane.done.folder_note(), None);
@@ -101,4 +101,40 @@ fn a_list_that_is_not_known_gives_no_folder() {
     host.shell_mut().open_task_folder("s1");
     host.pump();
     assert!(app.borrow().folders_opened.is_empty());
+}
+
+#[test]
+fn an_open_the_disk_has_not_answered_never_blocks_the_pump_and_a_second_press_waits() {
+    let (mut host, app) = with_task();
+    app.borrow_mut().open_folder_answer = None;
+    host.shell_mut().open_task_folder("s1");
+    let pump = host.pump();
+    assert_eq!(app.borrow().folders_opened.len(), 1);
+    assert!(
+        pump.look_in <= std::time::Duration::from_millis(100),
+        "the host looks again soon for the answer"
+    );
+    // Pressed again while the first is out: not asked again.
+    host.shell_mut().open_task_folder("s1");
+    host.pump();
+    assert_eq!(app.borrow().folders_opened.len(), 1);
+    let pane = host.shell().task.pane("s1").expect("a pane");
+    assert_eq!(pane.done.folder_note(), None, "no answer, no words");
+    // The answer comes on a later pump and reaches the page.
+    app.borrow_mut().open_folder_answer = Some(OpenOutcome::Refused);
+    let pump = host.pump();
+    assert!(pump.dirty);
+    let pane = host.shell().task.pane("s1").expect("a pane");
+    assert_eq!(
+        pane.done.folder_note(),
+        tole_desktop_model::strings::done::open_outcome(OpenOutcome::Refused)
+    );
+    assert!(
+        host.pump().look_in > std::time::Duration::from_millis(100),
+        "nothing waits: back to the clock"
+    );
+    // And a new press asks again.
+    host.shell_mut().open_task_folder("s1");
+    host.pump();
+    assert_eq!(app.borrow().folders_opened.len(), 2);
 }
