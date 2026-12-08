@@ -36,9 +36,13 @@ pub mod hooks;
 #[cfg(unix)]
 pub mod host;
 #[cfg(unix)]
+mod host_prefs;
+#[cfg(unix)]
 pub mod live;
 #[cfg(unix)]
 pub mod pages;
+#[cfg(unix)]
+pub mod prefs_store;
 #[cfg(unix)]
 pub mod rows;
 #[cfg(unix)]
