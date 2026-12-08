@@ -44,6 +44,16 @@ fn settled(serve: &Serve, id: &str) -> Vec<Value> {
     })
 }
 
+/// Wait until the session is idle. A turn's last entry frame reaches an event
+/// reader before the turn has finished on its server thread, so a prompt sent
+/// at once can meet the busy answer (409): wait for the status instead.
+fn idle(serve: &Serve, id: &str) {
+    common::wait_for(WAIT, "an idle session", || {
+        let (_, st) = serve.http("GET", &format!("/sessions/{id}/status"), None);
+        (st["busy"] == false).then_some(())
+    });
+}
+
 /// A session whose Write was asked for, then decided (`allow` or `deny`).
 fn decided(serve: &Serve, verdict: &str) -> String {
     let id = new_session(serve);
@@ -174,6 +184,7 @@ fn event_frames_keep_their_shape() {
     );
     assert_eq!(code, 200, "{body}");
     frames.extend(sse.until(WAIT, answer));
+    idle(&serve, &id);
 
     // A Write that waits for a decision, then runs.
     let (code, body) = post(
@@ -193,6 +204,7 @@ fn event_frames_keep_their_shape() {
     assert_eq!(code, 202);
     frames.extend(sse.until(WAIT, |f| f.event == "approval_resolved"));
     frames.extend(sse.until(WAIT, answer));
+    idle(&serve, &id);
 
     // A read-only tool call gives the tool frames.
     let (code, _) = post(
