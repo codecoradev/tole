@@ -233,9 +233,10 @@
 #   holds an image the message is NOT sent (the words stay in the box and a line
 #   says so) rather than going without it. Nothing reads a file, and a chip's
 #   key holds the task and a counter, never a name or a path.
-# - The four S12 "moments" inside a task (question, problem, done, welcome back)
-#   need serve and tool work that does not exist; they are not drawn. The
-#   connection part of S12 is drawn, see "First moments".
+# - Of the four S12 "moments" inside a task (question, problem, done, welcome
+#   back) only "All done" is drawn; the other three need serve and tool work
+#   that does not exist. The connection part of S12 is drawn, see "First
+#   moments".
 #
 # R3 for this page, not for a stand-in view (a debug build's numbers are not
 # gate numbers; the gate is the owner's, on the real Mac):
@@ -422,7 +423,7 @@ approval card (S4), Approvals (S5), Automations (S6), Skills and Connected tools
 Settings tile, see the Settings paragraph above) and Discussions with its report
 (S14, S15), and the connection part of the first setup (S1) and of the recovery
 moments (S11, S12), see "First moments" below. Not drawn: the key form of S1 and
-the four moments inside a task of S12.
+three of the four moments inside a task of S12 (All done is drawn).
 
 What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
