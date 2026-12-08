@@ -86,7 +86,11 @@ fn the_discussions_page_is_read_over_the_same_api_and_its_handle_reaches_the_dri
     let api = known_api(0, 0);
     link.queue_api(api.clone());
     let rig = Rig::start(link.clone());
-    let v = rig.until("the discussions are known", |v| is_known(v, 0, 0));
+    // The list and the helpers are two reads: `is_known` holds when the list
+    // is there, the helpers a moment later.
+    let v = rig.until("the discussions and their helpers are known", |v| {
+        is_known(v, 0, 0) && !v.discussions.helpers.helpers.is_empty()
+    });
     assert_eq!(v.discussions.list.rows.len(), 1);
     assert_eq!(v.discussions.helpers.helpers.len(), 1);
     assert_eq!(api.discussions_calls(), 1, "one read, not one per driver");

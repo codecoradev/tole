@@ -101,7 +101,11 @@ impl Rig {
     pub(super) fn wait(&self, why: &str, ok: impl Fn(&Backend) -> bool) {
         let end = Instant::now() + PATIENCE;
         while !ok(self.backend()) {
-            assert!(Instant::now() < end, "timed out waiting for: {why}");
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for: {why}; {:?}",
+                self.view()
+            );
             std::thread::sleep(Duration::from_millis(1));
         }
     }
@@ -113,8 +117,17 @@ impl Rig {
     /// happens does not depend on any one of them.
     pub(super) fn wait_ticking(&self, why: &str, ok: impl Fn(&Backend) -> bool) {
         let end = Instant::now() + PATIENCE;
+        let mut ticks = 0u32;
         while !ok(self.backend()) {
-            assert!(Instant::now() < end, "timed out waiting for: {why}");
+            // The view is in the message: a wait that times out on a slow
+            // machine must say what the backend was in, and how far the clock
+            // was moved, not only what was waited for.
+            assert!(
+                Instant::now() < end,
+                "timed out waiting for: {why} (clock moved {ticks} ticks of {TICK_EVERY:?}); {:?}",
+                self.view()
+            );
+            ticks += 1;
             self.tick();
             // Slowly, so that the clock does not run far ahead of work that
             // takes real time (a driver that is stopped is waited for).
