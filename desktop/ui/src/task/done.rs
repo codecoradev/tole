@@ -23,7 +23,7 @@ use crate::approvals::parts::{button, labelled, wrapped, Look};
 use crate::build::Build;
 use crate::focus::Stop;
 use crate::model::Host;
-use crate::moment::parts::mark;
+use crate::moment::mark;
 use crate::tokens;
 
 /// One file: its name and what was done to it, and where.

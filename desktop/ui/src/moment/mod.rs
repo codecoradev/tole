@@ -43,8 +43,9 @@ mod fixtures;
 pub mod keys;
 mod marks;
 pub mod page;
-pub(crate) mod parts;
+mod parts;
 pub mod scenes;
 mod state;
 
+pub(crate) use parts::mark;
 pub use state::{press_of, views_made};
