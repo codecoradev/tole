@@ -43,7 +43,7 @@ mod fixtures;
 pub mod keys;
 mod marks;
 pub mod page;
-mod parts;
+pub(crate) mod parts;
 pub mod scenes;
 mod state;
 

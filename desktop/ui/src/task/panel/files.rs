@@ -1,8 +1,12 @@
-//! The Files tab: the search box and the sort button, and the rows.
+//! The Files tab: "Open the folder", the search box and the sort button, and
+//! the rows.
 //!
-//! The serve cannot list a task's files today, so a live window shows the
-//! tab as unavailable and none of this is on screen; a scene and the tests
-//! give it rows, as a serve that can list them would.
+//! The serve cannot list a task's files, so the rows are the files the history
+//! says Tole saved or edited (the model's `TaskPanel`), each with what was done
+//! to it, and the tab says that is what the list is. A serve that could list
+//! them would give the same rows with their sizes. The button asks the host to
+//! show the task's folder in the file manager; it is drawn only for a task
+//! whose folder is known, and what a failed open says sits under it.
 
 use rune::{col, edit_access, el, row, text, text_input, El};
 use tole_desktop_model::strings::panel as words;
@@ -13,6 +17,7 @@ use super::{keys, lists};
 use crate::build::Build;
 use crate::focus::Stop;
 use crate::model::Host;
+use crate::task::done;
 use crate::task::page::TaskPane;
 use crate::tokens;
 
@@ -75,10 +80,41 @@ pub fn controls<S: Host>(m: &Build, id: &str, pane: &TaskPane) -> El {
         )
 }
 
-/// One file: its path, and its size when the source knows it.
+/// One file: its path, and what was done to it or its size, when the source
+/// knows.
 fn file(at: usize, f: &PanelFile) -> El {
-    let tag = f.bytes.map(words::bytes_text);
+    let tag = f.action.clone().or_else(|| f.bytes.map(words::bytes_text));
     lists::line(at, &f.path, tag.as_deref())
+}
+
+/// "Open the folder" of task `id` with what a failed open says, for a task
+/// whose folder is known; `None` for one whose is not.
+pub fn folder<S: Host>(m: &Build, id: &str, pane: &TaskPane) -> Option<El> {
+    m.task_folder(id)?;
+    let p = tokens::palette();
+    let mut out =
+        col()
+            .w_full()
+            .gap(size::GUTTER)
+            .child(row().w_full().child(done::open_folder::<S>(
+                m,
+                id,
+                keys::PANEL_OPEN_FOLDER,
+                TaskStop::PanelOpenFolder,
+            )));
+    if let Some(said) = pane.done.folder_note() {
+        out = out.child(
+            text(said)
+                .key(keys::PANEL_FOLDER_NOTE)
+                .role("alert")
+                .label(said)
+                .font(tokens::small())
+                .color(tokens::color(p.amber))
+                .wrap()
+                .min_w(0.0),
+        );
+    }
+    Some(out)
 }
 
 /// The summary and the rows of the visible list, with a line for the rest.
@@ -90,9 +126,22 @@ pub fn rows(inner: El, pane: &TaskPane) -> El {
         .label(tole_desktop_model::task::PanelTab::Files.label())
         .w_full()
         .children(shown.iter().enumerate().map(|(at, f)| file(at, f)));
-    let inner = inner
-        .child(lists::summary(pane.panel.files_summary()))
-        .child(list);
+    let mut inner = inner.child(lists::summary(pane.panel.files_summary()));
+    if pane.panel.files_derived() {
+        // What the list is: the history's files, not everything in the folder.
+        let said = tole_desktop_model::strings::done::FILES_FROM_HISTORY;
+        inner = inner.child(
+            text(said)
+                .key(keys::PANEL_FILES_NOTE)
+                .role("note")
+                .label(said)
+                .font(tokens::small())
+                .color(tokens::color(p.text_faint))
+                .wrap()
+                .min_w(0.0),
+        );
+    }
+    let inner = inner.child(list);
     if more == 0 {
         return inner;
     }

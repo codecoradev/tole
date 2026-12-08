@@ -69,7 +69,7 @@ pub fn scenes() -> Vec<Scene> {
             |m| m.task.cycle_panel_sort("t-1"),
         ),
         scene(
-            "task-panel-files-unavailable",
+            "task-panel-files-empty",
             finished().sim(false),
             PanelTab::Files,
             |_| {},
@@ -82,6 +82,7 @@ pub fn scenes() -> Vec<Scene> {
                         path: format!("file-{n:05}.md"),
                         bytes: Some(n as u64),
                         time_ms: Some(n as u64),
+                        action: None,
                     })
                     .collect(),
             ),

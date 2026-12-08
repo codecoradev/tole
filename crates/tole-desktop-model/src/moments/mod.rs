@@ -156,6 +156,8 @@ pub enum Moment {
 /// and a word and never colour alone. The view maps each to an icon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Glyph {
+    /// A task that finished (the Done moment of a task).
+    Done,
     Info,
     Waiting,
     Retry,

@@ -15,6 +15,8 @@
 //! - [`ai`]: the owner's AI service (OpenAI, OpenRouter, another), the pasted
 //!   key as a [`Secret`] and [`AiSetup`], what the window knows of the key.
 //! - [`ServeState`]: what the supervisor of the local serve reports.
+//! - [`open_folder`]: "Open the folder", the one thing the window asks of the
+//!   computer itself: which folder a task has, and what the host answers.
 //! - [`moment`]: the first-setup and recovery moments (boards S1, S11, S12):
 //!   what the window says, from its connection and reads, and the one next step.
 //! - [`Indicator`], [`Home`]: the header's connection indicator and the home
@@ -52,6 +54,7 @@ mod home_compose;
 pub mod markdown;
 pub mod markdown_cache;
 mod moments;
+pub mod open_folder;
 mod plain;
 mod prefs;
 mod section;
@@ -105,6 +108,7 @@ pub use moments::{
     moment, Glyph, Moment, MomentInput, MomentView, Next, Placement, Read, ReadSource, Reads, Step,
     StepState,
 };
+pub use open_folder::{task_folder, FolderTarget, OpenOutcome, MAX_FOLDER_PATH_BYTES};
 pub use plain::{is_hidden_char, printable, Load};
 pub use prefs::{
     clamp_sidebar_width, PrefsAction, ViewPrefs, BODY_MIN_WIDTH, SIDEBAR_DEFAULT_WIDTH,

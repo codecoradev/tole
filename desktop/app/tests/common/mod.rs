@@ -26,7 +26,8 @@ use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Resume, Run, Transcript, Visible};
 use tole_desktop_model::{
-    Action, Badge, OwnerAction, Section, ServeState, SessionIndex, ShellState, SkillsPane,
+    Action, Badge, OpenOutcome, OwnerAction, Section, ServeState, SessionIndex, ShellState,
+    SkillsPane,
 };
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
@@ -114,6 +115,10 @@ pub struct Inner {
     pub resumes: Vec<String>,
     /// What `task_resume` answers, by session (none listed: nothing to say).
     pub resume_states: Vec<(String, Resume)>,
+    /// The folders "Open the folder" was asked to show, as paths, in order.
+    pub folders_opened: Vec<String>,
+    /// What the opener double answers.
+    pub open_folder_answer: OpenOutcome,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -172,6 +177,8 @@ impl Inner {
             close_removes: false,
             resumes: Vec::new(),
             resume_states: Vec::new(),
+            folders_opened: Vec::new(),
+            open_folder_answer: OpenOutcome::Opened,
         }
     }
 }
@@ -398,7 +405,9 @@ pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let (handle, slot) = installed();
     let clock = Rc::new(std::cell::Cell::new(1_700_000_000_000));
     let read = Rc::clone(&clock);
-    let host = LiveHost::new(boot_shell(), slot).with_clock(Box::new(move || read.get()));
+    let host = LiveHost::new(boot_shell(), slot)
+        .with_clock(Box::new(move || read.get()))
+        .with_opener(Box::new(FakeOpener(Rc::clone(&handle))));
     (host, handle, clock)
 }
 

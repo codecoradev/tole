@@ -58,7 +58,7 @@ fn open(app: &common::Handle, tasks: Vec<(&str, Option<DriverView>)>) {
 }
 
 #[test]
-fn the_feed_becomes_the_pages_tabs_and_the_serve_has_no_files() {
+fn the_feed_becomes_the_pages_tabs_and_the_files_are_the_ones_the_history_names() {
     let (mut host, app, _) = paged();
     open(&app, vec![("s1", Some(view(feed())))]);
     host.pump();
@@ -68,11 +68,12 @@ fn the_feed_becomes_the_pages_tabs_and_the_serve_has_no_files() {
     assert_eq!(panel.changes().len(), 1);
     assert_eq!(panel.body(PanelTab::History, false), PanelBody::Rows);
     assert_eq!(panel.body(PanelTab::Changes, false), PanelBody::Rows);
-    assert_eq!(
-        panel.body(PanelTab::Files, false),
-        PanelBody::Unavailable,
-        "the serve has no files route: said so, never an empty folder"
-    );
+    // The serve has no files route: the tab lists what the history says was
+    // edited, and says that is what it lists, never a folder.
+    assert_eq!(panel.body(PanelTab::Files, false), PanelBody::Rows);
+    assert!(panel.files_derived());
+    assert_eq!(panel.files()[0].path, "invoices/01.pdf");
+    assert_eq!(panel.files()[0].action.as_deref(), Some("edited"));
     assert_eq!(
         panel.body(PanelTab::Usage, false),
         PanelBody::NotRead,

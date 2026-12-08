@@ -10,6 +10,9 @@
 //!    [`start`](crate::start): the words it carries go to the new task once it
 //!    is open), a task row to `open_task`. What a refused one says is the
 //!    model's words on the home page ([`ShellModel::start_problem`]);
+//!    "Open the folder" is the one press that does not go to the app: the
+//!    opener ([`crate::opener`]) is asked at once, and its answer goes to the
+//!    task's page;
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
 //!    the serve and whether its buttons do anything and the sidebar's task list;
@@ -39,6 +42,7 @@ use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
 use crate::live::{Live, Slot};
+use crate::opener::{FolderOpener, SystemOpener};
 use crate::start::{self, Outcome, Starting};
 
 /// The shell shows relative times down to the minute, so the clock is read again
@@ -61,6 +65,8 @@ pub struct LiveHost {
     pub(super) slot: Rc<Slot>,
     pub(super) pages: Box<dyn PageHooks>,
     pub(super) clock: Box<dyn Fn() -> u64>,
+    /// Shows a folder in the file manager: "Open the folder".
+    opener: Box<dyn FolderOpener>,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
     pub(super) open_problem: Option<StartProblem>,
@@ -141,6 +147,7 @@ impl LiveHost {
             slot,
             pages: Box::new(NoPages),
             clock: Box::new(system_now_ms),
+            opener: Box::new(SystemOpener),
             open_problem: None,
             starting: None,
             refreshed: false,
@@ -175,6 +182,13 @@ impl LiveHost {
     /// system's, for a test.
     pub fn with_clock(mut self, clock: Box<dyn Fn() -> u64>) -> LiveHost {
         self.clock = clock;
+        self
+    }
+
+    /// Open folders with `opener` instead of the computer's file manager, for a
+    /// test.
+    pub fn with_opener(mut self, opener: Box<dyn FolderOpener>) -> LiveHost {
+        self.opener = opener;
         self
     }
 
@@ -225,6 +239,7 @@ impl LiveHost {
     /// One turn of the loop between the model and the app. See the module docs.
     pub fn pump(&mut self) -> Pump {
         let mut dirty = self.forward_presses();
+        dirty |= self.open_folders();
         let first = !self.refreshed;
         // Disjoint fields: the slot is read while the model is written.
         let slot = Rc::clone(&self.slot);
@@ -293,6 +308,19 @@ impl LiveHost {
             start::abandon(&mut self.shell);
         }
         true
+    }
+
+    /// The folders the owner asked to open, each once, to the opener; what it
+    /// says goes back to the page of the task. Needs no app: the serve is not
+    /// asked. Whether any was taken.
+    fn open_folders(&mut self) -> bool {
+        let requests = self.shell.take_folder_requests();
+        let any = !requests.is_empty();
+        for request in requests {
+            let outcome = self.opener.open(&request.target);
+            self.shell.folder_opened(&request.task, outcome);
+        }
+        any
     }
 
     /// A start from the home page that the app has not answered: look at the

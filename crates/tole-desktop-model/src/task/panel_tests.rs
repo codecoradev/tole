@@ -10,6 +10,7 @@ fn file(path: &str, bytes: u64, time_ms: Option<u64>) -> PanelFile {
         path: path.into(),
         bytes: Some(bytes),
         time_ms,
+        action: None,
     }
 }
 

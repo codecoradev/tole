@@ -1,6 +1,8 @@
 //! Helpers over the double: the Approvals page, hostile text, index rows.
 
 use super::*;
+use tole_desktop_model::FolderTarget;
+use tole_rune_app::opener::FolderOpener;
 
 /// The window goes to the Approvals page, as a press on the rail does.
 pub fn open_page(host: &mut LiveHost) {
@@ -77,4 +79,16 @@ pub fn listed(rows: Vec<tole_desktop_model::RawTaskRow>) -> SessionIndex {
         rows,
         ..tole_desktop_model::IndexRead::default()
     })
+}
+
+/// The opener double: records what it was asked to show and answers what the
+/// test scripted, so no test opens a window on the machine it runs on.
+pub struct FakeOpener(pub Handle);
+
+impl FolderOpener for FakeOpener {
+    fn open(&self, target: &FolderTarget) -> OpenOutcome {
+        let mut s = self.0.borrow_mut();
+        s.folders_opened.push(target.path().to_owned());
+        s.open_folder_answer
+    }
 }

@@ -1,9 +1,9 @@
 //! The Files tab of the side panel: its rows, the search and the sort.
 //!
-//! Model-complete for the day the serve can list a task's files (it cannot
-//! today, so a live driver gives none and the tab reads
-//! [`PanelBody::Unavailable`](super::PanelBody)); the rows, the search and the
-//! sort are tested here and in `panel_tests`. A list is bounded: at most
+//! The serve cannot list a task's files, so a driver gives none and the tab
+//! lists the files the history says Tole saved or edited (`PanelFeed`'s
+//! `files_from_history`); a listing, the day a serve gives one, uses the same
+//! rows, search and sort, tested here and in `panel_tests`. A list is bounded: at most
 //! [`MAX_FILE_ROWS`] files are kept, and at most [`VISIBLE_ROWS`] are drawn
 //! with a line for the rest.
 
@@ -12,7 +12,9 @@ use std::cmp::Reverse;
 use crate::plain::{printable, Load};
 use crate::strings;
 
-use super::panel::{PanelFile, Partial, TaskPanel, MAX_SEARCH_CHARS, MAX_WHY_CHARS};
+use super::panel::{
+    PanelFile, Partial, TaskPanel, MAX_ACTION_CHARS, MAX_SEARCH_CHARS, MAX_WHY_CHARS,
+};
 
 /// The most files a read keeps (the first, in the order the source gave).
 pub const MAX_FILE_ROWS: usize = 2_000;
@@ -23,7 +25,8 @@ pub const VISIBLE_ROWS: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum FilesSort {
     /// Newest first (by the file's time; a row with no time last; ties by
-    /// path).
+    /// path). A list in which no row has a time (the history gives none) keeps
+    /// the order of the source, which is the latest change first.
     #[default]
     Newest,
     /// By path, ascending.
@@ -86,11 +89,13 @@ impl TaskPanel {
     pub fn files_loaded(&mut self, mut rows: Vec<PanelFile>) {
         for f in &mut rows {
             f.path = super::panel::path_text(&f.path);
+            f.action = f.action.take().map(|a| printable(&a, MAX_ACTION_CHARS));
         }
         self.files.partial = (rows.len() > MAX_FILE_ROWS).then_some(Partial::Cut(MAX_FILE_ROWS));
         rows.truncate(MAX_FILE_ROWS);
         self.files_all = rows;
         self.files.unavailable = false;
+        self.files_derived = false;
         self.files.load = Load::Ready;
         self.rebuild_files_rows();
         self.files.summary = Some(self.files_summary());
@@ -119,7 +124,7 @@ impl TaskPanel {
     /// filters (path contains, case-insensitive) and the sort orders. The
     /// summary line follows the visible list, so a search shows how many
     /// rows match.
-    fn rebuild_files_rows(&mut self) {
+    pub(super) fn rebuild_files_rows(&mut self) {
         let needle = self.files_search.to_lowercase();
         let mut rows: Vec<PanelFile> = self
             .files_all
@@ -129,6 +134,7 @@ impl TaskPanel {
             .collect();
         match self.files_sort {
             FilesSort::Path => rows.sort_by(|a, b| a.path.cmp(&b.path)),
+            FilesSort::Newest if rows.iter().all(|f| f.time_ms.is_none()) => {}
             FilesSort::Newest => rows
                 .sort_by(|a, b| (Reverse(a.time_ms), &a.path).cmp(&(Reverse(b.time_ms), &b.path))),
         }

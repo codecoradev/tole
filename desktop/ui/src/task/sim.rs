@@ -27,6 +27,8 @@ pub struct TaskSim {
     refuse: bool,
     ignored: u64,
     loading: bool,
+    /// The read of the history gave up before the end.
+    gave_up: bool,
     /// What a serve that could list files and report usage would give the
     /// panel (a live serve cannot list files today).
     files: Option<Vec<PanelFile>>,
@@ -46,6 +48,7 @@ impl TaskSim {
             refuse: false,
             ignored: 0,
             loading: false,
+            gave_up: false,
             files: None,
             usage: None,
         }
@@ -82,6 +85,13 @@ impl TaskSim {
         self
     }
 
+    /// The history read gave up before the end: the rows are all there will be.
+    pub fn gave_up(mut self) -> Self {
+        self.task.history_complete = false;
+        self.gave_up = true;
+        self
+    }
+
     /// From now on a prompt or a note is refused (the driver raises `ignored`).
     pub fn refusing(&mut self, on: bool) {
         self.refuse = on;
@@ -102,6 +112,7 @@ impl TaskSim {
         view.ignored = self.ignored;
         view.loading = self.loading;
         view.panel.complete &= !self.loading;
+        view.panel.gave_up = self.gave_up;
         view.panel.files = self.files.clone();
         view.panel.usage = self.usage;
         view

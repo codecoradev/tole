@@ -78,6 +78,9 @@ pub struct ShellModel {
     /// The home page: the box where the first message is written, and the
     /// words held while a task is made.
     pub home: crate::home::HomeUi,
+    /// The folders the host is asked to open, until it takes them (see
+    /// `folder`).
+    pub(crate) folder_requests: std::collections::VecDeque<crate::folder::FolderRequest>,
     owner_action: Option<OwnerAction>,
     open: Option<String>,
 }

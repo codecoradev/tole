@@ -15,6 +15,9 @@
 //!   window of rows, the foot mark, "Jump to latest"), [`rows`], [`work`] and
 //!   [`prose`] (the rows), [`compose`] (the composer), [`attach`] (its care
 //!   statement, the disabled image button and the tray of chosen images).
+//! - [`done`]: the Done moment (board S12), the card between the list and the
+//!   composer; its "Open the folder" button is shared with the Files tab, and
+//!   the press goes to the host as a `FolderRequest` ([`crate::folder`]).
 //! - [`sim`], [`fixtures`]: a task with no serve behind it, and the sample
 //!   scripts it reads, for scenes and tests.
 //! - [`keys`]: the key of every element.
@@ -31,6 +34,8 @@ mod approval_scenes;
 pub mod attach;
 pub mod compose;
 mod compose_scenes;
+pub mod done;
+mod done_scenes;
 pub mod fixtures;
 pub mod keys;
 pub mod list;

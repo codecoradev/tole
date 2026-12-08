@@ -13,8 +13,11 @@
 //! the details come after the answers so that Shift+Tab from nothing never
 //! lands on one), the remove button of each image in the tray, the composer, and
 //! the send button while there is something to send, then the side panel: its
-//! toggle, its four tabs while it is open, and the search box and sort button
-//! while the Files tab holds files. A control that is not on screen is not a
+//! toggle, its four tabs while it is open, the Files tab's "Open the folder"
+//! while that tab is selected and the task's folder is known, and the search
+//! box and sort button while the Files tab holds files. The Done card of a
+//! finished task sits with the request card above the composer: its "Open the
+//! folder" while the folder is known, then its technical details. A control that is not on screen is not a
 //! stop; the paperclip and the care label are drawn disabled (see `care` and
 //! `tray`) and are not stops.
 
@@ -62,6 +65,12 @@ pub enum TaskStop {
     PanelSearch,
     /// The Files sort button.
     PanelSort,
+    /// "Open the folder" of the Files tab.
+    PanelOpenFolder,
+    /// "Open the folder" of the Done card.
+    DoneOpenFolder,
+    /// "Show technical details" of the Done card.
+    DoneDetails,
 }
 
 /// What the order needs of the side panel (`TaskPanel::is_open`, `selected`,
@@ -70,6 +79,18 @@ pub enum TaskStop {
 pub struct PanelShown {
     pub open: bool,
     pub controls: bool,
+    /// The Files tab is selected and the task's folder is known: its "Open the
+    /// folder" button is drawn, before the search box.
+    pub folder: bool,
+}
+
+/// What the order needs of the Done card (`TaskDone::of` is `Some`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DoneStops {
+    /// The task's folder is known: "Open the folder" is drawn.
+    pub folder: bool,
+    /// "Show technical details" is drawn (`TaskDone::has_details`).
+    pub details: bool,
 }
 
 impl Default for PanelShown {
@@ -78,6 +99,7 @@ impl Default for PanelShown {
         PanelShown {
             open: true,
             controls: false,
+            folder: false,
         }
     }
 }
@@ -97,6 +119,8 @@ pub struct StopsOf<'a> {
     /// The images in the tray of the message being written.
     pub images: &'a [Attachment],
     pub panel: PanelShown,
+    /// The Done card the task shows, when it is over.
+    pub done: Option<DoneStops>,
 }
 
 /// The controls Tab visits on the page of a task, first to last.
@@ -134,6 +158,17 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
         stops.push(TaskStop::CardDetails);
         stops.push(TaskStop::CardOpenInApprovals);
     }
+    // The Done card sits with the request card, above the composer: the folder
+    // button, then its technical details, so that Shift+Tab from nothing never
+    // lands on the details.
+    if let Some(done) = of.done {
+        if done.folder {
+            stops.push(TaskStop::DoneOpenFolder);
+        }
+        if done.details {
+            stops.push(TaskStop::DoneDetails);
+        }
+    }
     stops.extend(of.images.iter().map(|a| TaskStop::RemoveImage(a.id)));
     stops.push(TaskStop::Composer);
     if of.can_send {
@@ -143,6 +178,9 @@ pub fn task_stops(of: &StopsOf<'_>) -> Vec<TaskStop> {
     stops.push(TaskStop::PanelToggle);
     if of.panel.open {
         stops.extend(PANEL_TABS.iter().map(|t| TaskStop::PanelTab(*t)));
+        if of.panel.folder {
+            stops.push(TaskStop::PanelOpenFolder);
+        }
         if of.panel.controls {
             stops.extend([TaskStop::PanelSearch, TaskStop::PanelSort]);
         }
@@ -199,6 +237,7 @@ mod tests {
             can_send: false,
             card: None,
             images: &[],
+            done: None,
             panel: PanelShown::default(),
         };
         assert_eq!(
@@ -232,6 +271,7 @@ mod tests {
                 can_send: true,
                 card: None,
                 images: &[],
+                done: None,
                 panel,
             })
         };
@@ -243,7 +283,8 @@ mod tests {
         assert_eq!(
             after(PanelShown {
                 open: true,
-                controls: true
+                controls: true,
+                folder: false
             }),
             [
                 TaskStop::PanelToggle,
@@ -259,7 +300,8 @@ mod tests {
         assert_eq!(
             after(PanelShown {
                 open: false,
-                controls: true
+                controls: true,
+                folder: false
             }),
             [TaskStop::PanelToggle]
         );
@@ -275,6 +317,7 @@ mod tests {
             can_send: true,
             card: None,
             images: &[],
+            done: None,
             panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
@@ -305,6 +348,7 @@ mod tests {
             can_send: false,
             card: None,
             images: &[],
+            done: None,
             panel: PanelShown::default(),
         };
         let stops = task_stops(&of);
@@ -323,6 +367,7 @@ mod tests {
                 can_send: true,
                 card: Some(CardStops { answerable }),
                 images: &[],
+                done: None,
                 panel: PanelShown::default(),
             })
         };
@@ -343,6 +388,56 @@ mod tests {
     }
 
     #[test]
+    fn the_done_card_has_its_folder_button_then_its_details_before_the_composer() {
+        let view = view_of(&working(), false);
+        let with = |done, folder| {
+            task_stops(&StopsOf {
+                tabs: 1,
+                view: &view,
+                away: false,
+                can_send: true,
+                card: None,
+                images: &[],
+                done,
+                panel: PanelShown {
+                    open: true,
+                    controls: true,
+                    folder,
+                },
+            })
+        };
+        let both = with(
+            Some(DoneStops {
+                folder: true,
+                details: true,
+            }),
+            true,
+        );
+        let at = |s| both.iter().position(|x| *x == s).expect("a stop");
+        assert_eq!(at(TaskStop::DoneOpenFolder) + 1, at(TaskStop::DoneDetails));
+        assert!(at(TaskStop::DoneDetails) < at(TaskStop::Composer));
+        // The panel's button comes after the tabs and before the search.
+        assert!(at(TaskStop::PanelTab(PANEL_TABS[3])) < at(TaskStop::PanelOpenFolder));
+        assert!(at(TaskStop::PanelOpenFolder) < at(TaskStop::PanelSearch));
+        // A task with no folder has no button; one with nothing technical no link.
+        let none = with(
+            Some(DoneStops {
+                folder: false,
+                details: false,
+            }),
+            false,
+        );
+        for s in [
+            TaskStop::DoneOpenFolder,
+            TaskStop::DoneDetails,
+            TaskStop::PanelOpenFolder,
+        ] {
+            assert!(!none.contains(&s), "{s:?}");
+        }
+        assert!(!with(None, false).contains(&TaskStop::DoneOpenFolder));
+    }
+
+    #[test]
     fn each_image_of_the_tray_has_a_remove_button_before_the_composer() {
         use crate::task::Tray;
         let view = view_of(&working(), false);
@@ -356,6 +451,7 @@ mod tests {
             can_send: false,
             card: None,
             images: tray.items(),
+            done: None,
             panel: PanelShown::default(),
         });
         let at = stops

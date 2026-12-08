@@ -144,14 +144,14 @@ fn the_tray_draws_one_chip_per_image_and_a_press_takes_one_out_in_tab_order() {
     assert!(at(keys::remove_image(ID, b)) < at(keys::composer_input(ID)));
     // The page's own order is the model's.
     assert_eq!(
-        rt.state.shell.task.stops(None)[..2],
+        rt.state.shell.task.stops(None, false)[..2],
         [TaskStop::Tab(0), TaskStop::CloseTab(0)]
     );
     assert!(rt
         .state
         .shell
         .task
-        .stops(None)
+        .stops(None, false)
         .contains(&TaskStop::RemoveImage(a)));
     press(&mut rt, &keys::remove_image(ID, a));
     let tree = Tree::of(&rt);
@@ -164,7 +164,7 @@ fn the_tray_draws_one_chip_per_image_and_a_press_takes_one_out_in_tab_order() {
         .state
         .shell
         .task
-        .stops(None)
+        .stops(None, false)
         .iter()
         .any(|s| matches!(s, TaskStop::RemoveImage(_))));
 }
@@ -184,7 +184,12 @@ fn a_message_waits_while_the_tray_holds_an_image_and_goes_once_it_is_out() {
     enter(&mut rt, false);
     assert!(sends(&mut rt).is_empty());
     assert_eq!(page(&rt).composer_text(ID), Some("What is this?"));
-    assert!(!rt.state.shell.task.stops(None).contains(&TaskStop::Send));
+    assert!(!rt
+        .state
+        .shell
+        .task
+        .stops(None, false)
+        .contains(&TaskStop::Send));
     // Out of the tray, the same words go once, and the line goes.
     press(&mut rt, &keys::remove_image(ID, a));
     assert!(Tree::of(&rt).key(keys::IMAGES_HELD).is_none());

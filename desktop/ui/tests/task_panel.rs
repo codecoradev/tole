@@ -114,8 +114,8 @@ fn changes_made_only_by_programs_are_counted_never_read_as_nothing() {
 fn each_state_of_a_tab_says_what_it_is_in_the_models_words() {
     let state = |name: &str| said(&scene(name), keys::PANEL_STATE);
     assert_eq!(
-        state("task-panel-files-unavailable").as_deref(),
-        Some(words::FILES_UNAVAILABLE)
+        state("task-panel-files-empty").as_deref(),
+        Some(tole_desktop_model::strings::done::FILES_EMPTY)
     );
     assert_eq!(
         state("task-panel-usage-unknown").as_deref(),
