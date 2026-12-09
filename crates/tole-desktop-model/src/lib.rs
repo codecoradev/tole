@@ -72,6 +72,7 @@ pub mod task;
 mod task_images_strings;
 pub mod task_strings;
 pub mod tokens;
+pub use tokens::{Gradient, BACKDROP};
 #[cfg(test)]
 mod tokens_contrast_tests;
 

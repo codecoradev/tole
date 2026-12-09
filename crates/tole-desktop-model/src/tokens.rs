@@ -100,6 +100,67 @@ pub const DARK: Palette = Palette {
     danger: Rgb(0xF2A39B),
 };
 
+/// A four-stop vertical gradient for a non-work surface (the home welcome,
+/// first setup, an empty state — never a work surface, never a status
+/// colour; #1420). The stops go top to bottom; `angle_degrees` is the
+/// gradient's direction (180 = straight down).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Gradient {
+    /// The colour at position 0 (the top).
+    pub stop0: Rgb,
+    /// The colour at position 33%.
+    pub stop1: Rgb,
+    /// The colour at position 67%.
+    pub stop2: Rgb,
+    /// The colour at position 100% (the bottom).
+    pub stop3: Rgb,
+    /// The gradient's direction, in degrees (180 = straight down).
+    pub angle_degrees: u16,
+}
+
+/// The backdrop gradient of the non-work surfaces, derived from tole's own
+/// dark palette (the background lightened step by step toward the accent's
+/// hue) — not the reference series' stops, so no credit is owed. Every text
+/// token keeps at least 4.5 contrast on the LIGHTEST stop (the top), which
+/// the test below computes rather than trusts.
+pub const BACKDROP: Gradient = Gradient {
+    stop0: Rgb(0x1A2430),
+    stop1: Rgb(0x14202B),
+    stop2: Rgb(0x111A22),
+    stop3: Rgb(0x0F1113),
+    angle_degrees: 180,
+};
+
+impl Gradient {
+    /// The lightest stop of the four (the highest relative-luminance one),
+    /// the one text contrast is measured against.
+    pub fn lightest(&self) -> Rgb {
+        let l = |c: Rgb| crate::tokens::relative_luminance(c);
+        let stops = [self.stop0, self.stop1, self.stop2, self.stop3];
+        let mut best = stops[0];
+        for stop in stops.iter().skip(1) {
+            if l(*stop) > l(best) {
+                best = *stop;
+            }
+        }
+        best
+    }
+}
+
+/// The WCAG relative luminance of an sRGB colour (the model's `Rgb` is
+/// sRGB), computed per the WCAG 2.1 formula. Used by the contrast test.
+pub(crate) fn relative_luminance(c: Rgb) -> f64 {
+    let channel = |v: u8| {
+        let s = f64::from(v) / 255.0;
+        if s <= 0.039_28 {
+            s / 12.92
+        } else {
+            ((s + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    0.2126 * channel(c.r()) + 0.7152 * channel(c.g()) + 0.0722 * channel(c.b())
+}
+
 /// Fills and lines the palette has no name for: the tinted surfaces of the
 /// approval card (a diff line, a warning, a status pill), read off board S5.
 pub mod tint {
