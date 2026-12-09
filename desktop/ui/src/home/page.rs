@@ -15,6 +15,7 @@ use crate::{keys, tokens};
 /// The home page.
 pub fn home<S: Host>(m: &Build) -> El {
     let p = tokens::palette();
+    let (top, bottom) = tokens::backdrop_gradient();
     let home = m.state.home();
     let folders = if home.folders.is_empty() {
         text(strings::HOME_FOLDERS_EMPTY)
@@ -61,6 +62,7 @@ pub fn home<S: Host>(m: &Build) -> El {
         col()
             .w_full()
             .max_w(size::PAGE_MAX_WIDTH)
+            .gradient(top, bottom)
             .px(size::PADDING)
             .gap(size::PADDING)
             .child(
