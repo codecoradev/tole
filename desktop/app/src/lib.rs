@@ -16,6 +16,8 @@
 //! - [`pages`]: [`Pages`](pages::Pages), the hooks of the six pages
 //!   (approvals, automations, discussions, skills and tools, settings, the task page) connected to the
 //!   app.
+//! - [`opener`]: "Open the folder", the one request that goes to the computer
+//!   and not to the serve, behind a small trait with a fake for tests.
 //! - [`rows`]: the sidebar's task list from the tasks open now.
 //! - [`start`]: a start from the home page, from the press to the task open.
 //! - [`run`]: the Rune window itself (the only part that needs a display).
@@ -36,9 +38,12 @@ pub mod hooks;
 #[cfg(unix)]
 pub mod host;
 #[cfg(unix)]
+mod host_open;
+#[cfg(unix)]
 mod host_prefs;
 #[cfg(unix)]
 pub mod live;
+pub mod opener;
 #[cfg(unix)]
 pub mod pages;
 #[cfg(unix)]

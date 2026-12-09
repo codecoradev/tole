@@ -29,7 +29,7 @@ fn walk(rt: &mut rune::Runtime<common::App>) -> (Vec<String>, Vec<String>) {
 }
 
 fn stops(rt: &rune::Runtime<common::App>) -> Vec<TaskStop> {
-    page(rt).stops(None)
+    page(rt).stops(None, false)
 }
 
 #[test]
@@ -57,7 +57,30 @@ fn an_open_group_adds_its_fold_and_its_technical_link() {
     assert!(!stops(&rt).contains(&TaskStop::Technical(1)));
     common::press(&mut rt, &keys::group(1));
     assert!(stops(&rt).contains(&TaskStop::Technical(1)));
-    let (want, seen) = walk(&mut rt);
+    // The open group and the Done card fill the list, so reaching a control in
+    // it scrolls it and "Jump to latest" appears part-way through the walk:
+    // that button has its own test below. Apart from it, Tab visits the model's
+    // whole order, stop for stop.
+    common::settle(&mut rt);
+    let shell = &rt.state.shell;
+    let want: Vec<String> = focus::order(shell)
+        .iter()
+        .filter_map(|s| focus::key(s, shell))
+        .filter(|k| k != keys::JUMP)
+        .collect();
+    assert!(want.contains(&keys::technical(1)));
+    assert!(want.contains(&keys::DONE_DETAILS.to_owned()));
+    let mut seen = Vec::new();
+    for _ in 0..want.len() + 2 {
+        tab(&mut rt, false);
+        let at = Tree::of(&rt).focused_key().unwrap_or_default();
+        if at != keys::JUMP {
+            seen.push(at);
+        }
+        if seen.len() == want.len() {
+            break;
+        }
+    }
     assert_eq!(seen, want);
 }
 

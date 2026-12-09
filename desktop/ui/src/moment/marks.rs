@@ -48,6 +48,7 @@ static EMPTY: Icon = Icon {
 /// The mark beside a moment's title.
 pub fn glyph(glyph: Glyph) -> &'static Icon {
     match glyph {
+        Glyph::Done => &glyphs::CHECK,
         Glyph::Info => &INFO,
         Glyph::Waiting => &WAITING,
         Glyph::Retry => &RETRY,

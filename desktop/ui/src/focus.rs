@@ -128,7 +128,8 @@ pub(crate) fn order_with(
         // The task page replaces the page of the section: its controls are
         // the model's `task_stops`, and the section's own are not drawn.
         let card = task_card(&m.approvals.queue, shown, m.now_ms).map(|c| c.stops());
-        stops.extend(m.task.stops(card).into_iter().map(Stop::Task));
+        let folder = m.task_folder(shown).is_some();
+        stops.extend(m.task.stops(card, folder).into_iter().map(Stop::Task));
         return stops;
     }
     stops.extend(

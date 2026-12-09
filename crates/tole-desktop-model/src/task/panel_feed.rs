@@ -23,7 +23,7 @@ use crate::strings::panel as words;
 
 use super::event::ToolEffect;
 use super::panel::{
-    PanelChange, PanelFile, PanelHistoryEntry, PanelUsage, Partial, TabState, TaskPanel,
+    path_key, PanelChange, PanelFile, PanelHistoryEntry, PanelUsage, Partial, TabState, TaskPanel,
     MAX_HISTORY_CHARS,
 };
 use super::panel_files::MAX_FILE_ROWS;
@@ -64,6 +64,9 @@ pub struct PanelFeed {
     /// The session's usage, once a read of the serve's status has brought it.
     /// `None`: not read.
     pub usage: Option<PanelUsage>,
+    /// The last row of the task is Tole's finished answer (not one still being
+    /// written): the turn ended by answering.
+    pub answered: bool,
 }
 
 /// The tools whose target is the file they change, and what the Changes tab
@@ -84,7 +87,8 @@ impl PanelFeed {
     /// `usage` is `None` and `files` is `None`.
     pub fn of_transcript(transcript: &Transcript, complete: bool) -> PanelFeed {
         let mut prompts: Vec<PanelHistoryEntry> = Vec::new();
-        let mut edits: Vec<PanelChange> = Vec::new();
+        // Each change with the identity of its path (see `path_key`).
+        let mut edits: Vec<(String, PanelChange)> = Vec::new();
         let (mut history_cut, mut changes_cut, mut other) = (false, false, 0u32);
         for (row, item) in transcript.items.iter().enumerate() {
             match item {
@@ -112,11 +116,15 @@ impl PanelFeed {
                             (Some(action), Some(path)) if !path.trim().is_empty() => {
                                 // The latest change to a path replaces the
                                 // earlier one.
-                                edits.retain(|c| c.path != path);
-                                edits.push(PanelChange {
-                                    path: path.to_owned(),
-                                    action: action.to_owned(),
-                                });
+                                let key = path_key(path);
+                                edits.retain(|(k, _)| *k != key);
+                                edits.push((
+                                    key,
+                                    PanelChange {
+                                        path: path.to_owned(),
+                                        action: action.to_owned(),
+                                    },
+                                ));
                                 if edits.len() > MAX_CHANGE_ROWS * 2 {
                                     edits.drain(..MAX_CHANGE_ROWS);
                                     changes_cut = true;
@@ -137,7 +145,8 @@ impl PanelFeed {
             edits.drain(..edits.len() - MAX_CHANGE_ROWS);
             changes_cut = true;
         }
-        edits.reverse(); // the latest change first
+        // The latest change first.
+        let edits: Vec<PanelChange> = edits.into_iter().rev().map(|(_, c)| c).collect();
         PanelFeed {
             history: prompts,
             history_cut,
@@ -148,6 +157,13 @@ impl PanelFeed {
             gave_up: false,
             files: None,
             usage: None,
+            answered: matches!(
+                transcript.items.last(),
+                Some(Item::Answer {
+                    streaming: false,
+                    ..
+                })
+            ),
         }
     }
 }
@@ -174,6 +190,7 @@ impl PanelFeed {
                 .as_ref()
                 .map(|f| f[..f.len().min(MAX_FILE_ROWS + 1)].to_vec()),
             usage: self.usage,
+            answered: self.answered,
         }
     }
 }
@@ -192,12 +209,12 @@ impl TaskPanel {
             return;
         }
         self.fed = Some((feed.clone(), loading));
+        self.answered = feed.answered;
+        self.adopt_derived(feed, loading);
         match &feed.files {
             Some(files) => self.files_loaded(files.clone()),
-            None if self.files.load == Load::Idle => self.set_unavailable(super::PanelTab::Files),
-            None => {}
+            None => self.files_from_history(),
         }
-        self.adopt_derived(feed, loading);
         match feed.usage {
             Some(usage) => self.usage_loaded(usage),
             None => self.usage_forget(),
@@ -236,6 +253,29 @@ impl TaskPanel {
         self.changes_loaded(feed.changes.clone());
         self.changes_other = feed.changes_other;
         set_state(&mut self.changes, load, partial);
+    }
+
+    /// The Files tab when the serve cannot list the folder: the files the
+    /// history says Tole saved or edited, the latest first, and none it deleted
+    /// (those are gone; the Changes tab lists them). It reads as far as the
+    /// Changes tab does: still being read, given up on, or cut.
+    fn files_from_history(&mut self) {
+        let rows: Vec<PanelFile> = self
+            .changes_rows
+            .iter()
+            .filter(|c| c.action != words::ACTION_DELETED)
+            .map(|c| PanelFile {
+                path: c.path.clone(),
+                bytes: None,
+                time_ms: None,
+                action: Some(c.action.clone()),
+            })
+            .collect();
+        self.files_loaded(rows);
+        self.files_derived = true;
+        let (load, partial) = (self.changes.load.clone(), self.changes.partial);
+        set_state(&mut self.files, load, partial);
+        self.rebuild_files_rows();
     }
 
     /// The usage was never read (or a new driver has not read it yet).

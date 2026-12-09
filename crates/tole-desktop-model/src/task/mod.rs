@@ -9,6 +9,9 @@ mod approval;
 mod call;
 mod care;
 mod composer;
+mod done;
+#[cfg(test)]
+mod done_tests;
 mod event;
 mod failure;
 mod first;
@@ -22,6 +25,8 @@ mod outbox;
 mod pane;
 mod panel;
 mod panel_feed;
+#[cfg(test)]
+mod panel_feed_files_tests;
 #[cfg(test)]
 mod panel_feed_tests;
 mod panel_files;
@@ -51,6 +56,10 @@ pub use composer::{
     AttachError, Attachment, AttachmentId, Composer, Enter, EnterOutcome, FolderChip, Submission,
     MAX_IMAGES, MAX_IMAGE_BYTES,
 };
+pub use done::{
+    Assurance, DoneDetail, DoneFile, DoneKind, TaskDone, MAX_DONE_FILES, MAX_DONE_NAME_CHARS,
+    MAX_DONE_PATHS, MAX_PLACE_PARTS,
+};
 pub use event::{tool_effect, ApprovalInfo, PlanItem, PlanStatus, TaskEvent, ToolEffect, UserKind};
 pub use failure::{Failure, FailureKind, MAX_TECHNICAL_CHARS};
 pub use first::{FirstMessage, FirstStep};
@@ -70,7 +79,7 @@ pub use panel_files::{MAX_FILE_ROWS, VISIBLE_ROWS};
 pub use resume::{Resume, ResumeProblem};
 pub use run::{Link, Run};
 pub use status::{status_row, Phase, SendMode, StatusRow};
-pub use stops::{task_stops, PanelShown, StopsOf, TaskStop};
+pub use stops::{task_stops, DoneStops, PanelShown, StopsOf, TaskStop};
 pub use tabs::{is_session_id, title, Tabs, MAX_OPEN_TASKS, MAX_SESSION_ID_LEN, MAX_TITLE_CHARS};
 pub use tone::{phase_tone, view_tone};
 pub use transcript::{Counts, Item, Step, StepState, Transcript, WorkGroup};

@@ -47,4 +47,5 @@ mod parts;
 pub mod scenes;
 mod state;
 
+pub(crate) use parts::mark;
 pub use state::{press_of, views_made};

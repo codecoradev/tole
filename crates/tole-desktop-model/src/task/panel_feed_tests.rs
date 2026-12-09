@@ -5,7 +5,7 @@ use super::*;
 use crate::is_hidden_char;
 use crate::strings::panel as words;
 
-fn said(seq: u64, text: &str) -> TaskEvent {
+pub(super) fn said(seq: u64, text: &str) -> TaskEvent {
     TaskEvent::UserMessage {
         seq,
         text: text.into(),
@@ -16,7 +16,7 @@ fn said(seq: u64, text: &str) -> TaskEvent {
 
 /// A call of `tool` on `target` that settled (`ok`), with entries `seq` and
 /// `seq + 1`.
-fn call(seq: u64, tool: &str, target: Option<&str>, ok: bool) -> [TaskEvent; 2] {
+pub(super) fn call(seq: u64, tool: &str, target: Option<&str>, ok: bool) -> [TaskEvent; 2] {
     let id = format!("e{seq}");
     [
         TaskEvent::ToolIntent {
@@ -33,7 +33,7 @@ fn call(seq: u64, tool: &str, target: Option<&str>, ok: bool) -> [TaskEvent; 2] 
     ]
 }
 
-fn state(events: impl IntoIterator<Item = TaskEvent>) -> TaskState {
+pub(super) fn state(events: impl IntoIterator<Item = TaskEvent>) -> TaskState {
     let mut t = TaskState::new(false);
     t.history_complete = true;
     for e in events {
@@ -42,7 +42,7 @@ fn state(events: impl IntoIterator<Item = TaskEvent>) -> TaskState {
     t
 }
 
-fn feed_of(t: &TaskState) -> PanelFeed {
+pub(super) fn feed_of(t: &TaskState) -> PanelFeed {
     PanelFeed::of_transcript(&t.transcript, t.history_complete)
 }
 
@@ -279,47 +279,6 @@ fn a_history_read_that_gave_up_says_stopped_not_still_reading() {
 }
 
 #[test]
-fn files_the_serve_cannot_list_are_unavailable_never_an_empty_folder() {
-    let mut panel = TaskPanel::default();
-    panel.adopt(&feed_of(&state([said(1, "go")])), false);
-    assert_eq!(panel.body(PanelTab::Files, false), PanelBody::Unavailable);
-    assert_eq!(
-        panel.body(PanelTab::Files, true),
-        PanelBody::Unavailable,
-        "a call out does not turn it into a read"
-    );
-    assert!(!panel.files_controls(), "nothing to search or sort");
-    // A listing, when a serve gives one, replaces it and brings the controls.
-    let listed = PanelFeed {
-        files: Some(vec![
-            PanelFile {
-                path: "b.md".into(),
-                bytes: Some(1),
-                time_ms: Some(2),
-            },
-            PanelFile {
-                path: "a.md".into(),
-                bytes: None,
-                time_ms: None,
-            },
-        ]),
-        complete: true,
-        ..PanelFeed::default()
-    };
-    panel.adopt(&listed, false);
-    assert_eq!(panel.body(PanelTab::Files, false), PanelBody::Rows);
-    assert!(panel.files_controls());
-    // Its owner's search survives the next, identical feed and a new one.
-    panel.set_files_search("a.");
-    panel.adopt(&listed, false);
-    assert_eq!(panel.files().len(), 1);
-    let mut changed = listed.clone();
-    changed.complete = false;
-    panel.adopt(&changed, false);
-    assert_eq!(panel.files_search(), "a.");
-}
-
-#[test]
 fn usage_is_not_read_until_the_driver_has_it_and_a_loss_of_it_goes_back_to_not_read() {
     let mut panel = TaskPanel::default();
     let mut feed = feed_of(&state([said(1, "go")]));
@@ -423,6 +382,7 @@ fn a_feed_larger_than_the_bounds_is_cut_by_the_panel_itself_and_says_so() {
                     path: format!("f{i}"),
                     bytes: None,
                     time_ms: None,
+                    action: None,
                 })
                 .collect(),
         ),
@@ -486,9 +446,32 @@ fn a_name_or_prompt_that_cleans_to_nothing_is_a_word_never_a_blank_row() {
         path: marks.into(),
         bytes: None,
         time_ms: None,
+        action: None,
     }]);
     panel.adopt(&feed, false);
     assert_eq!(panel.changes()[0].path, words::UNNAMED_FILE);
     assert_eq!(panel.history()[0].text, words::UNNAMED_PROMPT);
     assert_eq!(panel.files()[0].path, words::UNNAMED_FILE);
+}
+
+#[test]
+fn the_feed_says_the_turn_ended_by_answering_only_for_a_finished_answer() {
+    let answer = |seq| TaskEvent::AnswerEntry {
+        seq,
+        text: "done".into(),
+    };
+    assert!(feed_of(&state([said(1, "go"), answer(2)])).answered);
+    // Nothing yet, a prompt alone, a draft being written, and a call after the
+    // answer are not the end of a turn by answering.
+    assert!(!feed_of(&state([])).answered);
+    assert!(!feed_of(&state([said(1, "go")])).answered);
+    let draft = TaskEvent::TextDelta { text: "wri".into() };
+    assert!(!feed_of(&state([said(1, "go"), draft])).answered);
+    let mut after = vec![said(1, "go"), answer(2)];
+    after.extend(call(10, "write_file", Some("a.md"), true));
+    assert!(!feed_of(&state(after)).answered);
+    // A panel keeps it for the Done moment.
+    let mut panel = TaskPanel::default();
+    panel.adopt(&feed_of(&state([said(1, "go"), answer(2)])), false);
+    assert!(panel.answered());
 }

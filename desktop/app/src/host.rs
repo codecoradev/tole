@@ -10,6 +10,10 @@
 //!    [`start`](crate::start): the words it carries go to the new task once it
 //!    is open), a task row to `open_task`. What a refused one says is the
 //!    model's words on the home page ([`ShellModel::start_problem`]);
+//!    "Open the folder" is the one press that does not go to the app: the
+//!    opener ([`crate::opener`]) is asked at once (its disk work is on a thread
+//!    of its own) and its answer, on this pump or a later one, goes to the
+//!    task's page;
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
 //!    the serve and whether its buttons do anything and the sidebar's task list;
@@ -39,11 +43,19 @@ use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
 use crate::live::{Live, Slot};
+use crate::opener::{FolderOpener, SystemOpener};
 use crate::start::{self, Outcome, Starting};
 
 /// The shell shows relative times down to the minute, so the clock is read again
 /// at each minute and the model changes (and redraws) no more often than that.
 const CLOCK_STEP_MS: u64 = 60_000;
+
+/// The most opens of a folder the opener may be asked for at once.
+pub(super) const MAX_OPENING: usize = 4;
+
+/// While an open has not been answered, look again this often (the opener
+/// answers from its own thread and wakes nothing).
+const OPENING_STEP: Duration = Duration::from_millis(100);
 
 /// What one [`LiveHost::pump`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -61,6 +73,12 @@ pub struct LiveHost {
     pub(super) slot: Rc<Slot>,
     pub(super) pages: Box<dyn PageHooks>,
     pub(super) clock: Box<dyn Fn() -> u64>,
+    /// Shows a folder in the file manager: "Open the folder".
+    pub(super) opener: Box<dyn FolderOpener>,
+    /// The opens the opener has not answered: its ticket and the task.
+    pub(super) opening: Vec<(u64, String)>,
+    /// The ticket of the next open.
+    pub(super) next_ticket: u64,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
     pub(super) open_problem: Option<StartProblem>,
@@ -141,6 +159,9 @@ impl LiveHost {
             slot,
             pages: Box::new(NoPages),
             clock: Box::new(system_now_ms),
+            opener: Box::new(SystemOpener::default()),
+            opening: Vec::new(),
+            next_ticket: 0,
             open_problem: None,
             starting: None,
             refreshed: false,
@@ -175,6 +196,13 @@ impl LiveHost {
     /// system's, for a test.
     pub fn with_clock(mut self, clock: Box<dyn Fn() -> u64>) -> LiveHost {
         self.clock = clock;
+        self
+    }
+
+    /// Open folders with `opener` instead of the computer's file manager, for a
+    /// test.
+    pub fn with_opener(mut self, opener: Box<dyn FolderOpener>) -> LiveHost {
+        self.opener = opener;
         self
     }
 
@@ -225,6 +253,7 @@ impl LiveHost {
     /// One turn of the loop between the model and the app. See the module docs.
     pub fn pump(&mut self) -> Pump {
         let mut dirty = self.forward_presses();
+        dirty |= self.open_folders();
         let first = !self.refreshed;
         // Disjoint fields: the slot is read while the model is written.
         let slot = Rc::clone(&self.slot);
@@ -248,13 +277,19 @@ impl LiveHost {
         dirty |= self.tick_clock();
         self.save_prefs_when_changed();
         // A pending debounced save needs a wake-up before the next minute,
-        // else the change would wait until the minute tick to be written.
+        // else the change would wait until the minute tick to be written; an
+        // open of a folder that is still out is looked at again soon.
         let prefs_pending = self.last_change_ms.is_some();
-        let look_in = if prefs_pending {
+        let base = if prefs_pending {
             std::time::Duration::from_millis(self.debounce_ms)
         } else {
             self.until_next_minute()
         };
+        let look_in = base.min(if self.opening.is_empty() {
+            Duration::MAX
+        } else {
+            OPENING_STEP
+        });
         Pump { dirty, look_in }
     }
 

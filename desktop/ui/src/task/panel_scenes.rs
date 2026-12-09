@@ -69,10 +69,18 @@ pub fn scenes() -> Vec<Scene> {
             |m| m.task.cycle_panel_sort("t-1"),
         ),
         scene(
-            "task-panel-files-unavailable",
+            "task-panel-files-empty",
             finished().sim(false),
             PanelTab::Files,
             |_| {},
+        ),
+        // A serve that says it has nothing for the tab (the model keeps the
+        // state for it; the live feed no longer asks for it).
+        scene(
+            "task-panel-files-unavailable",
+            finished().sim(false),
+            PanelTab::Files,
+            |m| panel_of(m).set_unavailable(PanelTab::Files),
         ),
         scene(
             "task-panel-files-cut",
@@ -82,6 +90,7 @@ pub fn scenes() -> Vec<Scene> {
                         path: format!("file-{n:05}.md"),
                         bytes: Some(n as u64),
                         time_ms: Some(n as u64),
+                        action: None,
                     })
                     .collect(),
             ),
