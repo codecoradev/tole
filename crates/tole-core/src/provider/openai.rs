@@ -272,6 +272,13 @@ pub struct OpenAiProvider {
     /// Known secret values redacted from the request body and from every
     /// error (E11, generalized by #595). Always holds the provider key.
     secrets: SecretSet,
+    /// Emit a per-call SHA-256 prefix fingerprint debug line and include the
+    /// 16-hex prefix in `last_wire_stats` (#1472). Default off; enabled by
+    /// `TOLE_VERBOSE=1` or [`OpenAiProvider::with_debug_fingerprint`].
+    debug_fingerprint: bool,
+    /// Optional sink for debug fingerprint log lines (tests); `None` writes
+    /// to stderr.
+    debug_log_sink: Option<DeltaSink>,
 }
 
 impl std::fmt::Debug for OpenAiProvider {
@@ -328,6 +335,8 @@ impl OpenAiProvider {
             streaming: std::env::var("TOLE_STREAM")
                 .map(|v| v != "0")
                 .unwrap_or(true),
+            debug_fingerprint: crate::provider::fingerprint::enabled_in(&|k| std::env::var(k).ok()),
+            debug_log_sink: None,
         }
     }
 
@@ -344,6 +353,20 @@ impl OpenAiProvider {
     /// same field in production).
     pub fn with_streaming(mut self, on: bool) -> Self {
         self.streaming = on;
+        self
+    }
+
+    /// Override the debug-gated per-call prefix fingerprint (#1472;
+    /// `TOLE_VERBOSE=1` sets the same flag in production).
+    pub fn with_debug_fingerprint(mut self, on: bool) -> Self {
+        self.debug_fingerprint = on;
+        self
+    }
+
+    /// Capture debug fingerprint lines in a custom sink instead of stderr
+    /// (tests).
+    pub fn with_debug_log_sink(mut self, sink: Option<DeltaSink>) -> Self {
+        self.debug_log_sink = sink;
         self
     }
 
@@ -943,7 +966,26 @@ impl OpenAiProvider {
         let mut body = self.request_body(transcript);
         // Issue #211: measure BEFORE the streaming envelope is layered
         // on — the same body the Tier-1 golden pins. Read-only.
-        self.last_wire_stats_obj = Some(wire_stats(&body).to_value());
+        let stats = wire_stats(&body);
+        let mut wire_val = stats.to_value();
+        if self.debug_fingerprint {
+            let msgs = body
+                .get("messages")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let fp = crate::provider::fingerprint::messages_fingerprint(msgs);
+            let short = crate::provider::fingerprint::short_hex(&fp);
+            if let Some(obj) = wire_val.as_object_mut() {
+                obj.insert("fingerprint".to_string(), json!(short));
+            }
+            let line = crate::provider::fingerprint::format_log_line(&fp, stats.messages);
+            match &self.debug_log_sink {
+                Some(sink) => sink(&line),
+                None => eprintln!("{line}"),
+            }
+        }
+        self.last_wire_stats_obj = Some(wire_val);
         // Issue #196 phase 3: the streaming envelope rides on top of the
         // request body — the Tier-1 golden contract keeps asserting the
         // MESSAGE payload, which is what cache-friendliness depends on.

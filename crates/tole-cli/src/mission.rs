@@ -308,8 +308,14 @@ pub fn run_mission(
     println!("mission: {}", done.session_id);
     println!("status: {}", done.status);
     println!(
-        "turns: {}  steps: {}  verify failures: {}  wall: {}s",
-        done.turns, done.steps, done.verify_failures, done.wall_secs
+        "{}",
+        tole_cli::session::mission_summary::format_summary_line(
+            done.turns,
+            done.steps,
+            done.verify_failures,
+            done.wall_secs,
+            done.cache.as_ref(),
+        )
     );
     // Issue #253: --verify is a CI-style gate, so a mission that did NOT
     // complete exits NONZERO and only `complete` exits 0.
@@ -333,6 +339,7 @@ pub struct MissionOutcome {
     pub tokens: u64,
     pub verify_failures: u32,
     pub wall_secs: u64,
+    pub cache: Option<tole_cli::session::mission_summary::CacheSummary>,
     pub summary: Value,
 }
 
@@ -717,6 +724,7 @@ pub fn run_mission_outcome(
         tokens: tokens_used(&storage),
         verify_failures,
         wall_secs,
+        cache: tole_cli::session::mission_summary::cache_summary(storage.usages()),
         summary,
     })
 }
