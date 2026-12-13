@@ -97,8 +97,9 @@ pub trait Provider {
     /// order, when the model emitted several in one response (#480). Only
     /// calls whose arguments parsed are listed; the first malformed one ends
     /// the list. The turn loop runs them sequentially after the returned
-    /// call, and only when the whole batch is ReadOnly — otherwise it
-    /// ignores them (the model re-asks, as before). Like `last_usage` it
+    /// call, and only when the whole batch is ReadOnly or holds one batch
+    /// companion (#1473) — otherwise it ignores them (the model re-asks, as
+    /// before). Like `last_usage` it
     /// describes THIS call only. Default empty: mocks and one-call
     /// providers are unchanged, and `ProviderOutput` keeps its single call.
     fn last_extra_tool_calls(&self) -> Vec<(String, Value)> {

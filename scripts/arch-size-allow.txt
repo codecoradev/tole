@@ -41,8 +41,8 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 80767
-crate tole-core 62583
+crate tole-cli 80764
+crate tole-core 62532
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -60,7 +60,7 @@ file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
 file crates/tole-cli/src/main.rs 2180
-file crates/tole-cli/src/mission.rs 813
+file crates/tole-cli/src/mission.rs 812
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
@@ -147,7 +147,7 @@ file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
 file crates/tole-core/src/systemone.rs 681
 file crates/tole-core/src/tools/read_file.rs 762
-file crates/tole-core/src/turn/mod.rs 1235
+file crates/tole-core/src/turn/mod.rs 1244
 file crates/tole-core/src/web.rs 2348
 file crates/tole-core/tests/action_summary.rs 684
 file crates/tole-core/tests/command_sandbox.rs 1306

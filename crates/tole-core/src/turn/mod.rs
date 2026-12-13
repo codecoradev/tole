@@ -851,12 +851,13 @@ fn drive(
             ProviderOutput::ToolCall { tool, input } => {
                 // #480: one response may carry several calls. They run
                 // sequentially, in model order, each as its own sandwich,
-                // inside THIS one step — but only when the whole batch is
-                // ReadOnly. Anything else keeps the first-call-only rule
-                // (the model re-asks), so the approval UX is unchanged.
+                // inside THIS one step — when the whole batch is ReadOnly,
+                // or when it holds one plan update next to read-only calls
+                // and at most one Write (#1473). Anything else keeps the
+                // first-call-only rule (the model re-asks).
                 let mut batch = vec![(tool, input)];
                 let extras = p.last_extra_tool_calls();
-                if !extras.is_empty() && is_read_only_batch(registry, &batch[0].0, &extras) {
+                if !extras.is_empty() && step::runs_in_full(registry, &batch[0].0, &extras) {
                     batch.extend(extras);
                 }
                 step::log_batch(debug_steps, step_num, &batch);
@@ -1021,6 +1022,7 @@ fn drive(
                             for (_, (t, inp)) in calls.by_ref() {
                                 stub_call(
                                     s,
+                                    registry,
                                     &t,
                                     inp,
                                     "not executed: an earlier call in this batch failed",
@@ -1109,10 +1111,17 @@ fn is_read_only_batch(registry: &ToolRegistry, first: &str, extras: &[(String, V
 /// Result for a batch call that was never executed: a full sandwich (so the
 /// call has an intent id and a settlement) settled as an error. Lands in
 /// Planning, like any failed call.
-fn stub_call(s: &mut dyn Storage, tool: &str, input: Value, why: &str) -> Result<(), StorageError> {
+fn stub_call(
+    s: &mut dyn Storage,
+    registry: &ToolRegistry,
+    tool: &str,
+    input: Value,
+    why: &str,
+) -> Result<(), StorageError> {
     let seq = s.state().seq;
     s.commit(Commit::new().transition(StateTransition::from(seq, Pc::ToolCall)))?;
-    let handle = begin_batch_member(s, tool, input, ReplaySafety::Idempotent, None)?;
+    let safety = step::stub_replay_safety(registry, tool);
+    let handle = begin_batch_member(s, tool, input, safety, None)?;
     settle_err(s, &handle, why)?;
     Ok(())
 }

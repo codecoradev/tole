@@ -1,9 +1,11 @@
 //! Turn-step helpers: the canonical form of a tool input (split from
-//! `turn/mod.rs`, re-exported at `turn::`) and debug-gated per-step
-//! step-kind visibility (#1473).
+//! `turn/mod.rs`, re-exported at `turn::`), the rules of a tool-call batch
+//! (#1473) and debug-gated per-step step-kind visibility.
 
+use crate::machine::ReplaySafety;
 use crate::sandbox::report::{verbose_value, VERBOSE_ENV};
 use crate::sanitize::sanitize_one_line;
+use crate::tool::{Risk, ToolRegistry};
 use serde_json::Value;
 
 /// Canonical JSON string: object keys sorted recursively, so `{a,b}` and
@@ -24,6 +26,55 @@ pub(crate) fn canonical_json(v: &Value) -> String {
             format!("[{}]", parts.join(","))
         }
         _ => serde_json::to_string(v).unwrap_or_default(),
+    }
+}
+
+/// Whether every call of a response runs in this step: the first rule (#480,
+/// all ReadOnly) or the second (#1473).
+pub(super) fn runs_in_full(
+    registry: &ToolRegistry,
+    first: &str,
+    extras: &[(String, Value)],
+) -> bool {
+    super::is_read_only_batch(registry, first, extras)
+        || is_companion_batch(registry, first, extras)
+}
+
+/// #1473: a response runs in full when it holds exactly one companion
+/// (`Tool::is_batch_companion`, the plan update) and at most one other Write
+/// call. Nothing Destructive or unknown rides in it, and every call still
+/// passes `gate::authorize` on its own.
+pub(super) fn is_companion_batch(
+    registry: &ToolRegistry,
+    first: &str,
+    extras: &[(String, Value)],
+) -> bool {
+    let (mut companions, mut writes) = (0usize, 0usize);
+    for name in std::iter::once(first).chain(extras.iter().map(|(t, _)| t.as_str())) {
+        let Some(tool) = registry.get(name) else {
+            return false;
+        };
+        match (tool.risk(), tool.is_batch_companion()) {
+            (Risk::Destructive, _) => return false,
+            (_, true) => companions += 1,
+            (Risk::Write, false) => writes += 1,
+            (Risk::ReadOnly, false) => {}
+        }
+    }
+    companions == 1 && writes <= 1
+}
+
+/// Replay contract of a call stubbed because an earlier call in its batch
+/// failed: `Never` for anything but a read-only tool, so a crash between the
+/// stub's `begin` and its settlement can never run what was skipped.
+pub(super) fn stub_replay_safety(registry: &ToolRegistry, tool: &str) -> ReplaySafety {
+    if registry
+        .get(tool)
+        .is_some_and(|t| t.risk() != Risk::ReadOnly)
+    {
+        ReplaySafety::Never
+    } else {
+        ReplaySafety::Idempotent
     }
 }
 
@@ -85,3 +136,7 @@ pub(super) fn log_batch(on: bool, step: usize, batch: &[(String, Value)]) {
 #[cfg(test)]
 #[path = "../../tests/unit/turn_step_log_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../../tests/unit/turn_step_economy_tests.rs"]
+mod economy_tests;
