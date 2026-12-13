@@ -17,10 +17,23 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-use crate::provider::wire_stats::image_refs;
 /// Wire measurement lives in its own module (size-guard split, #1472);
 /// re-exported here so every `provider::openai::` path keeps resolving.
 pub use crate::provider::wire_stats::{wire_stats, WireStats};
+
+/// The `images` references on a user message payload (#212); malformed
+/// elements are skipped.
+fn image_refs(payload: &Value) -> Vec<crate::image::ImageRef> {
+    payload
+        .get("images")
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(crate::image::ImageRef::from_value)
+                .collect()
+        })
+        .unwrap_or_default()
+}
 
 /// A live-token callback (issue #196 phase 3): invoked per reasoning/
 /// content burst while a streamed completion is in flight. The turn

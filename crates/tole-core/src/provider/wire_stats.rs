@@ -37,20 +37,6 @@ impl WireStats {
     }
 }
 
-/// The `images` references on a user message payload (#212); malformed
-/// elements are skipped.
-pub(crate) fn image_refs(payload: &Value) -> Vec<crate::image::ImageRef> {
-    payload
-        .get("images")
-        .and_then(Value::as_array)
-        .map(|a| {
-            a.iter()
-                .filter_map(crate::image::ImageRef::from_value)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 /// Measure a request body as built by `OpenAiProvider::request_body`
 /// (before the `stream`/`stream_options` envelope). Pure: the body is
 /// only read.
