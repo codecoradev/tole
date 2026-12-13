@@ -7,10 +7,12 @@
 
 pub mod failover;
 pub mod failure;
+pub mod fingerprint;
 pub mod image;
 pub mod mock;
 pub mod openai;
 pub mod replay;
+pub mod wire_stats;
 
 use crate::cancel::CancelToken;
 use crate::entry::Entry;
@@ -106,10 +108,12 @@ pub trait Provider {
     /// Request-size breakdown for the LAST `complete()` call (issue
     /// #211): `{system_chars, tools_chars, history_chars, messages}`,
     /// measured on the request body before any streaming envelope (see
-    /// `openai::wire_stats`). Like `last_usage`, it describes THIS call
-    /// only — providers reset it per call. The turn loop stores it under
-    /// the namespaced `tole_wire` key of the usage record. Default None:
-    /// mocks and providers without a wire notion add nothing.
+    /// `openai::wire_stats`). When `TOLE_VERBOSE` debug instrumentation is
+    /// enabled (#1472), may also carry `fingerprint` (first 16 hex digits of
+    /// the SHA-256 of canonical request `messages`). Like `last_usage`, it
+    /// describes THIS call only — providers reset it per call. The turn loop
+    /// stores it under the namespaced `tole_wire` key of the usage record.
+    /// Default None: mocks and providers without a wire notion add nothing.
     fn last_wire_stats(&self) -> Option<Value> {
         None
     }

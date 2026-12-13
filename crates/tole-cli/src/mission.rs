@@ -21,6 +21,9 @@
 //! continues it. Destructive tools stay un-auto-allowable; approvals and
 //! gates apply per turn.
 
+#[path = "session/mission_summary.rs"]
+mod mission_summary; // binary-side: print_outcome takes the binary-only MissionOutcome (#1472)
+
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
@@ -305,12 +308,7 @@ pub fn run_mission(
     route: &dyn Fn(&mut dyn tole_core::storage::Storage, &ToolRegistry) -> Result<()>,
 ) -> Result<()> {
     let done = run_mission_outcome(cfg, registry, sessions_dir, route)?;
-    println!("mission: {}", done.session_id);
-    println!("status: {}", done.status);
-    println!(
-        "turns: {}  steps: {}  verify failures: {}  wall: {}s",
-        done.turns, done.steps, done.verify_failures, done.wall_secs
-    );
+    mission_summary::print_outcome(&done);
     // Issue #253: --verify is a CI-style gate, so a mission that did NOT
     // complete exits NONZERO and only `complete` exits 0.
     if done.status != "complete" {
@@ -333,6 +331,7 @@ pub struct MissionOutcome {
     pub tokens: u64,
     pub verify_failures: u32,
     pub wall_secs: u64,
+    pub cache: Option<mission_summary::CacheSummary>,
     pub summary: Value,
 }
 
@@ -717,6 +716,7 @@ pub fn run_mission_outcome(
         tokens: tokens_used(&storage),
         verify_failures,
         wall_secs,
+        cache: mission_summary::cache_summary(storage.usages()),
         summary,
     })
 }
