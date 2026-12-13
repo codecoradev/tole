@@ -13,7 +13,6 @@ pub mod export;
 pub mod host;
 pub mod index;
 pub mod interrupted;
-pub mod mission_summary;
 pub mod owner_delegation;
 pub mod owner_mcp;
 pub mod problem;
