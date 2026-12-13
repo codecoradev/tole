@@ -9,10 +9,12 @@
 
 pub mod compaction;
 mod settle;
+mod step;
 pub mod transcript;
 mod user_turn;
 
 pub use settle::settle_interrupted;
+pub(crate) use step::canonical_json;
 pub use user_turn::{run_user_turn, UserTurn};
 
 use crate::cancel::CancelToken;
@@ -526,27 +528,6 @@ fn short_preview(raw: &str) -> String {
     out
 }
 
-/// Canonical JSON string: object keys sorted recursively, so `{a,b}` and
-/// `{b,a}` fingerprint identically.
-pub(crate) fn canonical_json(v: &Value) -> String {
-    match v {
-        Value::Object(map) => {
-            let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
-            keys.sort();
-            let parts: Vec<String> = keys
-                .iter()
-                .map(|k| format!("{:?}:{}", k, canonical_json(&map[*k])))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        Value::Array(items) => {
-            let parts: Vec<String> = items.iter().map(canonical_json).collect();
-            format!("[{}]", parts.join(","))
-        }
-        _ => serde_json::to_string(v).unwrap_or_default(),
-    }
-}
-
 /// The planning loop shared by [`run_turn`] and [`resume_turn`]:
 /// provider step → (tool sandwich)* → Final, under the step budget.
 /// Per-turn cap on stop-gate denials (issue #145): after this many
@@ -596,6 +577,7 @@ fn drive(
     // combined budget is hard-capped at the sum.
     let mut steps = 0usize;
     let mut poll_steps = 0usize;
+    let (mut step_num, debug_steps) = (0usize, step::enabled());
     let step_cap = turn_step_cap();
     while steps < step_cap {
         steps += 1;
@@ -787,8 +769,10 @@ fn drive(
                 o.reasoning(&s.egress_secrets().redact(&r));
             }
         }
+        step_num += 1;
         match next {
             ProviderOutput::Final { text } => {
+                step::log(debug_steps, step_num, &[], true);
                 // Issue #145: turn-end stop gates fire BEFORE the final
                 // message commits. Deny (exit 2) = gate-forces-continuation:
                 // the Final is NOT committed; the reason lands as a user-
@@ -875,6 +859,7 @@ fn drive(
                 if !extras.is_empty() && is_read_only_batch(registry, &batch[0].0, &extras) {
                     batch.extend(extras);
                 }
+                step::log_batch(debug_steps, step_num, &batch);
                 let mut calls = batch.into_iter().enumerate();
                 while let Some((i, (tool, input))) = calls.next() {
                     // A call that has not started yet yields to an URGENT
@@ -1063,6 +1048,7 @@ fn drive(
                 }
             }
             ProviderOutput::InvalidToolArgs { tool, raw, reason } => {
+                step::log(debug_steps, step_num, &[&tool], false);
                 // Malformed `arguments` from the model: record the intent
                 // (for auditability) and settle it as an error WITHOUT
                 // executing anything. The model sees the parse error in the
@@ -1242,6 +1228,8 @@ mod transient;
 pub(crate) use transient::is_transient_provider_error;
 
 #[cfg(test)]
+#[path = "../../tests/unit/turn_clamp_unit_tests.rs"]
 mod clamp_unit_tests;
 #[cfg(test)]
+#[path = "../../tests/unit/turn_transient_tests.rs"]
 mod transient_tests;
