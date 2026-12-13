@@ -65,8 +65,10 @@ impl CacheSummary {
 /// Fold a mission's durable usage ledger into cache statistics.
 ///
 /// Counts provider usage entries (`reports_provider_usage`, matching
-/// `steps_used` so wire-only `tole_wire` rows are skipped). Returns `None`
-/// when there are no provider usage entries.
+/// `steps_used` so wire-only `tole_wire` rows are skipped). Only steps that
+/// report cache details count: a step without cache info is UNKNOWN, not a
+/// miss, and must not dilute the hit rate (the `usage_report` convention).
+/// Returns `None` when no step reported cache details.
 pub fn cache_summary(usages: &[UsageRecord]) -> Option<CacheSummary> {
     let mut cached_tokens: u64 = 0;
     let mut prompt_tokens: u64 = 0;
@@ -77,13 +79,15 @@ pub fn cache_summary(usages: &[UsageRecord]) -> Option<CacheSummary> {
         if !tole_core::transcript::reports_provider_usage(rec) {
             continue;
         }
-        requests += 1;
+        let Some(cached) = cached_of(&rec.usage) else {
+            continue;
+        };
         let prompt = rec
             .usage
             .get("prompt_tokens")
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        let cached = cached_of(&rec.usage).unwrap_or(0);
+        requests += 1;
         prompt_tokens = prompt_tokens.saturating_add(prompt);
         cached_tokens = cached_tokens.saturating_add(cached);
         if cached == 0 {
@@ -221,13 +225,15 @@ mod tests {
             33
         );
 
-        // Missing prompt_tokens_details counts as 0 cached (full miss).
+        // Missing prompt_tokens_details is UNKNOWN, not a miss: the step
+        // drops out of the rate entirely (no dilution).
         let no_details = UsageRecord {
             id: String::new(),
             entry_id: "e_1".into(),
             usage: json!({ "prompt_tokens": 500, "completion_tokens": 10 }),
             cost_usd: None,
         };
+        assert_eq!(cache_summary(std::slice::from_ref(&no_details)), None);
         let wire_only = UsageRecord {
             id: String::new(),
             entry_id: "e_2".into(),
@@ -240,14 +246,14 @@ mod tests {
             mixed,
             CacheSummary {
                 cached_tokens: 400,
-                prompt_tokens: 1000,
-                full_misses: 1,
-                requests: 2,
+                prompt_tokens: 500,
+                full_misses: 0,
+                requests: 1,
             }
         );
         assert_eq!(
             format_summary_line(1, 2, 0, 10, Some(&mixed)),
-            "turns: 1  steps: 2  verify failures: 0  wall: 10s  cache: 400/1000 (40%), full misses: 1/2"
+            "turns: 1  steps: 2  verify failures: 0  wall: 10s  cache: 400/500 (80%), full misses: 0/1"
         );
     }
 }

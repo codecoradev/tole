@@ -3,7 +3,8 @@
 # its tests, the config key). It is for this feature only; later work must offset its lines or wait for the owner.
 # 2026-12-13: a seventh owner-approved ONE-TIME raise (the owner's "Gas lanjutkan" in the session of
 # 2026-12-13): the `crate tole-cli` and `crate tole-core` totals, for the mission cache-economics
-# instrumentation of #1472 (measured +253 and +263 after the wire_stats module split). It is for this
+# instrumentation of #1472 (final measured +259 and +263: the wire_stats module
+# split plus the cache-dilution fix the cora review demanded). It is for this
 # feature only; later work must offset its lines or wait for the owner. Never again without the owner.
 # 2026-11-28: a fifth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-11-28): the
 # `crate tole-cli` total, for the device token feature of #1320 in two steps. Step 1, the token store (A):
@@ -40,7 +41,7 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 80761
+crate tole-cli 80767
 crate tole-core 62611
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
