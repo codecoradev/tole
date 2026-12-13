@@ -6,6 +6,28 @@
 use serde_json::Value;
 use tole_core::storage::UsageRecord;
 
+/// Cached prompt tokens of one usage record. Same preference chain as
+/// `usage::cached_of` (OpenAI `prompt_tokens_details.cached_tokens`, the
+/// gateway `cached_read_tokens` variant, top-level `cached_tokens`,
+/// Anthropic `cache_read_input_tokens`, DeepSeek `prompt_cache_hit_tokens`).
+/// Kept local so `usage.rs` stays untouched at its size-guard cap; #1473
+/// unifies the two.
+fn cached_of(u: &Value) -> Option<u64> {
+    u64_at(u, &["prompt_tokens_details", "cached_tokens"])
+        .or_else(|| u64_at(u, &["prompt_tokens_details", "cached_read_tokens"]))
+        .or_else(|| u64_at(u, &["cached_tokens"]))
+        .or_else(|| u64_at(u, &["cache_read_input_tokens"]))
+        .or_else(|| u64_at(u, &["prompt_cache_hit_tokens"]))
+}
+
+fn u64_at(v: &Value, path: &[&str]) -> Option<u64> {
+    let mut cur = v;
+    for k in path {
+        cur = cur.get(k)?;
+    }
+    cur.as_u64()
+}
+
 /// Prompt-cache statistics aggregated over a mission's provider usage rows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CacheSummary {
@@ -61,7 +83,7 @@ pub fn cache_summary(usages: &[UsageRecord]) -> Option<CacheSummary> {
             .get("prompt_tokens")
             .and_then(Value::as_u64)
             .unwrap_or(0);
-        let cached = super::usage::cached_of(&rec.usage).unwrap_or(0);
+        let cached = cached_of(&rec.usage).unwrap_or(0);
         prompt_tokens = prompt_tokens.saturating_add(prompt);
         cached_tokens = cached_tokens.saturating_add(cached);
         if cached == 0 {
@@ -97,6 +119,23 @@ pub fn format_summary_line(
         line.push_str(&c.format_segment());
     }
     line
+}
+
+/// The mission-end outcome block: session id, status, and the one-line
+/// economics readout. Extracted from `mission.rs` (size-guard split).
+pub fn print_outcome(done: &crate::mission::MissionOutcome) {
+    println!("mission: {}", done.session_id);
+    println!("status: {}", done.status);
+    println!(
+        "{}",
+        format_summary_line(
+            done.turns,
+            done.steps,
+            done.verify_failures,
+            done.wall_secs,
+            done.cache.as_ref(),
+        )
+    );
 }
 
 #[cfg(test)]
@@ -195,7 +234,7 @@ mod tests {
             usage: json!({ "tole_wire": { "system_chars": 10, "tools_chars": 0, "history_chars": 5, "messages": 1 } }),
             cost_usd: None,
         };
-        assert_eq!(cache_summary(&[wire_only.clone()]), None);
+        assert_eq!(cache_summary(std::slice::from_ref(&wire_only)), None);
         let mixed = cache_summary(&[wire_only, no_details, usage_row(500, 400)]).unwrap();
         assert_eq!(
             mixed,

@@ -71,7 +71,7 @@ fn u64_at(v: &Value, path: &[&str]) -> Option<u64> {
 /// `prompt_tokens_details.cached_read_tokens` (both seen in
 /// evals/traces/glm), then top-level `cached_tokens`, Anthropic-style
 /// `cache_read_input_tokens` and DeepSeek-style `prompt_cache_hit_tokens`.
-pub(crate) fn cached_of(u: &Value) -> Option<u64> {
+fn cached_of(u: &Value) -> Option<u64> {
     u64_at(u, &["prompt_tokens_details", "cached_tokens"])
         .or_else(|| u64_at(u, &["prompt_tokens_details", "cached_read_tokens"]))
         .or_else(|| u64_at(u, &["cached_tokens"]))

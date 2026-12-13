@@ -305,18 +305,7 @@ pub fn run_mission(
     route: &dyn Fn(&mut dyn tole_core::storage::Storage, &ToolRegistry) -> Result<()>,
 ) -> Result<()> {
     let done = run_mission_outcome(cfg, registry, sessions_dir, route)?;
-    println!("mission: {}", done.session_id);
-    println!("status: {}", done.status);
-    println!(
-        "{}",
-        tole_cli::session::mission_summary::format_summary_line(
-            done.turns,
-            done.steps,
-            done.verify_failures,
-            done.wall_secs,
-            done.cache.as_ref(),
-        )
-    );
+    tole_cli::session::mission_summary::print_outcome(&done);
     // Issue #253: --verify is a CI-style gate, so a mission that did NOT
     // complete exits NONZERO and only `complete` exits 0.
     if done.status != "complete" {
