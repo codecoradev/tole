@@ -165,6 +165,9 @@ impl Tool for TodoWriteTool {
     fn risk(&self) -> Risk {
         Risk::Write
     }
+    fn is_batch_companion(&self) -> bool {
+        true
+    }
     fn summary(&self) -> String {
         "Replace the mission task list with the full updated list of todos.".into()
     }

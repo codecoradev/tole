@@ -212,5 +212,5 @@ impl Tool for DelegateReportTool {
 }
 
 #[cfg(test)]
-#[path = "report_tests.rs"]
+#[path = "../../tests/unit/delegation_report_tests.rs"]
 mod tests;

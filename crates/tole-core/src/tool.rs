@@ -52,6 +52,12 @@ pub trait Tool: Send + Sync {
     fn is_poll(&self) -> bool {
         false
     }
+    /// Session bookkeeping that rides in the same sequential batch as the
+    /// calls it goes with (`todo_write`, #1473): one per batch, next to
+    /// read-only calls and at most one other Write. Default false.
+    fn is_batch_companion(&self) -> bool {
+        false
+    }
     /// One-line human summary of what this call will do, shown in
     /// approval prompts (E6). Default: tool name + risk.
     fn describe(&self, _input: &Value) -> String {
