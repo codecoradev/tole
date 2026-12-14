@@ -182,6 +182,40 @@ pub(crate) fn config_flags(cli: &Cli) -> tole_cli::config_apply::Flags {
     f
 }
 
+/// Default reasoning effort for `tole mission` when `--effort`,
+/// `TOLE_REASONING_EFFORT`, and config `reasoning_effort` are all unset
+/// (#1474): bench round-3 saw 9.8K reasoning tokens in a single step dominate
+/// completion tokens and wall time while correctness stays verified by
+/// objective gates. Discussion, serve, and other subcommands keep the unset
+/// default.
+pub(crate) const MISSION_DEFAULT_EFFORT: &str = "low";
+
+/// Process-wide default reasoning effort installed at startup: an explicit
+/// flag, env, or config value always wins; an unset top-level `tole mission`
+/// defaults to [`MISSION_DEFAULT_EFFORT`], while discussion participants and
+/// delegated children launched via `tole mission` keep the unset default.
+pub(crate) fn process_effort(
+    cmd: &Command,
+    settings: &tole_cli::config_apply::Settings,
+) -> Option<String> {
+    process_effort_with(cmd, settings, &tole_cli::config_apply::real_env)
+}
+
+pub(crate) fn process_effort_with(
+    cmd: &Command,
+    settings: &tole_cli::config_apply::Settings,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    settings
+        .reasoning_effort
+        .as_ref()
+        .map(|e| e.value.clone())
+        .or_else(|| {
+            (matches!(cmd, Command::Mission { .. }) && !tole_cli::spawned::may_plan(env))
+                .then(|| MISSION_DEFAULT_EFFORT.into())
+        })
+}
+
 /// #846: the table behind the `--sandbox` / `--no-sandbox` refusals. The
 /// end-to-end tests have no terminal, so they cannot tell this
 /// classification from "no terminal"; this pins it per subcommand:
