@@ -5,6 +5,7 @@
 //! testable without a network or API key (Tier A). The real HTTP client
 //! (E4) implements the same trait — the turn loop cannot tell them apart.
 
+pub(crate) mod cache_retry;
 pub mod failover;
 pub mod failure;
 pub mod fingerprint;

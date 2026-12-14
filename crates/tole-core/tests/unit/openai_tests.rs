@@ -352,3 +352,98 @@ fn provider_call_fingerprint_is_silent_when_off_and_deterministic_wire_compatibl
     assert_eq!(parsed_off, expected_body);
     assert_eq!(parsed_on, expected_body);
 }
+
+#[test]
+fn fetch_model_ids_parses_dedupes_and_fails_soft() {
+    // One-shot mock: standard {"data":[{"id":...}]} shape, with a
+    // duplicate and an empty id to prove dedupe + filtering.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            use std::io::{Read, Write};
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let body = r#"{"data":[{"id":"b"},{"id":"a"},{"id":"b"},{"id":" "}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    let ids = fetch_model_ids(&format!("http://{addr}/v1"), "sk-test").unwrap();
+    assert_eq!(ids, vec!["b", "a"]);
+
+    // Unreachable endpoint: Err, and the key never leaks into the
+    // error text (the same scrub contract as chat completions).
+    let err = fetch_model_ids("http://127.0.0.1:9/v1", "sk-secret").unwrap_err();
+    assert!(!err.contains("sk-secret"));
+}
+
+#[test]
+fn wire_stats_empty_tools_counts_zero_and_no_system() {
+    let body = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
+    let w = wire_stats(&body);
+    assert_eq!(w.tools_chars, 0);
+    assert_eq!(w.system_chars, 0);
+    assert_eq!(w.messages, 1);
+    assert_eq!(
+        w.history_chars,
+        r#"{"content":"hi","role":"user"}"#.chars().count() as u64
+    );
+    // No messages key at all: all zeros, no panic.
+    assert_eq!(
+        wire_stats(&json!({})),
+        WireStats {
+            system_chars: 0,
+            tools_chars: 0,
+            history_chars: 0,
+            messages: 0
+        }
+    );
+}
+
+#[test]
+fn wire_stats_counts_characters_not_bytes() {
+    let body = json!({"messages": [
+        {"role": "system", "content": "héllo世界"},
+        {"role": "user", "content": "日本語"},
+    ]});
+    let w = wire_stats(&body);
+    assert_eq!(w.system_chars, 7, "chars, not the 11 UTF-8 bytes");
+    assert_eq!(
+        w.history_chars,
+        r#"{"content":"日本語","role":"user"}"#.chars().count() as u64
+    );
+    assert!(w.history_chars < r#"{"content":"日本語","role":"user"}"#.len() as u64);
+}
+
+#[test]
+fn wire_stats_includes_tool_call_and_tool_result_messages() {
+    let body = json!({"messages": [
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": null, "tool_calls": [{"id": "i1"}]},
+        {"role": "tool", "tool_call_id": "i1", "content": "output"},
+    ]});
+    let w = wire_stats(&body);
+    let expected: u64 = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.to_string().chars().count() as u64)
+        .sum();
+    assert_eq!(w.history_chars, expected);
+    assert_eq!(w.messages, 3);
+}
+
+#[test]
+fn streaming_flag_overridable_for_legacy_gateways() {
+    let p = OpenAiProvider::new(OpenAiConfig::new("http://127.0.0.1:9/v1", "m", "k"))
+        .with_streaming(false);
+    assert!(
+        !p.streaming,
+        "the escape hatch must be able to turn streaming off"
+    );
+}
