@@ -285,6 +285,19 @@ Missions (`tole mission`) default to `low` reasoning effort when `--effort`,
 `TOLE_REASONING_EFFORT`, and config `reasoning_effort` are unset; set any of
 them for higher effort on hard tasks.
 
+### Passing the effort down to children
+
+A mission that delegates (`delegate` / `delegate_poll`) passes its reasoning
+effort to its children (#1481). A child runs at the spawn call's `effort`
+parameter when it has one, and otherwise inherits the parent's effective
+effort — so a `tole mission` at the `low` default (#1474) runs its whole
+tree at `low`, and `--effort high` runs it at `high`. Because the inherited
+effort reaches the child as a flag, it beats the child's own
+`TOLE_REASONING_EFFORT` and config `reasoning_effort`; set `effort` on the
+spawn call to give one child a different level. A parent with no effort
+configured (a chat session that delegates, say) launches children with no
+flag: they keep their own chain, exactly as before.
+
 ## 4. Plan first, then run
 
 A mission that picks a wrong approach spends its whole budget before anyone can

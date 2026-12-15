@@ -44,6 +44,7 @@
 # 2026-12-15: raised for #1479 (ACP reasoning-effort selector, owner-directed mission):
 # the new acp/effort.rs module plus its wiring in acp.rs, config_options.rs and
 # acp/tests.rs. Measured size after the feature, exact per the exact-match rule.
+<<<<<<< HEAD
 # 2026-12-15: a second same-day raise for the context-window family fallback of
 # #1480 (owner-directed mission, merged after #1479): the fallback core in
 # session/status.rs (table, assumed marking, warning, detect_window split),
@@ -53,7 +54,15 @@
 # (base 80552 +266 from #1479 +165 from #1480), exact per the exact-match
 # rule. For these features only; later work must offset their lines or wait
 # for the owner.
-crate tole-cli 80983
+# 2026-12-15: a third same-day raise for #1481 (parent effort pass-down,
+# owner-directed mission, rebased after #1487 merged): the parent-effort
+# plumbing in delegation/delegate.rs plus the file-cap split of delegate.rs
+# into delegate/tools.rs and delegate/queue.rs (moved crate-internally; the
+# raise is header/import tax plus the plumbing). The feature's tests live in
+# tests/, not src/. Measured combined total after #1479, #1480 and #1481 all
+# landed on the same base: 81073 (base 80552 +266 +165 +90). Later work must
+# offset these lines or wait for the owner.
+crate tole-cli 81073
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
@@ -63,7 +72,7 @@ file crates/tole-cli/src/cron/mod.rs 1201
 file crates/tole-cli/src/cron/tick.rs 637
 file crates/tole-cli/src/cron/webhook.rs 780
 file crates/tole-cli/src/delegation/approver_tests.rs 570
-file crates/tole-cli/src/delegation/delegate.rs 1306
+file crates/tole-cli/src/delegation/delegate.rs 948
 file crates/tole-cli/src/delegation/delegate_tests.rs 1752
 file crates/tole-cli/src/discuss/host.rs 1325
 file crates/tole-cli/src/discuss/host_tests.rs 1308

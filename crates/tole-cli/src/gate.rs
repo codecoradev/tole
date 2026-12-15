@@ -193,7 +193,10 @@ pub(crate) const MISSION_DEFAULT_EFFORT: &str = "low";
 /// Process-wide default reasoning effort installed at startup: an explicit
 /// flag, env, or config value always wins; an unset top-level `tole mission`
 /// defaults to [`MISSION_DEFAULT_EFFORT`], while discussion participants and
-/// delegated children launched via `tole mission` keep the unset default.
+/// delegated children launched via `tole mission` have no default of their
+/// own (#1477): their effort comes from the `--effort` flag their parent's
+/// delegate tool puts on their command line (#1481), or from their own
+/// env/config, and stays unset when neither has one.
 pub(crate) fn process_effort(
     cmd: &Command,
     settings: &tole_cli::config_apply::Settings,

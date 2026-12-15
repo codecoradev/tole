@@ -359,7 +359,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   that way. Opt-in files today (libc FFI and test helpers):
 
 <!-- unsafe-opt-ins:start -->
-- `crates/tole-cli/src/delegation/delegate.rs`: `kill` of a delegated child
+- `crates/tole-cli/src/delegation/delegate/queue.rs`: `kill` of a delegated child
 - `crates/tole-cli/src/delegation/delegate_tests.rs`: test; `atexit` cleanup, `mkfifo`
 - `crates/tole-cli/src/delegation/ledger_file.rs`: pid liveness probes (`kill 0`, macOS `proc_pidinfo`)
 - `crates/tole-cli/src/doctor.rs`: `flock` of the doctor lock file
