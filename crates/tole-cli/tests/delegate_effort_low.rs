@@ -6,6 +6,8 @@
 //! (`OnceLock`, first call wins). The fake `tole` records its argv and
 //! exits, so no child outlives its test.
 
+#![cfg(all(feature = "shell-tools", unix))]
+
 use serde_json::{json, Value};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
