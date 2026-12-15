@@ -699,7 +699,8 @@
         "name": {"type":["string","null"]},
         "snapshotAt": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "stale": {"type":"boolean"},
-        "usage_report": {"description":"The usage report as the server builds it (opaque to the client)."}
+        "usage_report": {"description":"The usage report as the server builds it (opaque to the client)."},
+        "windowAssumed": {"default":false,"description":"True when the window is the server's conservative family default\n(#1480), not a configured or probed value; a server without the\nfield means `false`.","type":"boolean"}
       },
       "required": ["id","busy","usage_report","stale"],
       "type": "object"
