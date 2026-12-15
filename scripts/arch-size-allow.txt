@@ -44,7 +44,16 @@
 # 2026-12-15: raised for #1479 (ACP reasoning-effort selector, owner-directed mission):
 # the new acp/effort.rs module plus its wiring in acp.rs, config_options.rs and
 # acp/tests.rs. Measured size after the feature, exact per the exact-match rule.
-crate tole-cli 80818
+# 2026-12-15: a second same-day raise for the context-window family fallback of
+# #1480 (owner-directed mission, merged after #1479): the fallback core in
+# session/status.rs (table, assumed marking, warning, detect_window split),
+# its tests moved beside the source as session/status_tests.rs so the file
+# stays under the 500-line cap, and the compactor's model field. The combined
+# measured total after both features landed on the same base is 80983
+# (base 80552 +266 from #1479 +165 from #1480), exact per the exact-match
+# rule. For these features only; later work must offset their lines or wait
+# for the owner.
+crate tole-cli 80983
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
@@ -96,7 +105,9 @@ file crates/tole-cli/tests/cron_webhook_send.rs 980
 file crates/tole-cli/tests/mission_e2e.rs 842
 file crates/tole-cli/tests/serve_basic_e2e.rs 834
 file crates/tole-cli/tests/serve_profile_e2e.rs 653
-file crates/tole-cli/tests/serve_session_cancel.rs 551
+file crates/tole-cli/tests/serve_session_cancel.rs 552
+# 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
+# SessionStatus literal in serve_status_fields_equal_tole_status.
 file crates/tole-cli/tests/serve_shutdown.rs 615
 file crates/tole-cli/tests/serve_socket.rs 615
 file crates/tole-cli/tests/serve_webhook_out.rs 649
@@ -106,7 +117,9 @@ file crates/tole-cli/tests/verify_sandbox.rs 1171
 file crates/tole-client/src/client.rs 612
 file crates/tole-client/src/http.rs 807
 file crates/tole-client/src/sse.rs 514
-file crates/tole-client/src/types.rs 779
+file crates/tole-client/src/types.rs 784
+# 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
+# mirroring the serve route's additive `windowAssumed` wire key.
 file crates/tole-core/src/action_summary.rs 966
 file crates/tole-core/src/approval.rs 610
 file crates/tole-core/src/children/agents.rs 2316
