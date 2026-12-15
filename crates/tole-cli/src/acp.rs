@@ -25,6 +25,7 @@
 
 mod bridge;
 mod config_options;
+mod effort;
 #[cfg(test)]
 mod tests;
 mod wire;
@@ -41,6 +42,7 @@ use config_options::{
     config_options_for, resolve_model_list, session_model_override, set_config_option, ProbeCache,
     SessionApprovalState,
 };
+use effort::session_effort_current;
 use tole_cli::approver::InteractiveApprover;
 use tole_cli::session::problem::prompt_result;
 use tole_cli::session_host::{
@@ -295,6 +297,10 @@ pub fn run_acp(
                         // else the first advertised entry. Read BEFORE
                         // the state moves into the session map.
                         let model_override = session_model_override(&state.storage);
+                        // Effort selector state (#1479): the rendered
+                        // current value (register, else process default,
+                        // else `unset`), read at the same point.
+                        let current_effort = session_effort_current(&state.storage);
                         // The registry's admission rule: refuse an id that
                         // became busy while opening, replace an idle one in
                         // place, evict for a new id at capacity. Prune the
@@ -329,10 +335,13 @@ pub fn run_acp(
                             SessionApprovalState {
                                 auto_write: session_auto_write,
                                 current_model: Arc::new(Mutex::new(current.clone())),
+                                current_effort: Arc::new(Mutex::new(current_effort.clone())),
                             },
                         );
                         let mut result = json!({ "sessionId": session_id });
-                        if let Some(opts) = config_options_for(&current, &models, session_auto) {
+                        if let Some(opts) =
+                            config_options_for(&current, &models, session_auto, &current_effort)
+                        {
                             result["configOptions"] = Value::Array(opts);
                         }
                         reply(&conn, id, result);

@@ -148,8 +148,10 @@ tole is the agent harness of the CodeCora ecosystem — the hands:
   editors (Zed et al.) drive durable tole sessions, and tool approvals
   surface as permission requests in the editor. Native pickers via ACP
   config options (#176): `TOLE_MODELS` (comma-separated ids) advertises a
-  model switch that persists durably per session across resumes, and an
-  approval selector (`ask` / `auto`, session-scoped) plus an
+  model switch that persists durably per session across resumes, an
+  approval selector (`ask` / `auto`, session-scoped), and a reasoning-effort
+  selector (#1479: `unset` / `minimal` / `low` / `medium` / `high`, durable
+  like the model switch; `unset` sends no `reasoning_effort`) plus an
   `allow_always` option on Write permission requests let the human relax
   the gate from the editor without weakening the Destructive tier.
 - **tole as an HTTP daemon**: `tole serve` (issue #96) exposes the session

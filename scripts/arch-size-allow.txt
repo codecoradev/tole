@@ -41,7 +41,10 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 80552
+# 2026-12-15: raised for #1479 (ACP reasoning-effort selector, owner-directed mission):
+# the new acp/effort.rs module plus its wiring in acp.rs, config_options.rs and
+# acp/tests.rs. Measured size after the feature, exact per the exact-match rule.
+crate tole-cli 80818
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1539
