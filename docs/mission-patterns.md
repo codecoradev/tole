@@ -281,6 +281,9 @@ transcript. tole compacts between turns once a prompt reaches `--compact-at`
 reports no window never compacts on its own: set `TOLE_CONTEXT_WINDOW`
 (README, `TOLE_CONTEXT_WINDOW`). Compaction follows the context window, not the
 budget; nothing compacts because a ceiling is near.
+Missions (`tole mission`) default to `low` reasoning effort when `--effort`,
+`TOLE_REASONING_EFFORT`, and config `reasoning_effort` are unset; set any of
+them for higher effort on hard tasks.
 
 ## 4. Plan first, then run
 
