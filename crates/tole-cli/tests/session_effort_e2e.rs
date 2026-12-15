@@ -251,3 +251,125 @@ fn a_resume_is_never_refused_by_children_forked_by_other_threads() {
     }
     assert!(failures.is_empty(), "{failures:?}");
 }
+
+/// Mock provider for mission effort tests: captures each request's
+/// `reasoning_effort` and answers with `MISSION_COMPLETE`.
+fn spawn_mission_mock() -> (
+    String,
+    std::sync::Arc<std::sync::Mutex<Vec<Option<String>>>>,
+) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&seen);
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let sink = std::sync::Arc::clone(&sink);
+            std::thread::spawn(move || {
+                let mut s = stream;
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 16384];
+                let mut body = Value::Null;
+                let deadline = std::time::Instant::now() + Duration::from_secs(10);
+                while std::time::Instant::now() < deadline {
+                    let n = s.read(&mut chunk).unwrap_or(0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&buf[h + 4..]) {
+                            body = v;
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let effort = body
+                    .get("reasoning_effort")
+                    .and_then(Value::as_str)
+                    .map(str::to_string);
+                sink.lock().unwrap().push(effort);
+                let mut out = String::new();
+                for part in ["Done.\nMISSION_COMPLETE", ""] {
+                    out.push_str(&format!(
+                        "data: {}\n\n",
+                        json!({"choices": [{"index": 0,
+                            "delta": {"content": part}, "finish_reason": null}]})
+                    ));
+                }
+                out.push_str("data: [DONE]\n\n");
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                    out.len(),
+                    out
+                );
+                let _ = s.write_all(resp.as_bytes());
+            });
+        }
+    });
+    (format!("http://{addr}/v1"), seen)
+}
+
+#[test]
+fn mission_defaults_to_low_effort_when_unset() {
+    let (url, seen) = spawn_mission_mock();
+    let dir = TestDir::new("tole-mission-effort-default");
+    let (_, err, code) = tole(
+        &url,
+        &[],
+        &["mission", "-s", dir.to_str().unwrap(), "finish"],
+    );
+    assert_eq!(code, 0, "{err}");
+    assert_eq!(*seen.lock().unwrap(), vec![Some("low".to_string())]);
+}
+
+#[test]
+fn mission_respects_flag_env_and_user_config_effort() {
+    let (url, seen) = spawn_mission_mock();
+    let dir = TestDir::new("tole-mission-effort-override");
+
+    let (_, err, code) = tole(
+        &url,
+        &[],
+        &[
+            "--effort",
+            "high",
+            "mission",
+            "-s",
+            dir.to_str().unwrap(),
+            "finish",
+        ],
+    );
+    assert_eq!(code, 0, "{err}");
+
+    let (_, err, code) = tole(
+        &url,
+        &[("TOLE_REASONING_EFFORT", "medium")],
+        &["mission", "-s", dir.to_str().unwrap(), "finish"],
+    );
+    assert_eq!(code, 0, "{err}");
+
+    let cfg_home = TestDir::new("tole-mission-effort-cfg");
+    let tole_dir = cfg_home.join("tole");
+    std::fs::create_dir_all(&tole_dir).unwrap();
+    std::fs::write(
+        tole_dir.join("config.toml"),
+        "reasoning_effort = \"high\"\n",
+    )
+    .unwrap();
+    let (_, err, code) = tole(
+        &url,
+        &[("CODECORA_HOME", cfg_home.to_str().unwrap())],
+        &["mission", "-s", dir.to_str().unwrap(), "finish"],
+    );
+    assert_eq!(code, 0, "{err}");
+
+    assert_eq!(
+        *seen.lock().unwrap(),
+        vec![
+            Some("high".to_string()),
+            Some("medium".to_string()),
+            Some("high".to_string()),
+        ]
+    );
+}

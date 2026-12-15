@@ -210,8 +210,8 @@ struct Cli {
     no_compaction: bool,
 
     /// Reasoning effort sent as `reasoning_effort` on chat completions
-    /// (#457): minimal | low | medium | high. Unset (default) sends
-    /// nothing. Precedence: flag > TOLE_REASONING_EFFORT > config
+    /// (#457): minimal | low | medium | high. Unset sends nothing (missions
+    /// default to `low`). Precedence: flag > TOLE_REASONING_EFFORT > config
     /// `reasoning_effort` > user config. A session's `fact/reasoning_effort`
     /// register overrides it on resume.
     #[arg(long, global = true, value_name = "LEVEL", value_parser = tole_core::openai::parse_reasoning_effort)]
@@ -1166,7 +1166,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     }
     config_apply::install_discussion_timeout(&settings.request_timeout);
     config_apply::install_chat_timeout(&settings.chat_timeout);
-    config_apply::install_effort(settings.reasoning_effort.as_ref().map(|e| e.value.clone()));
+    config_apply::install_effort(gate::process_effort(&cli.command, &settings));
     // A config `review_gate` reaches the roster the same way the flag does:
     // as the env var (child agents inherit it). Flag and env already won
     // inside `Settings::resolve`, so only a config value is exported here.
@@ -2176,5 +2176,5 @@ fn dispatch(cli: Cli) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "main_gate_tests.rs"]
+#[path = "../tests/unit/main_gate_tests.rs"]
 mod gate_policy_tests;
