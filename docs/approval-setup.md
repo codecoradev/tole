@@ -71,3 +71,5 @@ A stopped mission is resumable, and **approvals are not stored in the session**:
 ## Precedence
 
 **flag > env > config > user config > default**, key by key; a higher layer replaces a list wholesale, never merges it. Booleans (`plan_mode`, `no_auto_mcp`, `no_skills`) can only be turned **on** by a flag (`effective = flag || config`); nothing forces one off, so a config `true` goes away only with `--no-config` or by editing the file.
+
+See also: [docs/approval-auto-mode.md](approval-auto-mode.md) (auto mode and `--yes`), [docs/approving-delegated-work.md](approving-delegated-work.md) (answering a delegated child), [docs/mobile-control.md](mobile-control.md) (approving from a phone).
