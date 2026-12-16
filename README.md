@@ -478,6 +478,8 @@ advisor = "big-model"                  # consulted, never executes (#587)
 default = "standard"                   # light | standard | heavy
 ```
 
+→ Why it asks and how to make it stop (one page): [docs/approval-setup.md](docs/approval-setup.md)
+
 `[secrets]` (#598) binds each secret NAME to the tools whose child processes
 may receive it; every other secret-shaped variable is scrubbed from them.
 **`run_command`, `job_start`, cron scripts, the mission `--verify` command
