@@ -71,7 +71,7 @@ pub fn run_script(job: &Job, cron_dir: &Path, cancel: &CancelToken) -> ScriptOut
 pub fn run_argv(job: &Job, argv: &[String], cron_dir: &Path, cancel: &CancelToken) -> ScriptOutput {
     let start = Instant::now();
     // Re-checked at run time: the log may have been edited by hand.
-    if let Err(e) = tole_core::subprocess::check_destructive_argv(argv, None) {
+    if let Err(e) = tole_core::subprocess::check_destructive_argv(argv, None, None) {
         return failed(start, RunStatus::Error, e);
     }
     let timeout = job

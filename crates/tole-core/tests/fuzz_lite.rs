@@ -201,7 +201,7 @@ fn destructive_argv_fuzz_stays_correct() {
         // Must settle; the specific verdict is already covered by the
         // targeted tests — here we assert no panic and that hard
         // destruction never passes.
-        if let Ok(()) = check_destructive_argv(&argv, None) {
+        if let Ok(()) = check_destructive_argv(&argv, None, None) {
             let joined = argv.join(" ").to_ascii_lowercase();
             let has_teardown = [
                 "dd ", "shutdown", "mkfs", " fdisk", "halt", "reboot", "poweroff",

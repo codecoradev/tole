@@ -344,6 +344,7 @@ impl Tool for JobStartTool {
             &argv,
             &self.root,
             crate::authored::effective(&self.authored),
+            None,
         )?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;

@@ -36,7 +36,7 @@ fn refused_cases() {
         s(&["sudo", "rm", "-rf", "/"]),                   // sudo wrapper
         s(&["doas", "rm", "-rf", "/"]),                   // doas wrapper
     ] {
-        let err = check_destructive_argv(&argv, None)
+        let err = check_destructive_argv(&argv, None, None)
             .err()
             .unwrap_or_else(|| panic!("must refuse: {argv:?}"));
         assert!(
@@ -65,7 +65,7 @@ fn benign_cases_pass() {
         s(&["sh", "-c", "cat middleware.ts"]), // benign payload w/ dd-like text
     ] {
         assert!(
-            check_destructive_argv(&argv, None).is_ok(),
+            check_destructive_argv(&argv, None, None).is_ok(),
             "must NOT refuse: {argv:?}"
         );
     }

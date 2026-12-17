@@ -18,7 +18,7 @@ use tole_core::subprocess::check_destructive_argv;
 
 fn check(ws: &Path, line: &str) -> Result<(), String> {
     let argv: Vec<String> = line.split(' ').map(str::to_string).collect();
-    check_command_argv(&argv, ws, None)
+    check_command_argv(&argv, ws, None, None)
 }
 
 fn refused(ws: &Path, line: &str) -> String {
@@ -106,7 +106,7 @@ fn a_link_to_a_shell_is_a_shell() {
     std::os::unix::fs::symlink(sh, ws.join("shl")).unwrap();
     for payload in ["tole x", "rm -rf /nonexistent"] {
         let argv = ["./shl", "-c", payload].map(str::to_string);
-        let err = check_command_argv(&argv, &ws, None).expect_err(payload);
+        let err = check_command_argv(&argv, &ws, None, None).expect_err(payload);
         assert!(
             err.contains("tole binary") || err.contains("destructive"),
             "{payload}: {err}"
@@ -188,7 +188,7 @@ fn an_interpreter_is_judged_with_the_argv_the_kernel_runs() {
     // The tail reaches the shell as the kernel gives it: `sh ./plain -c tole x`
     // reads `tole x` as a command text to a guard that cannot tell, and refuses.
     let argv = ["./plain", "-c", "tole x"].map(str::to_string);
-    assert!(check_command_argv(&argv, &ws, None).is_err());
+    assert!(check_command_argv(&argv, &ws, None, None).is_err());
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn a_refused_interpreter_shows_the_argv_that_was_judged() {
     // string (as `sh x.sh -clean` is by the blocklist): refused, and the text
     // says which argv was judged.
     let argv = ["./x.sh", "-c", "rm -rf /etc"].map(str::to_string);
-    let err = check_command_argv(&argv, &ws, None).unwrap_err();
+    let err = check_command_argv(&argv, &ws, None, None).unwrap_err();
     assert!(err.contains("the `#!` line of ./x.sh runs `"), "{err}");
     assert!(err.contains("./x.sh -c rm -rf /etc"), "{err}");
     assert!(err.contains("`, which is refused: "), "{err}");

@@ -172,7 +172,7 @@ fn validate(spec: &Spec, schedule: &str, extra: &Map<String, Value>) -> Result<(
         if argv.is_empty() {
             return Err("the command is empty".into());
         }
-        return tole_core::subprocess::check_destructive_argv(&argv, None);
+        return tole_core::subprocess::check_destructive_argv(&argv, None, None);
     }
     if !check::plain_relative(&spec.target) {
         return Err(format!(

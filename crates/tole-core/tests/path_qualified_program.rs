@@ -36,7 +36,7 @@ fn a_harmless_path_qualified_program_is_refused_with_its_own_reason() {
         ),
         (s(&["env", "bash", "-c", "./mytool list"]), "mytool"),
     ] {
-        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains("written as a path"), "{argv:?}: {err}");
         assert!(
             err.contains(&format!("use the bare name (`{bare}`)")),
@@ -62,7 +62,7 @@ fn a_path_qualified_tole_is_not_told_to_use_the_bare_name() {
         ]),
         s(&["sh", "-c", "/path/to/repo/target/release/tole discuss list"]),
     ] {
-        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains("written as a path"), "{argv:?}: {err}");
         assert!(
             err.contains("may not run the tole binary"),
@@ -95,7 +95,7 @@ fn a_teardown_or_recursive_rm_behind_a_path_keeps_the_destructive_text() {
         s(&["/bin/bash", "-c", "rm -rf /etc"]),
         s(&["bash", "-c", "/bin/rm -rf /"]),
     ] {
-        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains(DESTRUCTIVE), "{argv:?}: {err}");
     }
 }
@@ -111,7 +111,7 @@ fn every_path_qualified_program_is_still_refused() {
         s(&["/bin/bash", "-c", "ls"]),
         s(&["/usr/bin/env", "ls"]),
     ] {
-        assert!(check_destructive_argv(&argv, None).is_err(), "{argv:?}");
+        assert!(check_destructive_argv(&argv, None, None).is_err(), "{argv:?}");
     }
     // The bare form passes this check (a session still cannot run tole).
     assert!(check_destructive_argv(&s(&["mytool", "list"]), None).is_ok());

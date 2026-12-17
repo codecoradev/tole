@@ -55,24 +55,66 @@ impl AuthoredLedger {
     /// Whether a recursive deletion of `target` would touch ONLY authored
     /// content. True when the target itself is authored; for a directory,
     /// every file under it must be authored (a directory sweep containing
-    /// foreign content stays refused). A target that does not exist is
-    /// trivially covered: `rm -f` of a missing path deletes nothing.
+    /// foreign content stays refused). A target that does not exist is NOT
+    /// covered — the literal argv spelling may be expanded by the shell
+    /// into real foreign paths (tilde, variables, globs), while a ledger
+    /// entry is always a real path the file tools actually wrote. Fail
+    /// closed (cora review 2026-12-17: the previous missing-path shortcut
+    /// let `rm -rf ~` through the nested-shell scan).
     pub fn covers(&self, target: &Path) -> bool {
-        if target.symlink_metadata().is_err() {
-            return true; // nothing exists to protect
-        }
+        let Ok(meta) = std::fs::symlink_metadata(target) else {
+            return false; // missing literal: fail closed
+        };
         let canon = canon_lenient(target);
         if self.contains(&canon) {
             return true;
         }
-        let Ok(meta) = std::fs::symlink_metadata(target) else {
-            return false;
-        };
         if meta.is_dir() {
             all_entries_authored(self, target)
         } else {
             false
         }
+    }
+
+    /// Resolve ONE `rm` target argv token into a concrete scratch path, for
+    /// the RC-1 exception ([`crate::subprocess::check_destructive_argv`]).
+    /// The only accepted spelling is the literal `$TOLE_SCRATCH/...` (or
+    /// `${TOLE_SCRATCH}/...`) that the harness itself exports — bare
+    /// `$TOLE_SCRATCH` is the scratch dir itself, `$TOLE_SCRATCH/*` its
+    /// entries (judged by the directory sweep). Any other variable, glob,
+    /// tilde or traversal spelling returns `None`: the shell could expand
+    /// it into paths this static check cannot see, so it must stay
+    /// refused. A missing literal is refused too — `rm -f` of it would be
+    /// a no-op, and refusing costs nothing.
+    pub fn expand_scratch_target(token: &str, scratch: &Path) -> Option<PathBuf> {
+        let rest = token
+            .strip_prefix("${TOLE_SCRATCH}")
+            .or_else(|| token.strip_prefix("$TOLE_SCRATCH"))?;
+        if rest.is_empty() {
+            return Some(scratch.to_path_buf());
+        }
+        if rest == "/*" {
+            // The entries of the scratch dir itself: `covers()` on the dir
+            // runs the directory sweep (every entry must be authored).
+            return Some(scratch.to_path_buf());
+        }
+        if rest.contains('$')
+            || rest.contains('~')
+            || rest.contains('*')
+            || rest.contains('?')
+            || rest.contains('[')
+            || rest.contains("..")
+        {
+            return None;
+        }
+        if rest.starts_with('/') {
+            return None; // a second absolute root past the variable
+        }
+        let p = scratch.join(rest.trim_start_matches('/'));
+        if p.symlink_metadata().is_err() {
+            return None; // missing literal: fail closed
+        }
+        Some(p)
     }
 }
 
@@ -123,7 +165,10 @@ mod tests {
         let ledger = AuthoredLedger::new();
         ledger.record(&own);
         assert!(ledger.covers(&own));
-        assert!(ledger.covers(&dir.join("never-existed")));
+        // A missing literal is NOT covered: the shell may expand a
+        // lookalike spelling into real foreign paths (cora review
+        // 2026-12-17); fail closed.
+        assert!(!ledger.covers(&dir.join("never-existed")));
         // Directory sweep containing foreign content: refused.
         assert!(!ledger.covers(&dir));
         assert!(!ledger.covers(&foreign));

@@ -101,60 +101,132 @@ fn ledger_with(paths: &[&Path]) -> AuthoredLedger {
     l
 }
 
+/// The ONLY escape-spelling the exception accepts is the literal
+/// `$TOLE_SCRATCH/...` form (the harness exports the variable); absolute,
+/// tilde, glob and other-variable spellings keep the RC-1 refusal — a
+/// missing literal can never stand in for a path the shell would expand
+/// into foreign content (cora review 2026-12-17).
 #[test]
 fn recursive_rm_of_own_authored_paths_is_reclassified_to_write_tier() {
     let dir = TestDir::new("tole-authored-rm");
-    let own = dir.join("own.sh");
+    let scratch = dir.join("scratch").join("mission-1-rm0k");
+    let own = scratch.join("own.sh");
     write(&own, "x");
     let ledger = ledger_with(&[&own]);
     assert!(
-        check_destructive_argv(&s(&["rm", "-rf", own.to_str().unwrap()]), Some(&ledger)).is_ok(),
-        "own-authored path falls to the Write tier"
+        check_destructive_argv(
+            &s(&["rm", "-rf", "$TOLE_SCRATCH/own.sh"]),
+            Some(&ledger),
+            Some(&scratch)
+        )
+        .is_ok(),
+        "own-authored scratch path falls to the Write tier"
+    );
+    // Without the scratch dir handed to the check, the same spelling refuses.
+    assert!(
+        check_destructive_argv(&s(&["rm", "-rf", "$TOLE_SCRATCH/own.sh"]), Some(&ledger), None)
+            .is_err()
     );
 }
 
 #[test]
 fn recursive_rm_of_foreign_paths_keeps_the_refusal() {
     let dir = TestDir::new("tole-foreign-rm");
-    let own = dir.join("own.sh");
+    let scratch = dir.join("scratch").join("mission-1-rm0f");
+    std::fs::create_dir_all(&scratch).unwrap();
+    let own = scratch.join("own.sh");
     write(&own, "x");
     let ledger = ledger_with(&[&own]);
-    let foreign = "/etc".to_string();
-    let err = check_destructive_argv(&s(&["rm", "-rf", &foreign]), Some(&ledger))
+    for foreign in ["/etc", "~", "/e*", "$HOME/x", "$OTHER/x"] {
+        let err = check_destructive_argv(
+            &s(&["rm", "-rf", foreign]),
+            Some(&ledger),
+            Some(&scratch),
+        )
         .err()
         .unwrap_or_else(|| panic!("must refuse: {foreign}"));
-    assert!(err.contains("destructive"), "{foreign}");
-    // No ledger (a face that never had a session): always refused.
-    assert!(check_destructive_argv(&s(&["rm", "-rf", &foreign]), None).is_err());
+        assert!(err.contains("destructive"), "{foreign}");
+        // No ledger (a face that never had a session): always refused.
+        assert!(check_destructive_argv(&s(&["rm", "-rf", foreign]), None, None).is_err());
+    }
+    // The nested-shell form of the critical case: a populated ledger must
+    // not let a home-directory sweep through the inner scan.
+    let argv = s(&["bash", "-c", "rm -rf ~"]);
+    assert!(check_destructive_argv(&argv, Some(&ledger), Some(&scratch)).is_err());
 }
 
 #[test]
 fn mixed_owned_and_foreign_targets_are_refused() {
     let dir = TestDir::new("tole-mixed-rm");
-    let own = dir.join("own.sh");
+    let scratch = dir.join("scratch").join("mission-1-rm0m");
+    let own = scratch.join("own.sh");
     write(&own, "x");
     let ledger = ledger_with(&[&own]);
-    let argv = s(&["rm", "-r", own.to_str().unwrap(), "/etc"]);
-    assert!(check_destructive_argv(&argv, Some(&ledger)).is_err());
-    assert!(check_destructive_argv(&argv, None).is_err());
+    let argv = s(&["rm", "-r", "$TOLE_SCRATCH/own.sh", "/etc"]);
+    assert!(check_destructive_argv(&argv, Some(&ledger), Some(&scratch)).is_err());
+    assert!(check_destructive_argv(&argv, None, None).is_err());
 }
 
 #[test]
 fn directory_sweep_with_foreign_content_is_refused() {
     let dir = TestDir::new("tole-dir-sweep");
-    let tree = dir.join("tree");
+    let scratch = dir.join("scratch").join("mission-1-rm0d");
+    let tree = scratch.join("tree");
     write(&tree.join("a.txt"), "x");
     write(&tree.join("sub").join("foreign.txt"), "x");
     let ledger = ledger_with(&[&tree.join("a.txt"), &tree.join("sub").join("foreign.txt")]);
     assert!(
-        check_destructive_argv(&s(&["rm", "-rf", tree.to_str().unwrap()]), Some(&ledger)).is_ok(),
+        check_destructive_argv(
+            &s(&["rm", "-rf", "$TOLE_SCRATCH/tree"]),
+            Some(&ledger),
+            Some(&scratch)
+        )
+        .is_ok(),
         "every file under the sweep is authored"
     );
     // One foreign file anywhere under it: refused.
     write(&tree.join("sub").join("b.txt"), "x");
     assert!(
-        check_destructive_argv(&s(&["rm", "-rf", tree.to_str().unwrap()]), Some(&ledger)).is_err()
+        check_destructive_argv(
+            &s(&["rm", "-rf", "$TOLE_SCRATCH/tree"]),
+            Some(&ledger),
+            Some(&scratch)
+        )
+        .is_err()
     );
+}
+
+#[test]
+fn missing_spellings_and_the_bare_dir_are_judged_fully() {
+    let dir = TestDir::new("tole-missing-rm");
+    let scratch = dir.join("scratch").join("mission-1-rm0g");
+    let own = scratch.join("own.sh");
+    write(&own, "x");
+    let ledger = ledger_with(&[&own]);
+    // A missing literal is refused even though the spelling is right:
+    // removing it would be a no-op and refusing costs nothing (a lookalike
+    // spelling may expand into foreign content).
+    assert!(check_destructive_argv(
+        &s(&["rm", "-rf", "$TOLE_SCRATCH/missing.txt"]),
+        Some(&ledger),
+        Some(&scratch)
+    )
+    .is_err());
+    // The bare dir sweep: own.sh is authored and the dir holds nothing
+    // else, so the whole-dir removal passes the sweep.
+    assert!(check_destructive_argv(
+        &s(&["rm", "-rf", "$TOLE_SCRATCH"]),
+        Some(&ledger),
+        Some(&scratch)
+    )
+    .is_ok());
+    // The entries form is the same sweep.
+    assert!(check_destructive_argv(
+        &s(&["rm", "-rf", "$TOLE_SCRATCH/*"]),
+        Some(&ledger),
+        Some(&scratch)
+    )
+    .is_ok());
 }
 
 /// The ledger is fed by the file tools and by nothing an agent controls:

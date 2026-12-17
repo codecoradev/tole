@@ -159,6 +159,7 @@ fn judge(
     tail: &[String],
     cwd: &Path,
     authored: Option<&crate::authored::AuthoredLedger>,
+    scratch: Option<&std::path::Path>,
 ) -> Result<(), String> {
     if found.names.iter().any(|n| is_tole(n)) {
         return Err("a session may not run the tole binary (a file or link named tole)".into());
@@ -167,7 +168,7 @@ fn judge(
     argv.extend_from_slice(tail);
     for name in &found.names {
         argv[0] = name.clone();
-        check_destructive_argv(&argv, authored)?;
+        check_destructive_argv(&argv, authored, scratch)?;
         crate::session_guard::check_session_argv(&argv, cwd)?;
     }
     argv[0] = found.file.to_string_lossy().into_owned();
@@ -180,13 +181,14 @@ pub fn check_command_argv(
     argv: &[String],
     cwd: &Path,
     authored: Option<&crate::authored::AuthoredLedger>,
+    scratch: Option<&std::path::Path>,
 ) -> Result<(), String> {
     let Some(prog) = argv.first().filter(|p| p.contains('/')) else {
-        return check_destructive_argv(argv, authored);
+        return check_destructive_argv(argv, authored, scratch);
     };
     // A tole binary is never let through, found or not (the session guard).
     if prog.rsplit('/').next().is_some_and(is_tole) {
-        return check_destructive_argv(argv, authored);
+        return check_destructive_argv(argv, authored, scratch);
     }
     let Some(me) = running_exe() else {
         return Err(format!(
@@ -213,7 +215,7 @@ pub fn check_command_argv(
         let verdict = if file_id(&file) == Some(me) {
             Err("a session may not run the tole binary (this is its file)".to_string())
         } else {
-            judge(&found, &tail, cwd, authored)
+            judge(&found, &tail, cwd, authored, scratch)
         };
         verdict.map_err(|why| match depth {
             0 => why,

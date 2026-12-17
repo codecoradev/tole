@@ -252,6 +252,7 @@ impl Tool for RunCommandTool {
             &argv,
             &self.cwd,
             crate::authored::effective(&self.authored),
+            self.scratch.as_deref(),
         )?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;

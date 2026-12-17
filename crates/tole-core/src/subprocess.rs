@@ -203,6 +203,7 @@ fn scrub_env_keeping<'a>(cmd: &'a mut Command, keep: &dyn Fn(&str) -> bool) -> &
 pub fn check_destructive_argv(
     argv: &[String],
     authored: Option<&crate::authored::AuthoredLedger>,
+    scratch: Option<&std::path::Path>,
 ) -> Result<(), String> {
     const REFUSE: &str = "refused \u{2014} this command is destructive beyond the Write risk tier (disk/system teardown, or recursive deletion rooted outside the workspace). If you truly need it, ask the operator to run it manually; Destructive-tier classification is tracked in the threat model.";
     const MAX_WRAPPER_DEPTH: u8 = 4;
@@ -255,6 +256,7 @@ pub fn check_destructive_argv(
         tokens: &[String],
         depth: u8,
         authored: Option<&crate::authored::AuthoredLedger>,
+        scratch: Option<&std::path::Path>,
     ) -> Result<(), String> {
         if depth > MAX_WRAPPER_DEPTH || tokens.is_empty() {
             return Ok(());
@@ -274,7 +276,7 @@ pub fn check_destructive_argv(
             // name, except the tole binary, which a session cannot run at all.
             let mut by_name = tokens.clone();
             by_name[0] = tokens[0].rsplit('/').next().unwrap_or_default().to_string();
-            scan(&by_name, depth, authored)?;
+            scan(&by_name, depth, authored, scratch)?;
             let esc =
                 |s: &str| -> String { s.chars().take(120).flat_map(char::escape_debug).collect() };
             let name = esc(&by_name[0]);
@@ -303,6 +305,15 @@ pub fn check_destructive_argv(
                 if l.starts_with('-') {
                     return false; // flags are not targets
                 }
+                // A `$`-bearing target is an expansion the shell resolves at
+                // execution time; only the harness-exported
+                // `$TOLE_SCRATCH/...` spelling may proceed (into the #1491
+                // exception below) — every other variable is unprovable
+                // here and refuses.
+                if l.starts_with('$') {
+                    return !(l.starts_with("$tole_scratch")
+                        || l.starts_with("${tole_scratch}"));
+                }
                 if l.starts_with('/') || l.starts_with('~') {
                     return true;
                 }
@@ -320,21 +331,30 @@ pub fn check_destructive_argv(
                 false
             });
             if recursive && escapes {
-                // #1491 exception: an `rm -r` whose EVERY target the
-                // session itself authored (the harness ledger, filled by
-                // write_file/edit_file) is session scratch cleanup —
-                // reclassified to the Write tier (the normal approval
-                // gate), not refused. Any foreign target keeps the
-                // refusal, and so does a directory whose sweep would
-                // touch non-authored content.
+                // #1491 exception, deliberately narrow: the ONLY
+                // escape-spelling a session may use for scratch cleanup is
+                // the literal `$TOLE_SCRATCH/...` form the harness itself
+                // exports (run_command sets the variable). Each target is
+                // expanded here and verified against the authored ledger —
+                // it must EXIST and resolve inside the ledger, so a missing
+                // literal can never stand in for a path the shell would
+                // expand into foreign content (cora review 2026-12-17: the
+                // previous covers() shortcut on missing paths let
+                // `bash -c "rm -rf ~"` through). Every other absolute,
+                // tilde, glob, traversal or variable spelling keeps the
+                // refusal; without a session ledger the refusal is
+                // unconditional.
                 let targets: Vec<&str> = args
                     .iter()
                     .map(String::as_str)
                     .filter(|a| !a.starts_with('-'))
                     .collect();
-                let all_authored = authored.is_some_and(|l| {
-                    !targets.is_empty() && targets.iter().all(|t| l.covers(Path::new(t)))
-                });
+                let all_authored = matches!((authored, scratch), (Some(l), Some(dir))
+                    if !targets.is_empty()
+                        && targets.iter().all(|t| {
+                            crate::authored::AuthoredLedger::expand_scratch_target(t, dir)
+                                .is_some_and(|p| l.covers(&p))
+                        }));
                 if !all_authored {
                     return Err(REFUSE.to_string());
                 }
@@ -375,7 +395,7 @@ pub fn check_destructive_argv(
                     if payload_destructive(&inner) {
                         return Err(REFUSE.to_string());
                     }
-                    scan(&inner, depth + 1, authored)?;
+                    scan(&inner, depth + 1, authored, scratch)?;
                 }
                 return Ok(());
             }
@@ -404,7 +424,7 @@ pub fn check_destructive_argv(
                 if payload_destructive(&inner) {
                     return Err(REFUSE.to_string());
                 }
-                scan(&inner, depth + 1, authored)?;
+                scan(&inner, depth + 1, authored, scratch)?;
             }
             let nested_shell = args.iter().any(|a| {
                 let l = a.to_ascii_lowercase();
@@ -423,7 +443,7 @@ pub fn check_destructive_argv(
         }
         Ok(())
     }
-    scan(argv, 0, authored)
+    scan(argv, 0, authored, scratch)
 }
 
 /// Runs `cmd`, killing it after `timeout`. Stdout/stderr are drained on
