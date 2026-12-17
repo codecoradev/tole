@@ -148,3 +148,18 @@ pub fn check(
     );
     Ok(lines.join("\n"))
 }
+
+/// Prints, for `tole config check`, what the sandbox consumers default to when
+/// `out` (the listing) does not write them: an unset verify or turnend is not
+/// "off" (#748).
+pub fn consumer_defaults(out: &str) {
+    for k in ["verify", "turnend"] {
+        if !out.contains(&format!("sandbox.consumers.{k} = ")) {
+            println!(
+                "sandbox.consumers.{k}: not set, so optional (default): sandboxed where \
+                 bubblewrap works, unsandboxed with a warning only where the host has no \
+                 sandbox; set it to \"off\" in the user config to opt out"
+            );
+        }
+    }
+}

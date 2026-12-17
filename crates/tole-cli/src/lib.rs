@@ -117,6 +117,7 @@ pub mod hooks;
 pub mod mission_goal;
 pub mod narrow_guard;
 pub mod no_config_guard;
+pub mod onboarding;
 #[cfg(feature = "shell-tools")]
 pub mod pack;
 pub mod plugin;

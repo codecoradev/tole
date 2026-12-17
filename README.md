@@ -234,7 +234,7 @@ tole plugin audit [NAME] [--json]           # read-only report: tier, approved v
 tole plugin list                            # every MCP server with its lock state (approved, changed, unapproved, revoked); also: diff NAME, approve NAME [--hash H], revoke NAME
 tole skills list                            # discovered skills with approval status and hash; approve NAME [--hash H], revoke NAME, drafts list|show|reject|verdict|promote|revoke, index|retire|search
 tole curator status                         # the skill curator: run [--dry-run], restore, pin, lock, adopt, pause, schedule
-tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust
+tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust, onboard (first-run setup, #1490)
 tole setup cora                             # install or upgrade the cora binary (--check only reports, --yes skips the prompt)
 ```
 
@@ -306,6 +306,11 @@ headless face (`mission`, `serve`, `mcp`, cron) with `--trust routine`. `cargo
 build` / `test` run the repository's own code and tests, so review what the agent
 wrote (a test file is a program) the way you would a pull request. At a prompt,
 `a` allows the call and saves its allow pattern to your user config.
+`tole config onboard` explains this and, after one `y`, writes the user config
+with the built-in list as `allow` (which also gives `mission`, `serve` and cron
+the same list); it never overwrites a file, and with no terminal it only prints
+a hint unless `--yes` is given. While no user config exists, `run`, `chat`, `resume`
+and the TUI print one hint line on stderr and carry on.
 
 ## Configuration (environment)
 
