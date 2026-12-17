@@ -1,0 +1,264 @@
+//! #1494: resumable budget semantics, with the REAL binary and a mock provider
+//! that never completes the mission: every turn is one provider step of 2
+//! tokens. Steps and tokens count the whole session, so a resume whose ceiling
+//! is at or under what the session used is refused with the counter, before
+//! any turn; the budget line says what is left.
+
+mod common;
+use common::TestDir;
+use serde_json::{json, Value};
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::process::Stdio;
+
+/// Answers every request with a final message and 1 + 1 tokens.
+fn spawn_mock() -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut s = stream;
+                let mut buf = Vec::new();
+                let mut chunk = [0u8; 16384];
+                let mut streamed = false;
+                let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while std::time::Instant::now() < deadline {
+                    let n = s.read(&mut chunk).unwrap_or(0);
+                    buf.extend_from_slice(&chunk[..n]);
+                    if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                        if let Ok(v) = serde_json::from_slice::<Value>(&buf[h + 4..]) {
+                            streamed = v.get("stream").and_then(Value::as_bool) == Some(true);
+                            break;
+                        }
+                    }
+                    if n == 0 {
+                        break;
+                    }
+                }
+                let usage = json!({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2});
+                let (ctype, body) = if streamed {
+                    let mut out = String::new();
+                    for part in ["Work continues.", ""] {
+                        out.push_str(&format!(
+                            "data: {}\n\n",
+                            json!({"choices": [{"index": 0,
+                                "delta": {"content": part}, "finish_reason": null}]})
+                        ));
+                    }
+                    out.push_str(&format!(
+                        "data: {}\n\n",
+                        json!({"choices": [], "usage": usage})
+                    ));
+                    out.push_str("data: [DONE]\n\n");
+                    ("text/event-stream", out)
+                } else {
+                    let reply = json!({
+                        "id": "c", "object": "chat.completion", "created": 1, "model": "mock",
+                        "choices": [{"index": 0, "message": {"role": "assistant",
+                            "content": "Work continues."}, "finish_reason": "stop"}],
+                        "usage": usage
+                    });
+                    ("application/json", reply.to_string())
+                };
+                let _ = s.write_all(
+                    format!(
+                        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n\
+                         Connection: close\r\n\r\n{body}",
+                        body.len()
+                    )
+                    .as_bytes(),
+                );
+            });
+        }
+    });
+    format!("http://{addr}/v1")
+}
+
+struct Run {
+    out: String,
+    err: String,
+    code: i32,
+}
+
+impl Run {
+    fn session(&self) -> String {
+        self.out
+            .lines()
+            .find_map(|l| l.strip_prefix("mission: "))
+            .expect("session id")
+            .to_string()
+    }
+}
+
+/// `tole mission` against the mock; `sandbox_off` lets a `--verify` gate run
+/// unsandboxed so the test does not depend on the host's bubblewrap.
+fn mission(base: &str, home: &std::path::Path, sessions: &std::path::Path, args: &[&str]) -> Run {
+    let mut cmd = common::hermetic_command(env!("CARGO_BIN_EXE_tole"), home, &[]);
+    cmd.arg("mission")
+        .args(["-s", sessions.to_str().unwrap(), "--yes"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TOLE_BASE_URL", base)
+        .env("TOLE_MODEL", "mock-model")
+        .env("TOLE_API_KEY", "sk-test")
+        .env_remove("TOLE_MEMORY")
+        .env_remove("TOLE_MEMORY_NAMESPACE")
+        .env_remove("TOLE_SYSTEM_PROMPT")
+        .env_remove("TOLE_TRUST")
+        .env_remove("TOLE_AGENT_DEPTH")
+        .env_remove("TOLE_STREAM");
+    let o = cmd.output().expect("run tole");
+    Run {
+        out: String::from_utf8_lossy(&o.stdout).to_string(),
+        err: String::from_utf8_lossy(&o.stderr).to_string(),
+        code: o.status.code().unwrap_or(-1),
+    }
+}
+
+/// A user config home whose `verify` consumer runs unsandboxed.
+fn home(dir: &TestDir) -> std::path::PathBuf {
+    let home = dir.join("home");
+    std::fs::create_dir_all(home.join("tole")).unwrap();
+    std::fs::write(
+        home.join("tole/config.toml"),
+        "[sandbox.consumers]\nverify = \"off\"\n",
+    )
+    .unwrap();
+    home
+}
+
+fn ledger_lines(sessions: &std::path::Path, id: &str) -> usize {
+    std::fs::read_to_string(sessions.join(format!("{id}.jsonl")))
+        .unwrap()
+        .lines()
+        .count()
+}
+
+#[test]
+fn a_resume_at_or_under_the_used_steps_is_refused_with_the_counter() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-steps");
+    let sessions = dir.join("sessions");
+    let home = home(&dir);
+    let r = mission(&base, &home, &sessions, &["--max-steps", "3", "the goal"]);
+    assert!(r.out.contains("status: exhausted_steps"), "{}", r.out);
+    let id = r.session();
+    let before = ledger_lines(&sessions, &id);
+
+    // The old behaviour: an instant exhaust with zero turns. Now a refusal.
+    let r2 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-steps", "3"],
+    );
+    assert_ne!(r2.code, 0, "{}", r2.err);
+    assert!(
+        r2.err.contains("3/3 steps used; pass --max-steps >= 4"),
+        "{}",
+        r2.err
+    );
+    assert!(
+        !r2.err.contains("turn(s)"),
+        "no turn, no exhaustion line: {}",
+        r2.err
+    );
+    assert!(
+        !r2.out.contains("status:"),
+        "no summary of a run that did not start: {}",
+        r2.out
+    );
+    assert_eq!(
+        ledger_lines(&sessions, &id),
+        before,
+        "the session is untouched"
+    );
+
+    // Under the used count is refused the same way.
+    let r3 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-steps", "1"],
+    );
+    assert!(
+        r3.err.contains("3/1 steps used; pass --max-steps >= 4"),
+        "{}",
+        r3.err
+    );
+
+    // The named value works, and the run says what was left when it began.
+    let r4 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-steps", "4"],
+    );
+    assert!(
+        r4.err
+            .contains("mission: budget steps 3/4 (1 left); tokens 6/4.0M"),
+        "{}",
+        r4.err
+    );
+    assert!(r4.out.contains("turns: 1"), "{}", r4.out);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_resume_at_or_under_the_used_tokens_is_refused_with_the_counter() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-tokens");
+    let sessions = dir.join("sessions");
+    let home = home(&dir);
+    let r = mission(&base, &home, &sessions, &["--max-tokens", "6", "the goal"]);
+    assert!(r.out.contains("status: exhausted_tokens"), "{}", r.out);
+    let id = r.session();
+    let r2 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-tokens", "6"],
+    );
+    assert_ne!(r2.code, 0, "{}", r2.err);
+    assert!(
+        r2.err.contains("6/6 tokens used; pass --max-tokens >= 7"),
+        "{}",
+        r2.err
+    );
+    assert!(
+        !r2.err.contains("steps used"),
+        "only the spent counter: {}",
+        r2.err
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn every_stop_line_carries_what_is_left() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-left");
+    let sessions = dir.join("sessions");
+    let r = mission(
+        &base,
+        &home(&dir),
+        &sessions,
+        &["--max-steps", "2", "the goal"],
+    );
+    assert!(
+        r.err.contains("mission: budget steps 0/2 (2 left)"),
+        "{}",
+        r.err
+    );
+    assert!(
+        r.err.contains(
+            "mission: step budget exhausted (2/2) after 2 turn(s); steps 2/2 (0 left); \
+             tokens 4/4.0M (3.9M left); time 0/60 min (60 left, this run)"
+        ),
+        "{}",
+        r.err
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

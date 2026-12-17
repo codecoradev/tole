@@ -265,10 +265,18 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
 - **Approvals are not stored in the session.** Repeat `--trust` and `--allow`.
   If the mission stopped on a denied call, add the pattern it names.
 - **Steps and tokens count the whole session**, from its durable usage
-  ledger. Resuming an `exhausted_steps` or `exhausted_tokens` mission with the
-  same ceilings stops again before the first turn: pass larger
-  `--max-steps` / `--max-tokens`. `--max-minutes` restarts with each
-  invocation, and so does the count of verify failures.
+  ledger. A resume whose `--max-steps` or `--max-tokens` is at or under what
+  the session already used is refused before the first turn (#1494), with the
+  counter and the smallest value that leaves room: `mission: cannot resume
+  <id>: 186/160 steps used; pass --max-steps >= 187`. Nothing is written to
+  the session and the exit is nonzero. `--max-minutes` is the wall clock of
+  one invocation, not of the session (it restarts with each resume), and so
+  does the count of verify failures.
+- **Every run says what is left.** The start of a run (fresh or resumed)
+  prints `mission: budget steps 26/160 (134 left); tokens 1.2M/4.0M (2.8M
+  left); time 0/60 min (60 left, this run)`, and every line that ends or
+  stalls the mission (a budget exhausted, the per-turn cap, `verify failed`,
+  `verify refused`, `turn settled`) ends with the same figures.
 - Defaults are 160 steps, 60 minutes and 4,000,000 tokens
   (README, "Mission mode").
 
