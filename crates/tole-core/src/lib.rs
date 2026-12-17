@@ -184,6 +184,7 @@ pub mod turn;
 pub use turn::compaction;
 #[doc(inline)]
 pub use turn::transcript;
+mod tls;
 pub mod update_check;
 
 /// Semantic version of the durable schema (see storage module docs).
