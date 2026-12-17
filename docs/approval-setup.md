@@ -52,7 +52,7 @@ status: stopped
 ```
 
 - **Do not call the tool.** If the mission only needs information (an issue body, a PR description), embed it in the brief instead of letting the model fetch it.
-- **Allow it for that invocation.** Every subcommand has its own `--allow`, which **replaces** the config list wholesale (an empty flag list means "not given"):
+- **Allow it for that invocation.** Every subcommand has its own `--allow`. Its patterns are **added to** the selected profile's `allow` list (profile entries first, flag extras after, duplicates dropped), so a short flag list cannot drop what your user config already allows (#1493):
 
   ```bash
   tole mission --allow 'gh' --allow git --allow 'git_*' --allow run_command \
@@ -70,6 +70,6 @@ A stopped mission is resumable, and **approvals are not stored in the session**:
 
 ## Precedence
 
-**flag > env > config > user config > default**, key by key; a higher layer replaces a list wholesale, never merges it. Booleans (`plan_mode`, `no_auto_mcp`, `no_skills`) can only be turned **on** by a flag (`effective = flag || config`); nothing forces one off, so a config `true` goes away only with `--no-config` or by editing the file.
+**flag > env > config > user config > default**, key by key; a higher layer replaces a list wholesale, never merges it. The one exception is `--allow`, which extends the profile `allow` list (#1493). Booleans (`plan_mode`, `no_auto_mcp`, `no_skills`) can only be turned **on** by a flag (`effective = flag || config`); nothing forces one off, so a config `true` goes away only with `--no-config` or by editing the file.
 
 See also: [docs/approval-auto-mode.md](approval-auto-mode.md) (auto mode and `--yes`), [docs/approving-delegated-work.md](approving-delegated-work.md) (answering a delegated child), [docs/mobile-control.md](mobile-control.md) (approving from a phone).
