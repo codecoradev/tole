@@ -27,6 +27,7 @@ mod bridge;
 mod config_options;
 mod effort;
 #[cfg(test)]
+#[path = "../tests/unit/acp_tests.rs"]
 mod tests;
 mod wire;
 

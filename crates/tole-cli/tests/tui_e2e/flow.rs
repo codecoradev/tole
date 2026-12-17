@@ -19,15 +19,15 @@ fn tui_streams_approves_cancels_and_leaves_an_ordinary_session() {
 
     // 2. a write asks inline; `y` lets it run
     t.send("write it\r");
-    t.expect("create the file out.txt"); // the inline approval prompt
+    t.expect("create the file Makefile"); // the inline approval prompt
     assert!(
-        !dir.join("out.txt").exists(),
+        !dir.join("Makefile").exists(),
         "must not write before approval"
     );
     t.send("y");
     t.expect("WROTE-OK");
     t.idle();
-    assert!(dir.join("out.txt").exists(), "approved write must run");
+    assert!(dir.join("Makefile").exists(), "approved write must run");
 
     // 3. Shift+Enter (kitty CSI-u) makes a newline instead of submitting
     t.send("multi1\x1b[13;2umulti2\r");
@@ -94,7 +94,7 @@ fn tui_enforces_a_deny_only_pretool_hook() {
     t.expect("effort:");
     t.send("write it\r");
     t.expect("approval denied for 'write_file'");
-    assert!(!dir.join("out.txt").exists(), "denied write must not run");
+    assert!(!dir.join("Makefile").exists(), "denied write must not run");
     t.send("/quit\r");
     assert_eq!(t.wait_exit(), Some(0));
 }

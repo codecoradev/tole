@@ -294,6 +294,19 @@ refused, and the guard is also available as `--allow 'write_file@workspace'`.
 Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a SKILL.md),
 `--plan-mode` (read-only wire), `--on-turnend <cmd>` (final-message gate).
 
+**Built-in `routine` defaults (#1490).** On the interactive faces (`run`, `chat`,
+`resume`, `tole`/`tui`) the preset `routine` is on without any config: no prompt
+for the `git` tool (no push), `todo_write`, `write_file` / `edit_file` through
+the `@workspace` path guard, and the argv patterns `cargo build|test|check|clippy|fmt *`,
+`git status|diff|log|show *` and `cora review|brain|callers|impact|affected|query|trace|arch *`.
+It does not cover `gh`, `job_*`, `delete_file` (Destructive: no pattern reaches
+it), a bare `run_command` or any shell or interpreter. Narrow it with `!pattern`
+in `allow`, turn it off with `trust = ["none"]` (or `--trust none`), add it to a
+headless face (`mission`, `serve`, `mcp`, cron) with `--trust routine`. `cargo
+build` / `test` run the repository's own code and tests, so review what the agent
+wrote (a test file is a program) the way you would a pull request. At a prompt,
+`a` allows the call and saves its allow pattern to your user config.
+
 ## Configuration (environment)
 
 | Variable | Purpose |

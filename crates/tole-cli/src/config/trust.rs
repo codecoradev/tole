@@ -28,6 +28,40 @@ use anyhow::Result;
 /// [`check_workspace_root`] requires an explicit workspace and refuses a
 /// home or filesystem root.
 pub const TRUST_PRESETS: &[(&str, &[&str])] = &[
+    // `routine` (#1490): the routine-Write class, ON by default on the
+    // interactive faces (see [`tty_trust`]; `trust = ["none"]` turns it off,
+    // `--trust routine` adds it to a headless face). The `git` tool has no
+    // push; the file tools keep the path guard; `run_command` is only the
+    // argv patterns below, never the tool as a whole. NOT here, on purpose:
+    // `gh` (its per-call `repo` could post to any repository), `job_*`
+    // (`job_start` runs any command), `delete_file` (Destructive: no pattern
+    // reaches it), and any shell, interpreter or network program.
+    (
+        "routine",
+        &[
+            "git",
+            "todo_write",
+            "write_file@workspace",
+            "edit_file@workspace",
+            "run_command:cargo build *",
+            "run_command:cargo test *",
+            "run_command:cargo check *",
+            "run_command:cargo clippy *",
+            "run_command:cargo fmt *",
+            "run_command:git status *",
+            "run_command:git diff *",
+            "run_command:git log *",
+            "run_command:git show *",
+            "run_command:cora review *",
+            "run_command:cora brain *",
+            "run_command:cora callers *",
+            "run_command:cora impact *",
+            "run_command:cora affected *",
+            "run_command:cora query *",
+            "run_command:cora trace *",
+            "run_command:cora arch *",
+        ],
+    ),
     (
         "internal",
         &[
@@ -92,6 +126,19 @@ pub fn expand_trust(presets: &[String]) -> Result<Vec<String>> {
         out.extend(patterns.iter().map(|s| s.to_string()));
     }
     Ok(out)
+}
+
+/// The trust patterns of the INTERACTIVE faces (run, chat, resume, tui): what
+/// `--trust` / `trust` / `TOLE_TRUST` expanded to, plus the built-in `routine`
+/// preset (#1490) unless the owner's list holds `none`. A human is at these
+/// faces; headless ones (mission, serve, mcp, cron) keep an explicit list.
+pub fn tty_trust(names: &[String], extra: &[String]) -> Vec<String> {
+    let mut out = extra.to_vec();
+    if !names.iter().any(|n| n.eq_ignore_ascii_case("none")) {
+        let routine = expand_trust(&["routine".to_string()]).unwrap_or_default();
+        out.extend(routine.into_iter().filter(|p| !extra.contains(p)));
+    }
+    out
 }
 
 /// The `workspace` preset (#437) needs an EXPLICIT workspace (`--workspace`
