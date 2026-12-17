@@ -3,7 +3,6 @@
 //! `uteke_search`, `gh`). The turn loop is synchronous — a hung child
 //! would freeze the whole agent, so every subprocess gets a hard ceiling.
 
-use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -311,8 +310,7 @@ pub fn check_destructive_argv(
                 // exception below) — every other variable is unprovable
                 // here and refuses.
                 if l.starts_with('$') {
-                    return !(l.starts_with("$tole_scratch")
-                        || l.starts_with("${tole_scratch}"));
+                    return !(l.starts_with("$tole_scratch") || l.starts_with("${tole_scratch}"));
                 }
                 if l.starts_with('/') || l.starts_with('~') {
                     return true;
@@ -350,11 +348,11 @@ pub fn check_destructive_argv(
                     .filter(|a| !a.starts_with('-'))
                     .collect();
                 let all_authored = matches!((authored, scratch), (Some(l), Some(dir))
-                    if !targets.is_empty()
-                        && targets.iter().all(|t| {
-                            crate::authored::AuthoredLedger::expand_scratch_target(t, dir)
-                                .is_some_and(|p| l.covers(&p))
-                        }));
+                if !targets.is_empty()
+                    && targets.iter().all(|t| {
+                        crate::authored::AuthoredLedger::expand_scratch_target(t, dir)
+                            .is_some_and(|p| l.covers(&p))
+                    }));
                 if !all_authored {
                     return Err(REFUSE.to_string());
                 }

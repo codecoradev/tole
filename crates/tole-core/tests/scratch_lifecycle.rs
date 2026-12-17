@@ -123,10 +123,12 @@ fn recursive_rm_of_own_authored_paths_is_reclassified_to_write_tier() {
         "own-authored scratch path falls to the Write tier"
     );
     // Without the scratch dir handed to the check, the same spelling refuses.
-    assert!(
-        check_destructive_argv(&s(&["rm", "-rf", "$TOLE_SCRATCH/own.sh"]), Some(&ledger), None)
-            .is_err()
-    );
+    assert!(check_destructive_argv(
+        &s(&["rm", "-rf", "$TOLE_SCRATCH/own.sh"]),
+        Some(&ledger),
+        None
+    )
+    .is_err());
 }
 
 #[test]
@@ -138,13 +140,10 @@ fn recursive_rm_of_foreign_paths_keeps_the_refusal() {
     write(&own, "x");
     let ledger = ledger_with(&[&own]);
     for foreign in ["/etc", "~", "/e*", "$HOME/x", "$OTHER/x"] {
-        let err = check_destructive_argv(
-            &s(&["rm", "-rf", foreign]),
-            Some(&ledger),
-            Some(&scratch),
-        )
-        .err()
-        .unwrap_or_else(|| panic!("must refuse: {foreign}"));
+        let err =
+            check_destructive_argv(&s(&["rm", "-rf", foreign]), Some(&ledger), Some(&scratch))
+                .err()
+                .unwrap_or_else(|| panic!("must refuse: {foreign}"));
         assert!(err.contains("destructive"), "{foreign}");
         // No ledger (a face that never had a session): always refused.
         assert!(check_destructive_argv(&s(&["rm", "-rf", foreign]), None, None).is_err());
@@ -186,14 +185,12 @@ fn directory_sweep_with_foreign_content_is_refused() {
     );
     // One foreign file anywhere under it: refused.
     write(&tree.join("sub").join("b.txt"), "x");
-    assert!(
-        check_destructive_argv(
-            &s(&["rm", "-rf", "$TOLE_SCRATCH/tree"]),
-            Some(&ledger),
-            Some(&scratch)
-        )
-        .is_err()
-    );
+    assert!(check_destructive_argv(
+        &s(&["rm", "-rf", "$TOLE_SCRATCH/tree"]),
+        Some(&ledger),
+        Some(&scratch)
+    )
+    .is_err());
 }
 
 #[test]

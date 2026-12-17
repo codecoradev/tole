@@ -67,7 +67,7 @@
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
 crate tole-cli 81165
-crate tole-core 62973
+crate tole-core 63040
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -153,7 +153,7 @@ file crates/tole-core/src/integrations/git.rs 1336
 file crates/tole-core/src/integrations/gitea.rs 783
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
-file crates/tole-core/src/jobs.rs 586
+file crates/tole-core/src/jobs.rs 587
 file crates/tole-core/src/ledger/cron.rs 534
 file crates/tole-core/src/ledger/mod.rs 1211
 file crates/tole-core/src/ledger/tz.rs 634
@@ -173,7 +173,7 @@ file crates/tole-core/src/skills/curator.rs 701
 file crates/tole-core/src/skills/draft.rs 840
 file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
-file crates/tole-core/src/subprocess.rs 576
+file crates/tole-core/src/subprocess.rs 594
 file crates/tole-core/src/systemone.rs 681
 file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1244
