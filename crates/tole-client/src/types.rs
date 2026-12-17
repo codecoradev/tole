@@ -161,6 +161,11 @@ wire! {
         pub model: Option<String>,
         pub effort: Option<String>,
         pub context_window: Option<u64>,
+        /// True when the window is the server's conservative family default
+        /// (#1480), not a configured or probed value; a server without the
+        /// field means `false`.
+        #[serde(default)]
+        pub window_assumed: bool,
         pub context_used: Option<u64>,
         pub name: Option<String>,
         pub snapshot_at: Option<u64>,

@@ -31,8 +31,8 @@ fn a_reply_decodes_and_serializes_back_to_what_the_serve_sent() {
 fn a_status_with_and_without_care_decodes_and_round_trips() {
     let base = json!({
         "id": "s-1", "entries": 2, "busy": false, "usage_report": null, "model": null,
-        "effort": null, "contextWindow": null, "contextUsed": null, "name": null,
-        "snapshotAt": null, "stale": false
+        "effort": null, "contextWindow": null, "windowAssumed": false, "contextUsed": null,
+        "name": null, "snapshotAt": null, "stale": false
     });
     let old: SessionStatus = serde_json::from_value(base.clone()).unwrap();
     assert_eq!(old.care, None);

@@ -10,7 +10,33 @@ A response with several tool calls runs in full **only when every call is a
 registered `ReadOnly` tool** (the first call and each extra). If ANY call is
 non-ReadOnly or unknown, the loop falls back to the previous behaviour for
 that response: first call only, the model re-asks for the rest. This keeps the
-approval UX intact; extending batches to Write tools is a separate decision.
+approval UX intact. The second version below extends this for one plan update
+and at most one `Write` call.
+
+## Scope of the second version (#1473): one plan update rides along
+
+A plan update is a `Write` tool, so under the first version it could never
+ride with anything: a response that carried `todo_write` next to the calls it
+goes with ran its first call only, and the model re-asked the rest. Every
+plan update cost a provider request of its own, and every call sent next to
+one cost another. A scripted mission turn with three such responses took 7
+requests; with the rule below it takes 4.
+
+A response now runs in full also when it holds **exactly one companion** (a
+tool that opts in with `Tool::is_batch_companion`; `todo_write` is the only
+one) and **at most one other `Write` call**, next to any number of read-only
+calls. Nothing changes for a response without a companion, and nothing
+`Destructive` or unknown rides in one. Batching several `Write` calls without
+a companion stays open.
+
+Each call still passes `gate::authorize` on its own: a plan update asks
+exactly as it would alone, and a `Write` next to it asks too. A denied call
+ends the batch as before (the calls before it have run and are settled; the
+calls after it are not recorded). A plan update is `Guarded` like any
+`Write`, so after a crash resume asks the gate again before running it, and
+a *stub* of a non-ReadOnly call carries `Never`: a crash between its `begin`
+and its settlement can only settle it as the error it was meant to be, never
+run it. A read-only stub keeps `Idempotent`, as before.
 
 ## Where it lives
 

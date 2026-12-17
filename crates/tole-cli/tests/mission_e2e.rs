@@ -840,3 +840,97 @@ fn a_mission_records_its_outcome_for_the_curator() {
     assert!(s.skills.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// #1493: CLI `--allow` patterns MERGE into the profile's allow list
+/// (union, deduped) instead of replacing it. Without `--yes` — nothing
+/// auto-allowed — the mission still completes: `write_file` comes from
+/// the profile list even though it is absent from the flags (a short
+/// `--allow` list used to stall the mission at `ApprovalRequired`), and
+/// the effective merged list is printed at mission start.
+#[test]
+fn cli_allow_merges_into_the_profile_allow_list() {
+    let dir = temp_dir("allow-merge");
+    let home = dir.join("home");
+    std::fs::create_dir_all(home.join("tole")).unwrap();
+    std::fs::write(
+        home.join("tole/config.toml"),
+        "[profiles.coder]\nallow = [\"write_*\", \"todo_write\"]\n",
+    )
+    .unwrap();
+    // A workspace that does NOT overlap the tole data dir: an overlap
+    // would disable write_file outright (data-dir guard, unrelated here).
+    let work = dir.join("work");
+    std::fs::create_dir_all(&work).unwrap();
+    let marker = work.join("done.marker");
+    let base = spawn_mock(marker.clone());
+    let env = [
+        ("TOLE_BASE_URL".to_string(), base),
+        ("TOLE_MODEL".to_string(), "mock-model".to_string()),
+        ("TOLE_API_KEY".to_string(), "sk-test".to_string()),
+        ("CODECORA_HOME".to_string(), home.display().to_string()),
+        ("HOME".to_string(), home.display().to_string()),
+        ("TOLE_NO_UPDATE_CHECK".to_string(), "1".to_string()),
+    ];
+    let env_ref: Vec<(&str, &str)> = env.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+    let sessions = dir.join("sessions");
+    // `edit_file` comes only from the flags; without the fix the effective
+    // list would be exactly ["edit_file"] and write_file would be denied
+    // (headless: Ask collapses to Deny) — the mission would stall.
+    let (out, err, code) = run_tole(
+        &env_ref,
+        &[
+            "mission",
+            "-s",
+            sessions.to_str().unwrap(),
+            "--workspace",
+            work.to_str().unwrap(),
+            "--profile",
+            "coder",
+            "--allow",
+            "edit_file",
+            "--max-steps",
+            "12",
+            "accomplish the thing",
+        ],
+    );
+    assert_eq!(code, 0, "mission must not stall on an approval: {err}");
+    assert!(out.contains("status: complete"), "{out}");
+    // The tool call really ran (no approval prompt, no denial).
+    assert!(marker.exists(), "write_file executed without approval");
+    // One line of the effective merged list, profile entries first,
+    // flag extras after: no duplicate todo_write either way.
+    assert!(
+        err.contains("tole: effective allow patterns (3): write_*, todo_write, edit_file"),
+        "{err}"
+    );
+    // Duplicate patterns between the profile and the flags are deduped:
+    // repeating todo_write still yields the same three patterns.
+    std::fs::remove_file(&marker).unwrap();
+    let sessions2 = dir.join("sessions-dedup");
+    let (out, err, code) = run_tole(
+        &env_ref,
+        &[
+            "mission",
+            "-s",
+            sessions2.to_str().unwrap(),
+            "--workspace",
+            work.to_str().unwrap(),
+            "--profile",
+            "coder",
+            "--allow",
+            "todo_write",
+            "--allow",
+            "edit_file",
+            "--max-steps",
+            "12",
+            "accomplish the thing",
+        ],
+    );
+    assert_eq!(code, 0, "deduped run failed: {err}");
+    assert!(out.contains("status: complete"), "{out}");
+    assert!(
+        err.contains("tole: effective allow patterns (3): write_*, todo_write, edit_file"),
+        "{err}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}

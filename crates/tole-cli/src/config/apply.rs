@@ -722,8 +722,20 @@ impl Settings {
         let delegated = tole_core::child_env::delegation(env).is_some();
         let (allow_flag, allow_source) = match prof {
             _ if delegated => (flags.allow.clone(), Source::Flag),
-            Some(p) if flags.allow.is_empty() && !p.allow.is_empty() => {
-                (p.allow.clone(), Source::Profile)
+            // #1493: CLI `--allow` patterns EXTEND the profile's allow list
+            // instead of replacing it — profile entries first, flag extras
+            // after, deduped — so a short `--allow` list cannot silently
+            // drop what the profile allows (headless missions stalled on
+            // `ApprovalRequired` for tools the user config allowed).
+            Some(p) if !p.allow.is_empty() => {
+                let mut merged = p.allow.clone();
+                merged.extend(flags.allow.iter().filter(|f| !p.allow.contains(f)).cloned());
+                let src = if flags.allow.is_empty() {
+                    Source::Profile
+                } else {
+                    Source::Flag
+                };
+                (merged, src)
             }
             _ => (flags.allow.clone(), Source::Flag),
         };

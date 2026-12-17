@@ -17,6 +17,7 @@ fn footer_carries_status_fields_and_effective_effort() {
         effort: None,
         last_prompt_tokens: 41_000,
         window: Some(128_000),
+        window_assumed: false,
         input_tokens: 10,
         output_tokens: 5,
         cached_tokens: 0,

@@ -47,5 +47,6 @@
         "tools_chars": "<chars>"
       }
     }
-  }
+  },
+  "windowAssumed": false
 }
