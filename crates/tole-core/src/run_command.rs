@@ -240,7 +240,14 @@ impl Tool for RunCommandTool {
         // the shared helper (also applied by job_start); a program written
         // as a path passes only as an executable file it is no worse than
         // its name for (#1286).
-        crate::program_path::check_command_argv(&argv, &self.cwd)?;
+        let mut cleared = Vec::new();
+        if let Err(refusal) = crate::program_path::check_command_argv(&argv, &self.cwd) {
+            // #1491: a recursive rm of only what this session created.
+            let scope = self.scope.get();
+            cleared = scope
+                .and_then(|s| crate::authored::rm_targets(&argv, &self.cwd, s.ledger()))
+                .ok_or(refusal)?;
+        }
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }
@@ -281,6 +288,9 @@ impl Tool for RunCommandTool {
             cmd.env(crate::scratch::ENV_SCRATCH, dir);
         }
         cmd.current_dir(&self.cwd);
+        if let Some(s) = self.scope.get() {
+            crate::authored::forget(s.ledger(), &cleared);
+        }
         let out = run_with_timeout(&mut cmd, SUBPROCESS_TIMEOUT)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         let stderr = String::from_utf8_lossy(&out.stderr);
