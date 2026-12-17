@@ -27,142 +27,102 @@ fn cmd(line: &str) -> Value {
     json!({ "command": line })
 }
 
+/// `(tool, risk, input, target, expected offer)`.
+type Case<'a> = (&'a str, Risk, Value, Option<&'a str>, Option<&'a str>);
+
+fn run(line: &str, want: Option<&'static str>) -> Case<'static> {
+    ("run_command", Risk::Write, cmd(line), None, want)
+}
+
 #[test]
-fn the_pattern_is_exact_narrow_and_never_for_destructive() {
+fn only_a_positive_list_is_offered_and_a_command_only_as_its_exact_argv() {
     let none = Value::Null;
-    type Case<'a> = (&'a str, Risk, Value, Option<&'a str>, Option<&'a str>);
+    let w = |t, target, want| -> Case<'static> { (t, Risk::Write, Value::Null, target, want) };
     let table: Vec<Case<'_>> = vec![
-        (
-            "todo_write",
-            Risk::Write,
-            none.clone(),
-            None,
-            Some("todo_write"),
-        ),
-        (
-            "mcp_srv.tool",
-            Risk::Write,
-            none.clone(),
-            None,
-            Some("mcp_srv.tool"),
-        ),
+        w("todo_write", None, Some("todo_write")),
+        w("git", None, Some("git")),
+        // every other tool: no offer, whatever its name looks like
+        w("job_start", None, None),
+        w("job_poll", None, None),
+        w("read_file_raw", None, None),
+        w("gh", None, None),
+        w("gitea", None, None),
+        w("delegate", None, None),
+        w("cron_create", None, None),
+        w("agent_start", None, None),
+        w("discuss", None, None),
+        w("skill_propose", None, None),
+        w("mcp_srv.tool", None, None),
+        w("mcp__srv__tool", None, None),
+        w("*", None, None),
+        w("", None, None),
         ("delete_file", Risk::Destructive, none.clone(), None, None),
-        ("anything", Risk::ReadOnly, none.clone(), None, None),
-        // glob or odd characters in a name: no offer
-        ("*", Risk::Write, none.clone(), None, None),
-        ("a?b", Risk::Write, none.clone(), None, None),
-        ("a b", Risk::Write, none.clone(), None, None),
-        ("", Risk::Write, none.clone(), None, None),
+        ("git", Risk::Destructive, none.clone(), None, None),
+        ("todo_write", Risk::ReadOnly, none.clone(), None, None),
         // the file tools keep the path guard, and need a target it covers
-        (
-            "write_file",
-            Risk::Write,
-            none.clone(),
-            Some("src/a.rs"),
-            Some("write_file@workspace"),
+        w("write_file", Some("src/a.rs"), Some("write_file@workspace")),
+        w("edit_file", Some("src/a.rs"), Some("edit_file@workspace")),
+        w("write_file", Some(".git/hooks/pre-commit"), None),
+        w("write_file", Some("Cargo.toml"), None),
+        w("write_file", None, None),
+        // run_command: the exact argv, never a wildcard
+        run("cargo test", Some("run_command:cargo test")),
+        run(
+            "cargo test --release",
+            Some("run_command:cargo test --release"),
         ),
-        (
-            "edit_file",
-            Risk::Write,
-            none.clone(),
-            Some("src/a.rs"),
-            Some("edit_file@workspace"),
+        run("git status", Some("run_command:git status")),
+        run("ls", Some("run_command:ls")),
+        run(
+            "grep -n foo src/a.rs",
+            Some("run_command:grep -n foo src/a.rs"),
         ),
-        (
-            "write_file",
-            Risk::Write,
-            none.clone(),
-            Some(".git/hooks/pre-commit"),
-            None,
-        ),
-        (
-            "write_file",
-            Risk::Write,
-            none.clone(),
-            Some("Cargo.toml"),
-            None,
-        ),
-        ("write_file", Risk::Write, none.clone(), None, None),
-        // run_command: program and subcommand only
-        (
-            "run_command",
-            Risk::Write,
-            cmd("cargo test --release"),
-            None,
-            Some("run_command:cargo test *"),
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("git status"),
-            None,
-            Some("run_command:git status *"),
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("ls"),
-            None,
-            Some("run_command:ls"),
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("git push origin main"),
-            None,
-            None,
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("git -c core.x=y status"),
-            None,
-            None,
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("cargo install evil"),
-            None,
-            None,
-        ),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("sh -c 'rm -rf /'"),
-            None,
-            None,
-        ),
-        ("run_command", Risk::Write, cmd("env rm x"), None, None),
-        ("run_command", Risk::Write, cmd("python3 x.py"), None, None),
-        ("run_command", Risk::Write, cmd("curl http://x"), None, None),
-        ("run_command", Risk::Write, cmd("rm -rf x"), None, None),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("/usr/bin/git status"),
-            None,
-            None,
-        ),
-        ("run_command", Risk::Write, cmd("./cargo test"), None, None),
-        ("run_command", Risk::Write, cmd("cargo te*t"), None, None),
-        (
-            "run_command",
-            Risk::Write,
-            cmd("cargo test; rm x"),
-            None,
-            None,
-        ),
-        ("run_command", Risk::Write, cmd(""), None, None),
+        // refused: flags that write, read elsewhere or run another program
+        run("git show HEAD:f --output=/home/u/.bashrc", None),
+        run("git log --output=x", None),
+        run("git diff --no-index /dev/null x", None),
+        run("git -c core.x=y status", None),
+        run("git -C /etc status", None),
+        run("cargo test --config target.x.runner=[y]", None),
+        run("cargo build --manifest-path /x/Cargo.toml", None),
+        run("cargo build --target-dir /tmp/x", None),
+        run("cargo fmt -- /etc/x", None),
+        run("rg --pre ./x foo", None),
+        run("cat /etc/passwd", None),
+        run("cat ../x", None),
+        run("cat ~/.ssh/id_rsa", None),
+        // refused: publish, run, history rewrite, fetch, runners and wrappers
+        run("git push origin main", None),
+        run("git pull", None),
+        run("git bisect run ./x", None),
+        run("cargo install evil", None),
+        run("cargo run", None),
+        run("npm run x", None),
+        run("go run .", None),
+        run("make", None),
+        run("sh -c 'rm -rf /'", None),
+        run("env rm x", None),
+        run("python3 x.py", None),
+        run("curl http://x", None),
+        run("rm -rf x", None),
+        run("/usr/bin/git status", None),
+        run("./cargo test", None),
+        // refused: globs, separators, quoting that cannot round-trip
+        run("cargo te*t", None),
+        run("cargo test *", None),
+        run("cargo test; rm x", None),
+        run("cargo test 'a b'", None),
+        run("", None),
         ("run_command", Risk::Write, none.clone(), None, None),
     ];
     for (tool, risk, input, target, want) in table {
         let r = req(tool, risk, &input, target);
-        assert_eq!(
-            grant_pattern(&r).as_deref(),
-            want,
-            "{tool} {input} {target:?}"
-        );
+        let got = grant_pattern(&r);
+        assert_eq!(got.as_deref(), want, "{tool} {input} {target:?}");
+        if tool == "run_command" {
+            // nothing offered for a command may carry a wildcard
+            assert!(got.is_none_or(|p| !p.contains(['*', '?'])), "{input}");
+        }
     }
 }
 

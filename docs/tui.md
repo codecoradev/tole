@@ -39,9 +39,14 @@ session. Next: #464 (detach key).
   Below Destructive, `a` (#1490) allows the call AND saves its allow pattern
   (shown in the prompt) into the user config: the selected profile's `allow`,
   or the top-level `allow` without `--profile`. `a` is not offered where the
-  pattern cannot be bounded (a `run_command` outside a short list of dev
-  programs, a file write to a guarded path) nor under an agent session; a
-  save that fails still runs the call once.
+  pattern cannot be bounded: it is a positive list (`todo_write`, `git`,
+  `write_file` / `edit_file` outside guarded paths, and a `run_command` saved
+  as exactly the argv shown, no wildcard, for a short list of dev programs);
+  every other tool is asked each time. Nor under an agent session. The save
+  runs after the answer and its result (saved, or why not) is printed as a
+  note; a save that fails still runs the call once. A key typed before the
+  prompt appeared is not told apart from one typed after, so do not type
+  ahead while a tool may ask.
 
 ## Keys
 

@@ -111,6 +111,8 @@ impl ApprovalRequest {
 pub struct Pending {
     pub(crate) request: ApprovalRequest,
     reply: Option<Box<dyn FnOnce(Answer) + Send>>,
+    /// A line for the transcript instead of a question (see [`Prompter::note`]).
+    pub(crate) notice: Option<String>,
 }
 
 impl Pending {
@@ -132,7 +134,15 @@ impl Pending {
         Self {
             request,
             reply: Some(Box::new(reply)),
+            notice: None,
         }
+    }
+
+    /// A transcript line that travels the approval channel: it asks nothing.
+    fn notice(text: &str) -> Self {
+        let mut p = Self::with_answer(ApprovalRequest::new(text, Risk::ReadOnly), |_| {});
+        p.notice = Some(one_line(text));
+        p
     }
 
     pub fn request(&self) -> &ApprovalRequest {
@@ -180,6 +190,16 @@ impl Prompter {
             .unwrap_or_else(|p| p.into_inner())
             .send(pending)
             .is_ok()
+    }
+
+    /// Put one line in the transcript, e.g. what an "always" answer saved (or
+    /// failed to save) AFTER the save ran. Asks nothing; dropped when the UI is gone.
+    pub fn note(&self, text: &str) {
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .send(Pending::notice(text));
     }
 
     /// Ask and block until the UI answers (the in-process turn thread).
