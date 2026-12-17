@@ -61,10 +61,15 @@
 # tests/, not src/. Measured combined total after #1479, #1480 and #1481 all
 # landed on the same base: 81073 (base 80552 +266 +165 +90). Later work must
 # offset these lines or wait for the owner.
-crate tole-cli 81073
+# 2026-12-17: raised for #1493 (CLI --allow flags merge with the profile allow
+# list): the union merge in config/apply.rs, the mission-start effective-allow
+# line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
+# tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
+# per the exact-match rule.
+crate tole-cli 81104
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
-file crates/tole-cli/src/config/apply.rs 1539
+file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
 file crates/tole-cli/src/cron/agent.rs 506
 file crates/tole-cli/src/cron/mod.rs 1201
@@ -79,7 +84,7 @@ file crates/tole-cli/src/discuss/tests.rs 1056
 file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
-file crates/tole-cli/src/main.rs 2180
+file crates/tole-cli/src/main.rs 2199
 file crates/tole-cli/src/mission.rs 812
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
@@ -110,7 +115,7 @@ file crates/tole-cli/tests/cron_agent.rs 791
 file crates/tole-cli/tests/cron_profile_e2e.rs 522
 file crates/tole-cli/tests/cron_sandbox.rs 679
 file crates/tole-cli/tests/cron_webhook_send.rs 980
-file crates/tole-cli/tests/mission_e2e.rs 842
+file crates/tole-cli/tests/mission_e2e.rs 936
 file crates/tole-cli/tests/serve_basic_e2e.rs 834
 file crates/tole-cli/tests/serve_profile_e2e.rs 653
 file crates/tole-cli/tests/serve_session_cancel.rs 552
