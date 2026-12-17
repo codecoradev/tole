@@ -91,6 +91,10 @@ url = { version = "2", optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
+    # CreateNamedPipeW and CreateEventW take SECURITY_ATTRIBUTES: since
+    # windows-sys 0.101 they are behind this feature (it was only enabled
+    # through other crates in the tree before).
+    "Win32_Security",
     "Win32_Storage_FileSystem",
     "Win32_System_IO",
     "Win32_System_Pipes",
