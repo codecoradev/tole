@@ -112,9 +112,13 @@ fn a_link_to_a_shell_is_a_shell() {
             "{payload}: {err}"
         );
     }
-    assert!(
-        check_command_argv(&["./shl".into(), "-c".into(), "echo hi".into()], &ws, None).is_ok()
-    );
+    assert!(check_command_argv(
+        &["./shl".into(), "-c".into(), "echo hi".into()],
+        &ws,
+        None,
+        None
+    )
+    .is_ok());
 }
 
 #[test]
@@ -222,11 +226,11 @@ fn nothing_is_allowed_that_the_same_command_by_bare_name_is_refused() {
                 .into_iter()
                 .chain(rest)
                 .collect();
-            let bare_refused = check_destructive_argv(&by_name, None).is_err()
+            let bare_refused = check_destructive_argv(&by_name, None, None).is_err()
                 || tole_core::session_guard::check_session_argv(&by_name, &ws).is_err();
             if bare_refused {
                 assert!(
-                    check_command_argv(&path, &ws, None).is_err(),
+                    check_command_argv(&path, &ws, None, None).is_err(),
                     "{script} {tail:?} is refused as `{bare}` and must be refused here"
                 );
             }

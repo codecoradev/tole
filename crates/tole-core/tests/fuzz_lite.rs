@@ -153,6 +153,7 @@ fn tools_never_panic_on_hostile_input() {
                 format!("{i}-{}", rng.pick(&strings)),
             ],
             None,
+            None,
         );
     }
 }

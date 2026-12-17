@@ -77,7 +77,7 @@ fn a_path_qualified_tole_is_not_told_to_use_the_bare_name() {
 #[test]
 fn the_echoed_program_is_capped_and_has_no_control_characters() {
     let long = format!("/{}\u{1b}[31m\nx", "a".repeat(500));
-    let err = check_destructive_argv(&[long], None).expect_err("must refuse");
+    let err = check_destructive_argv(&[long], None, None).expect_err("must refuse");
     assert!(err.len() < 600, "{} chars", err.len());
     assert!(!err.contains(['\n', '\u{1b}']), "{err:?}");
     assert!(err.contains("written as a path"), "{err}");
@@ -120,8 +120,10 @@ fn every_path_qualified_program_is_still_refused() {
         );
     }
     // The bare form passes this check (a session still cannot run tole).
-    assert!(check_destructive_argv(&s(&["mytool", "list"]), None).is_ok());
-    assert!(check_destructive_argv(&s(&["bash", "-c", "mytool list | head -20"]), None).is_ok());
+    assert!(check_destructive_argv(&s(&["mytool", "list"]), None, None).is_ok());
+    assert!(
+        check_destructive_argv(&s(&["bash", "-c", "mytool list | head -20"]), None, None).is_ok()
+    );
 }
 
 #[test]

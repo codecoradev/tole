@@ -304,13 +304,15 @@ pub fn check_destructive_argv(
                 if l.starts_with('-') {
                     return false; // flags are not targets
                 }
-                // A `$`-bearing target is an expansion the shell resolves at
-                // execution time; only the harness-exported
-                // `$TOLE_SCRATCH/...` spelling may proceed (into the #1491
-                // exception below) — every other variable is unprovable
-                // here and refuses.
+                // A `$`-bearing target is an expansion the shell resolves
+                // at execution time — unprovable in a static scan, and a
+                // nested command may reassign the variable first. Every
+                // `$` spelling therefore counts as an escape and goes to
+                // the #1491 exception below, where only the harness-set
+                // `$TOLE_SCRATCH/...` literal expands and verifies; any
+                // other variable refuses there.
                 if l.starts_with('$') {
-                    return !(l.starts_with("$tole_scratch") || l.starts_with("${tole_scratch}"));
+                    return true;
                 }
                 if l.starts_with('/') || l.starts_with('~') {
                     return true;

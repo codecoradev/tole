@@ -107,9 +107,9 @@ impl AuthoredLedger {
         {
             return None;
         }
-        if rest.starts_with('/') {
-            return None; // a second absolute root past the variable
-        }
+        // Extra leading slashes collapse mid-path in POSIX shells, so
+        // `$TOLE_SCRATCH//x` is the same file as `$TOLE_SCRATCH/x`: trim
+        // them instead of rejecting the normal spelling.
         let p = scratch.join(rest.trim_start_matches('/'));
         if p.symlink_metadata().is_err() {
             return None; // missing literal: fail closed
