@@ -298,8 +298,8 @@ Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a
 `tole` / `tui` face, and `run`, `chat`, `resume` with stdin AND stdout on a
 terminal) the preset `routine` is on without any config: no prompt for the
 `git` tool (no push, redacted output), `todo_write`, `write_file` / `edit_file`
-through the `@workspace` path guard (build files, CI, hooks and dot-paths still
-ask), and ten EXACT `run_command` lines, no extra argument: `cargo build`,
+through the `@workspace` path guard (build files, CI, hooks, dot-paths and
+`target/` still ask), and ten EXACT `run_command` lines, no extra argument: `cargo build`,
 `cargo test`, `cargo check`, `cargo fmt`, `cargo build|test|check --workspace`,
 `cargo clippy`, `cargo clippy --workspace --all-targets` and `cargo fmt --all`.
 A run without a terminal (CI, `</dev/null`, a pipe, `--prompt-file -`) gets none

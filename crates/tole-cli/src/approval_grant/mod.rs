@@ -14,13 +14,14 @@ use crate::approver::{GrantSink, Offer};
 
 pub use edit::{add_allow, Saved};
 
-/// Programs a `run_command` "always" may name (exact argv only). A convenience
+/// Programs a `run_command` "always" may name (exact argv only): `cargo` and
+/// read-only viewers. No `git` (the `git` tool covers it, with redaction), no
+/// `diff`, `uniq`, `rustfmt` or `cora` (they can write or take free-form paths). A convenience
 /// filter on top of the exact-argv rule: wrappers, shells, interpreters,
 /// network tools, runners (`npm run`, `make`, `go run`) and deleters are not
 /// here, so they get no offer; the owner can still write a pattern by hand.
 const PROGRAMS: &[&str] = &[
-    "cargo", "rustfmt", "git", "cora", "ls", "cat", "head", "tail", "wc", "grep", "rg", "diff",
-    "stat", "which", "uniq",
+    "cargo", "ls", "cat", "head", "tail", "wc", "grep", "rg", "stat", "which",
 ];
 
 /// Subcommands that publish, rewrite history, fetch, run other programs or log
@@ -109,7 +110,18 @@ const NEVER_ARG: &[&str] = &[
     "-Z",
     "--unstable-options",
     "--list-files",
+    "--hostname-bin",
+    "--output-directory",
+    "--file",
+    "--from-file",
+    "--ignore-file",
+    "-f",
+    "-O",
 ];
+
+/// Letters that make a short-option group dangerous wherever they sit in it
+/// (`-ofoo`, `-Ocmd`, `-ffile`, `-cX`): refused anywhere in a `-xyz` group.
+const NEVER_SHORT: &[u8] = b"cfoOZ";
 
 fn word(s: &str, prog: bool) -> bool {
     !s.is_empty()
@@ -123,7 +135,7 @@ fn word(s: &str, prog: bool) -> bool {
 
 /// An argument an exact-argv pattern can carry unchanged: printable, no glob
 /// characters, no quotes or spaces (so the pattern splits back into the same
-/// argv), not an absolute or parent path, not on [`NEVER_ARG`].
+/// argv), no `/` anywhere (so no path at all), not `..`, not on [`NEVER_ARG`].
 fn plain_arg(a: &str) -> bool {
     let head = a.split_once('=').map_or(a, |(h, _)| h);
     !a.is_empty()
@@ -154,7 +166,10 @@ fn plain_arg(a: &str) -> bool {
                         | b'#'
                 )
         })
-        && !a.starts_with('/')
+        && !a.contains('/')
+        && !(a.starts_with('-')
+            && !a.starts_with("--")
+            && a.bytes().skip(1).any(|b| NEVER_SHORT.contains(&b)))
         && !a.split(['/', '=', ':']).any(|c| c == "..")
         && !NEVER_ARG.contains(&head)
         && !a.starts_with("--config")
@@ -186,7 +201,8 @@ pub fn grant_pattern(req: &ToolRequest<'_>) -> Option<String> {
         "run_command" => command_pattern(req)?,
         _ => return None,
     };
-    pattern_allows(&pattern, req).then_some(pattern)
+    // A long pattern is not offered: the prompt must show all of it.
+    (pattern.len() <= 150 && pattern_allows(&pattern, req)).then_some(pattern)
 }
 
 fn command_pattern(req: &ToolRequest<'_>) -> Option<String> {

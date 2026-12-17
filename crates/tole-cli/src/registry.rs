@@ -23,7 +23,6 @@ pub(crate) fn build_approver(
     allow_patterns: &[String],
     yes: bool,
 ) -> InteractiveApprover<StdioPrompt> {
-    tole_cli::onboarding::first_run_hint();
     InteractiveApprover::stdio()
         .with_allow_patterns(allow_patterns.to_vec())
         .with_auto_write(yes)

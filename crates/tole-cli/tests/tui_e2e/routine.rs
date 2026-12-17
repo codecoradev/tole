@@ -46,6 +46,8 @@ fn run_at_a_terminal_gets_the_defaults() {
     let (url, dir) = (spawn_mock(), workdir());
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let mut t = Pty::spawn_with(&dir, &url, &["run".into(), "srcwrite".into()]);
+    // a human at a terminal with no user config gets the one-line hint
+    t.expect("no user config yet");
     t.expect("WROTE-OK");
     assert_eq!(t.wait_exit(), Some(0));
     assert!(dir.join("src/a.rs").exists());
@@ -78,6 +80,12 @@ fn a_run_without_a_terminal_gets_no_defaults_and_nothing_is_written() {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     let o = headless(&dir, &url, &["run", "srcwrite"]);
     assert!(!dir.join("src/a.rs").exists(), "routine must not apply");
+    // no terminal: no first-run hint either (CI, cron, delegated children)
+    assert!(
+        !String::from_utf8_lossy(&o.stderr).contains("no user config yet"),
+        "{}",
+        String::from_utf8_lossy(&o.stderr)
+    );
     assert!(
         !o.status.success(),
         "{}{}",

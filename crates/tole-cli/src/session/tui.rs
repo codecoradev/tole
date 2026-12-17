@@ -47,7 +47,9 @@ impl PromptFn for TuiPrompt {
         );
         let mut request = ApprovalRequest::from_summary(req.action_summary(), &detail, req.risk);
         if let Some(o) = offer {
-            request = request.with_always(format!("{} → {}", o.pattern, o.saves_to));
+            // The pattern alone: the TUI shows all of it; where it is saved is
+            // named in the note printed after the save.
+            request = request.with_always(&o.pattern);
         }
         match self.0.ask_answer(request) {
             Answer::Once => PromptAnswer::Once,

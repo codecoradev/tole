@@ -118,12 +118,21 @@ pub fn hint() -> &'static str {
      any file at the user config path silences this"
 }
 
-/// The first-run check of run, chat and the TUI: one line on stderr when the
-/// user config is plainly absent. Never writes, never reads input.
+/// The first-run check of `run`, `chat`, `resume` and the TUI (their entry
+/// points call it; `mission`, `serve`, cron and delegated children never do):
+/// one line on stderr when the user config is plainly absent, and only for a
+/// human, i.e. stdin and stdout are terminals and no agent session started
+/// this process. Never writes, never reads input.
 pub fn first_run_hint() {
-    if let Some(p) = crate::config::user_config_path() {
-        if matches!(crate::config::user_config_present(&p), Ok(false)) {
-            eprintln!("{}", hint());
+    use std::io::IsTerminal;
+    let human = std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && crate::owner_only::refuse_under_session("first-run hint").is_ok();
+    if human {
+        if let Some(p) = crate::config::user_config_path() {
+            if matches!(crate::config::user_config_present(&p), Ok(false)) {
+                eprintln!("{}", hint());
+            }
         }
     }
 }
