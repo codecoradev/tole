@@ -120,7 +120,7 @@ fn is_newer(latest: &str, current: &str) -> bool {
 /// Synchronous network check: `/releases/latest` 302 first (no API
 /// rate limit), `api.github.com` fallback. Updates the cache.
 pub fn check_network() -> Result<UpdateInfo, String> {
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::tls::agent_config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .build()
         .new_agent();
@@ -128,7 +128,7 @@ pub fn check_network() -> Result<UpdateInfo, String> {
     // Primary: the redirect target of /releases/latest IS the tag URL.
     // max_redirects(0) is REQUIRED — ureq's default follows the 302 and
     // returns the final HTML page, defeating the Location parse (cora).
-    let no_redirect_agent = ureq::Agent::config_builder()
+    let no_redirect_agent = crate::tls::agent_config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(10)))
         .max_redirects(0)
         .build()
@@ -172,7 +172,7 @@ pub fn check_network() -> Result<UpdateInfo, String> {
 /// truth for `tole upgrade`; GitHub releases carry no binaries).
 /// Requires a User-Agent per crates.io policy.
 pub fn latest_on_crates_io() -> Result<String, String> {
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::tls::agent_config_builder()
         .timeout_global(Some(std::time::Duration::from_secs(15)))
         .build()
         .new_agent();
