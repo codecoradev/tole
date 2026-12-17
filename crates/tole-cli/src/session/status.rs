@@ -335,5 +335,5 @@ fn detect_window_with(
 }
 
 #[cfg(test)]
-#[path = "status_tests.rs"]
+#[path = "../../tests/unit/session_status_tests.rs"]
 mod tests;

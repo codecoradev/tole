@@ -4,6 +4,7 @@
 
 use tole_core::approval::Verdict;
 
+use crate::approval::Answer;
 use crate::{
     files, paste, App, HostCmd, Input, Key, KeyAction, KeyPress, Kind, Pending, MAX_QUEUE,
 };
@@ -261,8 +262,12 @@ impl App {
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
         let (verdict, note) = match key.key {
-            Key::Char('y' | 'Y') if plain => (Verdict::Allow, "allowed"),
-            Key::Char('n' | 'N') if plain => (Verdict::Deny, "denied"),
+            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
+            // Only when the request offered it, and never for a Destructive one.
+            Key::Char('a' | 'A') if plain && p.request.always().is_some() => {
+                (Answer::Always, "allowed, and always (saved)")
+            }
+            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             Key::Esc => {
                 p.resolve(Verdict::Deny);
                 let lines = self.transcript.line(Kind::Note, "  denied");
@@ -275,7 +280,7 @@ impl App {
                 return Action::None;
             }
         };
-        p.resolve(verdict);
+        p.resolve_answer(verdict);
         let lines = self.transcript.line(Kind::Note, &format!("  {note}"));
         self.out.extend(lines);
         Action::Redraw

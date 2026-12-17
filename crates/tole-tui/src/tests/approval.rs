@@ -200,3 +200,53 @@ fn an_approval_that_never_gets_an_answer_is_denied_once_whatever_ended_it() {
     assert!(!post_remote(&p, Risk::Write, &verdicts));
     assert_eq!(*verdicts.lock().unwrap(), [Verdict::Deny]);
 }
+
+fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
+    let (tx, rx) = mpsc::channel();
+    let mut request = ApprovalRequest::new("todo_write", risk);
+    if label {
+        request = request.with_always("todo_write -> the config");
+    }
+    app.on_msg(Msg::Approval(Pending::with_answer(request, move |a| {
+        let _ = tx.send(a);
+    })));
+    rx
+}
+
+#[test]
+fn a_answers_always_only_when_the_request_offered_it() {
+    let mut app = App::default();
+    let rx = offering(&mut app, Risk::Write, true);
+    app.on_key(key(KeyCode::Char('a')));
+    assert_eq!(rx.recv().unwrap(), Answer::Always);
+    // not offered: `a` is not an answer, the prompt keeps asking
+    let rx = offering(&mut app, Risk::Write, false);
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err());
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(rx.recv().unwrap(), Answer::Once);
+}
+
+#[test]
+fn a_destructive_request_never_carries_an_offer() {
+    let mut app = App::default();
+    let rx = offering(&mut app, Risk::Destructive, true);
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err());
+    app.on_key(key(KeyCode::Char('n')));
+    assert_eq!(rx.recv().unwrap(), Answer::Deny);
+    assert!(ApprovalRequest::new("x", Risk::Destructive)
+        .with_always("p")
+        .always()
+        .is_none());
+}
+
+#[test]
+fn an_always_answer_without_an_offer_resolves_as_a_denial() {
+    let (tx, rx) = mpsc::channel();
+    let p = Pending::with_answer(ApprovalRequest::new("x", Risk::Write), move |a| {
+        let _ = tx.send(a);
+    });
+    p.resolve_answer(Answer::Always);
+    assert_eq!(rx.recv().unwrap(), Answer::Deny);
+}

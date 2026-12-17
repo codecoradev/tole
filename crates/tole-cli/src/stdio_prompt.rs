@@ -7,7 +7,7 @@ use std::io::{self, BufRead, Write};
 use tole_core::approval::{ToolRequest, Verdict};
 use tole_core::secrets::process_secrets;
 
-use crate::approver::PromptFn;
+use crate::approver::{Offer, PromptAnswer, PromptFn};
 use crate::config_trust::sanitize;
 
 /// Preview of the tool input shown in the approval prompt. HEAD **and**
@@ -43,6 +43,20 @@ fn one_line(text: &str) -> String {
 /// `serve`'s; a request without a summary shows only the tool's `what:` text,
 /// as this prompt always did. The tier is the request's own.
 pub fn render(req: &ToolRequest<'_>) -> String {
+    render_offer(req, None)
+}
+
+/// [`render`] with the "always" line and answer when `offer` is set (#1490):
+/// the exact pattern and where it is saved are shown, neutralized like the rest.
+pub fn render_offer(req: &ToolRequest<'_>, offer: Option<&Offer>) -> String {
+    let always = offer.map_or(String::new(), |o| {
+        format!(
+            "always: [a] saves `{}` to {} and runs this call\n",
+            one_line(&o.pattern),
+            one_line(&o.saves_to)
+        )
+    });
+    let question = if offer.is_some() { "[y/a/N]" } else { "[y/N]" };
     let does = req.summary.as_ref().map_or(String::new(), |s| {
         format!(
             "does:  {}\n",
@@ -50,7 +64,7 @@ pub fn render(req: &ToolRequest<'_>) -> String {
         )
     });
     format!(
-        "\n── approval required ──────────────────────────\ntool:  {} [{}]\n{does}what:  {}\ninput: {}\nallow? [y/N] ",
+        "\n── approval required ──────────────────────────\ntool:  {} [{}]\n{does}what:  {}\ninput: {}\n{always}allow? {question} ",
         one_line(req.tool),
         req.risk.as_str(),
         one_line(&req.description),
@@ -62,19 +76,34 @@ pub fn render(req: &ToolRequest<'_>) -> String {
 /// never saw it), EOF, a read error or anything but `y` / `yes` is Deny (fail
 /// closed).
 pub fn ask(req: &ToolRequest<'_>, input: &mut impl BufRead, out: &mut impl Write) -> Verdict {
-    if write!(out, "{}", render(req))
+    match ask_offer(req, None, input, out) {
+        PromptAnswer::Once => Verdict::Allow,
+        _ => Verdict::Deny,
+    }
+}
+
+/// [`ask`] with the "always" answer (`a`) when `offer` is set; without an
+/// offer `a` is an invalid answer, so a denial.
+pub fn ask_offer(
+    req: &ToolRequest<'_>,
+    offer: Option<&Offer>,
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+) -> PromptAnswer {
+    if write!(out, "{}", render_offer(req, offer))
         .and_then(|()| out.flush())
         .is_err()
     {
-        return Verdict::Deny;
+        return PromptAnswer::Deny;
     }
     let mut line = String::new();
     if matches!(input.read_line(&mut line), Ok(0) | Err(_)) {
-        return Verdict::Deny;
+        return PromptAnswer::Deny;
     }
     match line.trim().to_ascii_lowercase().as_str() {
-        "y" | "yes" => Verdict::Allow,
-        _ => Verdict::Deny,
+        "y" | "yes" => PromptAnswer::Once,
+        "a" | "always" if offer.is_some() => PromptAnswer::Always,
+        _ => PromptAnswer::Deny,
     }
 }
 
@@ -84,5 +113,13 @@ pub struct StdioPrompt;
 impl PromptFn for StdioPrompt {
     fn prompt(&self, req: &ToolRequest<'_>) -> Verdict {
         ask(req, &mut io::stdin().lock(), &mut io::stdout())
+    }
+
+    fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
+        ask_offer(req, offer, &mut io::stdin().lock(), &mut io::stdout())
+    }
+
+    fn note(&self, text: &str) {
+        println!("{}", one_line(text));
     }
 }

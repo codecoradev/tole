@@ -196,7 +196,7 @@ pub const COMMAND_PATTERN_PREFIX: &str = "run_command:";
 /// any `run_command` deny is configured a call to one of these always
 /// goes to the human (and is denied where nobody can be asked), even
 /// under `--yes`.
-const COMMAND_WRAPPERS: &[&str] = &[
+pub const COMMAND_WRAPPERS: &[&str] = &[
     "sh", "bash", "zsh", "dash", "ksh", "fish", "env", "sudo", "doas", "xargs", "busybox", "nohup",
     "nice", "timeout", "command", "exec", "time", "watch", "su", "runuser", "chroot", "setsid",
     "stdbuf", "unbuffer", "parallel",
@@ -231,7 +231,7 @@ fn program_name(arg0: &str) -> &str {
 /// The program as a DENY compares it: file name, ASCII-lowercased, a
 /// Windows executable extension dropped — so `/bin/rm`, `RM` and
 /// `rm.exe` are all `rm`.
-fn deny_program(arg0: &str) -> String {
+pub fn deny_program(arg0: &str) -> String {
     let name = program_name(arg0).to_ascii_lowercase();
     for ext in [".exe", ".cmd", ".bat", ".com"] {
         if let Some(stem) = name.strip_suffix(ext) {

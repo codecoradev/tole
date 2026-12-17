@@ -46,7 +46,13 @@ impl App {
                 format!("? {}", clip(p.request.text(), w.saturating_sub(2))),
                 th.get(Role::Approval),
             ));
-            live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel"));
+            live_lines.push(Line::from(match p.request.always() {
+                Some(a) => clip(
+                    &format!("[y] allow  [a] always: {a}  [n] deny  [Esc] deny + cancel"),
+                    w,
+                ),
+                None => "[y] allow  [n] deny  [Esc] deny + cancel".to_string(),
+            }));
         } else if !at.is_empty() {
             live_lines.extend(at.into_iter().map(|l| Line::styled(l, th.get(Role::Menu))));
             live_lines.push(Line::styled(

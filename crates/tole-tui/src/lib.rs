@@ -30,7 +30,7 @@ mod theme;
 mod transcript;
 
 pub use app::{Action, Msg};
-pub use approval::{approval_channel, ApprovalRequest, Pending, Prompter};
+pub use approval::{approval_channel, Answer, ApprovalRequest, Pending, Prompter};
 pub use editor::Editor;
 pub use event_loop::{event_loop, run};
 pub use guard::TerminalGuard;

@@ -13,10 +13,10 @@ use tole_core::storage::{JsonlStorage, Storage};
 use tole_core::tool::ToolRegistry;
 use tole_core::turn::{TurnObserver, TurnOutcome};
 use tole_tui::{
-    ApprovalRequest, Footer, HostCmd, HostReply, Prompter, SessionItem, TuiHost, TurnEnd,
+    Answer, ApprovalRequest, Footer, HostCmd, HostReply, Prompter, SessionItem, TuiHost, TurnEnd,
 };
 
-use crate::approver::PromptFn;
+use crate::approver::{Offer, PromptAnswer, PromptFn};
 use crate::compaction_host::{CompactionSettings, ModelsCatalog, WindowSource};
 use crate::session::problem::{describe_outcome, Face};
 use crate::status::session_status;
@@ -27,6 +27,13 @@ pub struct TuiPrompt(pub Prompter);
 
 impl PromptFn for TuiPrompt {
     fn prompt(&self, req: &ToolRequest<'_>) -> Verdict {
+        match self.prompt_offer(req, None) {
+            PromptAnswer::Once => Verdict::Allow,
+            _ => Verdict::Deny,
+        }
+    }
+
+    fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
         // The plain-language summary (#1041), the same one `GET /approvals`
         // carries, then the tool's whole text as this prompt always showed it
         // (not cut: the structured summary is bounded, this is not); the tier
@@ -38,11 +45,15 @@ impl PromptFn for TuiPrompt {
             req.description,
             target.unwrap_or_default()
         );
-        self.0.ask(ApprovalRequest::from_summary(
-            req.action_summary(),
-            &detail,
-            req.risk,
-        ))
+        let mut request = ApprovalRequest::from_summary(req.action_summary(), &detail, req.risk);
+        if let Some(o) = offer {
+            request = request.with_always(format!("{} → {}", o.pattern, o.saves_to));
+        }
+        match self.0.ask_answer(request) {
+            Answer::Once => PromptAnswer::Once,
+            Answer::Always => PromptAnswer::Always,
+            Answer::Deny => PromptAnswer::Deny,
+        }
     }
 }
 
@@ -372,4 +383,5 @@ fn map(o: TurnOutcome) -> TurnEnd {
 
 mod ops;
 #[cfg(test)]
+#[path = "../../tests/unit/session_tui_tests.rs"]
 mod tests;
