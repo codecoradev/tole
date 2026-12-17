@@ -714,6 +714,11 @@ injecting fewer items, and the turn proceeds without memory.
   OpenAI-compatible provider (crates.io; embedders build with
   `--no-default-features` — CI keeps the mobile targets compile-checked).
 - `crates/tole-cli` — headless CLI host (the `tole` binary).
+- `crates/tole-desktop`, `crates/tole-desktop-model`, `desktop/` — the native
+  desktop client (a thin client of `tole serve`). **Deferred** (2026-12-11):
+  the current focus is the delegation-agent faces (CLI, TUI, ACP, serve,
+  mission); the desktop track resumes from #1028-#1044. See
+  [docs/desktop-design.md](docs/desktop-design.md).
 - `evals/` — agentic eval harness: Tier 1 CI contracts, Tier 2 live
   missions, Tier 3 release baselines (see [`evals/README.md`](evals/README.md)).
 
