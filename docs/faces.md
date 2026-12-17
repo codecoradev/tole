@@ -72,8 +72,8 @@ start `tole acp` over `ssh`; that is the editor's setup, and it is neither
 tested nor documented here as a supported way to run it. The TUI is likewise a
 local, direct host: it runs the session in its own process and has no `serve`
 client inside it. Where ACP does reach a capability it is through
-`session/set_config_option` (the model picker and the per-session `approval`
-selector, `acp.rs`), through the `plan` `session/update` that carries the
+`session/set_config_option` (the model picker, the per-session `approval`
+selector and the reasoning-effort selector, #1479, `acp.rs`), through the `plan` `session/update` that carries the
 model's execution plan (the `update_plan` tool, `tool_roster.rs`) to the editor, or through the process flags of `tole acp`.
 By policy the capability itself lives in the shared assembly
 (`session::assemble`, `tool_roster`, `turn_runner`) and the session host, so a

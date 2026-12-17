@@ -57,10 +57,18 @@ but each session's jail is that `cwd`. Flags of `tole acp`:
 | `--skill`, `--no-skills`, `--mcp-server` | the owner's skills and MCP servers, read once at start-up (#945, #946) |
 | `-s`, `--sessions-dir <dir>` | move session storage (default `<cwd>/.tole/sessions`) |
 
-Refused loudly instead of ignored: `--no-config`, `--on-pretool`,
-`--on-posttool`, `--sandbox` and `--no-sandbox` (approvals happen in the editor,
-and an unattended face never loosens its sandbox). MCP servers named by a
-client's `mcpServers` parameter are never attached; only the owner's list is.
+Refused loudly instead of ignored:
+
+- `--no-config`, `--on-pretool` and `--on-posttool` always (the owner's user
+  config always applies, and approvals happen in the editor).
+- `--sandbox <profile>` always: it only selects a profile and is never accepted
+  in an unattended run.
+- `--no-sandbox` only when the configured `[sandbox]` mode is `optional` or
+  `required`; with the sandbox `off` it is a no-op.
+
+MCP servers named by a client's `mcpServers` parameter are never attached; only
+the owner's list is (`--mcp-server` or `mcp_server` in the user config). A
+project config's `mcp_server` or `skill` is refused.
 
 ## Methods
 
@@ -85,9 +93,10 @@ the end of the turn when the provider does not stream), `agent_thought_chunk`
 model's `update_plan` list, replaced whole each time). The `session/prompt` result carries
 `stopReason`:
 `end_turn`, `max_tokens` (budget), `cancelled`, `refusal` (provider failure,
-stop gate, loop, unknown tool) or `detached`. A stopped turn adds the typed
+stop gate, loop, unknown tool, or a permission request that was rejected or
+denied) or `detached`. A stopped turn adds the typed
 problem in `_meta.tole.problem` (`kind`, `subject`, `retryable`, `detail`,
-`failure_kind` for provider faults, #1023, #1378); `stopReason` itself stays the
+`failure_kind` for provider faults, #1023); `stopReason` itself stays the
 fixed ACP enum. Error replies are redacted and cut like the serve ones (#1314).
 
 ## Sessions and restarts
@@ -142,13 +151,16 @@ in order (#176, #195, #319):
 1. `TOLE_MODELS`, comma-separated ids (trimmed, de-duplicated, order kept). Used
    as is, no network. Read once at start-up.
 2. Otherwise the provider's `GET /models`, probed lazily on the first
-   `session/new` (spawning the agent stays instant). The probe waits at most
-   5 seconds; a success is cached for the life of the process, a failure
-   (error, empty list, timeout) for 30 seconds, so a hanging gateway costs one
-   short stall per 30 seconds and a recovered one is picked up without a
-   restart. The probe never runs under the session-map lock.
-3. With neither, no `model` picker is advertised; the stderr line says to set
-   `TOLE_MODELS`.
+   `session/new`, `session/load` or `session/set_config_option` (any option,
+   an `approval` flip included), so spawning the agent stays instant. The HTTP
+   call times out after 3 seconds and the wait for it is bounded at 5; a
+   success is cached for the life of the process, a failure (error, empty
+   list, timeout) for 30 seconds, so a hanging gateway costs one short stall
+   per 30 seconds and a recovered one is picked up without a restart. The
+   probe never runs under the session-map lock.
+3. With neither, no `model` picker is advertised. A failed or empty probe
+   prints a stderr line that says to set `TOLE_MODELS`; with no provider
+   configured there is nothing to probe and nothing is printed.
 
 The current model is the session's `fact/model`, else `TOLE_MODEL` /
 `OPENAI_MODEL`, else the config `model`, else the first listed entry. A current
@@ -157,7 +169,9 @@ outside the advertised list is refused (`unknown model value`).
 
 **Approval.** `ask` asks before every Write call; `auto` is the per-session
 `--yes`: Write calls run without a request, Destructive calls still ask. A
-flip takes effect at the very next approval check, even mid-turn.
+deny pattern (an `--allow` entry starting with `!`) still denies a Write call without a request and
+wins over `auto`. A flip takes effect at the very next approval check, even
+mid-turn.
 
 **Effort.** The knob over the process-wide `--effort` / `TOLE_REASONING_EFFORT` /
 config `reasoning_effort` (#457, #1479). It writes the same `fact/reasoning_effort`
@@ -173,8 +187,10 @@ effect on the next turn. `approval` is a flag flip and is honored at any time.
 
 ## Permission requests and `allow_always`
 
-A Write or Destructive call that no `--allow` pattern, `approval = auto` or
-earlier grant covers is sent as `session/request_permission`. The `title` is the
+A Write call that no `--allow` pattern, `approval = auto` or earlier grant
+covers is sent as `session/request_permission`; a Destructive call always is,
+whatever the patterns, `auto` or grants say. A deny pattern denies a Write call
+without any request and wins over `--yes` and `auto`. The `title` is the
 one-line action summary (what the call does and its effect, #1041), built from
 code facts, with model- and file-derived text sanitized; the call's full input
 is in `rawInput`.
@@ -216,18 +232,18 @@ editor's ACP log; stderr shows tole's own messages.
 
 | Symptom | Cause and fix |
 |---|---|
-| no model picker | no `TOLE_MODELS` and the `/models` probe failed or returned nothing (stderr says which); set `TOLE_MODELS` |
-| picker shows the models late or not at all | the probe waits 5 s and a failure is remembered 30 s; set `TOLE_MODELS` to skip it |
+| no model picker | no `TOLE_MODELS` and either no provider is configured (silent) or the `/models` probe failed or returned nothing (stderr says which); set `TOLE_MODELS` |
+| picker shows the models late or not at all | the probe times out after 3 s (wait bounded at 5 s) and a failure is remembered 30 s; set `TOLE_MODELS` to skip it |
 | `missing provider config` | set `TOLE_BASE_URL`, `TOLE_API_KEY`, `TOLE_MODEL`; check with `tole doctor` |
 | `session is busy running a turn` | a model or effort change, a load or a prompt hit a running turn; send `session/cancel` or wait |
 | `session became busy while opening` | a prompt started while a load was opening; retry |
-| `session map at capacity and all sessions busy` | 256 sessions all mid-turn; close one |
+| `session map at capacity and all sessions busy` | 256 sessions all mid-turn (there is no close method); wait for a turn to end or send `session/cancel`. An idle session that was evicted needs a fresh `session/load` |
 | `loading session: ...` | no such session file under this `cwd` (or `--sessions-dir`); load with the `cwd` the session was created with |
 | load fails, lock held | the previous `tole acp` for that session is still running |
 | `session: invalid sessionId` | the id has characters a session id may not have |
 | every write is refused | permission requests are not answered (an editor without permission UI) or are rejected; use `--allow`, `--yes` or the `approval` selector |
 | `unknown model value`, `unknown effort value` | the value is not in the advertised list |
-| refused at start-up | `--no-config`, `--on-pretool`, `--on-posttool`, `--sandbox`, `--no-sandbox` are refused; a project config's `skill` is refused too |
+| refused at start-up | `--no-config`, `--on-pretool`, `--on-posttool` and `--sandbox` always; `--no-sandbox` when the sandbox mode is not `off`; a project config's `skill` or `mcp_server` |
 | editor shows garbage or hangs | something other than tole wrote to stdout; the wrapper must not print |
 
 Tests: `crates/tole-cli/tests/acp_handshake.rs`, `acp_session_cancel.rs`,
