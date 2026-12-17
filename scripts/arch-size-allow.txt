@@ -67,10 +67,11 @@
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
-# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs and
-# device_tokens/tests.rs and skill/state_tests.rs to tests/unit/ (slice 2 adds the `routine` trust preset and its config check line).
-crate tole-cli 80446
-crate tole-core 62495
+# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+crate tole-cli 80398
+crate tole-core 62494
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -137,7 +138,7 @@ file crates/tole-client/src/types.rs 784
 # 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
 # mirroring the serve route's additive `windowAssumed` wire key.
 file crates/tole-core/src/action_summary.rs 966
-file crates/tole-core/src/approval.rs 610
+file crates/tole-core/src/approval.rs 609
 file crates/tole-core/src/children/agents.rs 2316
 file crates/tole-core/src/children/handoff.rs 659
 file crates/tole-core/src/children/memory.rs 682

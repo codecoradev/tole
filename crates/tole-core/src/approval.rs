@@ -139,11 +139,9 @@ const EXECUTED_FILE_NAMES: &[&str] = &[
 const SCRIPT_EXTENSIONS: &[&str] = &[".sh", ".bash", ".zsh", ".ps1", ".bat", ".cmd"];
 
 /// Does `path` qualify for a [`WORKSPACE_GUARD`] pattern? Relative and
-/// non-empty; no component starting with `.` (a lone `.` is fine; `..` is
-/// not); not an [`EXECUTED_FILE_NAMES`] file; not a script. `\` counts as a
-/// separator too, so a Windows-style path cannot hide a component. A
-/// denylist of the common cases, not a sandbox: ordinary source files stay
-/// writable.
+/// non-empty; no component starting with `.` or named `target` (built binaries)
+/// or `..`; not an [`EXECUTED_FILE_NAMES`] file or a script; `\` separates too.
+/// A denylist of the common cases, not a sandbox: ordinary sources stay writable.
 pub fn workspace_guard_ok(path: &str) -> bool {
     let p = path.trim();
     if p.is_empty() || p.starts_with('/') || p.starts_with('\\') || p.contains(':') {
@@ -170,7 +168,8 @@ pub fn workspace_guard_ok(path: &str) -> bool {
     let Some(name) = parts.last().map(|n| n.to_ascii_lowercase()) else {
         return false;
     };
-    parts.iter().all(|c| !c.starts_with('.'))
+    let hidden = |c: &&str| c.starts_with('.') || c.eq_ignore_ascii_case("target");
+    !parts.iter().any(hidden)
         && !EXECUTED_FILE_NAMES.contains(&name.as_str())
         && !SCRIPT_EXTENSIONS.iter().any(|ext| name.ends_with(ext))
 }

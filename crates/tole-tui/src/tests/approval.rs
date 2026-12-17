@@ -264,3 +264,60 @@ fn a_note_reaches_the_transcript_without_asking_anything() {
     let text = notes(&mut app);
     assert!(text.contains("saved `todo_write`"), "{text}");
 }
+
+/// The screen text of `app` drawn at `width` columns.
+fn drawn(app: &App, width: u16) -> String {
+    let mut term = Terminal::with_options(
+        TestBackend::new(width, 12),
+        TerminalOptions {
+            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
+        },
+    )
+    .unwrap();
+    term.draw(|f| app.draw(f)).unwrap();
+    format!("{}", term.backend())
+}
+
+#[test]
+fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
+    let pattern = "run_command:cargo test --workspace --no-fail-fast --features tui,shell-tools,mcp -p tole-cli -p tole-core";
+    let mut app = App::default();
+    let (tx, _rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command cargo test", Risk::Write).with_always(pattern),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let text = drawn(&app, 50);
+    // every character of the pattern is on screen before `a` can be pressed
+    let flat: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '"')
+        .collect();
+    let want: String = format!("always: {pattern}")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(flat.contains(&want), "{text}");
+    assert!(text.contains("[a] always"), "{text}");
+}
+
+#[test]
+fn a_pattern_that_does_not_fit_the_window_disables_a_instead_of_clipping() {
+    let pattern = "x".repeat(140);
+    let mut app = App::default();
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("tool", Risk::Write).with_always(&pattern),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let text = drawn(&app, 40); // 3 rows of 40 hold 120 < 148 chars
+    assert!(text.contains("no [a]"), "{text}");
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err(), "a was ignored, still asking");
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(rx.recv().unwrap(), Answer::Once);
+}

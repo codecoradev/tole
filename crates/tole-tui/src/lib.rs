@@ -87,6 +87,9 @@ pub struct App {
     theme: Theme,
     /// Key bindings (#463); the host supplies it, the UI reads no file or env.
     keymap: Keymap,
+    /// Width of the last drawn frame (0 = never drawn): whether `a` may answer
+    /// depends on the offered pattern being fully visible at this width.
+    view_width: std::cell::Cell<u16>,
 }
 
 /// Follow-ups that may wait, and queue rows shown above the editor.

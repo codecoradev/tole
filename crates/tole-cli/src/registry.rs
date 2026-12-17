@@ -16,6 +16,7 @@ use tole_core::approval::AllowlistApprover;
 use tole_core::tool::ToolRegistry;
 
 #[cfg(test)]
+#[path = "../tests/unit/registry_tests.rs"]
 mod tests;
 
 pub(crate) fn build_approver(
