@@ -480,6 +480,8 @@ is an error). An empty env variable counts as unset.
 persona file, an allow list, skills, a memory room and model tiers. Nothing
 runs for it and nothing is read for it until a command selects it with the
 global `--profile <name>`; then only its persona file is read.
+Approval tiers, the one-time allowlist setup and what still asks are covered
+in [docs/approval-setup.md](docs/approval-setup.md).
 
 ```toml
 [profiles.coder]
@@ -496,6 +498,8 @@ heavy = "big-model"
 advisor = "big-model"                  # consulted, never executes (#587)
 default = "standard"                   # light | standard | heavy
 ```
+
+→ Why it asks and how to make it stop (one page): [docs/approval-setup.md](docs/approval-setup.md)
 
 `[secrets]` (#598) binds each secret NAME to the tools whose child processes
 may receive it; every other secret-shaped variable is scrubbed from them.
