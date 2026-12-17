@@ -338,7 +338,7 @@ impl OpenAiProvider {
     }
 
     fn build_agent(timeout: Duration) -> ureq::Agent {
-        ureq::Agent::config_builder()
+        crate::tls::agent_config_builder()
             .timeout_global(Some(timeout))
             .build()
             .new_agent()
@@ -349,7 +349,7 @@ impl OpenAiProvider {
     /// default turns them into `Error::StatusCode(code)`, which drops it.
     /// The `/models` probes keep `build_agent` and its `Err` on non-2xx.
     fn build_chat_agent(timeout: Duration) -> ureq::Agent {
-        ureq::Agent::config_builder()
+        crate::tls::agent_config_builder()
             .timeout_global(Some(timeout))
             .http_status_as_error(false)
             .build()

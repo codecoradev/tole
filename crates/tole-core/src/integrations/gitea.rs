@@ -79,7 +79,7 @@ impl GiteaTool {
         token: impl Into<String>,
         repo: impl Into<String>,
     ) -> Self {
-        let agent = ureq::Agent::config_builder()
+        let agent = crate::tls::agent_config_builder()
             .timeout_global(Some(API_TIMEOUT))
             // Issue #233 (scan #120): 4xx/5xx must come back as Ok(resp)
             // so the Gitea error JSON body is readable. In ureq 3,
