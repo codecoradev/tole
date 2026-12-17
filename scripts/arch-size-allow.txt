@@ -66,8 +66,8 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
-crate tole-cli 81104
-crate tole-core 62495
+crate tole-cli 81101
+crate tole-core 62257
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -90,7 +90,7 @@ file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 945
+file crates/tole-cli/src/review_gate.rs 942
 file crates/tole-cli/src/serve.rs 1031
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
@@ -150,7 +150,7 @@ file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
 file crates/tole-core/src/integrations/gh.rs 657
 file crates/tole-core/src/integrations/git.rs 1336
-file crates/tole-core/src/integrations/gitea.rs 783
+file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
 file crates/tole-core/src/jobs.rs 573

@@ -37,6 +37,8 @@ pub struct RunCommandTool {
     pub child_agent_mode: bool,
     /// The secret release for its children (#598); `None`: the process's.
     pub release: Option<crate::secret_release::Release>,
+    /// The session's scope, bound when the tool joins a registry (#1491).
+    scope: std::sync::OnceLock<std::sync::Arc<crate::scratch::SessionScope>>,
 }
 
 impl RunCommandTool {
@@ -45,6 +47,7 @@ impl RunCommandTool {
             cwd,
             child_agent_mode: false,
             release: None,
+            scope: Default::default(),
         }
     }
 
@@ -174,7 +177,10 @@ impl Tool for RunCommandTool {
 
     fn summary(&self) -> String {
         let mut s = String::from(
-            "Run one command (program plus arguments, no shell) in the workspace and return its output.",
+            "Run one command (program plus arguments, no shell) in the workspace and return its output. \
+             Temporary files that do not belong in the workspace go in the directory named by the \
+             TOLE_SCRATCH variable of the command (read it with `printenv TOLE_SCRATCH`; unset when \
+             there is none); tole removes it when the session ends, so never use /tmp.",
         );
         if crate::sandbox::command::consumers().run_command != crate::sandbox::Mode::Off {
             s.push_str(GIT_NOTE);
@@ -208,6 +214,10 @@ impl Tool for RunCommandTool {
             },
             "required": ["command"]
         }))
+    }
+
+    fn bind_session(&self, scope: &std::sync::Arc<crate::scratch::SessionScope>) {
+        let _ = self.scope.set(scope.clone());
     }
 
     fn execute(&self, input: Value) -> Result<Value, String> {
@@ -257,6 +267,19 @@ impl Tool for RunCommandTool {
             .unwrap_or_else(crate::secret_release::release);
         crate::subprocess::scrub_env_with(&mut cmd, "run_command", &release);
         crate::session_guard::mark(&mut cmd);
+        // #1491: the session's scratch directory, only where the child can
+        // see it (the sandbox hides the data dir); never a parent's value.
+        cmd.env_remove(crate::scratch::ENV_SCRATCH);
+        let unsandboxed =
+            crate::sandbox::command::consumers().run_command == crate::sandbox::Mode::Off;
+        if let Some(dir) = self
+            .scope
+            .get()
+            .filter(|_| unsandboxed)
+            .and_then(|s| s.scratch_dir())
+        {
+            cmd.env(crate::scratch::ENV_SCRATCH, dir);
+        }
         cmd.current_dir(&self.cwd);
         let out = run_with_timeout(&mut cmd, SUBPROCESS_TIMEOUT)?;
         let stdout = String::from_utf8_lossy(&out.stdout);

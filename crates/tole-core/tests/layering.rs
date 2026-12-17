@@ -28,7 +28,7 @@ use std::path::Path;
 /// Faces: serve-side modules (only a host's serve surface uses them).
 #[rustfmt::skip]
 const KERNEL_MODULES: &[&str] = &[
-    "session", "tools", "paths", "secrets",
+    "session", "tools", "paths", "scratch", "secrets",
     "sanitize", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
     "ledger", "turn", "problem", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone",
 ];
