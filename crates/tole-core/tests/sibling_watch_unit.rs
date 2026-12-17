@@ -320,30 +320,52 @@ fn from_end_skips_history_but_sees_what_comes_after() {
 
 #[test]
 fn from_end_waits_for_a_half_written_last_line() {
-    let (a, _b, _wa, _wb, d) = pair("fromend-partial");
+    let (_a, b, _wa, _wb, d) = pair("fromend-partial");
     let log = d.join("tole-agents").join("touch.log");
-    a.record(Op::Read, "z").unwrap();
+    // A line of `a` (a read of z) is half written when the watcher starts.
     let line = format!(
         "{}\n",
-        json!({"a": "b", "o": "w", "p": normalize(&d.join("ws"), "z")})
+        json!({"a": "a", "o": "r", "p": normalize(&d.join("ws"), "z")})
     );
     let (head, tail) = line.split_at(line.len() / 2);
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&log)
-        .unwrap()
-        .write_all(head.as_bytes())
-        .unwrap();
+    let append = |bytes: &[u8]| {
+        std::fs::create_dir_all(log.parent().unwrap()).unwrap();
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(&log)
+            .unwrap()
+            .write_all(bytes)
+            .unwrap();
+    };
+    append(head.as_bytes());
     let mut w = SiblingWatcher::from_end("a", &log).unwrap();
-    std::fs::OpenOptions::new()
-        .append(true)
-        .open(&log)
-        .unwrap()
-        .write_all(tail.as_bytes())
-        .unwrap();
-    // The completed line is read (not skipped), even though it began
-    // before the watcher started; it is not news for `a` here because
-    // a's own read was history.
-    w.poll().unwrap();
+    assert!(w.poll().unwrap().is_empty(), "nothing complete yet");
+    append(tail.as_bytes());
+    // The completed line is read, not skipped even though it began before the
+    // watcher started: z is now tracked, so a sibling's write is news, once.
+    assert!(w.poll().unwrap().is_empty(), "a read is not news");
+    b.record(Op::Write, "z").unwrap();
+    let got = w.poll().unwrap();
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got[0].sibling, "b");
+    assert!(w.poll().unwrap().is_empty(), "delivered exactly once");
+    let _ = std::fs::remove_dir_all(d);
+}
+
+#[test]
+fn from_end_on_a_log_that_does_not_exist_yet_starts_at_the_beginning() {
+    let (a, b, _wa, _wb, d) = pair("fromend-missing");
+    let log = d.join("tole-agents").join("touch.log");
+    assert!(!log.exists());
+    let mut w = SiblingWatcher::from_end("a", &log).unwrap();
+    assert!(w.poll().unwrap().is_empty());
+    a.record(Op::Read, "m").unwrap();
+    b.record(Op::Write, "m").unwrap();
+    assert_eq!(
+        w.poll().unwrap().len(),
+        1,
+        "the first lines are not skipped"
+    );
     let _ = std::fs::remove_dir_all(d);
 }

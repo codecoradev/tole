@@ -12,7 +12,8 @@
 //! file tools) and by nothing a tool call can reach, so the model cannot add to
 //! it. It records only what `write_file` CREATED (a path that did not exist
 //! before the call, and the directories the call made on the way), by canonical
-//! path plus device, inode and birth time, and an `edit_file` of an already recorded file
+//! path plus device, inode and birth time (a file system with no birth time
+//! records nothing, so the exception never applies there), and an `edit_file` of an already recorded file
 //! re-records the new inode. A pre-existing file, a file another session or
 //! process made, a file made through `run_command` and a symlink are never in
 //! it. A directory target is covered only when it is recorded itself and every
@@ -82,9 +83,13 @@ impl Ledger {
     }
 
     /// Record what is at the canonical path `p` now (the host calls this only
-    /// right after a tool created or rewrote it).
+    /// right after a tool created or rewrote it). Without a birth time the
+    /// identity could match a foreign file after inode reuse, so nothing is
+    /// recorded: the exception then never applies (fail closed).
     fn record(&self, p: &Path) {
-        let Some(id) = identity(p) else { return };
+        let Some(id) = identity(p).filter(|i| i.born.is_some()) else {
+            return;
+        };
         let mut m = self.map();
         if m.len() < MAX_ENTRIES || m.contains_key(p) {
             m.insert(p.to_path_buf(), id);
@@ -95,10 +100,20 @@ impl Ledger {
         self.map().retain(|k, _| !k.starts_with(p));
     }
 
-    /// `p` is recorded and still the thing that was recorded.
+    /// `p` is recorded, has a birth time and is still the thing that was
+    /// recorded. An entry whose path is gone or holds something else is
+    /// pruned with everything below it: it can never match again.
     fn covers(&self, p: &Path) -> bool {
-        let id = identity(p);
-        id.is_some() && self.map().get(p).copied() == id
+        let now = identity(p);
+        let mut m = self.map();
+        match m.get(p).copied() {
+            Some(rec) if Some(rec) == now && rec.born.is_some() => true,
+            Some(_) => {
+                m.retain(|k, _| !k.starts_with(p));
+                false
+            }
+            None => false,
+        }
     }
 
     /// `p` is covered and, for a directory, so is everything below it.
@@ -279,5 +294,29 @@ impl Tool for Authored {
             _ => before.iter().for_each(|l| ledger.forget_tree(l)),
         }
         Ok(out)
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    /// An entry without a birth time never covers anything (inode reuse could
+    /// otherwise match a foreign file), whatever the file system says now.
+    #[test]
+    fn an_entry_without_a_birth_time_never_covers() {
+        let dir = crate::test_dir::TestDir::new("authored-nobirth");
+        let (f, ledger) = (dir.join("f"), Ledger::default());
+        std::fs::write(&f, "x").unwrap();
+        let unborn = Id {
+            born: None,
+            ..identity(&f).unwrap()
+        };
+        ledger.map().insert(f.clone(), unborn);
+        assert!(!ledger.covers(&f));
+        assert!(ledger.map().is_empty(), "the unusable entry is pruned");
+        ledger.map().insert(f.clone(), unborn);
+        let argv = ["rm".to_owned(), "-rf".to_owned(), f.display().to_string()];
+        assert!(rm_targets(&argv, &dir, &ledger).is_none());
     }
 }

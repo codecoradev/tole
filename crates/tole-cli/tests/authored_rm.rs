@@ -56,6 +56,13 @@ impl Session {
     }
 }
 
+/// Refused by the guard, or run and failed (`rm` itself rejects the line).
+fn failed(r: Result<Value, String>) {
+    if let Ok(v) = r {
+        assert_ne!(v["status"], 0, "{v}");
+    }
+}
+
 fn refused(r: Result<Value, String>) {
     let e = r.expect_err("must be refused");
     assert!(e.contains("destructive beyond the Write risk tier"), "{e}");
@@ -272,4 +279,89 @@ fn the_cleared_rm_is_a_write_call_at_the_normal_gate() {
         allowed.decide("run_command", &rm),
         Some(Verdict::Allow)
     ));
+}
+
+#[test]
+fn a_stale_entry_is_pruned_once_its_path_held_something_else() {
+    let s = session("prune");
+    s.write("mine.txt", "1");
+    let (mine, away, foreign) = (
+        s.ws.join("mine.txt"),
+        s.ws.join("mine.away"),
+        s.ws.join("foreign"),
+    );
+    // The recorded file steps aside and a foreign one takes its path: refused,
+    // and the refusal drops the entry.
+    std::fs::rename(&mine, &away).unwrap();
+    std::fs::write(&mine, "x").unwrap();
+    refused(s.rm(&format!("rm -rf {}", s.abs("mine.txt"))));
+    // The original is put back (same inode as recorded): the entry is gone, so it is
+    // still refused. Without the prune it would be cleared again.
+    std::fs::rename(&mine, &foreign).unwrap();
+    std::fs::rename(&away, &mine).unwrap();
+    refused(s.rm(&format!("rm -rf {}", s.abs("mine.txt"))));
+    assert!(mine.exists() && foreign.exists());
+}
+
+#[test]
+fn the_number_of_targets_is_capped() {
+    let s = session("many");
+    let names: Vec<String> = (0..65).map(|i| format!("f{i}.txt")).collect();
+    names.iter().for_each(|n| s.write(n, "1"));
+    let abs = |ns: &[String]| ns.iter().map(|n| s.abs(n)).collect::<Vec<_>>().join(" ");
+    refused(s.rm(&format!("rm -rf {}", abs(&names))));
+    assert!(names.iter().all(|n| s.ws.join(n).exists()));
+    assert_eq!(
+        s.rm(&format!("rm -rf {}", abs(&names[..64]))).unwrap()["status"],
+        0
+    );
+    assert!(s.ws.join("f64.txt").exists() && !s.ws.join("f0.txt").exists());
+}
+
+#[test]
+fn the_workspace_root_is_not_the_sessions_even_with_files_in_it() {
+    let s = session("root");
+    s.write("mine/f", "1");
+    s.write("top.txt", "1");
+    let root = s.ws.display().to_string();
+    // The absolute spellings are what the guard refuses; the exception must not clear them.
+    for target in [root.clone(), format!("{root}/"), format!("{root}/.")] {
+        refused(s.rm(&format!("rm -rf {target}")));
+    }
+    // `.` is not refused by the guard; `rm` itself declines it.
+    for target in [".", "./"] {
+        failed(s.rm(&format!("rm -rf {target}")));
+    }
+    assert!(s.ws.join("mine/f").exists() && s.ws.join("top.txt").exists());
+}
+
+#[test]
+fn a_flag_like_target_is_only_a_target_after_the_double_dash() {
+    let s = session("dashes");
+    s.write("-x.txt", "1");
+    s.write("--force", "1");
+    std::fs::write(s.ws.join("-foreign"), "x").unwrap();
+    // Without `--` a flag-like name is a flag, never a target (rm itself rejects the unknown one).
+    failed(s.rm("rm -r -x.txt"));
+    assert!(s.ws.join("-x.txt").exists() && s.ws.join("--force").exists());
+    // After `--` the name is a target; relative, so the guard has nothing to refuse.
+    assert_eq!(s.rm("rm -r -- -x.txt").unwrap()["status"], 0);
+    assert!(!s.ws.join("-x.txt").exists());
+    // An absolute target after `--` is cleared only when the ledger covers it.
+    let (mine, theirs) = (s.abs("--force"), s.abs("-foreign"));
+    refused(s.rm(&format!("rm -rf -- {mine} {theirs}")));
+    assert!(s.ws.join("--force").exists() && s.ws.join("-foreign").exists());
+    assert_eq!(s.rm(&format!("rm -rf -- {mine}")).unwrap()["status"], 0);
+    assert!(!s.ws.join("--force").exists() && s.ws.join("-foreign").exists());
+}
+
+#[test]
+fn only_the_bare_lowercase_name_rm_is_cleared() {
+    let s = session("argv0");
+    s.write("mine.txt", "1");
+    let p = s.abs("mine.txt");
+    for prog in ["./rm", "RM", "Rm", "rm.exe", "../rm", "rm/"] {
+        assert!(s.rm(&format!("{prog} -rf {p}")).is_err(), "{prog}");
+        assert!(s.ws.join("mine.txt").exists(), "{prog}");
+    }
 }
