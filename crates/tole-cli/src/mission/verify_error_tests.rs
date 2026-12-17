@@ -20,6 +20,21 @@ fn fresh_mission_prompt_names_the_review_flow_only_when_the_tools_are_attached()
     let none = fresh_mission_prompt("ship it", Some("cargo test"), &reg, None);
     assert!(!none.contains("Code review"), "{none}");
     assert!(none.contains(MISSION_COMPLETE_MARKER), "{none}");
+    // #1473: plan updates ride with their calls; a reply without one ends the turn.
+    assert!(
+        none.contains(
+            "Send a todo_write update in the same response as the tool calls it goes with"
+        ),
+        "{none}"
+    );
+    assert!(
+        none.contains("A reply with no tool call ends the turn"),
+        "{none}"
+    );
+    assert_eq!(
+        tole_cli::mission_goal::recover("m1", Some(&none)).unwrap(),
+        "ship it"
+    );
 
     reg.register(Box::new(Named("mcp_cora_cora_review_prepare")))
         .unwrap();

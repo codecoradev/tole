@@ -13,6 +13,9 @@
 llm:
   timeout: 600
 
+# cora >= 0.22.0 (#811): review large diffs up to 4 chunks in parallel.
+# Results stay identical to a sequential run (ordered merge); this only
+# shortens the wall-clock of the CI review on big PRs.
 # Review focus areas
 focus:
   - security
@@ -113,6 +116,10 @@ ignore:
 # did not cover the whole diff exits 1 (`fail_on_incomplete`, the default):
 # the CI job fails visibly instead of passing on a partial review.
 review:
+  # cora >= 0.22.0 (#811): review large diffs up to 4 chunks in parallel.
+  # Results stay identical to a sequential run (ordered merge); this only
+  # shortens the CI review wall-clock on big PRs.
+  chunk_concurrency: 4
   exclude:
     - "CHANGELOG.md"
     - "docs/**"

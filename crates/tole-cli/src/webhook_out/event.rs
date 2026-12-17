@@ -370,5 +370,5 @@ pub fn turn_finished(
 }
 
 #[cfg(test)]
-#[path = "event_tests.rs"]
+#[path = "../../tests/unit/webhook_out_event_tests.rs"]
 mod tests;

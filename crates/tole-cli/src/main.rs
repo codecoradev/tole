@@ -210,8 +210,8 @@ struct Cli {
     no_compaction: bool,
 
     /// Reasoning effort sent as `reasoning_effort` on chat completions
-    /// (#457): minimal | low | medium | high. Unset (default) sends
-    /// nothing. Precedence: flag > TOLE_REASONING_EFFORT > config
+    /// (#457): minimal | low | medium | high. Unset sends nothing (missions
+    /// default to `low`). Precedence: flag > TOLE_REASONING_EFFORT > config
     /// `reasoning_effort` > user config. A session's `fact/reasoning_effort`
     /// register overrides it on resume.
     #[arg(long, global = true, value_name = "LEVEL", value_parser = tole_core::openai::parse_reasoning_effort)]
@@ -221,7 +221,9 @@ struct Cli {
     /// config with a persona file, allow list, skills, memory room and model
     /// tiers. Its values sit below the per-key flags (`--system`, `--allow`,
     /// `--skill`) and above the environment and the config files; its
-    /// `default` tier's model beats TOLE_MODEL. Profiles are dormant:
+    /// `default` tier's model beats TOLE_MODEL. The allow list MERGES with
+    /// `--allow` patterns (#1493: profile entries first, flag extras after,
+    /// deduped) instead of being replaced by them. Profiles are dormant:
     /// selecting one only reads its persona file.
     #[arg(long, global = true, value_name = "NAME")]
     profile: Option<String>,
@@ -282,10 +284,14 @@ enum Command {
         system: Option<String>,
 
         /// Auto-allow Write tools matching this glob pattern without
-        /// asking (e.g. --allow 'write_*'). Patterns match tool names
-        /// only: an equivalent-effect tool such as run_command stays
-        /// separately gated, and Destructive tools are never
-        /// auto-allowed. Repeatable.
+        /// asking (e.g. --allow 'write_*'). MERGE semantics (#1493):
+        /// these patterns are UNIONED into the selected profile's
+        /// `allow` list (profile entries first, flag extras after,
+        /// deduped) instead of replacing it, so a short --allow list
+        /// cannot drop what the user config already allows. Patterns
+        /// match tool names only: an equivalent-effect tool such as
+        /// run_command stays separately gated, and Destructive tools
+        /// are never auto-allowed. Repeatable.
         #[arg(long = "allow")]
         allow_patterns: Vec<String>,
 
@@ -352,7 +358,9 @@ enum Command {
         #[arg(long)]
         resume: Option<String>,
 
-        /// Same semantics as `run --allow`.
+        /// Same MERGE semantics as `run --allow` (#1493): the patterns
+        /// are UNIONED into the selected profile's `allow` list
+        /// (profile entries first, flag extras after, deduped).
         #[arg(long = "allow")]
         allow_patterns: Vec<String>,
 
@@ -1166,7 +1174,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     }
     config_apply::install_discussion_timeout(&settings.request_timeout);
     config_apply::install_chat_timeout(&settings.chat_timeout);
-    config_apply::install_effort(settings.reasoning_effort.as_ref().map(|e| e.value.clone()));
+    config_apply::install_effort(gate::process_effort(&cli.command, &settings));
     // A config `review_gate` reaches the roster the same way the flag does:
     // as the env var (child agents inherit it). Flag and env already won
     // inside `Settings::resolve`, so only a config value is exported here.
@@ -1606,6 +1614,17 @@ fn dispatch(cli: Cli) -> Result<()> {
             let goal =
                 tole_cli::mission_goal::resolve(goal, goal_file.as_deref(), resume.is_some())?;
             let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            // #1493: make the merged allow list observable at mission
+            // start — one stderr line, truncated past 8 patterns. No
+            // `mission: ` prefix on purpose: it would collide with the
+            // `mission: session <id>` line the status flow scrapes.
+            let n = allow_patterns.len();
+            let head: Vec<&str> = allow_patterns.iter().take(8).map(String::as_str).collect();
+            let more = if n > 8 { "…" } else { "" };
+            eprintln!(
+                "tole: effective allow patterns ({n}): {}{more}",
+                head.join(", ")
+            );
             let images = tole_cli::turn_runner::resolve_images(&images)?;
             // A discussion participant (#704) and a delegated `consult` child (#994)
             // are launched as `mission --plan-mode` by their host: read-only is the
@@ -2176,5 +2195,5 @@ fn dispatch(cli: Cli) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "main_gate_tests.rs"]
+#[path = "../tests/unit/main_gate_tests.rs"]
 mod gate_policy_tests;

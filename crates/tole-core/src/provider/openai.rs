@@ -17,36 +17,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-/// Serialized size of one provider request, in CHARACTERS (Unicode
-/// scalar values, `chars().count()`, not bytes: tokenizer-free and
-/// independent of the script the transcript is written in). Issue #211.
-///
-/// - `system_chars`: the text of the leading `role:"system"` message's
-///   `content` (0 when there is none).
-/// - `tools_chars`: the compact JSON serialization of the `tools` array
-///   (0 when the body has none).
-/// - `history_chars`: the compact JSON serialization of every other
-///   message (role/envelope included), summed.
-/// - `messages`: the number of messages in the body, system included.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct WireStats {
-    pub system_chars: u64,
-    pub tools_chars: u64,
-    pub history_chars: u64,
-    pub messages: u64,
-}
-
-impl WireStats {
-    /// The stored shape, merged into the usage record under `tole_wire`.
-    pub fn to_value(&self) -> Value {
-        json!({
-            "system_chars": self.system_chars,
-            "tools_chars": self.tools_chars,
-            "history_chars": self.history_chars,
-            "messages": self.messages,
-        })
-    }
-}
+/// Wire measurement lives in its own module (size-guard split, #1472);
+/// re-exported here so every `provider::openai::` path keeps resolving.
+pub use crate::provider::wire_stats::{wire_stats, WireStats};
 
 /// The `images` references on a user message payload (#212); malformed
 /// elements are skipped.
@@ -60,38 +33,6 @@ fn image_refs(payload: &Value) -> Vec<crate::image::ImageRef> {
                 .collect()
         })
         .unwrap_or_default()
-}
-
-/// Measure a request body as built by `OpenAiProvider::request_body`
-/// (before the `stream`/`stream_options` envelope). Pure: the body is
-/// only read.
-pub fn wire_stats(body: &Value) -> WireStats {
-    let chars = |v: &Value| v.to_string().chars().count() as u64;
-    let msgs = body
-        .get("messages")
-        .and_then(Value::as_array)
-        .map(Vec::as_slice)
-        .unwrap_or(&[]);
-    let mut system_chars = 0;
-    let mut history_chars = 0;
-    for (i, m) in msgs.iter().enumerate() {
-        if i == 0 && m.get("role").and_then(Value::as_str) == Some("system") {
-            system_chars = m
-                .get("content")
-                .and_then(Value::as_str)
-                .map(|s| s.chars().count() as u64)
-                .unwrap_or(0);
-        } else {
-            history_chars += chars(m);
-        }
-    }
-    let tools_chars = body.get("tools").map(chars).unwrap_or(0);
-    WireStats {
-        system_chars,
-        tools_chars,
-        history_chars,
-        messages: msgs.len() as u64,
-    }
 }
 
 /// A live-token callback (issue #196 phase 3): invoked per reasoning/
@@ -272,6 +213,19 @@ pub struct OpenAiProvider {
     /// Known secret values redacted from the request body and from every
     /// error (E11, generalized by #595). Always holds the provider key.
     secrets: SecretSet,
+    /// Emit a per-call SHA-256 prefix fingerprint debug line and include the
+    /// 16-hex prefix in `last_wire_stats` (#1472). Default off; enabled by
+    /// `TOLE_VERBOSE=1` or [`OpenAiProvider::with_debug_fingerprint`].
+    debug_fingerprint: bool,
+    /// Optional sink for debug fingerprint log lines (tests); `None` writes
+    /// to stderr.
+    debug_log_sink: Option<DeltaSink>,
+    /// Cached prompt tokens from the final response of the last completed call (#1474).
+    last_step_cached: Option<u64>,
+    /// Count of full prompt-cache misses retried once on this provider (#1474).
+    retried_misses: u64,
+    /// Whether `complete_streaming` emitted live deltas during the current attempt.
+    last_stream_emitted: bool,
 }
 
 impl std::fmt::Debug for OpenAiProvider {
@@ -328,6 +282,11 @@ impl OpenAiProvider {
             streaming: std::env::var("TOLE_STREAM")
                 .map(|v| v != "0")
                 .unwrap_or(true),
+            debug_fingerprint: crate::provider::fingerprint::enabled_in(&|k| std::env::var(k).ok()),
+            debug_log_sink: None,
+            last_step_cached: None,
+            retried_misses: 0,
+            last_stream_emitted: false,
         }
     }
 
@@ -345,6 +304,25 @@ impl OpenAiProvider {
     pub fn with_streaming(mut self, on: bool) -> Self {
         self.streaming = on;
         self
+    }
+
+    /// Override the debug-gated per-call prefix fingerprint (#1472;
+    /// `TOLE_VERBOSE=1` sets the same flag in production).
+    pub fn with_debug_fingerprint(mut self, on: bool) -> Self {
+        self.debug_fingerprint = on;
+        self
+    }
+
+    /// Capture debug fingerprint lines in a custom sink instead of stderr
+    /// (tests).
+    pub fn with_debug_log_sink(mut self, sink: Option<DeltaSink>) -> Self {
+        self.debug_log_sink = sink;
+        self
+    }
+
+    /// Number of detected mid-session full prompt-cache misses retried once (#1474).
+    pub fn retried_misses(&self) -> u64 {
+        self.retried_misses
     }
 
     /// Attach live-token sinks (issue #196 phase 3). Call BEFORE the
@@ -824,6 +802,7 @@ impl OpenAiProvider {
                 }
             }
         }
+        self.last_stream_emitted = emitted;
         // Decisive output from the accumulation — same contract as the
         // non-stream parse: one tool call per step, or the final text.
         let mut ordered = tool_calls.into_iter();
@@ -920,6 +899,7 @@ impl OpenAiProvider {
     fn complete_once(&mut self, transcript: &[Entry]) -> Result<ProviderOutput, ProviderError> {
         self.effort_named_in_400 = false;
         self.last_failure = None;
+        self.last_stream_emitted = false;
         // Issue #232 (scan #106): last_usage / last_reasoning describe
         // THIS response only. Reset per call — a tool-call step (which
         // returns early) or a gateway that omits usage must never leave
@@ -943,7 +923,26 @@ impl OpenAiProvider {
         let mut body = self.request_body(transcript);
         // Issue #211: measure BEFORE the streaming envelope is layered
         // on — the same body the Tier-1 golden pins. Read-only.
-        self.last_wire_stats_obj = Some(wire_stats(&body).to_value());
+        let stats = wire_stats(&body);
+        let mut wire_val = stats.to_value();
+        if self.debug_fingerprint {
+            let msgs = body
+                .get("messages")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            let fp = crate::provider::fingerprint::messages_fingerprint(msgs);
+            let short = crate::provider::fingerprint::short_hex(&fp);
+            if let Some(obj) = wire_val.as_object_mut() {
+                obj.insert("fingerprint".to_string(), json!(short));
+            }
+            let line = crate::provider::fingerprint::format_log_line(&fp, stats.messages);
+            match &self.debug_log_sink {
+                Some(sink) => sink(&line),
+                None => eprintln!("{line}"),
+            }
+        }
+        self.last_wire_stats_obj = Some(wire_val);
         // Issue #196 phase 3: the streaming envelope rides on top of the
         // request body — the Tier-1 golden contract keeps asserting the
         // MESSAGE payload, which is what cache-friendliness depends on.
@@ -1045,6 +1044,64 @@ impl OpenAiProvider {
         self.last_extra_calls = Self::extra_calls(&resp_body);
         Self::parse_completion(&resp_body)
     }
+
+    /// Resend the identical request once on a detected mid-session full
+    /// prompt-cache miss (#1474). If the retry errors (and was not cancelled),
+    /// fall back to the already-valid first response and its metadata.
+    fn retry_cache_miss(
+        &mut self,
+        transcript: &[Entry],
+        first: ProviderOutput,
+        prompt: u64,
+        prev_cached: u64,
+    ) -> Result<ProviderOutput, ProviderError> {
+        if self.abort.as_ref().is_some_and(CancelToken::is_cancelled) {
+            return Err(ProviderError(CANCELLED_CALL.into()));
+        }
+        self.retried_misses += 1;
+        if self.debug_fingerprint {
+            let line = crate::provider::cache_retry::format_log_line(
+                prompt,
+                prev_cached,
+                self.retried_misses,
+            );
+            match &self.debug_log_sink {
+                Some(sink) => sink(&line),
+                None => eprintln!("{line}"),
+            }
+        }
+        let saved = (
+            self.last_usage_obj.take(),
+            self.last_reasoning_obj.take(),
+            self.last_wire_stats_obj.take(),
+            std::mem::take(&mut self.last_extra_calls),
+        );
+        match self.complete_once(transcript) {
+            Ok(out) => {
+                if let Some(obj) = self
+                    .last_wire_stats_obj
+                    .as_mut()
+                    .and_then(Value::as_object_mut)
+                {
+                    obj.insert("retried_misses".to_string(), json!(self.retried_misses));
+                }
+                Ok(out)
+            }
+            Err(err) => {
+                if self.abort.as_ref().is_some_and(CancelToken::is_cancelled) {
+                    return Err(err);
+                }
+                (
+                    self.last_usage_obj,
+                    self.last_reasoning_obj,
+                    self.last_wire_stats_obj,
+                    self.last_extra_calls,
+                ) = saved;
+                self.last_failure = None;
+                Ok(first)
+            }
+        }
+    }
 }
 
 impl Provider for OpenAiProvider {
@@ -1103,23 +1160,45 @@ impl Provider for OpenAiProvider {
     fn complete(&mut self, transcript: &[Entry]) -> Result<ProviderOutput, ProviderError> {
         self.last_degraded_obj = None;
         let first = self.complete_once(transcript);
-        let Err(rejection) = &first else {
-            return first;
+        let res = match first {
+            Err(rejection) if self.effort_named_in_400 && !self.effort_rejected => {
+                if let Some(level) = self.reasoning_effort.clone() {
+                    self.effort_rejected = true;
+                    let retried = self.complete_once(transcript);
+                    self.last_degraded_obj = Some(json!({
+                        "param": "reasoning_effort",
+                        "level": level,
+                        "rejected": rejection.0.chars().take(200).collect::<String>(),
+                    }));
+                    retried
+                } else {
+                    Err(rejection)
+                }
+            }
+            other => other,
         };
-        if !self.effort_named_in_400 || self.effort_rejected {
-            return first;
+        let Ok(out) = res else {
+            return res;
+        };
+        let final_res = if !self.last_stream_emitted {
+            if let Some((prompt, prev_cached)) = crate::provider::cache_retry::should_retry(
+                self.last_usage_obj.as_ref(),
+                self.last_step_cached,
+            ) {
+                self.retry_cache_miss(transcript, out, prompt, prev_cached)
+            } else {
+                Ok(out)
+            }
+        } else {
+            Ok(out)
+        };
+        if final_res.is_ok() {
+            self.last_step_cached = self
+                .last_usage_obj
+                .as_ref()
+                .and_then(crate::provider::cache_retry::cached_tokens);
         }
-        let Some(level) = self.reasoning_effort.clone() else {
-            return first;
-        };
-        self.effort_rejected = true;
-        let retried = self.complete_once(transcript);
-        self.last_degraded_obj = Some(json!({
-            "param": "reasoning_effort",
-            "level": level,
-            "rejected": rejection.0.chars().take(200).collect::<String>(),
-        }));
-        retried
+        final_res
     }
 
     fn last_degraded(&self) -> Option<Value> {
@@ -1829,40 +1908,6 @@ mod system_prompt_tests {
 }
 
 #[cfg(test)]
-mod models_probe_tests {
-    use super::*;
-
-    #[test]
-    fn fetch_model_ids_parses_dedupes_and_fails_soft() {
-        // One-shot mock: standard {"data":[{"id":...}]} shape, with a
-        // duplicate and an empty id to prove dedupe + filtering.
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                use std::io::{Read, Write};
-                let mut buf = [0u8; 4096];
-                let _ = s.read(&mut buf);
-                let body = r#"{"data":[{"id":"b"},{"id":"a"},{"id":"b"},{"id":" "}]}"#;
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = s.write_all(resp.as_bytes());
-            }
-        });
-        let ids = fetch_model_ids(&format!("http://{addr}/v1"), "sk-test").unwrap();
-        assert_eq!(ids, vec!["b", "a"]);
-
-        // Unreachable endpoint: Err, and the key never leaks into the
-        // error text (the same scrub contract as chat completions).
-        let err = fetch_model_ids("http://127.0.0.1:9/v1", "sk-secret").unwrap_err();
-        assert!(!err.contains("sk-secret"));
-    }
-}
-
-#[cfg(test)]
 #[path = "../../tests/unit/openai_http_error_tests.rs"]
 mod http_error_tests;
 
@@ -2364,16 +2409,6 @@ mod streaming_tests {
         assert!(p.last_reasoning().is_none(), "deltas already delivered");
     }
 
-    #[test]
-    fn streaming_flag_overridable_for_legacy_gateways() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("http://127.0.0.1:9/v1", "m", "k"))
-            .with_streaming(false);
-        assert!(
-            !p.streaming,
-            "the escape hatch must be able to turn streaming off"
-        );
-    }
-
     // ---- Issue #211: wire stats --------------------------------------
 
     fn user_entry(id: &str, text: &str) -> Entry {
@@ -2395,44 +2430,6 @@ mod streaming_tests {
     }
 
     #[test]
-    fn wire_stats_empty_tools_counts_zero_and_no_system() {
-        let body = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
-        let w = wire_stats(&body);
-        assert_eq!(w.tools_chars, 0);
-        assert_eq!(w.system_chars, 0);
-        assert_eq!(w.messages, 1);
-        assert_eq!(
-            w.history_chars,
-            r#"{"content":"hi","role":"user"}"#.chars().count() as u64
-        );
-        // No messages key at all: all zeros, no panic.
-        assert_eq!(
-            wire_stats(&json!({})),
-            WireStats {
-                system_chars: 0,
-                tools_chars: 0,
-                history_chars: 0,
-                messages: 0
-            }
-        );
-    }
-
-    #[test]
-    fn wire_stats_counts_characters_not_bytes() {
-        let body = json!({"messages": [
-            {"role": "system", "content": "héllo世界"},
-            {"role": "user", "content": "日本語"},
-        ]});
-        let w = wire_stats(&body);
-        assert_eq!(w.system_chars, 7, "chars, not the 11 UTF-8 bytes");
-        assert_eq!(
-            w.history_chars,
-            r#"{"content":"日本語","role":"user"}"#.chars().count() as u64
-        );
-        assert!(w.history_chars < r#"{"content":"日本語","role":"user"}"#.len() as u64);
-    }
-
-    #[test]
     fn wire_stats_known_transcript_has_exact_numbers() {
         let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
             .with_system_prompt("You are tole.")
@@ -2449,24 +2446,6 @@ mod streaming_tests {
             json!({"system_chars": 13, "tools_chars": tools_literal.chars().count(),
                    "history_chars": 30, "messages": 2})
         );
-    }
-
-    #[test]
-    fn wire_stats_includes_tool_call_and_tool_result_messages() {
-        let body = json!({"messages": [
-            {"role": "user", "content": "go"},
-            {"role": "assistant", "content": null, "tool_calls": [{"id": "i1"}]},
-            {"role": "tool", "tool_call_id": "i1", "content": "output"},
-        ]});
-        let w = wire_stats(&body);
-        let expected: u64 = body["messages"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .map(|m| m.to_string().chars().count() as u64)
-            .sum();
-        assert_eq!(w.history_chars, expected);
-        assert_eq!(w.messages, 3);
     }
 
     #[test]
