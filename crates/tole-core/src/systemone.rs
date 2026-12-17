@@ -89,7 +89,7 @@ pub struct SystemOneTool {
 
 impl SystemOneTool {
     pub fn new(endpoint: impl Into<String>, api_key: impl Into<String>) -> Self {
-        let agent = ureq::Agent::config_builder()
+        let agent = crate::tls::agent_config_builder()
             .timeout_global(Some(API_TIMEOUT))
             // 4xx/5xx come back as Ok(resp) so the provider's error body
             // is readable (same as gitea.rs, #233; #328).
