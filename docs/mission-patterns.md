@@ -372,8 +372,11 @@ harness owns:
   registry goes (the mission ends, a `tole serve` session is closed or the server
   stops, a `tole run` ends) and, for a session whose process was killed, the next
   session that uses a scratch directory removes the directories idle for more than
-  7 days. A resumed session gets a fresh, empty one. Every removal is confined to
-  the scratch root: a link or an odd name there is refused, never followed.
+  7 days. After a clean end the directory is gone, so a resumed session starts
+  with a new empty one; after a crash it was never removed, and the resumed session
+  (same id) reuses it, old contents included (the sweep skips the current id).
+  Every removal is confined to the scratch root: a link or an odd name there is
+  refused, never followed.
 - **Where it is not set.** Not when the `run_command` sandbox consumer is on (the
   sandbox hides the data directory; its own `/tmp` is private and goes with the
   command), not for `job_start`, and not on `tole mcp` / the MCP-over-HTTP file
@@ -389,7 +392,8 @@ with `write_file`. Those files are inside the workspace (the file tools are
 jailed to it), so this covers, for example, `rm -rf /abs/path/to/ws/scan.sh`,
 which RC-1 would refuse for being absolute. A file made through `run_command`,
 a pre-existing file, another session's file and a directory that holds anything
-else stay refused.
+else stay refused. On a file system that reports no
+birth time the exception never applies.
 
 ## See also
 
