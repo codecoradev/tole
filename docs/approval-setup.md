@@ -1,9 +1,11 @@
 # Approval setup: why it asks, and how to make it stop
 
-tole asks before every tool call that is not a pure read. Three things stop the
-asking: a **user-config allow list** (one file, once), a **per-invocation
-`--allow`** (headless missions), or a **one-shot `[y/N]`** (that call, that
-session). Destructive tools are covered by none of them.
+tole asks before every tool call that is not a pure read. At a terminal the
+built-in **`routine` preset** already skips the prompt for a few routine calls.
+Beyond that, three things stop the asking: a **user-config allow list** (one
+file, once; the prompt's `a` answer adds to it), a **per-invocation `--allow`**
+(headless missions), or a **one-shot `[y/N]`** (that call, that session).
+Destructive tools are covered by none of them.
 
 ## The three tiers
 
@@ -16,6 +18,32 @@ session). Destructive tools are covered by none of them.
 Three layers enforce the last row (`crates/tole-core/src/approval.rs`): the registry refuses to register a Destructive tool unless the approver is interactive, `AllowlistApprover` denies it before it looks at any pattern, and the host prompt asks regardless — `--yes` does not cover it either. The reasoning is in [threat-model.md](threat-model.md) ("Destructive is never allowlistable via the config") and [AGENTS.md §6](../AGENTS.md). A face with no interactive approver (`serve`, `acp`, `mcp`) does not register it at all; a mission that reaches one prompts, and with stdin at end of file it is denied and the mission stops.
 
 **An approval is per call, never per tool.** The serve-face queue consumes it with `take_one_shot`, keyed by session id and call fingerprint (`crates/tole-cli/src/approvals.rs`); the CLI prompt asks again for the next call, and nothing is stored in the session — a resumed session asks again. Only an allow pattern in a config file stops a Write tool asking for good.
+
+## Built-in defaults at a terminal: the `routine` preset (#1490)
+
+With no configuration at all, `run`, `chat` and `resume` with stdin AND stdout on a terminal, and the TUI, add the trust preset `routine` (`crates/tole-cli/src/config/trust.rs`). It allows, without a prompt:
+
+- the `git` tool (no push, redacted output) and `todo_write`;
+- `write_file@workspace` and `edit_file@workspace`: the path guard still asks for dot-paths (`.git`, `.github/`, `.envrc`, ...), any path with a `target` component, build and task files (`build.rs`, `Cargo.toml`, `Makefile`, `package.json`, ...), instruction files and scripts;
+- ten exact `run_command` lines, no extra argument: `cargo build`, `cargo build --workspace`, `cargo test`, `cargo test --workspace`, `cargo check`, `cargo check --workspace`, `cargo clippy`, `cargo clippy --workspace --all-targets`, `cargo fmt`, `cargo fmt --all`.
+
+It does not cover `gh`, `job_*`, any `run_command:git ...` or `cora ...`, any other program, shell or interpreter, or `delete_file`. A run without a terminal (CI, a pipe, `</dev/null`, `--prompt-file -`) and the headless faces (`mission`, `serve`, `mcp`, cron) get none of it; `--trust routine` opts one in. `trust = ["none"]` (or `--trust none`) turns it off; a `!pattern` in `allow` narrows it, since a deny wins over every allow. Your own `allow` is **added** to it, never replaced by it. `tole config check` prints whether it is ON or OFF.
+
+`cargo build` and `cargo test` run the repository's `build.rs` and tests, which the agent may have just written: review its changes as you would a pull request.
+
+## The `a` (always) answer
+
+Where the prompt can offer it, it reads `[y/a/N]` and shows the exact pattern and the file it goes to. `a` allows this call, adds the pattern to this session's list at once and saves it to the **user config** (`crates/tole-cli/src/approval_grant/`). If the save fails, the call is still allowed for this session only, and the prompt says so.
+
+- **What is offered** (a positive list, derived by code from the request, never from text the model wrote): `todo_write`, `git`, `write_file@workspace`, `edit_file@workspace` (the path guard keeps asking for guarded paths), and for `run_command` **exactly the argv shown**, no wildcard, only for a bare program among `cargo`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`, `rg`, `stat`, `which`. An argument with a `/`, `..`, a glob or shell character, or an option that writes a file, reads configuration or runs another program (`-o`, `--config`, `--manifest-path`, `--target-dir`, `--pre`, ...) gets no offer, nor do `cargo install`, `publish`, `run`, `bench` and the like. Every other tool (`gh`, `job_start`, `delegate`, MCP tools, ...) gets no offer; write its pattern by hand.
+- **Never `Destructive`.** `delete_file` is never offered.
+- **Only for a human at a terminal**: stdin and stdout of the stdio prompt are terminals, or the TUI. Elsewhere `a` is a denial. A process an agent session started (`TOLE_UNDER_SESSION` / `TOLE_AGENT_DEPTH`, #684) is never offered it.
+- **Where it saves**: without `--profile`, the top-level `allow`; with `--profile <name>`, `[profiles.<name>] allow`. A profile with no `allow` yet is seeded with the top-level list first, because a non-empty profile list replaces the top-level one. The file is edited as text (comments stay), the result is parsed back and must equal the old config plus that one pattern, or nothing is written.
+- **Where it applies**: every face that reads the user config, `mission`, `serve`, `mcp` and cron included, not only the terminal where you answered. Remove the entry from the file to take it back.
+
+## `tole config onboard`
+
+Explains what asks and, after one `y` at a terminal (or with `--yes`), writes a **comments-only** user config template: it sets no key, because a key there (`allow`, `trust`) would reach every headless face too. It only ever creates the file (exclusive create, mode 0600): an existing file is never touched. Without a terminal and without `--yes` it prints a hint and writes nothing; it refuses under an agent session. While no user config exists, `run`, `chat`, `resume` and the TUI print one hint line on stderr (only for a human at a terminal); any file at the user config path silences it.
 
 ## One-time setup: all tools stop asking
 
@@ -69,6 +97,6 @@ A stopped mission is resumable, and **approvals are not stored in the session**:
 
 ## Precedence
 
-**flag > env > config > user config > default**, key by key; a higher layer replaces a list wholesale, never merges it. The one exception is `--allow`, which extends the profile `allow` list (#1493). Booleans (`plan_mode`, `no_auto_mcp`, `no_skills`) can only be turned **on** by a flag (`effective = flag || config`); nothing forces one off, so a config `true` goes away only with `--no-config` or by editing the file.
+**flag > env > config > user config > default**, key by key; a higher layer replaces a list wholesale, never merges it. The exceptions are `--allow`, which extends the profile `allow` list (#1493), and trust presets (`routine` included), whose patterns are appended to the effective `allow`. Booleans (`plan_mode`, `no_auto_mcp`, `no_skills`) can only be turned **on** by a flag (`effective = flag || config`); nothing forces one off, so a config `true` goes away only with `--no-config` or by editing the file.
 
 See also: [docs/approval-auto-mode.md](approval-auto-mode.md) (auto mode and `--yes`), [docs/approving-delegated-work.md](approving-delegated-work.md) (answering a delegated child), [docs/mobile-control.md](mobile-control.md) (approving from a phone).
