@@ -310,17 +310,6 @@ fn validate_http_url(url: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// reqwest is built with `rustls-no-provider` (so aws-lc is not pulled in
-/// next to the `ring` that ureq already uses) and PANICS when it builds a
-/// client without a process-level provider. Install `ring` once; an `Err`
-/// means the embedder already installed one, which we keep.
-fn ensure_tls_provider() {
-    static ONCE: std::sync::Once = std::sync::Once::new();
-    ONCE.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-}
-
 fn is_port(s: &str) -> bool {
     !s.is_empty() && s.len() <= 5 && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -933,7 +922,7 @@ async fn start_server(
             // Re-read at every (re)connect, so a rotated token is picked up
             // without restarting tole.
             let token = mcp_token(&cfg.name);
-            ensure_tls_provider();
+            crate::tls::ensure_provider();
             // rmcp builds its default reqwest client with `.expect(..)`, which
             // can panic (for example when no TLS roots can be loaded). A panic
             // here would kill the shared reactor thread, and with it every MCP

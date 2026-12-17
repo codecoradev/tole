@@ -16,6 +16,8 @@ pub type Stream = StreamOwned<ServerConnection, TcpStream>;
 pub type Seen = Option<Vec<u8>>;
 
 fn server_config(chain: &[&Identity]) -> Arc<ServerConfig> {
+    // ring is the deliberate provider: no aws-lc in the tree; rustls 0.23 has no other ring constructor.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let certs = chain
         .iter()
