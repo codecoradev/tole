@@ -14,11 +14,23 @@ use tole_core::tool::{Risk, Tool};
 /// defense against the model escaping the working tree.
 pub struct WriteFileTool {
     root: PathBuf,
+    /// The session's authored-path ledger (#1491): a successful write
+    /// records the file, so RC-1 lets the session clean it up again.
+    authored: Option<tole_core::authored::AuthoredLedger>,
 }
 
 impl WriteFileTool {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            authored: None,
+        }
+    }
+
+    /// Give the session's authored-path ledger (#1491).
+    pub fn with_authored(mut self, ledger: Option<tole_core::authored::AuthoredLedger>) -> Self {
+        self.authored = ledger;
+        self
     }
 
     /// Resolve `rel` inside the jail; `None` when it escapes.
@@ -156,6 +168,9 @@ impl Tool for WriteFileTool {
         };
         let bytes = content.len();
         self.write_jailed(&target, content)?;
+        if let Some(ledger) = tole_core::authored::effective(&self.authored) {
+            ledger.record(&target);
+        }
         Ok(json!({ "path": path, "bytes": bytes }))
     }
 

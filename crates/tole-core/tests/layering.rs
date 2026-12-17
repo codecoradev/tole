@@ -31,6 +31,7 @@ const KERNEL_MODULES: &[&str] = &[
     "session", "tools", "paths", "secrets",
     "sanitize", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
     "ledger", "turn", "problem", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone",
+    "authored", "scratch",
 ];
 #[rustfmt::skip]
 const ENGINE_MODULES: &[&str] = &[

@@ -346,6 +346,9 @@ pub fn run_mission_outcome(
 ) -> Result<MissionOutcome> {
     let started = std::time::Instant::now();
     let deadline = started + max_minutes_duration(cfg.max_minutes);
+    // Scratch lifecycle (#1491): reap orphaned scratch dirs of crashed
+    // sessions before this one starts.
+    tole_core::scratch::sweep(Some(sessions_dir), tole_core::scratch::ORPHAN_TTL);
     // Resolve provider config BEFORE the session file exists: a config
     // failure must not leave an empty, unsummarized session.
     let provider_cfg = tole_cli::turn_runner::provider_config().map_err(anyhow::Error::msg)?;
@@ -389,6 +392,11 @@ pub fn run_mission_outcome(
             (storage, session_id, Some(cfg.goal.clone()))
         }
     };
+    // Scratch lifecycle (#1491): this process's own session — its scratch
+    // dir is created (best-effort), exported to run_command children as
+    // TOLE_SCRATCH (the registry's tools consult the process fallback,
+    // having been built before the id existed) and removed at finalize.
+    tole_core::scratch::set_process_session(&session_id);
     // Task-list tools (#198), hydrated from the transcript on resume (a mission
     // refuses --plan-mode, so todo_write is always present); history search (#1354).
     tole_cli::tool_roster::register_todo(&mut registry, storage.entries(), false)?;
@@ -705,6 +713,10 @@ pub fn run_mission_outcome(
             )
             .map_err(|e| anyhow::anyhow!("writing mission summary: {e}"))?;
     }
+    // Scratch lifecycle (#1491): the session is finalized, so its scratch
+    // dir dies with it (best-effort; a resume re-creates it). Harness-side
+    // cleanup, never an agent tool call.
+    tole_core::scratch::remove(&session_id);
     // How the mission ended, for the skill curator (#593).
     tole_cli::skill_outcome::record_mission(status);
     Ok(MissionOutcome {

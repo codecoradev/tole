@@ -297,6 +297,19 @@ fn build_with_data_dir(
     // Child agents (#380): file tools record touches for sibling notices.
     let tracking = crate::sibling::tracking_from_env(env);
     let tracked = |tool: Box<dyn Tool>| crate::sibling::track(tool, tracking.as_ref(), root);
+    // Session scratch lifecycle (#1491): when the face knows its session,
+    // create the scratch dir (best-effort) and share one authored-path
+    // ledger between the file tools and the command tools, so RC-1's
+    // self-authored rm exception has something to consult. Faces that run
+    // before the id exists (the CLI mission) use the process fallback set
+    // by `scratch::set_process_session`.
+    let session_ctx = roster.session.as_ref().map(|id| {
+        tole_core::scratch::register(id);
+        (
+            tole_core::scratch::ensure(id),
+            tole_core::authored::AuthoredLedger::new(),
+        )
+    });
 
     #[cfg(feature = "shell-tools")]
     let review_gate = review_gate_for(&roster, env)?;
@@ -330,8 +343,13 @@ fn build_with_data_dir(
         if !plan {
             // A child's command tools refuse to spawn tole itself (the
             // spawn-yourself bypass of the depth cap).
-            let run_cmd = RunCommandTool::new(shell_dir.clone());
-            let mut job_start = JobStartTool::new(root.clone());
+            let (scratch, ledger) = session_ctx
+                .as_ref()
+                .map_or((None, None), |(d, l)| (d.clone(), Some(l.clone())));
+            let run_cmd = RunCommandTool::new(shell_dir.clone())
+                .with_scratch(scratch)
+                .with_authored(ledger.clone());
+            let mut job_start = JobStartTool::new(root.clone()).with_authored(ledger);
             if let Some(q) = roster.job_notices.clone() {
                 job_start = job_start.with_completion_notice(q);
             }
@@ -590,11 +608,19 @@ fn build_with_data_dir(
         );
     }
     if !plan && data_dir_jail.is_none() {
+        let ledger = session_ctx.as_ref().map(|(_, l)| l.clone());
         add(
             &mut reg,
-            tracked(Box::new(WriteFileTool::new(root.clone()))),
+            tracked(Box::new(
+                WriteFileTool::new(root.clone()).with_authored(ledger.clone()),
+            )),
         )?;
-        add(&mut reg, tracked(Box::new(EditFileTool::new(root.clone()))))?;
+        add(
+            &mut reg,
+            tracked(Box::new(
+                EditFileTool::new(root.clone()).with_authored(ledger),
+            )),
+        )?;
     }
     if !plan {
         #[cfg(feature = "shell-tools")]

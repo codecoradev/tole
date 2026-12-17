@@ -154,7 +154,12 @@ fn shebang(file: &std::fs::File) -> Option<Vec<String>> {
 }
 
 /// Judge a program under every name it goes by, with `tail` as its arguments.
-fn judge(found: &Found, tail: &[String], cwd: &Path) -> Result<(), String> {
+fn judge(
+    found: &Found,
+    tail: &[String],
+    cwd: &Path,
+    authored: Option<&crate::authored::AuthoredLedger>,
+) -> Result<(), String> {
     if found.names.iter().any(|n| is_tole(n)) {
         return Err("a session may not run the tole binary (a file or link named tole)".into());
     }
@@ -162,7 +167,7 @@ fn judge(found: &Found, tail: &[String], cwd: &Path) -> Result<(), String> {
     argv.extend_from_slice(tail);
     for name in &found.names {
         argv[0] = name.clone();
-        check_destructive_argv(&argv)?;
+        check_destructive_argv(&argv, authored)?;
         crate::session_guard::check_session_argv(&argv, cwd)?;
     }
     argv[0] = found.file.to_string_lossy().into_owned();
@@ -171,13 +176,17 @@ fn judge(found: &Found, tail: &[String], cwd: &Path) -> Result<(), String> {
 
 /// [`check_destructive_argv`] for the tools that run `argv` from `cwd`, where
 /// `argv[0]` may be a path (see the module text). `Err` carries the reason.
-pub fn check_command_argv(argv: &[String], cwd: &Path) -> Result<(), String> {
+pub fn check_command_argv(
+    argv: &[String],
+    cwd: &Path,
+    authored: Option<&crate::authored::AuthoredLedger>,
+) -> Result<(), String> {
     let Some(prog) = argv.first().filter(|p| p.contains('/')) else {
-        return check_destructive_argv(argv);
+        return check_destructive_argv(argv, authored);
     };
     // A tole binary is never let through, found or not (the session guard).
     if prog.rsplit('/').next().is_some_and(is_tole) {
-        return check_destructive_argv(argv);
+        return check_destructive_argv(argv, authored);
     }
     let Some(me) = running_exe() else {
         return Err(format!(
@@ -204,7 +213,7 @@ pub fn check_command_argv(argv: &[String], cwd: &Path) -> Result<(), String> {
         let verdict = if file_id(&file) == Some(me) {
             Err("a session may not run the tole binary (this is its file)".to_string())
         } else {
-            judge(&found, &tail, cwd)
+            judge(&found, &tail, cwd, authored)
         };
         verdict.map_err(|why| match depth {
             0 => why,

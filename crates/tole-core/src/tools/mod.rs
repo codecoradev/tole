@@ -3,6 +3,7 @@
 //! (`search_history`) reads the session's entries, so it also depends on
 //! the session model (`entry`, `storage`, `turn::compaction`).
 
+pub mod edit_file;
 pub mod file_tools;
 pub mod history;
 pub mod read_file;

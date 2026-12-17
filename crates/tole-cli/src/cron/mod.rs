@@ -495,7 +495,7 @@ fn build_job(spec: CreateSpec, id: String, now: i64) -> anyhow::Result<Job> {
             if argv.is_empty() {
                 bail!("--script is empty");
             }
-            tole_core::subprocess::check_destructive_argv(&argv)
+            tole_core::subprocess::check_destructive_argv(&argv, None)
                 .map_err(|e| anyhow!("--script: {e}"))?;
             extra.insert("mode".into(), "script".into());
             extra.insert("script".into(), line.clone().into());

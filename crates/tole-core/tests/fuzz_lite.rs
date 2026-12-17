@@ -146,11 +146,14 @@ fn tools_never_panic_on_hostile_input() {
         let _ = delete.execute(input.clone());
         let _ = git.execute(input.clone());
         let _ = run.execute(input.clone());
-        let _ = check_destructive_argv(&[
-            "sh".to_string(),
-            "-c".to_string(),
-            format!("{i}-{}", rng.pick(&strings)),
-        ]);
+        let _ = check_destructive_argv(
+            &[
+                "sh".to_string(),
+                "-c".to_string(),
+                format!("{i}-{}", rng.pick(&strings)),
+            ],
+            None,
+        );
     }
 }
 
@@ -198,7 +201,7 @@ fn destructive_argv_fuzz_stays_correct() {
         // Must settle; the specific verdict is already covered by the
         // targeted tests — here we assert no panic and that hard
         // destruction never passes.
-        if let Ok(()) = check_destructive_argv(&argv) {
+        if let Ok(()) = check_destructive_argv(&argv, None) {
             let joined = argv.join(" ").to_ascii_lowercase();
             let has_teardown = [
                 "dd ", "shutdown", "mkfs", " fdisk", "halt", "reboot", "poweroff",

@@ -3,6 +3,7 @@
 //! `uteke_search`, `gh`). The turn loop is synchronous — a hung child
 //! would freeze the whole agent, so every subprocess gets a hard ceiling.
 
+use std::path::Path;
 use std::process::{Command, Output};
 use std::sync::mpsc;
 use std::time::Duration;
@@ -178,7 +179,13 @@ fn scrub_env_keeping<'a>(cmd: &'a mut Command, keep: &dyn Fn(&str) -> bool) -> &
 /// - `rm` with a recursive flag AND a target that escapes the workspace
 ///   (absolute, tilde, or upward-normalizing relative) is refused; scoped
 ///   recursive rm stays Write-tier territory. Flag clusters containing
-///   r/R count as recursive (`-rfv` included).
+///   r/R count as recursive (`-rfv` included). EXCEPTION (#1491): with an
+///   authored ledger, an `rm -r` whose EVERY target the session itself
+///   wrote through its file tools is session scratch cleanup and falls to
+///   the Write tier (the normal approval gate); any foreign target, or a
+///   directory sweep that would touch non-authored content, keeps the
+///   refusal. The ledger is harness-internal memory (see
+///   [`crate::authored`]) — no agent tool writes it.
 /// - Path-qualified programs (`/bin/rm`) are refused outright here (the cron
 ///   rule; run_command and job_start use `program_path`). The reason says
 ///   so (use the bare name) unless the name behind the path is itself a
@@ -193,7 +200,10 @@ fn scrub_env_keeping<'a>(cmd: &'a mut Command, keep: &dyn Fn(&str) -> bool) -> &
 /// sandbox is a different product).
 ///
 /// Returns Err(message) when the argv must be refused.
-pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
+pub fn check_destructive_argv(
+    argv: &[String],
+    authored: Option<&crate::authored::AuthoredLedger>,
+) -> Result<(), String> {
     const REFUSE: &str = "refused \u{2014} this command is destructive beyond the Write risk tier (disk/system teardown, or recursive deletion rooted outside the workspace). If you truly need it, ask the operator to run it manually; Destructive-tier classification is tracked in the threat model.";
     const MAX_WRAPPER_DEPTH: u8 = 4;
 
@@ -241,7 +251,11 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
             .trim_end_matches(['\'', '"'])
     }
 
-    fn scan(tokens: &[String], depth: u8) -> Result<(), String> {
+    fn scan(
+        tokens: &[String],
+        depth: u8,
+        authored: Option<&crate::authored::AuthoredLedger>,
+    ) -> Result<(), String> {
         if depth > MAX_WRAPPER_DEPTH || tokens.is_empty() {
             return Ok(());
         }
@@ -260,7 +274,7 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
             // name, except the tole binary, which a session cannot run at all.
             let mut by_name = tokens.clone();
             by_name[0] = tokens[0].rsplit('/').next().unwrap_or_default().to_string();
-            scan(&by_name, depth)?;
+            scan(&by_name, depth, authored)?;
             let esc =
                 |s: &str| -> String { s.chars().take(120).flat_map(char::escape_debug).collect() };
             let name = esc(&by_name[0]);
@@ -306,7 +320,24 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
                 false
             });
             if recursive && escapes {
-                return Err(REFUSE.to_string());
+                // #1491 exception: an `rm -r` whose EVERY target the
+                // session itself authored (the harness ledger, filled by
+                // write_file/edit_file) is session scratch cleanup —
+                // reclassified to the Write tier (the normal approval
+                // gate), not refused. Any foreign target keeps the
+                // refusal, and so does a directory whose sweep would
+                // touch non-authored content.
+                let targets: Vec<&str> = args
+                    .iter()
+                    .map(String::as_str)
+                    .filter(|a| !a.starts_with('-'))
+                    .collect();
+                let all_authored = authored.is_some_and(|l| {
+                    !targets.is_empty() && targets.iter().all(|t| l.covers(Path::new(t)))
+                });
+                if !all_authored {
+                    return Err(REFUSE.to_string());
+                }
             }
             return Ok(()); // rm never wraps other programs
         }
@@ -344,7 +375,7 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
                     if payload_destructive(&inner) {
                         return Err(REFUSE.to_string());
                     }
-                    scan(&inner, depth + 1)?;
+                    scan(&inner, depth + 1, authored)?;
                 }
                 return Ok(());
             }
@@ -373,7 +404,7 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
                 if payload_destructive(&inner) {
                     return Err(REFUSE.to_string());
                 }
-                scan(&inner, depth + 1)?;
+                scan(&inner, depth + 1, authored)?;
             }
             let nested_shell = args.iter().any(|a| {
                 let l = a.to_ascii_lowercase();
@@ -392,7 +423,7 @@ pub fn check_destructive_argv(argv: &[String]) -> Result<(), String> {
         }
         Ok(())
     }
-    scan(argv, 0)
+    scan(argv, 0, authored)
 }
 
 /// Runs `cmd`, killing it after `timeout`. Stdout/stderr are drained on

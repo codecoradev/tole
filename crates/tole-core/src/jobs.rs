@@ -237,6 +237,8 @@ pub struct JobStartTool {
     /// Where to nudge when a job exits (#217): the session's soft-interrupt
     /// queue, so the finished job surfaces at the next safe point.
     notify: Option<crate::interrupt::InterruptQueue>,
+    /// The session's authored-path ledger (#1491), consulted by RC-1.
+    authored: Option<crate::authored::AuthoredLedger>,
 }
 
 impl JobStartTool {
@@ -245,7 +247,14 @@ impl JobStartTool {
             root,
             child_agent_mode: false,
             notify: None,
+            authored: None,
         }
+    }
+
+    /// Give the session's authored-path ledger (#1491).
+    pub fn with_authored(mut self, ledger: Option<crate::authored::AuthoredLedger>) -> Self {
+        self.authored = ledger;
+        self
     }
 
     /// Queue a notice on `q` when a started job exits (#217).
@@ -331,7 +340,11 @@ impl Tool for JobStartTool {
         }
         // RC-1 (threat model): the SAME destructive-argv refusal as
         // run_command — detached execution is not an exemption.
-        crate::program_path::check_command_argv(&argv, &self.root)?;
+        crate::program_path::check_command_argv(
+            &argv,
+            &self.root,
+            crate::authored::effective(&self.authored),
+        )?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }

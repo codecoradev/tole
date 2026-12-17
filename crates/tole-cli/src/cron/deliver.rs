@@ -71,7 +71,7 @@ impl Target {
                 if argv.is_empty() {
                     return Err("command target is empty".into());
                 }
-                tole_core::subprocess::check_destructive_argv(&argv)?;
+                tole_core::subprocess::check_destructive_argv(&argv, None)?;
                 Ok(Target::Command(line.to_string()))
             }
             Some(("webhook", name)) => {
@@ -320,7 +320,7 @@ fn safe_parent(root: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
 
 fn run_command(run: &RunInfo<'_>, line: &str) -> Result<(), String> {
     let argv = tole_core::run_command::RunCommandTool::split_argv(line)?;
-    tole_core::subprocess::check_destructive_argv(&argv)?;
+    tole_core::subprocess::check_destructive_argv(&argv, None)?;
     // The one launcher (#748 slice 3): plain, or in the sandbox when
     // `[sandbox.consumers] cron` is on (the job's workdir is the workspace; the
     // network and every other grant are the profile's, never widened here).

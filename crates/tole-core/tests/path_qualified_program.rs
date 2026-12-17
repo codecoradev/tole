@@ -36,7 +36,7 @@ fn a_harmless_path_qualified_program_is_refused_with_its_own_reason() {
         ),
         (s(&["env", "bash", "-c", "./mytool list"]), "mytool"),
     ] {
-        let err = check_destructive_argv(&argv).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains("written as a path"), "{argv:?}: {err}");
         assert!(
             err.contains(&format!("use the bare name (`{bare}`)")),
@@ -62,7 +62,7 @@ fn a_path_qualified_tole_is_not_told_to_use_the_bare_name() {
         ]),
         s(&["sh", "-c", "/path/to/repo/target/release/tole discuss list"]),
     ] {
-        let err = check_destructive_argv(&argv).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains("written as a path"), "{argv:?}: {err}");
         assert!(
             err.contains("may not run the tole binary"),
@@ -75,7 +75,7 @@ fn a_path_qualified_tole_is_not_told_to_use_the_bare_name() {
 #[test]
 fn the_echoed_program_is_capped_and_has_no_control_characters() {
     let long = format!("/{}\u{1b}[31m\nx", "a".repeat(500));
-    let err = check_destructive_argv(&[long]).expect_err("must refuse");
+    let err = check_destructive_argv(&[long], None).expect_err("must refuse");
     assert!(err.len() < 600, "{} chars", err.len());
     assert!(!err.contains(['\n', '\u{1b}']), "{err:?}");
     assert!(err.contains("written as a path"), "{err}");
@@ -95,7 +95,7 @@ fn a_teardown_or_recursive_rm_behind_a_path_keeps_the_destructive_text() {
         s(&["/bin/bash", "-c", "rm -rf /etc"]),
         s(&["bash", "-c", "/bin/rm -rf /"]),
     ] {
-        let err = check_destructive_argv(&argv).expect_err(&format!("must refuse: {argv:?}"));
+        let err = check_destructive_argv(&argv, None).expect_err(&format!("must refuse: {argv:?}"));
         assert!(err.contains(DESTRUCTIVE), "{argv:?}: {err}");
     }
 }
@@ -111,11 +111,11 @@ fn every_path_qualified_program_is_still_refused() {
         s(&["/bin/bash", "-c", "ls"]),
         s(&["/usr/bin/env", "ls"]),
     ] {
-        assert!(check_destructive_argv(&argv).is_err(), "{argv:?}");
+        assert!(check_destructive_argv(&argv, None).is_err(), "{argv:?}");
     }
     // The bare form passes this check (a session still cannot run tole).
-    assert!(check_destructive_argv(&s(&["mytool", "list"])).is_ok());
-    assert!(check_destructive_argv(&s(&["bash", "-c", "mytool list | head -20"])).is_ok());
+    assert!(check_destructive_argv(&s(&["mytool", "list"]), None).is_ok());
+    assert!(check_destructive_argv(&s(&["bash", "-c", "mytool list | head -20"]), None).is_ok());
 }
 
 #[test]

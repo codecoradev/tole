@@ -120,6 +120,7 @@ pub mod web;
 // Process hooks spawn subprocesses (issue #110) — same gate as the
 // subprocess helper they build on; mobile/embedder profiles have no
 // shell and no hooks.
+pub mod authored;
 #[cfg(feature = "shell-tools")]
 pub mod hooks;
 #[cfg(feature = "shell-tools")]
@@ -132,6 +133,7 @@ pub mod paths;
 pub mod problem;
 pub mod process_guard;
 pub mod provider;
+pub mod scratch;
 // `provider/` holds the modules below; these re-exports keep the old top-level paths working.
 #[doc(inline)]
 pub use provider::failover;

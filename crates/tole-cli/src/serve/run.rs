@@ -33,6 +33,9 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
     shutdown::install().context("installing the SIGTERM and SIGINT handlers")?;
     let workspace_root = crate::resolve_workspace_root(cfg.workspace.as_ref())
         .context("resolving --workspace for the session jail root")?;
+    // Scratch lifecycle (#1491): reap orphaned scratch dirs of crashed
+    // sessions before this server starts.
+    tole_core::scratch::sweep(cfg.sessions_dir.as_deref(), tole_core::scratch::ORPHAN_TTL);
     // Webhook routes (#582), user config only: a route that cannot load
     // stops the server here, before it listens.
     let hook_cfg = match tole_cli::config::user_config_path() {
@@ -220,6 +223,11 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
     };
     // What outlived the grace is killed, not left to run (#994).
     tole_cli::spawned::kill_all();
+    // Scratch lifecycle (#1491): the server is stopping, so the scratch
+    // dirs it created for its sessions die with it (best-effort). A CLI
+    // mission sharing the data dir is not touched: only this process's
+    // registrations are removed.
+    tole_core::scratch::remove_registered();
     // Leaving the function drops the listener: a local socket's file is removed
     // and its `<socket>.lock` is released, the supervisor's proof that this
     // serve is gone. Session writer locks go with the process.

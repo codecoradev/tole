@@ -352,6 +352,25 @@ executes) was considered and is not built: it needs a plan-aware `todo_write`,
 a new status and an answer for serve, which has no route that continues a
 mission. See the design note, section 3.
 
+## 5. The session scratch dir (`TOLE_SCRATCH`)
+
+Every session gets a scratch directory: `$CODECORA_HOME/tole/scratch/<session-id>/`,
+exported to `run_command` children as `TOLE_SCRATCH` (#1491). It is the sanctioned
+home for throwaway artifacts — probe scripts, temp fixtures, scratch outputs —
+instead of `/tmp`: the harness creates it at session start and deletes it at
+mission finalize, `tole serve` stop and the orphan sweep, so nothing is left for
+the operator to clean up.
+
+- **Prefer `$TOLE_SCRATCH` over `/tmp`.** A recursive `rm` of something under
+  `/tmp` is refused by RC-1 (deletion rooted outside the workspace). The
+  exception: paths the session itself wrote with `write_file`/`edit_file` are
+  recorded in a harness-internal ledger, and an `rm -r` whose every target is
+  on that ledger falls to the ordinary Write-tier approval gate instead of the
+  refusal. Anything pre-existing or foreign stays refused — including a
+  directory sweep that would touch non-authored content.
+- **It dies with the session.** Do not put anything there you need after the
+  mission; move durable results into the workspace first.
+
 ## See also
 
 - [approving-delegated-work.md](approving-delegated-work.md): a child that

@@ -18,7 +18,7 @@ use tole_core::subprocess::check_destructive_argv;
 
 fn check(ws: &Path, line: &str) -> Result<(), String> {
     let argv: Vec<String> = line.split(' ').map(str::to_string).collect();
-    check_command_argv(&argv, ws)
+    check_command_argv(&argv, ws, None)
 }
 
 fn refused(ws: &Path, line: &str) -> String {
@@ -106,13 +106,15 @@ fn a_link_to_a_shell_is_a_shell() {
     std::os::unix::fs::symlink(sh, ws.join("shl")).unwrap();
     for payload in ["tole x", "rm -rf /nonexistent"] {
         let argv = ["./shl", "-c", payload].map(str::to_string);
-        let err = check_command_argv(&argv, &ws).expect_err(payload);
+        let err = check_command_argv(&argv, &ws, None).expect_err(payload);
         assert!(
             err.contains("tole binary") || err.contains("destructive"),
             "{payload}: {err}"
         );
     }
-    assert!(check_command_argv(&["./shl".into(), "-c".into(), "echo hi".into()], &ws).is_ok());
+    assert!(
+        check_command_argv(&["./shl".into(), "-c".into(), "echo hi".into()], &ws, None).is_ok()
+    );
 }
 
 #[test]
@@ -186,7 +188,7 @@ fn an_interpreter_is_judged_with_the_argv_the_kernel_runs() {
     // The tail reaches the shell as the kernel gives it: `sh ./plain -c tole x`
     // reads `tole x` as a command text to a guard that cannot tell, and refuses.
     let argv = ["./plain", "-c", "tole x"].map(str::to_string);
-    assert!(check_command_argv(&argv, &ws).is_err());
+    assert!(check_command_argv(&argv, &ws, None).is_err());
 }
 
 #[test]
@@ -220,11 +222,11 @@ fn nothing_is_allowed_that_the_same_command_by_bare_name_is_refused() {
                 .into_iter()
                 .chain(rest)
                 .collect();
-            let bare_refused = check_destructive_argv(&by_name).is_err()
+            let bare_refused = check_destructive_argv(&by_name, None).is_err()
                 || tole_core::session_guard::check_session_argv(&by_name, &ws).is_err();
             if bare_refused {
                 assert!(
-                    check_command_argv(&path, &ws).is_err(),
+                    check_command_argv(&path, &ws, None).is_err(),
                     "{script} {tail:?} is refused as `{bare}` and must be refused here"
                 );
             }
@@ -253,7 +255,7 @@ fn a_refused_interpreter_shows_the_argv_that_was_judged() {
     // string (as `sh x.sh -clean` is by the blocklist): refused, and the text
     // says which argv was judged.
     let argv = ["./x.sh", "-c", "rm -rf /etc"].map(str::to_string);
-    let err = check_command_argv(&argv, &ws).unwrap_err();
+    let err = check_command_argv(&argv, &ws, None).unwrap_err();
     assert!(err.contains("the `#!` line of ./x.sh runs `"), "{err}");
     assert!(err.contains("./x.sh -c rm -rf /etc"), "{err}");
     assert!(err.contains("`, which is refused: "), "{err}");

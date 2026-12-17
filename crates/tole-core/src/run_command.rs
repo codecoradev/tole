@@ -37,6 +37,10 @@ pub struct RunCommandTool {
     pub child_agent_mode: bool,
     /// The secret release for its children (#598); `None`: the process's.
     pub release: Option<crate::secret_release::Release>,
+    /// The session's scratch dir (#1491), exported as `TOLE_SCRATCH`.
+    pub scratch: Option<PathBuf>,
+    /// The session's authored-path ledger (#1491), consulted by RC-1.
+    pub authored: Option<crate::authored::AuthoredLedger>,
 }
 
 impl RunCommandTool {
@@ -45,11 +49,25 @@ impl RunCommandTool {
             cwd,
             child_agent_mode: false,
             release: None,
+            scratch: None,
+            authored: None,
         }
     }
 
     pub fn in_child_agent_mode(mut self) -> Self {
         self.child_agent_mode = true;
+        self
+    }
+
+    /// Give the session's scratch dir (`TOLE_SCRATCH`, #1491).
+    pub fn with_scratch(mut self, dir: Option<PathBuf>) -> Self {
+        self.scratch = dir;
+        self
+    }
+
+    /// Give the session's authored-path ledger (#1491).
+    pub fn with_authored(mut self, ledger: Option<crate::authored::AuthoredLedger>) -> Self {
+        self.authored = ledger;
         self
     }
 
@@ -230,7 +248,11 @@ impl Tool for RunCommandTool {
         // the shared helper (also applied by job_start); a program written
         // as a path passes only as an executable file it is no worse than
         // its name for (#1286).
-        crate::program_path::check_command_argv(&argv, &self.cwd)?;
+        crate::program_path::check_command_argv(
+            &argv,
+            &self.cwd,
+            crate::authored::effective(&self.authored),
+        )?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }
@@ -257,6 +279,12 @@ impl Tool for RunCommandTool {
             .unwrap_or_else(crate::secret_release::release);
         crate::subprocess::scrub_env_with(&mut cmd, "run_command", &release);
         crate::session_guard::mark(&mut cmd);
+        // The session scratch dir (#1491), after the scrub so it survives
+        // it; the child writes its throwaway artifacts there.
+        let scratch = self.scratch.clone().or_else(crate::scratch::process_dir);
+        if let Some(dir) = scratch {
+            cmd.env(crate::scratch::SCRATCH_VAR, dir);
+        }
         cmd.current_dir(&self.cwd);
         let out = run_with_timeout(&mut cmd, SUBPROCESS_TIMEOUT)?;
         let stdout = String::from_utf8_lossy(&out.stdout);
