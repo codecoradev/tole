@@ -113,5 +113,5 @@ fn archived_json(archive: Option<Archive>, notes: &mut Vec<String>) -> Vec<Value
 const NO_DATA_DIR: &str = "the tole data directory cannot be resolved";
 
 #[cfg(test)]
-#[path = "state_tests.rs"]
+#[path = "../../tests/unit/skill_state_tests.rs"]
 mod tests;

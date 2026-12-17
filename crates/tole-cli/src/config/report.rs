@@ -135,9 +135,9 @@ pub fn check(
     }
     let off = (merged.trust.iter().flatten()).any(|t| t.eq_ignore_ascii_case("none"));
     lines.push(format!(
-        "built-in allow defaults (trust preset `routine`, #1490): {} on run, chat, resume and tui \
-         (no prompt for git, todo_write, guarded file writes and a few cargo/git/cora commands; \
-         `trust = [\"none\"]` turns them off)",
+        "built-in allow defaults (trust preset `routine`, #1490): {} on run, chat, resume and tui, \
+         only with a terminal (no prompt for git, todo_write, guarded file writes and ten exact \
+         cargo lines; `trust = [\"none\"]` turns them off)",
         if off { "OFF" } else { "ON" }
     ));
     lines.push(

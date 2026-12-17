@@ -4,7 +4,7 @@
 
 use serde_json::{json, Value};
 use tole_cli::approver::{InteractiveApprover, PromptFn};
-use tole_cli::trust::{expand_trust, tty_trust};
+use tole_cli::trust::{expand_trust, tty_trust_for};
 use tole_core::approval::{
     pattern_verdict, AllowlistApprover, Approver, PatternVerdict, ToolRequest, Verdict,
 };
@@ -22,7 +22,7 @@ fn req<'a>(tool: &'a str, risk: Risk, input: &'a Value, target: Option<&str>) ->
 }
 
 fn fresh() -> Vec<String> {
-    tty_trust(&[], &[])
+    tty_trust_for(&[], &[], true)
 }
 
 fn cmd(line: &str) -> Value {
@@ -57,30 +57,115 @@ fn the_decision_of_every_tool_and_argv_on_a_fresh_config() {
         ("write_file", none.clone(), Some("scripts/x.sh"), NoMatch),
         ("write_file", none.clone(), None, NoMatch),
         ("edit_file", none.clone(), Some(".envrc"), NoMatch),
-        // run_command: narrow argv patterns only
-        ("run_command", cmd("cargo build --release"), None, Allow),
+        // run_command: exact argv lines only, never a trailing `*`
+        ("run_command", cmd("cargo build"), None, Allow),
+        ("run_command", cmd("cargo build --workspace"), None, Allow),
+        ("run_command", cmd("cargo test"), None, Allow),
+        ("run_command", cmd("cargo test --workspace"), None, Allow),
+        ("run_command", cmd("cargo check"), None, Allow),
+        ("run_command", cmd("cargo check --workspace"), None, Allow),
+        ("run_command", cmd("cargo clippy"), None, Allow),
+        (
+            "run_command",
+            cmd("cargo clippy --workspace --all-targets"),
+            None,
+            Allow,
+        ),
+        ("run_command", cmd("cargo fmt"), None, Allow),
+        ("run_command", cmd("cargo fmt --all"), None, Allow),
+        ("run_command", cmd("cargo\ttest"), None, Allow),
+        ("run_command", cmd("cargo build --release"), None, NoMatch),
         (
             "run_command",
             cmd("cargo test -p tole-core foo"),
             None,
-            Allow,
+            NoMatch,
         ),
-        ("run_command", cmd("cargo check"), None, Allow),
+        ("run_command", cmd("cargo test --config x"), None, NoMatch),
+        (
+            "run_command",
+            cmd("cargo test --config 'target.x86_64-unknown-linux-gnu.runner=[\"sh\"]'"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("cargo test -- --nocapture"),
+            None,
+            NoMatch,
+        ),
+        ("run_command", cmd("cargo fmt -- /etc/x"), None, NoMatch),
+        (
+            "run_command",
+            cmd("cargo fmt --all -- /etc/x"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("cargo build --manifest-path /x/Cargo.toml"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("cargo build --target-dir /home/u/x"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("cargo build --workspace --target-dir /x"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("cargo check --manifest-path=/x"),
+            None,
+            NoMatch,
+        ),
         (
             "run_command",
             cmd("cargo clippy --workspace -- -D warnings"),
             None,
-            Allow,
+            NoMatch,
         ),
-        ("run_command", cmd("cargo fmt --all"), None, Allow),
-        ("run_command", cmd("git status"), None, Allow),
-        ("run_command", cmd("git diff --staged"), None, Allow),
-        ("run_command", cmd("git log -5"), None, Allow),
-        ("run_command", cmd("cora review --staged"), None, Allow),
+        (
+            "run_command",
+            cmd("cargo clippy --all-targets"),
+            None,
+            NoMatch,
+        ),
         ("run_command", cmd("cargo run"), None, NoMatch),
         ("run_command", cmd("cargo install evil"), None, NoMatch),
         ("run_command", cmd("cargo publish"), None, NoMatch),
         ("run_command", cmd("cargo"), None, NoMatch),
+        ("run_command", cmd("cargo +nightly test"), None, NoMatch),
+        ("run_command", cmd("cargo bench"), None, NoMatch),
+        ("run_command", cmd("git status"), None, NoMatch),
+        ("run_command", cmd("git diff --staged"), None, NoMatch),
+        ("run_command", cmd("git log -5"), None, NoMatch),
+        ("run_command", cmd("git show HEAD"), None, NoMatch),
+        (
+            "run_command",
+            cmd("git show HEAD:f --output=/home/u/.bashrc"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("git log --output=/home/u/x"),
+            None,
+            NoMatch,
+        ),
+        (
+            "run_command",
+            cmd("git diff --no-index /dev/null /home/u/.ssh/id_rsa"),
+            None,
+            NoMatch,
+        ),
+        ("run_command", cmd("git diff"), None, NoMatch),
         ("run_command", cmd("git push origin main"), None, NoMatch),
         (
             "run_command",
@@ -89,12 +174,13 @@ fn the_decision_of_every_tool_and_argv_on_a_fresh_config() {
             NoMatch,
         ),
         ("run_command", cmd("git reset --hard"), None, NoMatch),
+        ("run_command", cmd("cora review --staged"), None, NoMatch),
+        ("run_command", cmd("cora brain x"), None, NoMatch),
         ("run_command", cmd("cora auth login"), None, NoMatch),
         ("run_command", cmd("rm -rf target"), None, NoMatch),
         ("run_command", cmd("sh -c 'cargo test'"), None, NoMatch),
         ("run_command", cmd("env cargo test"), None, NoMatch),
         ("run_command", cmd("/usr/bin/cargo test"), None, NoMatch),
-        ("run_command", cmd("cargo\ttest"), None, Allow),
         ("run_command", cmd("python3 -c 'x'"), None, NoMatch),
         ("run_command", cmd(""), None, NoMatch),
         ("run_command", none.clone(), None, NoMatch),
@@ -158,14 +244,18 @@ fn destructive_ignores_the_defaults_and_a_star() {
 #[test]
 fn none_turns_the_defaults_off_and_other_presets_keep_them() {
     assert!(!fresh().is_empty());
-    assert!(tty_trust(&["none".into()], &[]).is_empty());
-    assert!(tty_trust(&["NONE".into()], &[]).is_empty());
+    assert!(tty_trust_for(&["none".into()], &[], true).is_empty());
+    assert!(tty_trust_for(&["NONE".into()], &[], true).is_empty());
     let internal = expand_trust(&["internal".into()]).unwrap();
-    let both = tty_trust(&["internal".into()], &internal);
+    let both = tty_trust_for(&["internal".into()], &internal, true);
     assert!(both.contains(&"job_*".to_string()) && both.contains(&"git".to_string()));
+    // without a terminal nothing is added (CI, a pipe, `</dev/null`)
+    assert!(tty_trust_for(&[], &[], false).is_empty());
+    let internal2 = tty_trust_for(&["internal".into()], &internal, false);
+    assert_eq!(internal2, internal, "no terminal: exactly what was asked");
     // an explicit `--trust routine` does not duplicate patterns
     let routine = expand_trust(&["routine".into()]).unwrap();
-    let twice = tty_trust(&["routine".into()], &routine);
+    let twice = tty_trust_for(&["routine".into()], &routine, true);
     assert_eq!(twice.len(), routine.len());
 }
 
@@ -175,7 +265,7 @@ fn a_user_list_narrows_the_defaults() {
     let mut patterns = fresh();
     patterns.push("!git".into());
     patterns.push("!write_file".into());
-    patterns.push("!run_command:cargo test *".into());
+    patterns.push("!run_command:cargo test".into());
     let git = req("git", Risk::Write, &none, None);
     assert_eq!(pattern_verdict(&patterns, &git), PatternVerdict::Deny);
     let w = req("write_file", Risk::Write, &none, Some("src/a.rs"));

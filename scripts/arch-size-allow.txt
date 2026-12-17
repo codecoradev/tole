@@ -68,8 +68,8 @@
 # per the exact-match rule.
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
 # is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs and
-# device_tokens/tests.rs to tests/unit/ (slice 2 adds the `routine` trust preset and its config check line).
-crate tole-cli 80560
+# device_tokens/tests.rs and skill/state_tests.rs to tests/unit/ (slice 2 adds the `routine` trust preset and its config check line).
+crate tole-cli 80446
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551

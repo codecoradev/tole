@@ -29,13 +29,17 @@ use anyhow::Result;
 /// home or filesystem root.
 pub const TRUST_PRESETS: &[(&str, &[&str])] = &[
     // `routine` (#1490): the routine-Write class, ON by default on the
-    // interactive faces (see [`tty_trust`]; `trust = ["none"]` turns it off,
-    // `--trust routine` adds it to a headless face). The `git` tool has no
-    // push; the file tools keep the path guard; `run_command` is only the
-    // argv patterns below, never the tool as a whole. NOT here, on purpose:
-    // `gh` (its per-call `repo` could post to any repository), `job_*`
-    // (`job_start` runs any command), `delete_file` (Destructive: no pattern
-    // reaches it), and any shell, interpreter or network program.
+    // interactive faces AT A TERMINAL (see [`tty_trust`]; `trust = ["none"]`
+    // turns it off, `--trust routine` adds it to a headless face). The `git`
+    // tool has no push and redacts its output; the file tools keep the path
+    // guard; `run_command` is ONLY the exact argv lines below, with no
+    // trailing `*`: every flag is a way out (`--config`, `--manifest-path`,
+    // `--target-dir`, `-- <path>`), so an extra argument prompts. NOT here,
+    // on purpose: any `run_command:git ...` (`--output=` writes a file,
+    // `--no-index` reads one; use the `git` tool), `cora ...` (free-form
+    // arguments), `gh` (its per-call `repo` could post to any repository),
+    // `job_*` (`job_start` runs any command), `delete_file` (Destructive: no
+    // pattern reaches it), and any shell, interpreter or network program.
     (
         "routine",
         &[
@@ -43,23 +47,16 @@ pub const TRUST_PRESETS: &[(&str, &[&str])] = &[
             "todo_write",
             "write_file@workspace",
             "edit_file@workspace",
-            "run_command:cargo build *",
-            "run_command:cargo test *",
-            "run_command:cargo check *",
-            "run_command:cargo clippy *",
-            "run_command:cargo fmt *",
-            "run_command:git status *",
-            "run_command:git diff *",
-            "run_command:git log *",
-            "run_command:git show *",
-            "run_command:cora review *",
-            "run_command:cora brain *",
-            "run_command:cora callers *",
-            "run_command:cora impact *",
-            "run_command:cora affected *",
-            "run_command:cora query *",
-            "run_command:cora trace *",
-            "run_command:cora arch *",
+            "run_command:cargo build",
+            "run_command:cargo build --workspace",
+            "run_command:cargo test",
+            "run_command:cargo test --workspace",
+            "run_command:cargo check",
+            "run_command:cargo check --workspace",
+            "run_command:cargo clippy",
+            "run_command:cargo clippy --workspace --all-targets",
+            "run_command:cargo fmt",
+            "run_command:cargo fmt --all",
         ],
     ),
     (
@@ -128,13 +125,26 @@ pub fn expand_trust(presets: &[String]) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// [`tty_trust_for`] for this process: `routine` only when stdin AND stdout are
+/// terminals (the TUI always is; `run`, `chat` and `resume` are only when a human
+/// runs them in one, never from CI, a pipe or `</dev/null`).
+pub fn tty_trust(names: &[String], extra: &[String]) -> Vec<String> {
+    use std::io::IsTerminal;
+    let terminal = std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    tty_trust_for(names, extra, terminal)
+}
+
 /// The trust patterns of the INTERACTIVE faces (run, chat, resume, tui): what
 /// `--trust` / `trust` / `TOLE_TRUST` expanded to, plus the built-in `routine`
-/// preset (#1490) unless the owner's list holds `none`. A human is at these
-/// faces; headless ones (mission, serve, mcp, cron) keep an explicit list.
-pub fn tty_trust(names: &[String], extra: &[String]) -> Vec<String> {
+/// preset (#1490) unless the owner's list holds `none` AND only when
+/// `terminal` is true: the caller says whether a human is at a real terminal
+/// (stdin and stdout are ttys, or the face is the TUI). A run without one (CI,
+/// `</dev/null`, `--prompt-file -`, a pipe) gets exactly what it asked for, so
+/// nothing is allowed silently. Headless faces (mission, serve, mcp, cron)
+/// keep an explicit list and never call this.
+pub fn tty_trust_for(names: &[String], extra: &[String], terminal: bool) -> Vec<String> {
     let mut out = extra.to_vec();
-    if !names.iter().any(|n| n.eq_ignore_ascii_case("none")) {
+    if terminal && !names.iter().any(|n| n.eq_ignore_ascii_case("none")) {
         let routine = expand_trust(&["routine".to_string()]).unwrap_or_default();
         out.extend(routine.into_iter().filter(|p| !extra.contains(p)));
     }
