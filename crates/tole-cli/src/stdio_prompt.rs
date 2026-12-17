@@ -116,6 +116,10 @@ impl PromptFn for StdioPrompt {
     }
 
     fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
+        // "Always" changes the owner's config, so it is offered only to a human
+        // at a terminal: with piped or null stdin an `a` is just a denial (the
+        // prompt then reads `[y/N]`, never `[y/a/N]`).
+        let offer = offer.filter(|_| io::IsTerminal::is_terminal(&io::stdin()));
         ask_offer(req, offer, &mut io::stdin().lock(), &mut io::stdout())
     }
 

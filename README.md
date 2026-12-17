@@ -294,23 +294,30 @@ refused, and the guard is also available as `--allow 'write_file@workspace'`.
 Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a SKILL.md),
 `--plan-mode` (read-only wire), `--on-turnend <cmd>` (final-message gate).
 
-**Built-in `routine` defaults (#1490).** On the interactive faces (`run`, `chat`,
-`resume`, `tole`/`tui`) the preset `routine` is on without any config: no prompt
-for the `git` tool (no push), `todo_write`, `write_file` / `edit_file` through
-the `@workspace` path guard, and the argv patterns `cargo build|test|check|clippy|fmt *`,
-`git status|diff|log|show *` and `cora review|brain|callers|impact|affected|query|trace|arch *`.
-It does not cover `gh`, `job_*`, `delete_file` (Destructive: no pattern reaches
-it), a bare `run_command` or any shell or interpreter. Narrow it with `!pattern`
-in `allow`, turn it off with `trust = ["none"]` (or `--trust none`), add it to a
-headless face (`mission`, `serve`, `mcp`, cron) with `--trust routine`. `cargo
-build` / `test` run the repository's own code and tests, so review what the agent
-wrote (a test file is a program) the way you would a pull request. At a prompt,
-`a` allows the call and saves its allow pattern to your user config.
-`tole config onboard` explains this and, after one `y`, writes the user config
-with the built-in list as `allow` (which also gives `mission`, `serve` and cron
-the same list); it never overwrites a file, and with no terminal it only prints
-a hint unless `--yes` is given. While no user config exists, `run`, `chat`, `resume`
-and the TUI print one hint line on stderr and carry on.
+**Built-in `routine` defaults (#1490).** When a human is at a terminal (the
+`tole` / `tui` face, and `run`, `chat`, `resume` with stdin AND stdout on a
+terminal) the preset `routine` is on without any config: no prompt for the
+`git` tool (no push, redacted output), `todo_write`, `write_file` / `edit_file`
+through the `@workspace` path guard (build files, CI, hooks and dot-paths still
+ask), and ten EXACT `run_command` lines, no extra argument: `cargo build`,
+`cargo test`, `cargo check`, `cargo fmt`, `cargo build|test|check --workspace`,
+`cargo clippy`, `cargo clippy --workspace --all-targets` and `cargo fmt --all`.
+A run without a terminal (CI, `</dev/null`, a pipe, `--prompt-file -`) gets none
+of it. It does not cover `gh`, `job_*`, any `run_command:git ...` or `cora ...`,
+`delete_file` (Destructive: no pattern reaches it) or any shell or interpreter.
+Narrow it with `!pattern` in `allow`, turn it off with `trust = ["none"]` (or
+`--trust none`), add it to a headless face (`mission`, `serve`, `mcp`, cron)
+with `--trust routine`; your own `allow` is added to it, never replaced by it.
+`cargo build` / `test` run the repository's own code and tests, so review what
+the agent wrote (a test file is a program) the way you would a pull request. At
+a terminal prompt, `a` allows the call and saves its allow pattern (offered for
+a short positive list only, see docs/tui.md) to your user config.
+`tole config onboard` explains this and, after one `y`, writes a commented user
+config template that sets no key (a key there would reach `serve`, `mission`,
+`mcp` and cron too, which have no human to ask); it never overwrites a file,
+and with no terminal it only prints a hint unless `--yes` is given. While no
+user config exists, `run`, `chat`, `resume` and the TUI print one hint line on
+stderr and carry on.
 
 ## Configuration (environment)
 

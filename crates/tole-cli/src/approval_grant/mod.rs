@@ -14,17 +14,17 @@ use crate::approver::{GrantSink, Offer};
 
 pub use edit::{add_allow, Saved};
 
-/// Programs `run_command` may be granted "always" for: dev tools whose first
-/// argument is a subcommand. Everything else (wrappers, interpreters, network,
-/// deletion, package managers of the system) gets no offer; the owner can still
-/// write the pattern by hand. A convenience filter, not a security boundary.
+/// Programs a `run_command` "always" may name (exact argv only). A convenience
+/// filter on top of the exact-argv rule: wrappers, shells, interpreters,
+/// network tools, runners (`npm run`, `make`, `go run`) and deleters are not
+/// here, so they get no offer; the owner can still write a pattern by hand.
 const PROGRAMS: &[&str] = &[
-    "cargo", "rustc", "rustfmt", "git", "cora", "npm", "pnpm", "yarn", "make", "cmake", "go",
-    "pytest", "tsc", "eslint", "prettier", "ruff", "mypy", "black", "gradle", "mvn", "dotnet",
-    "ls", "cat", "head", "tail", "wc", "grep", "rg", "sort", "uniq", "diff", "stat", "which",
+    "cargo", "rustfmt", "git", "cora", "ls", "cat", "head", "tail", "wc", "grep", "rg", "diff",
+    "stat", "which", "uniq",
 ];
 
-/// Subcommands that publish, rewrite history or log in, never offered.
+/// Subcommands that publish, rewrite history, fetch, run other programs or log
+/// in: an extra refusal on top of the exact-argv rule.
 const NEVER_SUB: &[(&str, &[&str])] = &[
     (
         "git",
@@ -44,6 +44,25 @@ const NEVER_SUB: &[(&str, &[&str])] = &[
             "submodule",
             "credential",
             "daemon",
+            "bisect",
+            "pull",
+            "fetch",
+            "clone",
+            "am",
+            "apply",
+            "merge",
+            "cherry-pick",
+            "revert",
+            "worktree",
+            "hook",
+            "difftool",
+            "mergetool",
+            "instaweb",
+            "svn",
+            "fast-import",
+            "archive",
+            "bundle",
+            "send-email",
         ],
     ),
     (
@@ -56,24 +75,40 @@ const NEVER_SUB: &[(&str, &[&str])] = &[
             "owner",
             "yank",
             "run",
+            "bench",
+            "miri",
         ],
     ),
-    (
-        "npm",
-        &[
-            "publish",
-            "login",
-            "adduser",
-            "owner",
-            "unpublish",
-            "deprecate",
-            "access",
-            "token",
-            "exec",
-        ],
-    ),
-    ("pnpm", &["publish", "login", "dlx", "exec"]),
-    ("yarn", &["publish", "login", "dlx", "exec"]),
+];
+
+/// Arguments (or the part before `=`) that make a read-only looking command
+/// write a file, read outside the workspace, load configuration or run another
+/// program. Refused even inside an exact argv.
+const NEVER_ARG: &[&str] = &[
+    "-c",
+    "-o",
+    "--output",
+    "--output-file",
+    "--no-index",
+    "--config",
+    "--manifest-path",
+    "--target-dir",
+    "--exec",
+    "--pre",
+    "--pre-glob",
+    "--ext-diff",
+    "--textconv",
+    "--upload-pack",
+    "--exec-path",
+    "--git-dir",
+    "--work-tree",
+    "--open-files-in-pager",
+    "--features-path",
+    "--extcmd",
+    "--runner",
+    "-Z",
+    "--unstable-options",
+    "--list-files",
 ];
 
 fn word(s: &str, prog: bool) -> bool {
@@ -86,27 +121,70 @@ fn word(s: &str, prog: bool) -> bool {
         })
 }
 
-/// The pattern the "always" answer would save for this request, or `None`:
-/// nothing is offered for a tier other than `Write`, a name with glob or
-/// odd characters, a `run_command` outside [`PROGRAMS`], or a pattern that
-/// would not even cover this call.
+/// An argument an exact-argv pattern can carry unchanged: printable, no glob
+/// characters, no quotes or spaces (so the pattern splits back into the same
+/// argv), not an absolute or parent path, not on [`NEVER_ARG`].
+fn plain_arg(a: &str) -> bool {
+    let head = a.split_once('=').map_or(a, |(h, _)| h);
+    !a.is_empty()
+        && a.len() <= 200
+        && a.bytes().all(|b| {
+            b.is_ascii_graphic()
+                && !matches!(
+                    b,
+                    b'*' | b'?'
+                        | b'['
+                        | b']'
+                        | b'\\'
+                        | b'"'
+                        | b'\''
+                        | b'`'
+                        | b'~'
+                        | b'$'
+                        | b';'
+                        | b'|'
+                        | b'&'
+                        | b'<'
+                        | b'>'
+                        | b'('
+                        | b')'
+                        | b'{'
+                        | b'}'
+                        | b'!'
+                        | b'#'
+                )
+        })
+        && !a.starts_with('/')
+        && !a.split(['/', '=', ':']).any(|c| c == "..")
+        && !NEVER_ARG.contains(&head)
+        && !a.starts_with("--config")
+}
+
+/// The pattern the "always" answer would save for this request, or `None`.
+/// A positive list, not a denylist:
+/// - `todo_write` and `git` (the dedicated tool: no push, redacted output):
+///   the tool name;
+/// - `write_file` / `edit_file`: `<tool>@workspace`, which still prompts for
+///   guarded paths (build files, CI, hooks, `.git`);
+/// - `run_command`: EXACTLY the argv the prompt shows, no wildcard, and only
+///   for a bare program name from [`PROGRAMS`];
+/// - every other tool (`job_start`, `gh`, `delegate`, `cron_create`,
+///   `read_file_raw`, MCP tools, ...): no offer. The owner can still write the
+///   pattern by hand.
+///
+/// Never for a tier other than `Write`, and only when the pattern really
+/// covers this very call.
 pub fn grant_pattern(req: &ToolRequest<'_>) -> Option<String> {
     if req.risk != Risk::Write {
         return None;
     }
-    let tool = req.tool;
-    if tool.is_empty()
-        || tool.len() > 128
-        || !tool
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
-    {
-        return None;
-    }
-    let pattern = match tool {
+    let pattern = match req.tool {
+        "todo_write" | "git" => req.tool.to_string(),
+        "write_file" | "edit_file" => {
+            format!("{}{}", req.tool, tole_core::approval::WORKSPACE_GUARD)
+        }
         "run_command" => command_pattern(req)?,
-        "write_file" | "edit_file" => format!("{tool}{}", tole_core::approval::WORKSPACE_GUARD),
-        _ => tool.to_string(),
+        _ => return None,
     };
     pattern_allows(&pattern, req).then_some(pattern)
 }
@@ -121,21 +199,35 @@ fn command_pattern(req: &ToolRequest<'_>) -> Option<String> {
         || name != *prog
         || COMMAND_WRAPPERS.contains(&name.as_str())
         || !PROGRAMS.contains(&name.as_str())
+        || argv.len() > 12
+        || !argv[1..].iter().all(|a| plain_arg(a))
     {
         return None;
     }
-    match argv.get(1) {
-        None => Some(format!("run_command:{prog}")),
-        Some(sub)
-            if word(sub, false)
-                && !NEVER_SUB
-                    .iter()
-                    .any(|(p, subs)| *p == name && subs.contains(&sub.as_str())) =>
-        {
-            Some(format!("run_command:{prog} {sub} *"))
+    if let Some(sub) = argv.get(1) {
+        if sub.starts_with('-') && name == "git" {
+            // `git -c`, `git -C dir`, `git --exec-path`: options before the subcommand.
+            return None;
         }
-        Some(_) => None,
+        if word(sub, false)
+            && NEVER_SUB
+                .iter()
+                .any(|(p, subs)| *p == name && subs.contains(&sub.as_str()))
+        {
+            return None;
+        }
     }
+    let pattern = format!(
+        "{}{}",
+        tole_core::approval::COMMAND_PATTERN_PREFIX,
+        argv.join(" ")
+    );
+    // It must split back into exactly this argv, with no open `*` tail.
+    let back = tole_core::run_command::RunCommandTool::split_argv(
+        pattern.strip_prefix(tole_core::approval::COMMAND_PATTERN_PREFIX)?,
+    )
+    .ok()?;
+    (back == argv).then_some(pattern)
 }
 
 /// Saves "always" answers into the user config: the selected profile's

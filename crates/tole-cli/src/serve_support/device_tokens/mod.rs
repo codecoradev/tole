@@ -45,6 +45,7 @@
 mod cmd;
 mod store;
 #[cfg(test)]
+#[path = "../../../tests/unit/device_tokens_tests.rs"]
 mod tests;
 
 pub use cmd::{cli, run, ServeAction, TokenAction};

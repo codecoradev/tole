@@ -265,7 +265,7 @@ impl App {
             Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
             // Only when the request offered it, and never for a Destructive one.
             Key::Char('a' | 'A') if plain && p.request.always().is_some() => {
-                (Answer::Always, "allowed, and always (saved)")
+                (Answer::Always, "allowed, and always (saving...)")
             }
             Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             Key::Esc => {

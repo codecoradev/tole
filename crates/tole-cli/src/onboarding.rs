@@ -1,5 +1,5 @@
 //! `tole config onboard` and the first-run hint (#1490): explain what asks, and
-//! offer to write the user config once. Nothing here blocks or writes unless a
+//! offer to write a commented user-config template once (no key set). Nothing here blocks or writes unless a
 //! person answered `y` (or passed `--yes` at a terminal-less run); an existing
 //! file is never touched.
 
@@ -8,33 +8,39 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail, Context};
 
-/// The file `onboard` writes: the `routine` preset as the top-level `allow`.
-/// The interactive faces have it built in; this makes it visible and editable,
-/// and gives a mission, `serve` or cron run the same list.
+/// The file `onboard` writes: comments only, no key. The built-in `routine`
+/// defaults already apply at a terminal, and a key written here (`allow`,
+/// `trust`) would apply to EVERY face, `serve`, `mission`, `mcp` and cron
+/// included, which have no human to ask; so nothing is switched on by this file.
 pub fn default_config() -> String {
-    let routine = crate::trust::expand_trust(&["routine".to_string()]).unwrap_or_default();
-    let items: Vec<String> = routine
-        .iter()
-        .map(|p| format!("  {},", toml::Value::String(p.clone())))
-        .collect();
-    format!(
-        "# Written by `tole config onboard`. Edit or delete it any time.\n\
-         # `allow` never prompts for these. `!pattern` denies and wins; `delete_file`\n\
-         # (Destructive) always asks, whatever this file says. Check: `tole config check`.\n\
-         allow = [\n{}\n]\n",
-        items.join("\n")
-    )
+    "# Written by `tole config onboard`. Edit or delete it any time; check it with\n\
+     # `tole config check`. Every line below is a comment: this file changes nothing.\n\
+     #\n\
+     # At a terminal (the TUI; run, chat, resume with stdin and stdout on a terminal)\n\
+     # tole already skips the prompt for the git tool, todo_write, file writes that pass\n\
+     # the workspace guard and ten exact cargo lines (`tole config check` lists the state).\n\
+     # Anything else asks; delete_file always asks, whatever this file says.\n\
+     #\n\
+     # Keys here apply to EVERY face, a mission, `serve`, `mcp` or cron run included:\n\
+     # `allow = [\"git\"]`            never prompt for the git tool, everywhere\n\
+     # `allow = [\"!write_file\"]`    deny a tool; a `!` pattern wins over every allow\n\
+     # `trust = [\"none\"]`           turn the built-in defaults off at a terminal\n\
+     # `--trust routine`             opt a headless run in (flag, not a key)\n\
+     # At a prompt, `a` saves the offered pattern into this file's `allow`.\n"
+        .to_string()
 }
 
 fn explanation(path: &Path) -> String {
     format!(
         "tole asks before every tool call that changes something (a write, a command, git).\n\
-         Built in, on run, chat, resume and the TUI, it does NOT ask for: the git tool (no push),\n\
-         todo_write, file writes that pass the workspace guard, cargo build/test/check/clippy/fmt,\n\
-         read-only git and cora commands. A mission, serve or cron run asks for everything unless\n\
-         an allow list says otherwise. delete_file always asks; no file, flag or answer changes that.\n\
-         At a prompt, `a` saves that tool to the user config. This writes {} with the list above\n\
-         as `allow` (also for mission, serve and cron). Edit or delete it any time.",
+         At a terminal (the TUI; run, chat, resume with stdin and stdout on a terminal) it does\n\
+         NOT ask for: the git tool (no push), todo_write, file writes that pass the workspace\n\
+         guard, and ten exact cargo lines (build, test, check, clippy, fmt). Without a terminal,\n\
+         and in mission, serve, mcp and cron, it asks for everything unless you opt in\n\
+         (`--trust routine` or an allow list). delete_file always asks; nothing changes that.\n\
+         At a prompt, `a` saves the offered pattern to the user config, for every face.\n\
+         This writes {} as a commented template (no key is set), so the defaults stay\n\
+         as they are; edit or delete it any time.",
         crate::config::one_line_path(path)
     )
 }
@@ -108,7 +114,7 @@ fn write_new(path: &Path, text: &str) -> anyhow::Result<()> {
 
 /// The one line a run prints while there is no user config.
 pub fn hint() -> &'static str {
-    "tole: no user config yet. `tole config onboard` shows what asks and writes one (once); \
+    "tole: no user config yet. `tole config onboard` shows what asks and writes a commented template (once); \
      any file at the user config path silences this"
 }
 

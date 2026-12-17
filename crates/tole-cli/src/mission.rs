@@ -807,6 +807,6 @@ mod budget_tests {
         );
     }
 }
-
 #[cfg(test)]
+#[path = "../tests/unit/mission_verify_error_tests.rs"]
 mod verify_error_tests;

@@ -21,15 +21,23 @@ fn run(input: &str, tty: bool, yes: bool, path: &std::path::Path) -> (bool, Stri
     (wrote, String::from_utf8(out).unwrap())
 }
 
+#[cfg(feature = "shell-tools")]
 #[test]
-fn the_default_file_is_the_routine_list_and_validates() {
+fn the_default_file_sets_no_key_and_a_later_always_can_still_edit_it() {
     let d = TestDir::new("onboard-default");
     let p = d.path().join("config.toml");
     let text = default_config();
     let cfg = tole_cli::config::parse(&text, &p).unwrap();
-    let routine = tole_cli::trust::expand_trust(&["routine".into()]).unwrap();
-    assert_eq!(cfg.allow, Some(routine));
-    assert!(!text.contains("delete_file\"") && !text.contains("\"gh\"") && !text.contains("job_"));
+    // a key written here would apply to serve, mission, mcp and cron too
+    assert_eq!(cfg, tole_cli::config::Config::default(), "no key is set");
+    assert!(
+        text.lines().all(|l| l.starts_with('#')),
+        "comments only:\n{text}"
+    );
+    std::fs::write(&p, &text).unwrap();
+    tole_cli::approval_grant::add_allow(&p, None, "todo_write").unwrap();
+    let after = tole_cli::config::parse(&std::fs::read_to_string(&p).unwrap(), &p).unwrap();
+    assert_eq!(after.allow, Some(vec!["todo_write".to_string()]));
 }
 
 #[test]
@@ -123,9 +131,10 @@ fn the_binary_never_blocks_and_the_written_file_passes_config_check() {
     assert!(home.join("tole/config.toml").exists());
     let o = tole(&home, &["config", "check"]);
     let out = String::from_utf8_lossy(&o.stdout);
+    assert!(o.status.success(), "{out}");
     assert!(
-        o.status.success() && out.contains("run_command:cargo test *"),
-        "{out}"
+        !out.contains("run_command:"),
+        "the file must set no allow list: {out}"
     );
     assert!(out.contains("built-in allow defaults"), "{out}");
 }

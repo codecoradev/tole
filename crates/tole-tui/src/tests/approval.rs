@@ -250,3 +250,17 @@ fn an_always_answer_without_an_offer_resolves_as_a_denial() {
     p.resolve_answer(Answer::Always);
     assert_eq!(rx.recv().unwrap(), Answer::Deny);
 }
+
+#[test]
+fn a_note_reaches_the_transcript_without_asking_anything() {
+    let (prompter, rx) = approval_channel();
+    prompter.note("saved `todo_write` to /x/config.toml");
+    let mut app = App::default();
+    let p = rx
+        .try_recv()
+        .expect("the note travels the approval channel");
+    app.on_msg(Msg::Approval(p));
+    assert!(app.approval.is_none(), "a note is not a question");
+    let text = notes(&mut app);
+    assert!(text.contains("saved `todo_write`"), "{text}");
+}
