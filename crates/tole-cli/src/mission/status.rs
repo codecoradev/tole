@@ -36,7 +36,7 @@ pub fn lines(s: &JsonlStorage) -> Vec<String> {
         Some(m) => format!(
             "steps:   {steps}/{m} used, {} left; resume with --max-steps >= {} or +N",
             m.saturating_sub(steps),
-            steps + 1
+            steps.saturating_add(1)
         ),
         None => format!("steps:   {steps} used (no ceiling recorded)"),
     });
@@ -46,7 +46,7 @@ pub fn lines(s: &JsonlStorage) -> Vec<String> {
             human(tokens),
             human(m),
             human(m.saturating_sub(tokens)),
-            tokens + 1
+            tokens.saturating_add(1)
         ),
         None => format!("tokens:  {} used (no ceiling recorded)", human(tokens)),
     });
