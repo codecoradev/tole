@@ -22,14 +22,13 @@ Three layers enforce the last row (`crates/tole-core/src/approval.rs`): the regi
 In the **user config**, `$CODECORA_HOME/tole/config.toml` (default `~/.codecora/tole/config.toml`) — one file, written once, read by every `tole` command in every repository:
 
 ```toml
-[profiles.default]
 allow = ["gh", "git", "git_*", "run_command", "todo_write", "job_*", "cora"]
 
 [sandbox.consumers]
 verify = "off"
 ```
 
-- `[profiles.<name>]` is a persona selected with the global `--profile <name>`; a `[profiles.default]` allow list is what an unflagged command uses. The list holds **globs over tool names** (`*` = any run of characters): `git_*` covers `git_add`, `git_commit`, …; `job_*` covers `job_start`, `job_poll`; `run_command:<argv pattern>` allows one command only; `!x` denies and wins.
+- The top-level `allow` applies to every command. `[profiles.<name>]` is a persona selected with the global `--profile <name>` (there is no default profile: without `--profile` no `[profiles]` table is read), and a non-empty profile `allow` replaces the top-level one. The list holds **globs over tool names** (`*` = any run of characters): `git_*` covers `git_add`, `git_commit`, …; `job_*` covers `job_start`, `job_poll`; `run_command:<argv pattern>` allows one command only; `!x` denies and wins.
 - `[profiles]` is **user config only** — a project's `[profiles]` is ignored, so a cloned repository cannot hand you one.
 - `sandbox.consumers.verify = "off"` silences the "verify runs UNSANDBOXED" warning on hosts without bubblewrap ([docs/sandbox-design.md](sandbox-design.md) §9.4).
 
