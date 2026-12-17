@@ -210,3 +210,240 @@ fn scrub_removes_secret_from_errors() {
     );
     assert_eq!(out, "request to https://x failed with «TOLE_API_KEY»");
 }
+
+/// Minimal local HTTP mock serving `count` sequential JSON chat-completion
+/// responses and capturing each raw request body.
+fn mock_completions_server(
+    count: usize,
+) -> (String, std::sync::Arc<std::sync::Mutex<Vec<String>>>) {
+    use std::io::{Read, Write};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let captured = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let sink = std::sync::Arc::clone(&captured);
+    std::thread::spawn(move || {
+        let reply = r#"{"choices":[{"message":{"role":"assistant","content":"ok"}}]}"#;
+        for _ in 0..count {
+            let Ok((mut stream, _)) = listener.accept() else {
+                break;
+            };
+            let mut buf = Vec::new();
+            let mut chunk = [0u8; 4096];
+            loop {
+                let n = stream.read(&mut chunk).unwrap_or(0);
+                if n == 0 {
+                    break;
+                }
+                buf.extend_from_slice(&chunk[..n]);
+                if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+                    let head = String::from_utf8_lossy(&buf[..h]);
+                    let clen: usize = head
+                        .lines()
+                        .find_map(|l| {
+                            let (k, v) = l.split_once(':')?;
+                            k.eq_ignore_ascii_case("content-length")
+                                .then(|| v.trim().parse().ok())
+                                .flatten()
+                        })
+                        .unwrap_or(0);
+                    if buf.len() >= h + 4 + clen {
+                        break;
+                    }
+                }
+            }
+            let raw = String::from_utf8_lossy(&buf);
+            if let Some((_, body)) = raw.split_once("\r\n\r\n") {
+                sink.lock().unwrap().push(body.to_string());
+            }
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                reply.len(),
+                reply
+            );
+            let _ = stream.write_all(resp.as_bytes());
+        }
+    });
+    (format!("http://{addr}/v1"), captured)
+}
+
+#[test]
+fn provider_call_fingerprint_is_silent_when_off_and_deterministic_wire_compatible_when_on() {
+    use std::sync::{Arc, Mutex};
+
+    let (url, captured) = mock_completions_server(4);
+    let entry = |id: &str, text: &str| crate::entry::Entry {
+        id: id.into(),
+        parent_id: None,
+        seq: 0,
+        kind: crate::entry::EntryType::new(crate::entry::EntryType::MESSAGE),
+        payload: json!({ "role": "user", "text": text }),
+        timestamp: 0,
+    };
+    let t1 = vec![entry("e1", "hello")];
+    let t2 = vec![entry("e1", "hello"), entry("e2", "follow-up")];
+
+    let logs: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
+    let log_sink: DeltaSink = {
+        let logs = Arc::clone(&logs);
+        Arc::new(move |line: &str| logs.lock().unwrap().push(line.to_string()))
+    };
+
+    // 1. Flag OFF: zero log lines, no fingerprint in last_wire_stats, wire body unchanged.
+    let mut p_off = OpenAiProvider::new(OpenAiConfig::new(&url, "m", "sk-test"))
+        .with_streaming(false)
+        .with_system_prompt("You are tole.")
+        .with_debug_fingerprint(false)
+        .with_debug_log_sink(Some(Arc::clone(&log_sink)));
+    let expected_body = p_off.request_body(&t1);
+    p_off.complete(&t1).unwrap();
+    assert!(
+        logs.lock().unwrap().is_empty(),
+        "flag OFF must emit no fingerprint line"
+    );
+    assert!(
+        p_off
+            .last_wire_stats()
+            .unwrap()
+            .get("fingerprint")
+            .is_none(),
+        "flag OFF must not add fingerprint to wire stats"
+    );
+
+    // 2. Flag ON: one line per call, deterministic across identical transcripts,
+    //    changes on different messages, and keeps the wire body byte-identical.
+    let mut p_on = OpenAiProvider::new(OpenAiConfig::new(&url, "m", "sk-test"))
+        .with_streaming(false)
+        .with_system_prompt("You are tole.")
+        .with_debug_fingerprint(true)
+        .with_debug_log_sink(Some(log_sink));
+    p_on.complete(&t1).unwrap();
+    let wire1 = p_on.last_wire_stats().unwrap();
+    p_on.complete(&t1).unwrap();
+    let wire2 = p_on.last_wire_stats().unwrap();
+    p_on.complete(&t2).unwrap();
+    let wire3 = p_on.last_wire_stats().unwrap();
+
+    let emitted = logs.lock().unwrap().clone();
+    assert_eq!(emitted.len(), 3, "one debug line per call: {emitted:?}");
+    assert_eq!(
+        emitted[0], emitted[1],
+        "same messages => same fingerprint line"
+    );
+    assert_ne!(emitted[0], emitted[2], "extra message => new fingerprint");
+
+    let expected_fp = crate::provider::fingerprint::messages_fingerprint(
+        expected_body["messages"].as_array().unwrap(),
+    );
+    let expected_short = &expected_fp[..16];
+    assert_eq!(
+        emitted[0],
+        format!("debug: provider call fingerprint={expected_short} msgs=2")
+    );
+    assert!(emitted[2].ends_with(" msgs=3"), "{}", emitted[2]);
+    assert_eq!(wire1["fingerprint"], json!(expected_short));
+    assert_eq!(wire2["fingerprint"], json!(expected_short));
+    assert_ne!(wire3["fingerprint"], wire1["fingerprint"]);
+
+    // Wire compatibility: request body sent with debug ON is byte-identical to OFF.
+    let bodies = captured.lock().unwrap();
+    assert_eq!(bodies.len(), 4);
+    let parsed_off: Value = serde_json::from_str(&bodies[0]).unwrap();
+    let parsed_on: Value = serde_json::from_str(&bodies[1]).unwrap();
+    assert_eq!(parsed_off, expected_body);
+    assert_eq!(parsed_on, expected_body);
+}
+
+#[test]
+fn fetch_model_ids_parses_dedupes_and_fails_soft() {
+    // One-shot mock: standard {"data":[{"id":...}]} shape, with a
+    // duplicate and an empty id to prove dedupe + filtering.
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    std::thread::spawn(move || {
+        if let Ok((mut s, _)) = listener.accept() {
+            use std::io::{Read, Write};
+            let mut buf = [0u8; 4096];
+            let _ = s.read(&mut buf);
+            let body = r#"{"data":[{"id":"b"},{"id":"a"},{"id":"b"},{"id":" "}]}"#;
+            let resp = format!(
+                "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                body.len(),
+                body
+            );
+            let _ = s.write_all(resp.as_bytes());
+        }
+    });
+    let ids = fetch_model_ids(&format!("http://{addr}/v1"), "sk-test").unwrap();
+    assert_eq!(ids, vec!["b", "a"]);
+
+    // Unreachable endpoint: Err, and the key never leaks into the
+    // error text (the same scrub contract as chat completions).
+    let err = fetch_model_ids("http://127.0.0.1:9/v1", "sk-secret").unwrap_err();
+    assert!(!err.contains("sk-secret"));
+}
+
+#[test]
+fn wire_stats_empty_tools_counts_zero_and_no_system() {
+    let body = json!({"model": "m", "messages": [{"role": "user", "content": "hi"}]});
+    let w = wire_stats(&body);
+    assert_eq!(w.tools_chars, 0);
+    assert_eq!(w.system_chars, 0);
+    assert_eq!(w.messages, 1);
+    assert_eq!(
+        w.history_chars,
+        r#"{"content":"hi","role":"user"}"#.chars().count() as u64
+    );
+    // No messages key at all: all zeros, no panic.
+    assert_eq!(
+        wire_stats(&json!({})),
+        WireStats {
+            system_chars: 0,
+            tools_chars: 0,
+            history_chars: 0,
+            messages: 0
+        }
+    );
+}
+
+#[test]
+fn wire_stats_counts_characters_not_bytes() {
+    let body = json!({"messages": [
+        {"role": "system", "content": "héllo世界"},
+        {"role": "user", "content": "日本語"},
+    ]});
+    let w = wire_stats(&body);
+    assert_eq!(w.system_chars, 7, "chars, not the 11 UTF-8 bytes");
+    assert_eq!(
+        w.history_chars,
+        r#"{"content":"日本語","role":"user"}"#.chars().count() as u64
+    );
+    assert!(w.history_chars < r#"{"content":"日本語","role":"user"}"#.len() as u64);
+}
+
+#[test]
+fn wire_stats_includes_tool_call_and_tool_result_messages() {
+    let body = json!({"messages": [
+        {"role": "user", "content": "go"},
+        {"role": "assistant", "content": null, "tool_calls": [{"id": "i1"}]},
+        {"role": "tool", "tool_call_id": "i1", "content": "output"},
+    ]});
+    let w = wire_stats(&body);
+    let expected: u64 = body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m.to_string().chars().count() as u64)
+        .sum();
+    assert_eq!(w.history_chars, expected);
+    assert_eq!(w.messages, 3);
+}
+
+#[test]
+fn streaming_flag_overridable_for_legacy_gateways() {
+    let p = OpenAiProvider::new(OpenAiConfig::new("http://127.0.0.1:9/v1", "m", "k"))
+        .with_streaming(false);
+    assert!(
+        !p.streaming,
+        "the escape hatch must be able to turn streaming off"
+    );
+}

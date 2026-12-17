@@ -338,7 +338,7 @@ tole-core, so a long diff is cut there.
 An unknown command is refused with a prefix hint and nothing is sent. Model,
 effort and name are session registers: the next provider call uses them and
 they survive `tole resume`. `unset` clears the override, so the footer then
-shows the process default (`--effort` / env / config) if one is set, and
+shows the process default (`--effort` / env / config; `tole mission` defaults to `low` when unset — set the flag, env, or config for higher effort on hard tasks) if one is set, and
 `Shift+Tab` continues from that value. `/new`, `/resume`, `/fork` and picking
 from `/tree` swap the session in
 place (one open handle per session) but do not replay the old transcript on

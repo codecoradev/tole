@@ -9,10 +9,12 @@
 
 pub mod compaction;
 mod settle;
+mod step;
 pub mod transcript;
 mod user_turn;
 
 pub use settle::settle_interrupted;
+pub(crate) use step::canonical_json;
 pub use user_turn::{run_user_turn, UserTurn};
 
 use crate::cancel::CancelToken;
@@ -526,27 +528,6 @@ fn short_preview(raw: &str) -> String {
     out
 }
 
-/// Canonical JSON string: object keys sorted recursively, so `{a,b}` and
-/// `{b,a}` fingerprint identically.
-pub(crate) fn canonical_json(v: &Value) -> String {
-    match v {
-        Value::Object(map) => {
-            let mut keys: Vec<&str> = map.keys().map(String::as_str).collect();
-            keys.sort();
-            let parts: Vec<String> = keys
-                .iter()
-                .map(|k| format!("{:?}:{}", k, canonical_json(&map[*k])))
-                .collect();
-            format!("{{{}}}", parts.join(","))
-        }
-        Value::Array(items) => {
-            let parts: Vec<String> = items.iter().map(canonical_json).collect();
-            format!("[{}]", parts.join(","))
-        }
-        _ => serde_json::to_string(v).unwrap_or_default(),
-    }
-}
-
 /// The planning loop shared by [`run_turn`] and [`resume_turn`]:
 /// provider step → (tool sandwich)* → Final, under the step budget.
 /// Per-turn cap on stop-gate denials (issue #145): after this many
@@ -596,6 +577,7 @@ fn drive(
     // combined budget is hard-capped at the sum.
     let mut steps = 0usize;
     let mut poll_steps = 0usize;
+    let (mut step_num, debug_steps) = (0usize, step::enabled());
     let step_cap = turn_step_cap();
     while steps < step_cap {
         steps += 1;
@@ -787,8 +769,10 @@ fn drive(
                 o.reasoning(&s.egress_secrets().redact(&r));
             }
         }
+        step_num += 1;
         match next {
             ProviderOutput::Final { text } => {
+                step::log(debug_steps, step_num, &[], true);
                 // Issue #145: turn-end stop gates fire BEFORE the final
                 // message commits. Deny (exit 2) = gate-forces-continuation:
                 // the Final is NOT committed; the reason lands as a user-
@@ -867,14 +851,16 @@ fn drive(
             ProviderOutput::ToolCall { tool, input } => {
                 // #480: one response may carry several calls. They run
                 // sequentially, in model order, each as its own sandwich,
-                // inside THIS one step — but only when the whole batch is
-                // ReadOnly. Anything else keeps the first-call-only rule
-                // (the model re-asks), so the approval UX is unchanged.
+                // inside THIS one step — when the whole batch is ReadOnly,
+                // or when it holds one plan update next to read-only calls
+                // and at most one Write (#1473). Anything else keeps the
+                // first-call-only rule (the model re-asks).
                 let mut batch = vec![(tool, input)];
                 let extras = p.last_extra_tool_calls();
-                if !extras.is_empty() && is_read_only_batch(registry, &batch[0].0, &extras) {
+                if !extras.is_empty() && step::runs_in_full(registry, &batch[0].0, &extras) {
                     batch.extend(extras);
                 }
+                step::log_batch(debug_steps, step_num, &batch);
                 let mut calls = batch.into_iter().enumerate();
                 while let Some((i, (tool, input))) = calls.next() {
                     // A call that has not started yet yields to an URGENT
@@ -1036,6 +1022,7 @@ fn drive(
                             for (_, (t, inp)) in calls.by_ref() {
                                 stub_call(
                                     s,
+                                    registry,
                                     &t,
                                     inp,
                                     "not executed: an earlier call in this batch failed",
@@ -1063,6 +1050,7 @@ fn drive(
                 }
             }
             ProviderOutput::InvalidToolArgs { tool, raw, reason } => {
+                step::log(debug_steps, step_num, &[&tool], false);
                 // Malformed `arguments` from the model: record the intent
                 // (for auditability) and settle it as an error WITHOUT
                 // executing anything. The model sees the parse error in the
@@ -1123,10 +1111,17 @@ fn is_read_only_batch(registry: &ToolRegistry, first: &str, extras: &[(String, V
 /// Result for a batch call that was never executed: a full sandwich (so the
 /// call has an intent id and a settlement) settled as an error. Lands in
 /// Planning, like any failed call.
-fn stub_call(s: &mut dyn Storage, tool: &str, input: Value, why: &str) -> Result<(), StorageError> {
+fn stub_call(
+    s: &mut dyn Storage,
+    registry: &ToolRegistry,
+    tool: &str,
+    input: Value,
+    why: &str,
+) -> Result<(), StorageError> {
     let seq = s.state().seq;
     s.commit(Commit::new().transition(StateTransition::from(seq, Pc::ToolCall)))?;
-    let handle = begin_batch_member(s, tool, input, ReplaySafety::Idempotent, None)?;
+    let safety = step::stub_replay_safety(registry, tool);
+    let handle = begin_batch_member(s, tool, input, safety, None)?;
     settle_err(s, &handle, why)?;
     Ok(())
 }
@@ -1242,6 +1237,8 @@ mod transient;
 pub(crate) use transient::is_transient_provider_error;
 
 #[cfg(test)]
+#[path = "../../tests/unit/turn_clamp_unit_tests.rs"]
 mod clamp_unit_tests;
 #[cfg(test)]
+#[path = "../../tests/unit/turn_transient_tests.rs"]
 mod transient_tests;

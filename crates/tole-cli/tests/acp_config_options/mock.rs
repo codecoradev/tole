@@ -1,4 +1,5 @@
-//! The mock provider: records the model field of every request, always finals.
+//! The mock provider: records the model and reasoning_effort of every
+//! request, always finals.
 
 use crate::sse::sse_response;
 use serde_json::{json, Value};
@@ -22,9 +23,14 @@ pub fn spawn_mock() -> (
     String,
     Arc<Mutex<Vec<String>>>,
     Arc<std::sync::atomic::AtomicUsize>,
+    Efforts,
 ) {
     spawn_mock_with(ModelsReply::List)
 }
+
+/// The `reasoning_effort` values of every POST body, positionally aligned
+/// with the recorded models (`None` = the body carried none).
+pub type Efforts = Arc<Mutex<Vec<Option<String>>>>;
 
 pub fn spawn_mock_with(
     models_reply: ModelsReply,
@@ -32,18 +38,22 @@ pub fn spawn_mock_with(
     String,
     Arc<Mutex<Vec<String>>>,
     Arc<std::sync::atomic::AtomicUsize>,
+    Efforts,
 ) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     let seen: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
     let models_hits = Arc::new(AtomicUsize::new(0));
+    let efforts: Efforts = Arc::new(Mutex::new(Vec::new()));
     let seen_inner = Arc::clone(&seen);
     let hits_inner = Arc::clone(&models_hits);
+    let efforts_inner = Arc::clone(&efforts);
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
             let seen_conn = Arc::clone(&seen_inner);
             let hits_conn = Arc::clone(&hits_inner);
+            let efforts_conn = Arc::clone(&efforts_inner);
             std::thread::spawn(move || {
                 let mut s = stream;
                 let mut buf = Vec::new();
@@ -109,6 +119,10 @@ pub fn spawn_mock_with(
                     .lock()
                     .unwrap()
                     .push(body["model"].as_str().unwrap_or("<none>").to_string());
+                efforts_conn
+                    .lock()
+                    .unwrap()
+                    .push(body["reasoning_effort"].as_str().map(str::to_string));
                 let reply = json!({
                     "id": "chatcmpl-mock", "object": "chat.completion", "created": 1,
                     "model": body["model"].as_str().unwrap_or("mock"),
@@ -124,5 +138,5 @@ pub fn spawn_mock_with(
             });
         }
     });
-    (format!("http://{addr}/v1"), seen, models_hits)
+    (format!("http://{addr}/v1"), seen, models_hits, efforts)
 }

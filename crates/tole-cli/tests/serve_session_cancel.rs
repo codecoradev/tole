@@ -475,6 +475,7 @@ fn serve_status_fields_equal_tole_status() {
         effort: st["effort"].as_str().map(str::to_string),
         last_prompt_tokens: st["contextUsed"].as_u64().unwrap(),
         window: st["contextWindow"].as_u64(),
+        window_assumed: false,
         input_tokens: 0,
         output_tokens: 0,
         cached_tokens: 0,
