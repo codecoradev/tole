@@ -320,7 +320,7 @@ pub fn vetted_post(params: &PostParams<'_>) -> Result<PostResponse, PostError> {
     check_headers(params.headers)?;
 
     let timeout = clamp_timeout(params.timeout);
-    let config = ureq::Agent::config_builder()
+    let config = crate::tls::agent_config_builder()
         .timeout_global(Some(timeout))
         .timeout_connect(Some(CONNECT_TIMEOUT.min(timeout)))
         .max_redirects(0)
