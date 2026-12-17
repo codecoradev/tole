@@ -31,3 +31,16 @@ fn remaining_line_shows_used_max_and_left_and_never_underflows() {
     );
     assert!(remaining((9, 5), (9, 5), (9, 5)).contains("(0 left)"));
 }
+
+#[test]
+fn a_budget_exhausted_stop_names_the_poll_limit_not_a_mission_budget() {
+    use tole_core::turn::TurnOutcome;
+    let m = settled(&TurnOutcome::BudgetExhausted);
+    assert!(m.contains("120 polls in one turn"), "{m}");
+    assert!(
+        m.contains("not --max-steps, --max-tokens or --max-minutes"),
+        "{m}"
+    );
+    // Any other outcome keeps its own name.
+    assert_eq!(settled(&TurnOutcome::Cancelled), "Cancelled");
+}

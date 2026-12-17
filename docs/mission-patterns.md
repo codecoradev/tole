@@ -272,6 +272,32 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   the session and the exit is nonzero. `--max-minutes` is the wall clock of
   one invocation, not of the session (it restarts with each resume), and so
   does the count of verify failures.
+- **What `--max-tokens` counts** (#1494): for every provider step recorded in
+  the session ledger, the `prompt_tokens` the provider reports plus its
+  `completion_tokens`, summed over the whole session (every resume, and the
+  advisor's and the compaction's own calls, which are steps too). The prompt
+  is the WHOLE request, sent again at every step, so the sum grows by about
+  the context size per step; a prompt cache makes those tokens cheaper, not
+  fewer, and cached tokens are a subset of `prompt_tokens` (OpenAI contract,
+  and the `cached/prompt` ratio of the end-of-mission summary), never added on
+  top. The same number feeds the `token budget at N%` warning, the
+  `exhausted_tokens` check, the `tokens_in_out` field of `fact/mission` and
+  the resume refusal. It is checked between turns, so the last turn may go
+  past the ceiling. Two limits: a gateway that reports `prompt_tokens`
+  without its cached part makes the count smaller than the request really was;
+  and the first request of a retried full prompt-cache miss is billed by the
+  provider but its usage is dropped from the ledger. A figure from a provider's
+  invoice (cached and uncached added up, or counted per request) can therefore
+  differ from this one; the ledger in the session file is the reference.
+  `--max-steps` counts provider steps (rows of that ledger that carry provider
+  usage); the 120 polls of a model waiting on a job are steps here too.
+- **`turn settled: BudgetExhausted` is not a mission budget.** The mission's
+  own budgets settle as `exhausted_steps`, `exhausted_tokens` or
+  `exhausted_time`, with their own stderr line. A mission that stops with
+  `stopped` and `turn settled: BudgetExhausted (the poll limit: 120 polls in
+  one turn ...)` polled a job or a child 120 times within one turn: raising
+  `--max-*` does not change that, resume it (the model restarts the wait in a
+  new turn) or give it a longer-running way to wait.
 - **Every run says what is left.** The start of a run (fresh or resumed)
   prints `mission: budget steps 26/160 (134 left); tokens 1.2M/4.0M (2.8M
   left); time 0/60 min (60 left, this run)`, and every line that ends or

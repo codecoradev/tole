@@ -13,10 +13,16 @@ use std::process::Stdio;
 
 /// Answers every request with a final message and 1 + 1 tokens.
 fn spawn_mock() -> String {
+    spawn_mock_with(json!({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2}))
+}
+
+/// The same, with the `usage` object every reply reports.
+fn spawn_mock_with(usage: Value) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
     std::thread::spawn(move || {
         for stream in listener.incoming().flatten() {
+            let usage = usage.clone();
             std::thread::spawn(move || {
                 let mut s = stream;
                 let mut buf = Vec::new();
@@ -36,7 +42,7 @@ fn spawn_mock() -> String {
                         break;
                     }
                 }
-                let usage = json!({"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2});
+                let usage = usage.clone();
                 let (ctype, body) = if streamed {
                     let mut out = String::new();
                     for part in ["Work continues.", ""] {
@@ -259,6 +265,60 @@ fn every_stop_line_carries_what_is_left() {
         ),
         "{}",
         r.err
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// What `--max-tokens` counts (#1494): the prompt tokens the provider reports,
+/// cached ones INCLUDED (cached is a subset of the prompt, never added on top),
+/// plus the completion tokens, summed over every provider step of the session.
+/// A step of 1000 prompt (990 of them cached) + 10 completion is 1010, so a
+/// ceiling of 2500 trips at the third step with 3030 counted, and the report
+/// and the verdict give the same number.
+#[test]
+fn the_token_counter_sums_prompt_cached_included_plus_completion() {
+    let usage = json!({"prompt_tokens": 1000, "completion_tokens": 10, "total_tokens": 1010,
+                       "prompt_tokens_details": {"cached_tokens": 990}});
+    let base = spawn_mock_with(usage);
+    let dir = TestDir::new("tole-mission-budget-counter");
+    let sessions = dir.join("sessions");
+    let home = home(&dir);
+    let r = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--max-tokens", "2500", "the goal"],
+    );
+    assert!(r.out.contains("status: exhausted_tokens"), "{}", r.out);
+    assert!(
+        r.err
+            .contains("token budget exhausted (3030/2500) after 3 turn(s)"),
+        "{}",
+        r.err
+    );
+    // The warning of the second turn start (2020 of 2500 is past 80%) used the same number.
+    assert!(
+        r.err.contains("token budget at 80% (2.0k of 2.5k)"),
+        "{}",
+        r.err
+    );
+    let st = std::fs::read_to_string(sessions.join(format!("{}.jsonl", r.session()))).unwrap();
+    assert!(
+        st.contains("\"tokens_in_out\":3030"),
+        "the register agrees: {st}"
+    );
+    // The resume refusal reads the very same counter.
+    let r2 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &r.session(), "--max-tokens", "3000"],
+    );
+    assert!(
+        r2.err
+            .contains("3030/3000 tokens used; pass --max-tokens >= 3031"),
+        "{}",
+        r2.err
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

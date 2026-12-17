@@ -26,6 +26,22 @@ pub fn refuse_spent(steps: (u64, u64), tokens: (u64, u64)) -> Result<(), String>
     ))
 }
 
+/// How a turn that stopped the mission is named on stderr. `BudgetExhausted`
+/// reaches here only as the per-turn poll limit (the step cap is handled by the
+/// loop, and the mission's own budgets settle as `exhausted_*`): a wait on
+/// `job_poll` / `agent_poll`, which no `--max-*` flag changes. Saying so keeps
+/// it from being read as the step or token budget (#1494).
+pub fn settled(outcome: &tole_core::turn::TurnOutcome) -> String {
+    match outcome {
+        tole_core::turn::TurnOutcome::BudgetExhausted => format!(
+            "BudgetExhausted (the poll limit: {} polls in one turn; not --max-steps, \
+             --max-tokens or --max-minutes)",
+            tole_core::turn::POLL_LOOP_TRIP_AFTER
+        ),
+        other => format!("{other:?}"),
+    }
+}
+
 /// `steps 26/160 (134 left); tokens 1.2M/4.0M (2.8M left); time 3/60 min (57 left)`.
 pub fn remaining(steps: (u64, u64), tokens: (u64, u64), mins: (u64, u64)) -> String {
     let left = |u: u64, m: u64| m.saturating_sub(u);
