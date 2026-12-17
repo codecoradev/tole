@@ -20,8 +20,20 @@ fn status_effort(serve: &Serve, id: &str) -> Value {
     st["effort"].clone()
 }
 
+/// The route refuses with a 409 while the session's storage lock is held, and the
+/// detached context-window lookup that follows a prompt or a resume holds it
+/// briefly. Retry only that 409, a bounded number of times, so a write never
+/// depends on that thread's timing; any other answer is returned as it is.
 fn set(serve: &Serve, id: &str, body: &str) -> (u16, Value) {
-    serve.http("POST", &format!("/sessions/{id}/effort"), Some(body))
+    let mut answer = (0, Value::Null);
+    for _ in 0..100 {
+        answer = serve.http("POST", &format!("/sessions/{id}/effort"), Some(body));
+        if answer.0 != 409 {
+            return answer;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    answer
 }
 
 #[test]
@@ -83,8 +95,8 @@ fn the_level_survives_a_killed_server_and_a_resume() {
     let base = spawn_mock(0);
     let mut first = Serve::spawn(&base);
     let id = new_session(&first);
-    prompt(&first, &id, "hello");
     assert_eq!(set(&first, &id, r#"{"effort":"high"}"#).0, 200);
+    prompt(&first, &id, "hello");
     first.kill();
 
     let second = Serve::spawn_in(&base, first.dir.clone(), false);
@@ -96,12 +108,17 @@ fn the_level_survives_a_killed_server_and_a_resume() {
     assert_eq!(code, 200, "{v}");
     assert_eq!(status_effort(&second, &id), json!("high"));
 
-    // Clearing is durable too.
+    // Clearing is durable too: a third server over the same files, after
+    // the second one is gone, finds no level.
     assert_eq!(set(&second, &id, r#"{"effort":null}"#).0, 200);
-    let log = std::fs::read_to_string(second.session_file(&id)).unwrap();
-    assert!(
-        log.contains("reasoning_effort"),
-        "the register is in the log"
-    );
     assert_eq!(status_effort(&second, &id), Value::Null);
+    drop(second);
+    let third = Serve::spawn_in(&base, first.dir.clone(), false);
+    let (code, v) = third.http(
+        "POST",
+        "/sessions",
+        Some(&json!({"resume": id}).to_string()),
+    );
+    assert_eq!(code, 200, "{v}");
+    assert_eq!(status_effort(&third, &id), Value::Null);
 }
