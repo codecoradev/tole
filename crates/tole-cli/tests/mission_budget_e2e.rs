@@ -322,3 +322,155 @@ fn the_token_counter_sums_prompt_cached_included_plus_completion() {
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A `tole` that needs no provider: `mission status` reads a file.
+fn status(sessions: &std::path::Path, id: &str) -> Run {
+    let o = std::process::Command::new(env!("CARGO_BIN_EXE_tole"))
+        .args(["mission", "status", id, "-s", sessions.to_str().unwrap()])
+        .env_remove("TOLE_API_KEY")
+        .env_remove("TOLE_BASE_URL")
+        .stdin(Stdio::null())
+        .output()
+        .expect("run tole");
+    Run {
+        out: String::from_utf8_lossy(&o.stdout).to_string(),
+        err: String::from_utf8_lossy(&o.stderr).to_string(),
+        code: o.status.code().unwrap_or(-1),
+    }
+}
+
+#[test]
+fn plus_n_extends_what_the_session_already_used() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-plus");
+    let sessions = dir.join("sessions");
+    let home = home(&dir);
+    let r = mission(&base, &home, &sessions, &["--max-steps", "3", "the goal"]);
+    let id = r.session();
+    // 3 steps used: +2 leaves room for exactly two more.
+    let r2 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-steps", "+2"],
+    );
+    assert!(
+        r2.err.contains("mission: budget steps 3/5 (2 left)"),
+        "{}",
+        r2.err
+    );
+    assert!(
+        r2.out.contains("turns: 2") && r2.out.contains("status: exhausted_steps"),
+        "{}",
+        r2.out
+    );
+    // The next resume is relative to the NEW usage (5), no arithmetic needed.
+    let r3 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &id, "--max-steps", "+1"],
+    );
+    assert!(
+        r3.err.contains("mission: budget steps 5/6 (1 left)"),
+        "{}",
+        r3.err
+    );
+    // Tokens too: 6 used by 3 steps of 2; +4 is two more steps.
+    let t = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--max-tokens", "6", "tokens goal"],
+    );
+    let t2 = mission(
+        &base,
+        &home,
+        &sessions,
+        &["--resume", &t.session(), "--max-tokens", "+4"],
+    );
+    assert!(t2.err.contains("tokens 6/10 (4 left)"), "{}", t2.err);
+    assert!(
+        t2.err
+            .contains("token budget exhausted (10/10) after 2 turn(s)"),
+        "{}",
+        t2.err
+    );
+    // Mixed: an absolute ceiling next to an increment.
+    let m = mission(
+        &base,
+        &home,
+        &sessions,
+        &[
+            "--resume",
+            &id,
+            "--max-steps",
+            "+3",
+            "--max-tokens",
+            "9000000",
+        ],
+    );
+    assert!(
+        m.err.contains("steps 6/9 (3 left); tokens 12/9.0M"),
+        "{}",
+        m.err
+    );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_malformed_budget_value_is_a_usage_error() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-bad");
+    for bad in ["++5", "-5", "5k", "+"] {
+        let r = mission(
+            &base,
+            &home(&dir),
+            &dir.join("sessions"),
+            &[&format!("--max-steps={bad}"), "g"],
+        );
+        assert_eq!(r.code, 2, "{bad}: {}", r.err);
+        assert!(
+            r.err.contains("expected a number or +N"),
+            "{bad}: {}",
+            r.err
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn mission_status_reports_used_left_and_why_it_stopped_without_writing() {
+    let base = spawn_mock();
+    let dir = TestDir::new("tole-mission-budget-status");
+    let sessions = dir.join("sessions");
+    let r = mission(
+        &base,
+        &home(&dir),
+        &sessions,
+        &["--max-steps", "3", "the goal"],
+    );
+    let id = r.session();
+    let file = sessions.join(format!("{id}.jsonl"));
+    let before = std::fs::read(&file).unwrap();
+    let st = status(&sessions, &id);
+    assert_eq!(st.code, 0, "{}", st.err);
+    for want in [
+        format!("session: {id}"),
+        "status:  exhausted_steps".to_string(),
+        "steps:   3/3 used, 0 left; resume with --max-steps >= 4 or +N".to_string(),
+        "tokens:  6/4.0M used, 3.9M left".to_string(),
+        "minutes: 0/60 in the last run".to_string(),
+    ] {
+        assert!(st.out.contains(&want), "{want}\n{}", st.out);
+    }
+    assert_eq!(
+        std::fs::read(&file).unwrap(),
+        before,
+        "status wrote to the session"
+    );
+    let none = status(&sessions, "mission-nope");
+    assert_ne!(none.code, 0);
+    assert!(none.err.contains("not found"), "{}", none.err);
+    let _ = std::fs::remove_dir_all(&dir);
+}

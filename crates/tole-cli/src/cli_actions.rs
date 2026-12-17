@@ -23,6 +23,16 @@ pub(crate) enum SessionsAction {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum MissionAction {
+    /// Steps, tokens and minutes a mission session used and has left, and
+    /// why it stopped (#1494). Read-only: nothing is written or locked.
+    Status {
+        /// The mission's session id.
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum DelegationAction {
     /// Approval requests of this workspace's delegated children.
     Approvals {

@@ -206,6 +206,7 @@ pub(super) fn start(state: &State, body: &str) -> (u16, Value) {
         fresh_id: Some(id.clone()),
         verify_timeout_secs: state.mission.verify_timeout_secs,
         turn_cap_trips: state.mission.turn_cap_trips,
+        extend: Default::default(),
         compaction: state.mission.compaction,
         images: Vec::new(),
         persona: None,
