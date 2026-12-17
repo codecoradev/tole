@@ -264,7 +264,9 @@ impl App {
         let (verdict, note) = match key.key {
             Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
             // Only when the request offered it, and never for a Destructive one.
-            Key::Char('a' | 'A') if plain && p.request.always().is_some() => {
+            Key::Char('a' | 'A')
+                if plain && p.request.always().is_some_and(|a| self.always_visible(a)) =>
+            {
                 (Answer::Always, "allowed, and always (saving...)")
             }
             Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
