@@ -67,7 +67,7 @@
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
 crate tole-cli 81101
-crate tole-core 62210
+crate tole-core 62031
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -136,7 +136,6 @@ file crates/tole-client/src/types.rs 784
 file crates/tole-core/src/action_summary.rs 966
 file crates/tole-core/src/approval.rs 610
 file crates/tole-core/src/children/agents.rs 2316
-file crates/tole-core/src/children/handoff.rs 659
 file crates/tole-core/src/children/memory.rs 682
 file crates/tole-core/src/delegation/approvals.rs 1038
 file crates/tole-core/src/delegation/approvals_tests.rs 1427
