@@ -1,5 +1,10 @@
 # tole-desktop: local and remote over the same serve API (design note, #949)
 
+**Status (2026-12-11): deferred.** The owner's current direction is non-UI and
+TUI-focused: the delegation-agent faces (CLI, TUI, ACP, serve, mission) come
+first, and the desktop track resumes from #1028-#1044. The text below is the
+record of the plan as it stood and is kept unchanged.
+
 **Status: DESIGN. The owner un-parked the desktop on 2026-11-20 and answered
 D1 to D4 and D6 (section 0); D5 and D7 to D11 are still open. On 2026-11-25
 the owner chose React on GPUIX as the renderer (section 0.1), and on
