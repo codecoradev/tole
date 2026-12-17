@@ -14,6 +14,14 @@
 //! same handle to `write_file`, `edit_file`, `run_command` and
 //! `job_start`). A process that runs one session (CLI mission) may instead
 //! use the process fallback set by [`crate::scratch::set_process_session`].
+//!
+//! CONSUMER CONTRACT: the ledger's only destructive-tier consumer is the
+//! #1491 rm exception in [`crate::subprocess::check_destructive_argv`],
+//! which resolves targets exclusively through the harness-set
+//! `$TOLE_SCRATCH/...` spelling. Entries recorded for files the session
+//! merely EDITED (not created) therefore grant nothing outside the
+//! session scratch dir. New ledger consumers must respect this scoping or
+//! tighten `record`.
 
 use crate::paths::canon_lenient;
 use std::collections::HashSet;

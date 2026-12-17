@@ -264,6 +264,14 @@ impl Tool for EditFileTool {
                 let updated = original.replacen(old_text, new_text, 1);
                 atomic_write(&target, &updated)?;
                 if let Some(ledger) = crate::authored::effective(&self.authored) {
+                    // Recorded even for a file the session only edited
+                    // (not created). That is safe BY CONSUMER CONTRACT: the
+                    // ledger's only destructive-tier consumer is the #1491
+                    // rm exception in subprocess, which resolves targets
+                    // exclusively through the harness-set $TOLE_SCRATCH
+                    // spelling — a pre-existing workspace file can never
+                    // be spelled that way, so its entry grants nothing.
+                    // Keep this contract if the ledger gains consumers.
                     ledger.record(&target);
                 }
                 Ok(json!({
