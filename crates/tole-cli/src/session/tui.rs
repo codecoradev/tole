@@ -55,6 +55,12 @@ impl PromptFn for TuiPrompt {
             Answer::Deny => PromptAnswer::Deny,
         }
     }
+
+    /// What an "always" answer saved (or failed to save), shown in the
+    /// transcript after the save ran.
+    fn note(&self, text: &str) {
+        self.0.note(text);
+    }
 }
 
 /// `/models` is asked at most once per session (the footer refreshes every turn).

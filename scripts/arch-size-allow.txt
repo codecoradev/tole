@@ -67,8 +67,8 @@
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
-# is offset by moving session/tui/tests.rs and session/status_tests.rs to tests/unit/.
-crate tole-cli 80812
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs to tests/unit/.
+crate tole-cli 80779
 crate tole-core 62495
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551

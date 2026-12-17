@@ -227,6 +227,16 @@ pub fn add_allow(path: &Path, profile: Option<&str>, pattern: &str) -> anyhow::R
             quote(pattern)
         );
     }
+    // Re-read right before the rename: an editor or another tole that changed
+    // the file since we read it wins, nothing is overwritten. (A change in the
+    // few microseconds between this check and the rename can still be lost:
+    // there is no lock, and the edit is the owner's own interactive answer.)
+    if read_user_config(path)? != old {
+        bail!(
+            "{} changed while it was being edited; nothing was written, answer `a` again",
+            path.display()
+        );
+    }
     replace_config(path, &new)?;
     Ok(Saved::Added)
 }
