@@ -21,6 +21,9 @@
 //! continues it. Destructive tools stay un-auto-allowable; approvals and
 //! gates apply per turn.
 
+#[path = "session/mission_summary.rs"]
+mod mission_summary; // binary-side: print_outcome takes the binary-only MissionOutcome (#1472)
+
 use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
@@ -121,13 +124,12 @@ fn mission_prompt(goal: &str, verify: Option<&str>) -> String {
          You are running an autonomous mission toward ONE goal:\n\
          <goal>\n{goal}\n</goal>\n\n\
          Rules:\n\
-         - Maintain your plan with the todo_write/todo_read tools; exactly \
-         one task in_progress at a time.\n\
-         - Work in small, verifiable steps; every turn is durable and \
-         auditable.\n\
-         - When the goal is FULLY achieved, end your final message with a \
-         line containing exactly {MISSION_COMPLETE_MARKER} and nothing \
-         after it. Never claim completion while work remains.\n"
+         - Maintain your plan with the todo_write/todo_read tools; exactly one task in_progress at a time. \
+         Send a todo_write update in the same response as the tool calls it goes with: tole runs it with them.\n\
+         - A reply with no tool call ends the turn. While work remains, keep acting instead of stopping to narrate.\n\
+         - Work in small, verifiable steps; every turn is durable and auditable.\n\
+         - When the goal is FULLY achieved, end your final message with a line containing exactly \
+         {MISSION_COMPLETE_MARKER} and nothing after it. Never claim completion while work remains.\n"
     );
     if let Some(cmd) = verify {
         p.push_str(&format!(
@@ -305,12 +307,7 @@ pub fn run_mission(
     route: &dyn Fn(&mut dyn tole_core::storage::Storage, &ToolRegistry) -> Result<()>,
 ) -> Result<()> {
     let done = run_mission_outcome(cfg, registry, sessions_dir, route)?;
-    println!("mission: {}", done.session_id);
-    println!("status: {}", done.status);
-    println!(
-        "turns: {}  steps: {}  verify failures: {}  wall: {}s",
-        done.turns, done.steps, done.verify_failures, done.wall_secs
-    );
+    mission_summary::print_outcome(&done);
     // Issue #253: --verify is a CI-style gate, so a mission that did NOT
     // complete exits NONZERO and only `complete` exits 0.
     if done.status != "complete" {
@@ -333,6 +330,7 @@ pub struct MissionOutcome {
     pub tokens: u64,
     pub verify_failures: u32,
     pub wall_secs: u64,
+    pub cache: Option<mission_summary::CacheSummary>,
     pub summary: Value,
 }
 
@@ -717,6 +715,7 @@ pub fn run_mission_outcome(
         tokens: tokens_used(&storage),
         verify_failures,
         wall_secs,
+        cache: mission_summary::cache_summary(storage.usages()),
         summary,
     })
 }
