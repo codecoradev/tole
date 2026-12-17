@@ -62,6 +62,8 @@ impl fmt::Debug for TlsTransport {
 
 /// A client config that trusts exactly `roots`.
 fn config_for(roots: RootCertStore) -> Result<Arc<ClientConfig>> {
+    // ring is the deliberate provider: no aws-lc in the tree; rustls 0.23 has no other ring constructor.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut config = ClientConfig::builder_with_provider(provider)
         .with_safe_default_protocol_versions()

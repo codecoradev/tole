@@ -15,7 +15,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
 anyhow = "1"
-ureq = { version = "3", features = ["json"] }
+# default-features = false: ureq 3.6 made aws-lc-rs the default provider. ring is the only
+# provider (see tole-core/src/tls.rs); `rustls-no-provider` + webpki roots is the old default minus aws-lc.
+ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"] }
 clap = { version = "4", features = ["derive"] }
 
 # D4 (#1252): `unsafe` is denied in every crate. A module that has to call into
