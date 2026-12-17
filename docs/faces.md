@@ -58,6 +58,8 @@ the issue lands, and the test then fails until it is.
 
 ## ACP and the TUI are local hosts
 
+Per-face guides: [acp.md](acp.md) and [tui.md](tui.md).
+
 Owner decision (2026-11-27): each difference of `tole acp` from `tole serve` in
 the table below is **policy**, not a gap to implement. `tole acp` is a local
 stdio host: an editor spawns it, it trusts that parent process (see "Identity

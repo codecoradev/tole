@@ -43,7 +43,7 @@ the BREAKING changes with opt-outs first under `[0.13.0]`; migration guides:
 |---|---|---|---|
 | `tole` (TUI) | inline terminal UI, `@file`, `/` commands | `/model <id>` | `/thinking [level]` per session |
 | `tole mission` | autonomous goal→PR runs, `--verify`, `--max-steps/--max-minutes/--max-tokens` | config/env/flag | `low` by default (flag/env/config override) |
-| `tole acp` | editor agent (Zed et al.): durable sessions, permission requests, model picker | ACP config options, persists `fact/model` per session | per-session `fact/reasoning_effort` (register exists; picker in progress) |
+| `tole acp` | editor agent (Zed et al.): durable sessions, permission requests, model picker | ACP config options, persists `fact/model` per session | ACP config option, persists `fact/reasoning_effort` per session (#1479) |
 | `tole serve` | token-authenticated REST + multi-session MCP-over-HTTP daemon | per session (`fact/model`) | process-level (env/config) |
 | `tole mcp` | hardened tool server for any MCP client | client's choice | process-level |
 
@@ -147,7 +147,7 @@ tole is the agent harness of the CodeCora ecosystem — the hands:
 - **tole as an ACP agent**: `tole acp` speaks the Agent Client Protocol —
   editors (Zed et al.) drive durable tole sessions, and tool approvals
   surface as permission requests in the editor. Native pickers via ACP
-  config options (#176): `TOLE_MODELS` (comma-separated ids) advertises a
+  config options (#176; guide: [docs/acp.md](docs/acp.md)): `TOLE_MODELS` (comma-separated ids) advertises a
   model switch that persists durably per session across resumes, an
   approval selector (`ask` / `auto`, session-scoped), and a reasoning-effort
   selector (#1479: `unset` / `minimal` / `low` / `medium` / `high`, durable
@@ -730,7 +730,7 @@ injecting fewer items, and the turn proceeds without memory.
   [Skills registry](docs/skills-registry-design.md) ·
   [Third-party plugins](docs/third-party-plugins-design.md) ·
   [Daemon](docs/daemon-design.md) · [Mobile control](docs/mobile-control.md) ·
-  [TUI](docs/tui.md)
+  [TUI](docs/tui.md) · [ACP editor agent](docs/acp.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, issue/PR rules, merge gate,
   cora review gate, live-mission binary hygiene
 - [AGENTS.md](AGENTS.md) — the same rules for AI coding agents
