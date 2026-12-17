@@ -244,3 +244,92 @@ fn refuse_adds_the_no_config_hint_only_for_config_values() {
     assert_eq!(config_layer(Source::Env), None);
     assert_eq!(config_layer(Source::UserConfig), Some(Source::UserConfig));
 }
+
+/// #1474: `tole mission` defaults to `"low"` reasoning effort when flag, env
+/// and config are all unset; explicit settings always win, and other
+/// subcommands stay unset.
+#[test]
+fn mission_defaults_to_low_effort_while_other_subcommands_stay_unset() {
+    let resolve_for = |args: &[&str], env: &[(&str, &str)], cfg_toml: &str| {
+        let cli = parse(args);
+        let cfg = if cfg_toml.is_empty() {
+            tole_cli::config::Config::default()
+        } else {
+            tole_cli::config::parse(cfg_toml, Path::new("config.toml")).unwrap()
+        };
+        let lookup = |k: &str| {
+            env.iter()
+                .find_map(|(ek, ev)| (*ek == k).then(|| (*ev).to_string()))
+        };
+        let settings =
+            tole_cli::config_apply::Settings::resolve(&config_flags(&cli), &cfg, &lookup);
+        gate::process_effort_with(&cli.command, &settings, &lookup)
+    };
+
+    // Unset top-level mission defaults to "low".
+    assert_eq!(
+        resolve_for(&["mission", "ship it"], &[], ""),
+        Some("low".to_string())
+    );
+    // Explicit flag, env, and config all override the mission default.
+    assert_eq!(
+        resolve_for(&["--effort", "high", "mission", "ship it"], &[], ""),
+        Some("high".to_string())
+    );
+    assert_eq!(
+        resolve_for(
+            &["mission", "ship it"],
+            &[("TOLE_REASONING_EFFORT", "medium")],
+            ""
+        ),
+        Some("medium".to_string())
+    );
+    assert_eq!(
+        resolve_for(
+            &["mission", "ship it"],
+            &[],
+            "reasoning_effort = \"high\"\n"
+        ),
+        Some("high".to_string())
+    );
+    // Discussion participants and delegated children launched as `tole mission`
+    // keep the unset default (unless an explicit setting is given).
+    assert_eq!(
+        resolve_for(
+            &["mission", "--plan-mode", "review"],
+            &[("TOLE_DISCUSSION_PARTICIPANT", "1")],
+            ""
+        ),
+        None
+    );
+    assert_eq!(
+        resolve_for(
+            &["mission", "subtask"],
+            &[
+                ("TOLE_DELEGATION_LOG", "/tmp/d.jsonl"),
+                ("TOLE_DELEGATION_NODE", "n1"),
+            ],
+            ""
+        ),
+        None
+    );
+    assert_eq!(
+        resolve_for(
+            &["--effort", "high", "mission", "--plan-mode", "review"],
+            &[("TOLE_DISCUSSION_PARTICIPANT", "1")],
+            ""
+        ),
+        Some("high".to_string())
+    );
+    // Non-mission subcommands remain unset when no source specifies an effort.
+    for args in [
+        &["run", "hi"][..],
+        &["chat"][..],
+        &["resume", "id"][..],
+        &["discuss", "list"][..],
+    ] {
+        assert_eq!(resolve_for(args, &[], ""), None, "{args:?}");
+    }
+    #[cfg(feature = "shell-tools")]
+    assert_eq!(resolve_for(&["serve"], &[], ""), None);
+}

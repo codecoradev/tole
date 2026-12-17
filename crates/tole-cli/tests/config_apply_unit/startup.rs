@@ -237,7 +237,11 @@ fn profile_layer_is_below_flags_and_above_env_and_config() {
     };
     let st = Settings::resolve(&flags, &user, &env);
     assert_eq!(st.system_prompt.unwrap().source, Source::Flag);
-    assert_eq!(st.allow.unwrap().value, vec!["flag_*".to_string()]);
+    // #1493: `--allow` EXTENDS the profile list instead of replacing it —
+    // profile entries first, flag extras after, source `flag`.
+    let a = st.allow.as_ref().unwrap();
+    assert_eq!(a.value, vec!["write_*".to_string(), "flag_*".to_string()]);
+    assert_eq!(a.source, Source::Flag);
     assert_eq!(st.skill.unwrap().source, Source::Flag);
     // Without a profile nothing changes: env model, env prompt, config allow.
     let st = Settings::resolve(&Flags::default(), &user, &env);
@@ -377,4 +381,72 @@ fn compaction_settings_resolve_flag_env_config_default() {
     let bad = |k: &str| (k == CONTEXT_WINDOW_ENV).then(|| "lots".to_string());
     let s = Settings::resolve(&Flags::default(), &cfg, &bad);
     assert_eq!(s.context_window.unwrap().source, Source::Config);
+}
+
+// ----------------------------------------------------------------- #1493
+
+/// #1493: CLI `--allow` patterns EXTEND the profile's allow list (union,
+/// deduped, profile entries first) — the merged list drives the approver,
+/// so a tool the profile allows no longer asks when a short `--allow`
+/// list is passed alongside it.
+#[test]
+fn cli_allow_extends_the_profile_allow_list_deduped() {
+    let user = cfg("[profiles.coder]\nallow = [\"write_*\", \"todo_write\"]\n");
+    let profile = Profile::resolve(&user, "coder", None, None).unwrap();
+    // `edit_file` comes ONLY from the flags; `todo_write` is a duplicate
+    // the profile already carries; `write_*` is profile-only.
+    let flags = Flags {
+        profile: Some(profile),
+        allow: vec!["edit_file".into(), "todo_write".into()],
+        ..Flags::default()
+    };
+    let st = Settings::resolve(&flags, &user, &env_of(&[]));
+    let a = st.allow.as_ref().unwrap();
+    assert_eq!(
+        (a.value.clone(), a.source),
+        (
+            vec![
+                "write_*".to_string(),
+                "todo_write".to_string(),
+                "edit_file".to_string()
+            ],
+            Source::Flag
+        )
+    );
+    // The merged list reaches the approver: write_file (profile-only
+    // pattern) is allowed without approval, edit_file (flag-only) too.
+    use tole_cli::config_apply::values;
+    use tole_core::approval::{AllowlistApprover, Approver, Decision, ToolRequest, Verdict};
+    use tole_core::tool::Risk;
+    let approver = AllowlistApprover::allow_only(values(&st.allow));
+    let input = serde_json::json!({});
+    let req = |tool: &'static str| ToolRequest {
+        tool,
+        risk: Risk::Write,
+        description: String::new(),
+        input: &input,
+        target: None,
+        summary: None,
+    };
+    assert_eq!(approver.decide(&req("write_file")), Verdict::Allow);
+    assert_eq!(approver.decide(&req("edit_file")), Verdict::Allow);
+    assert_eq!(approver.decide(&req("run_command")), Verdict::Deny);
+}
+
+/// #1493: a profile-only run (no `--allow`) is unchanged — the profile's
+/// list alone, source `profile`.
+#[test]
+fn a_profile_without_allow_flags_keeps_its_own_list() {
+    let user = cfg("[profiles.coder]\nallow = [\"write_*\"]\n");
+    let profile = Profile::resolve(&user, "coder", None, None).unwrap();
+    let flags = Flags {
+        profile: Some(profile),
+        ..Flags::default()
+    };
+    let st = Settings::resolve(&flags, &user, &env_of(&[]));
+    let a = st.allow.as_ref().unwrap();
+    assert_eq!(
+        (a.value.clone(), a.source),
+        (vec!["write_*".to_string()], Source::Profile)
+    );
 }

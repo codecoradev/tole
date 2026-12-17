@@ -16,8 +16,9 @@ fn pinned(goal: &str, verify: Option<&str>) -> String {
          You are running an autonomous mission toward ONE goal:\n\
          <goal>\n{goal}\n</goal>\n\n\
          Rules:\n\
-         - Maintain your plan with the todo_write/todo_read tools; exactly \
-         one task in_progress at a time.\n"
+         - Maintain your plan with the todo_write/todo_read tools; exactly one task in_progress at a time. \
+         Send a todo_write update in the same response as the tool calls it goes with: tole runs it with them.\n\
+         - A reply with no tool call ends the turn. While work remains, keep acting instead of stopping to narrate.\n"
     );
     if let Some(cmd) = verify {
         p.push_str(&format!("- A verification command (`{cmd}`) is run.\n"));

@@ -1,5 +1,7 @@
 use super::config_options::{model_config_option, parse_model_list, PROBE_FAIL_TTL};
+use super::effort::{effort_config_option, session_effort_current, EFFORT_OPTIONS};
 use super::*;
+use tole_core::storage::Storage as _;
 
 #[test]
 fn resolve_model_list_env_wins_without_probe() {
@@ -83,13 +85,14 @@ fn model_list_trims_dedupes_keeps_order() {
 #[test]
 fn config_options_without_models_still_advertise_approval() {
     assert!(model_config_option("m", &[]).is_none());
-    // The approval selector is always advertised; the model picker
-    // is the optional one (issue #176).
-    let opts = config_options_for("m", &[], false).expect("approval entry");
-    assert_eq!(opts.len(), 1);
+    // The approval and effort selectors are always advertised; the model
+    // picker is the optional one (issue #176).
+    let opts = config_options_for("m", &[], false, "unset").expect("approval entry");
+    assert_eq!(opts.len(), 2);
     assert_eq!(opts[0]["id"], "approval");
     assert_eq!(opts[0]["category"], "mode");
     assert_eq!(opts[0]["currentValue"], "ask");
+    assert_eq!(opts[1]["id"], "effort");
 }
 
 #[test]
@@ -125,14 +128,87 @@ fn config_option_prepends_current_when_missing_from_list() {
 
 #[test]
 fn config_options_order_and_empty_current_fallback() {
-    // Approval first (priority order per the spec), model second;
-    // an empty current model falls back to the first advertised id.
-    let opts = config_options_for("", &["model-a".into(), "model-b".into()], true).expect("opts");
-    assert_eq!(opts.len(), 2);
+    // Approval first (priority order per the spec), model second, effort
+    // last; an empty current model falls back to the first advertised id.
+    let opts =
+        config_options_for("", &["model-a".into(), "model-b".into()], true, "high").expect("opts");
+    assert_eq!(opts.len(), 3);
     assert_eq!(opts[0]["id"], "approval");
     assert_eq!(opts[0]["currentValue"], "auto");
     assert_eq!(opts[1]["id"], "model");
     assert_eq!(opts[1]["currentValue"], "model-a");
+    assert_eq!(opts[2]["id"], "effort");
+    assert_eq!(opts[2]["currentValue"], "high");
+}
+
+#[test]
+fn effort_option_wire_shape_matches_spec() {
+    let o = effort_config_option("low");
+    assert_eq!(o["id"], "effort");
+    assert_eq!(o["name"], "Reasoning effort");
+    assert_eq!(o["category"], "thought_level");
+    assert_eq!(o["type"], "select");
+    assert_eq!(o["currentValue"], "low");
+    assert_eq!(
+        o["options"],
+        json!([
+            {"value": "unset", "name": "Unset",
+             "description": "Provider default (nothing sent)"},
+            {"value": "minimal", "name": "Minimal"},
+            {"value": "low", "name": "Low"},
+            {"value": "medium", "name": "Medium"},
+            {"value": "high", "name": "High"},
+        ])
+    );
+}
+
+#[test]
+fn effort_options_are_unset_plus_the_provider_levels() {
+    // Single source of truth: the four sendable levels are the provider's
+    // own list; `unset` (send nothing) precedes them.
+    assert_eq!(
+        &EFFORT_OPTIONS[1..],
+        &tole_core::openai::REASONING_EFFORTS[..]
+    );
+    assert_eq!(EFFORT_OPTIONS[0], "unset");
+}
+
+#[test]
+fn session_effort_current_renders_register_else_unset() {
+    let dir = std::env::temp_dir().join(format!("tole-acp-effort-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let st = tole_core::storage::JsonlStorage::create(&dir, "acp-e", None).unwrap();
+    let shared = std::sync::Arc::new(std::sync::Mutex::new(st));
+    // No register, and the lib test process never installs a process
+    // effort (only main() does): the selector renders `unset`.
+    assert_eq!(session_effort_current(&shared), "unset");
+    {
+        let mut st = shared.lock().unwrap();
+        st.commit(tole_core::storage::Commit::new().register(
+            tole_core::register::RegisterWrite::set(
+                "fact",
+                "reasoning_effort",
+                serde_json::json!("high"),
+            ),
+        ))
+        .unwrap();
+    }
+    assert_eq!(session_effort_current(&shared), "high");
+    // An invalid register value counts as unset (session_effort's rule).
+    {
+        let mut st = shared.lock().unwrap();
+        st.commit(tole_core::storage::Commit::new().register(
+            tole_core::register::RegisterWrite::set(
+                "fact",
+                "reasoning_effort",
+                serde_json::json!("turbo"),
+            ),
+        ))
+        .unwrap();
+    }
+    assert_eq!(session_effort_current(&shared), "unset");
+    let _ = std::fs::remove_dir_all(dir);
 }
 
 /// A stand-in resolver: records the base64 it was handed as the path.

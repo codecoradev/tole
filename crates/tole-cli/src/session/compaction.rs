@@ -5,8 +5,9 @@
 //! The window comes from an explicit setting (`TOLE_CONTEXT_WINDOW` /
 //! config `context_window`) when one is given, else from the provider's
 //! `GET /models` catalog — fetched LAZILY, only once a prompt is already
-//! large ([`DETECT_FLOOR`]), and at most once per process. Without a known
-//! window compaction stays off. A failed compaction is reported and the
+//! large ([`DETECT_FLOOR`]), and at most once per process; when the
+//! catalog reports nothing, the conservative family default (#1480) keeps
+//! compaction on. Without any known window compaction stays off. A failed compaction is reported and the
 //! session goes on uncompacted: compaction is headroom, never a dependency.
 
 use std::time::Duration;
@@ -85,15 +86,18 @@ impl WindowSource for ModelsCatalog {
 pub struct Compactor<W: WindowSource> {
     settings: CompactionSettings,
     source: W,
-    /// The detected window, once looked up (`Some(None)` = none reported).
+    /// The model `source` probes, for the family default (#1480).
+    model: String,
+    /// The window in use, resolved once (`Some(None)` = none anywhere).
     detected: Option<Option<u64>>,
 }
 
 impl<W: WindowSource> Compactor<W> {
-    pub fn new(settings: CompactionSettings, source: W) -> Self {
+    pub fn new(settings: CompactionSettings, source: W, model: &str) -> Self {
         Compactor {
             settings,
             source,
+            model: model.to_string(),
             detected: None,
         }
     }
@@ -104,12 +108,15 @@ impl<W: WindowSource> Compactor<W> {
             return Some(w);
         }
         if self.detected.is_none() {
-            let w = self.source.window();
+            let mut w = self.source.window();
             if w.is_none() {
-                eprintln!(
-                    "tole: compaction off: the provider's /models reports no context window \
-                     for this model; set TOLE_CONTEXT_WINDOW (tokens) to enable it"
-                );
+                // #1480: the catalog reported nothing; the conservative
+                // family default keeps compaction alive (the status face
+                // marks it assumed).
+                w = crate::session::status::family_default_window(&self.model);
+                if w.is_none() {
+                    crate::session::status::warn_compaction_disabled();
+                }
             }
             self.detected = Some(w);
         }
@@ -198,7 +205,7 @@ pub fn for_session(
     storage: &impl Storage,
 ) -> Compactor<ModelsCatalog> {
     let model = crate::turn_runner::session_model(storage, &cfg.model);
-    Compactor::new(settings, ModelsCatalog::new(cfg, &model))
+    Compactor::new(settings, ModelsCatalog::new(cfg, &model), &model)
 }
 
 /// `tole status` lines for a session's compactions (empty when none).
@@ -274,7 +281,7 @@ mod tests {
     #[test]
     fn short_sessions_never_look_up_the_window() {
         let mut s = session(&[1_000, 7_999]);
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(8_000), 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(8_000), 0), "m1");
         c.before_turn(&mut s, &mut Summarizer(0));
         assert_eq!(c.source.1, 0, "no /models call below the floor");
         assert_eq!(compactions(&s), 0);
@@ -283,7 +290,7 @@ mod tests {
     #[test]
     fn a_detected_window_triggers_and_is_looked_up_once() {
         let mut s = session(&[40_000, 110_000]);
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(128_000), 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(128_000), 0), "m1");
         let mut p = Summarizer(0);
         c.before_turn(&mut s, &mut p);
         assert_eq!(compactions(&s), 1);
@@ -296,17 +303,18 @@ mod tests {
 
     #[test]
     fn an_explicit_window_wins_and_no_window_means_off() {
-        // Explicit 200k: 110k is below 80%, nothing happens, no lookup.
+        // Explicit 200k on a family model: 110k is below 80% of it, nothing
+        // happens, no lookup — the family default (131072, 84%) never leaks.
         let mut s = session(&[40_000, 110_000]);
         let explicit = CompactionSettings {
             window: Some(200_000),
             ..CompactionSettings::default()
         };
-        let mut c = Compactor::new(explicit, Fixed(Some(128_000), 0));
+        let mut c = Compactor::new(explicit, Fixed(Some(128_000), 0), "glm-4.6");
         c.before_turn(&mut s, &mut Summarizer(0));
         assert_eq!((compactions(&s), c.source.1), (0, 0));
         // No window anywhere: off (looked up once, then remembered).
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0), "m1");
         c.before_turn(&mut s, &mut Summarizer(0));
         c.before_turn(&mut s, &mut Summarizer(0));
         assert_eq!((compactions(&s), c.source.1), (0, 1));
@@ -315,7 +323,7 @@ mod tests {
             enabled: false,
             ..CompactionSettings::default()
         };
-        let mut c = Compactor::new(off, Fixed(Some(128_000), 0));
+        let mut c = Compactor::new(off, Fixed(Some(128_000), 0), "m1");
         c.before_turn(&mut s, &mut Summarizer(0));
         assert_eq!((compactions(&s), c.source.1), (0, 0));
     }
@@ -325,7 +333,7 @@ mod tests {
     #[test]
     fn an_overflow_flag_forces_one_compaction_and_clears() {
         let mut s = session(&[1_000, 2_000]);
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0), "m1");
         c.before_turn(&mut s, &mut Summarizer(0));
         assert_eq!(compactions(&s), 0, "no flag, no window: nothing");
         compaction::mark_overflow(&mut s).unwrap();
@@ -338,6 +346,20 @@ mod tests {
         assert_eq!(compactions(&s), 1, "cleared: not forced again");
     }
 
+    /// #1480: with the catalog silent, the conservative family default
+    /// keeps the trigger alive — resolved once, remembered like a probe.
+    #[test]
+    fn the_family_default_keeps_compaction_on_when_the_catalog_misses() {
+        let mut s = session(&[40_000, 110_000]);
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0), "glm-4.6");
+        let mut p = Summarizer(0);
+        c.before_turn(&mut s, &mut p);
+        assert_eq!(compactions(&s), 1, "110k is past 80% of the assumed 131072");
+        assert_eq!(c.source.1, 1, "the catalog was asked before the default");
+        c.before_turn(&mut s, &mut p);
+        assert_eq!((compactions(&s), c.source.1), (1, 1), "resolved once");
+    }
+
     #[test]
     fn a_forced_pass_respects_off_and_keeps_the_flag_on_failure() {
         let mut s = session(&[1_000, 2_000]);
@@ -346,7 +368,7 @@ mod tests {
             enabled: false,
             ..CompactionSettings::default()
         };
-        Compactor::new(off, Fixed(None, 0)).before_turn(&mut s, &mut Summarizer(0));
+        Compactor::new(off, Fixed(None, 0), "m1").before_turn(&mut s, &mut Summarizer(0));
         assert_eq!(compactions(&s), 0);
         assert!(
             compaction::overflow_pending(&s),
@@ -359,7 +381,7 @@ mod tests {
                 Err(ProviderError("down".into()))
             }
         }
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(None, 0), "m1");
         c.before_turn(&mut s, &mut Down);
         assert!(compaction::overflow_pending(&s));
         // One settled turn only: nothing to summarize, the flag is dropped.
@@ -373,7 +395,7 @@ mod tests {
     #[test]
     fn status_reports_each_compaction() {
         let mut s = session(&[40_000, 120_000]);
-        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(128_000), 0));
+        let mut c = Compactor::new(CompactionSettings::default(), Fixed(Some(128_000), 0), "m1");
         c.before_turn(&mut s, &mut Summarizer(0));
         let lines = status_lines(s.entries());
         assert_eq!(lines.len(), 1);
