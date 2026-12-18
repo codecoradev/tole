@@ -70,7 +70,7 @@
 # is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
 # device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
 # the `routine` trust preset and its config check line).
-crate tole-cli 80398
+crate tole-cli 80177
 crate tole-core 62493
 # is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
 file crates/tole-cli/src/approvals.rs 1247

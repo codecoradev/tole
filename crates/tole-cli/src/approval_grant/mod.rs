@@ -117,6 +117,18 @@ const NEVER_ARG: &[&str] = &[
     "--ignore-file",
     "-f",
     "-O",
+    "--fix",
+    "--allow-dirty",
+    "--allow-staged",
+    "--allow-no-vcs",
+];
+
+/// The only `cargo` subcommands an "always" is offered for (a positive list:
+/// `add`, `update`, `fetch`, `vendor`, `fix`, `clean`, `new`, `init`, `package`,
+/// `remove`, `install`, `run`, `publish` and the rest get no offer). The other
+/// programs in [`PROGRAMS`] take no subcommand.
+const CARGO_SUBS: &[&str] = &[
+    "build", "check", "test", "clippy", "fmt", "doc", "tree", "metadata",
 ];
 
 /// Letters that make a short-option group dangerous wherever they sit in it
@@ -217,6 +229,13 @@ fn command_pattern(req: &ToolRequest<'_>) -> Option<String> {
         || !PROGRAMS.contains(&name.as_str())
         || argv.len() > 12
         || !argv[1..].iter().all(|a| plain_arg(a))
+    {
+        return None;
+    }
+    if name == "cargo"
+        && !argv
+            .get(1)
+            .is_some_and(|s| CARGO_SUBS.contains(&s.as_str()))
     {
         return None;
     }
