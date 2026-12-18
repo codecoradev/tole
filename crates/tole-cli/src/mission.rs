@@ -28,11 +28,14 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 
 use tole_core::storage::{JsonlStorage, Storage};
-use tole_core::subprocess::run_with_timeout;
 use tole_core::tool::ToolRegistry;
 use tole_core::turn::TurnOutcome;
 
+mod budget;
+mod verify;
 mod warn;
+
+use verify::{run_verify, Verify};
 
 /// The completion marker the mission system prompt pins: a final
 /// message containing this line declares the goal fully achieved.
@@ -197,82 +200,6 @@ fn validate_session_id(id: &str) -> Result<()> {
     }
 }
 
-/// Failure to run the verify command to completion, with the real cause
-/// (spawn failure, wait error or timeout), not always "timed out".
-fn verify_run_error(cause: &str, timeout: std::time::Duration) -> String {
-    format!(
-        "verify command did not complete: {cause} (--verify-timeout is {}s)",
-        timeout.as_secs()
-    )
-}
-
-/// Run the `--verify` command (sh -c, operator-budgeted timeout) and say what
-/// it came to: passed (exit 0), failed (output tail for the model) or refused.
-///
-/// The command is the owner's, but what it runs is usually code the agent
-/// just wrote (`cargo test` runs build scripts and tests), with no
-/// approval: it gets the ENV-1 scrub as its own consumer, which receives no
-/// secret unless a `[secrets]` entry grants one to `verify` (#676).
-///
-/// With `[sandbox.consumers] verify` on (#748) the same `sh -c` runs in the
-/// `command` profile instead. A mission is unattended, so `optional` counts as
-/// `required`, and a required but missing sandbox is a [`Verify::Refused`],
-/// never a pass. So is one that fails to start the command (the launcher
-/// failing is not the command failing; the model must not be told to fix it):
-/// a launcher spawn error, or a non-zero exit with no exit code of the command.
-fn run_verify(cmd: &str, timeout: std::time::Duration) -> Verify {
-    use tole_core::sandbox::command::{command_in_cwd, Consumer, Launched};
-    let Launched { cmd: mut c, report } =
-        match command_in_cwd(Consumer::Verify, "sh", &["-c".to_string(), cmd.into()]) {
-            Ok(l) => l,
-            Err(why) => return Verify::Refused(why),
-        };
-    tole_core::subprocess::scrub_env_for(&mut c, tole_core::secret_release::VERIFY);
-    let out = match run_with_timeout(&mut c, timeout) {
-        Ok(o) => o,
-        Err(e) if report.is_some() && e.starts_with(tole_core::subprocess::SPAWN_FAILED) => {
-            return Verify::Refused(format!("verify: not run, the sandbox did not start ({e})"))
-        }
-        Err(e) => return Verify::Failed(verify_run_error(&e, timeout)),
-    };
-    if out.status.success() {
-        return Verify::Passed;
-    }
-    let mut text = String::from_utf8_lossy(&out.stdout).to_string();
-    text.push_str(&String::from_utf8_lossy(&out.stderr));
-    let tail: String = {
-        let chars: Vec<char> = text.chars().collect();
-        let start = chars.len().saturating_sub(800);
-        chars[start..].iter().collect()
-    };
-    if let (Some(report), Some(code)) = (report, out.status.code()) {
-        if report.command_exit_code() != Some(code) {
-            return Verify::Refused(format!(
-                "verify: not run, the sandbox failed before or while starting the command \
-                 (bwrap exit {code}): {}",
-                tail.trim()
-            ));
-        }
-    }
-    Verify::Failed(format!(
-        "verify FAILED (exit {}):\n{}",
-        out.status.code().unwrap_or(-1),
-        tail
-    ))
-}
-
-/// What running the `--verify` command came to.
-#[derive(Debug, PartialEq, Eq)]
-enum Verify {
-    /// Exit 0.
-    Passed,
-    /// Ran and failed, or did not complete: the tail goes back to the model.
-    Failed(String),
-    /// Not run: the owner's required sandbox is unavailable (#748). The model
-    /// cannot fix that: never retried, never a pass (`verify_refused`).
-    Refused(String),
-}
-
 /// `tole-core`'s poll budget (120 polls in one turn) also settles as
 /// `BudgetExhausted`; it is a wait, not a step cap, and its error entry says so.
 fn poll_budget_spent(s: &JsonlStorage) -> bool {
@@ -389,6 +316,24 @@ pub fn run_mission_outcome(
             (storage, session_id, Some(cfg.goal.clone()))
         }
     };
+    // The budgets count the whole session: refuse a resume that has no room left (#1494).
+    if cfg.resume_id.is_some() {
+        budget::refuse_spent(
+            (steps_used(&storage), cfg.max_steps),
+            (tokens_used(&storage), cfg.max_tokens),
+        )
+        .map_err(|why| anyhow::anyhow!("mission: cannot resume {session_id}: {why}"))?;
+    }
+    // What is left, from the wall clock of this run and the ledger of the session.
+    let left = |s: &JsonlStorage| {
+        let mins = started.elapsed().as_secs() / 60;
+        budget::remaining(
+            (steps_used(s), cfg.max_steps),
+            (tokens_used(s), cfg.max_tokens),
+            (mins, cfg.max_minutes),
+        )
+    };
+    eprintln!("mission: budget {}", left(&storage));
     // Task-list tools (#198), hydrated from the transcript on resume (a mission
     // refuses --plan-mode, so todo_write is always present); history search (#1354).
     tole_cli::tool_roster::register_todo(&mut registry, storage.entries(), false)?;
@@ -471,8 +416,9 @@ pub fn run_mission_outcome(
         let used = steps_used(&storage);
         if used >= cfg.max_steps {
             eprintln!(
-                "mission: step budget exhausted ({used}/{}) after {turns} turn(s)",
-                cfg.max_steps
+                "mission: step budget exhausted ({used}/{}) after {turns} turn(s); {}",
+                cfg.max_steps,
+                left(&storage)
             );
             status = "exhausted_steps";
             break;
@@ -480,16 +426,18 @@ pub fn run_mission_outcome(
         let tokens = tokens_used(&storage);
         if tokens >= cfg.max_tokens {
             eprintln!(
-                "mission: token budget exhausted ({tokens}/{}) after {turns} turn(s)",
-                cfg.max_tokens
+                "mission: token budget exhausted ({tokens}/{}) after {turns} turn(s); {}",
+                cfg.max_tokens,
+                left(&storage)
             );
             status = "exhausted_tokens";
             break;
         }
         if std::time::Instant::now() >= deadline {
             eprintln!(
-                "mission: time budget exhausted ({} min) after {turns} turn(s)",
-                cfg.max_minutes
+                "mission: time budget exhausted ({} min) after {turns} turn(s); {}",
+                cfg.max_minutes,
+                left(&storage)
             );
             status = "exhausted_time";
             break;
@@ -503,7 +451,10 @@ pub fn run_mission_outcome(
             if let Err(why) = tole_core::sandbox::command::preflight(
                 tole_core::sandbox::command::Consumer::Verify,
             ) {
-                eprintln!("mission: verify refused before the first turn: {why}");
+                eprintln!(
+                    "mission: verify refused before the first turn: {why}; {}",
+                    left(&storage)
+                );
                 status = "verify_refused";
                 break;
             }
@@ -579,7 +530,7 @@ pub fn run_mission_outcome(
                         Verify::Refused(why) => {
                             // Fail closed: no ground truth, so no completion and no turn spent
                             // on a problem the model cannot fix. The session stays resumable.
-                            eprintln!("mission: verify refused: {why}");
+                            eprintln!("mission: verify refused: {why}; {}", left(&storage));
                             status = "verify_refused";
                             break;
                         }
@@ -597,7 +548,8 @@ pub fn run_mission_outcome(
                         Verify::Failed(output) => {
                             verify_failures += 1;
                             eprintln!(
-                                "mission: verify failed ({verify_failures}/{VERIFY_FAILURE_CAP})"
+                                "mission: verify failed ({verify_failures}/{VERIFY_FAILURE_CAP}); {}",
+                                left(&storage)
                             );
                             if verify_failures >= VERIFY_FAILURE_CAP {
                                 status = "verify_failed";
@@ -638,8 +590,9 @@ pub fn run_mission_outcome(
                 // checked above.
                 cap_trips += 1;
                 eprintln!(
-                    "mission: turn hit the {cap}-step cap ({cap_trips}/{})",
-                    cfg.turn_cap_trips
+                    "mission: turn hit the {cap}-step cap ({cap_trips}/{}); {}",
+                    cfg.turn_cap_trips,
+                    left(&storage)
                 );
                 continuation = Some(
                     "Your last turn used its whole step limit without finishing. Stop \
@@ -652,7 +605,11 @@ pub fn run_mission_outcome(
                 // ApprovalRequired / loop guard / provider failure: every
                 // path settles pc=Final (#84) — the mission stops and reports;
                 // the session stays resumable for a later retry.
-                eprintln!("mission: turn settled: {other:?}");
+                eprintln!(
+                    "mission: turn settled: {}; {}",
+                    budget::settled(other),
+                    left(&storage)
+                );
                 status = "stopped";
                 break;
             }
@@ -721,92 +678,9 @@ pub fn run_mission_outcome(
 }
 
 #[cfg(test)]
-mod budget_tests {
-    use super::{steps_used, tokens_used, BudgetTier};
-    use serde_json::{json, Value};
-    use tole_core::entry::Entry;
-    use tole_core::provider::{Provider, ProviderError, ProviderOutput};
-    use tole_core::storage::{JsonlStorage, Storage};
-    use tole_core::tool::ToolRegistry;
-    use tole_core::turn::run_turn;
+#[path = "../tests/unit/mission_ledger_tests.rs"]
+mod budget_tests;
 
-    /// Reports request sizes (#211) and, optionally, provider usage.
-    struct Wired {
-        usage: Option<Value>,
-    }
-    impl Provider for Wired {
-        fn complete(&mut self, _t: &[Entry]) -> Result<ProviderOutput, ProviderError> {
-            Ok(ProviderOutput::Final { text: "ok".into() })
-        }
-        fn last_usage(&self) -> Option<Value> {
-            self.usage.clone()
-        }
-        fn last_wire_stats(&self) -> Option<Value> {
-            Some(json!({"system_chars": 1, "tools_chars": 2, "history_chars": 3, "messages": 1}))
-        }
-    }
-
-    fn store(tag: &str) -> JsonlStorage {
-        let d = crate::test_dir::TestDir::new(&format!("tole-budget-{tag}"));
-        JsonlStorage::create(&d, "b", None).unwrap()
-    }
-
-    /// #211 invariant: a gateway that reports NO usage leaves wire-only
-    /// ledger rows, which must not count as steps or tokens — the step
-    /// and token budgets behave exactly as before.
-    #[test]
-    fn wire_only_rows_do_not_move_step_or_token_budgets() {
-        let mut s = store("wire-only");
-        let reg = ToolRegistry::new();
-        let mut p = Wired { usage: None };
-        for t in ["a", "b", "c"] {
-            run_turn(&mut s, &mut p, &reg, t).unwrap();
-        }
-        assert_eq!(s.usages().len(), 3, "rows are stored (PR 2 needs them)");
-        assert_eq!(steps_used(&s), 0);
-        assert_eq!(tokens_used(&s), 0);
-    }
-
-    /// Mixed ledger: only rows with provider usage are steps.
-    #[test]
-    fn mixed_ledger_counts_only_provider_usage_steps() {
-        let mut s = store("mixed");
-        let reg = ToolRegistry::new();
-        run_turn(&mut s, &mut Wired { usage: None }, &reg, "a").unwrap();
-        let mut with = Wired {
-            usage: Some(json!({"prompt_tokens": 10, "completion_tokens": 4})),
-        };
-        run_turn(&mut s, &mut with, &reg, "b").unwrap();
-        run_turn(&mut s, &mut Wired { usage: None }, &reg, "c").unwrap();
-        run_turn(&mut s, &mut with, &reg, "d").unwrap();
-        assert_eq!(s.usages().len(), 4);
-        assert_eq!(steps_used(&s), 2);
-        assert_eq!(tokens_used(&s), 28);
-    }
-
-    /// Issue #201: explicit flags win per-field; the tier only fills where
-    /// the operator gave nothing. Issue #1226 pins the default itself.
-    #[test]
-    fn tier_resolution_explicit_wins_and_default_fills() {
-        let d = BudgetTier::resolve(false, None, None, None);
-        assert_eq!(
-            (d.max_steps, d.max_minutes, d.max_tokens),
-            (160, 60, 4_000_000)
-        );
-        // `--trust internal` must never fall below the default.
-        let t = BudgetTier::resolve(true, None, None, None);
-        assert_eq!(
-            (t.max_steps, t.max_minutes, t.max_tokens),
-            (160, 60, 4_000_000)
-        );
-        // Explicit values override BOTH tiers, per-field.
-        let mixed = BudgetTier::resolve(true, Some(10), None, Some(1_000));
-        assert_eq!(
-            (mixed.max_steps, mixed.max_minutes, mixed.max_tokens),
-            (10, 60, 1_000)
-        );
-    }
-}
 #[cfg(test)]
 #[path = "../tests/unit/mission_verify_error_tests.rs"]
 mod verify_error_tests;

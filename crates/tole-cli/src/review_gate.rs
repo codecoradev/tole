@@ -30,6 +30,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde_json::{json, Value};
+use tole_core::run_command::RunCommandTool;
+use tole_core::scratch::SessionScope;
 use tole_core::tool::{Risk, Tool};
 
 /// Name of the env var that picks the policy (`--review-gate` sets it).
@@ -114,13 +116,7 @@ pub struct Gate {
 
 impl Gate {
     pub fn new(policy: Policy, workdir: PathBuf) -> Arc<Gate> {
-        Arc::new(Gate {
-            policy,
-            workdir,
-            cora_bin: PathBuf::from("cora"),
-            active: AtomicBool::new(false),
-            warned_unavailable: AtomicBool::new(false),
-        })
+        Self::with_cora_bin(policy, workdir, PathBuf::from("cora"))
     }
 
     /// Tests point the gate at a fake cora.
@@ -398,9 +394,7 @@ impl Gated {
                 let argv = input
                     .get("command")
                     .and_then(Value::as_str)
-                    .and_then(|line| {
-                        tole_core::run_command::RunCommandTool::split_argv(line).ok()
-                    })?;
+                    .and_then(|line| RunCommandTool::split_argv(line).ok())?;
                 Some(match git_commit_call(&argv)? {
                     CommitCall::In(c) => self.gate.check_commit_in(&self.gate.commit_dir(&c)),
                     CommitCall::Redirected(why) => self.gate.unverifiable(&why),
@@ -434,6 +428,9 @@ impl Tool for Gated {
     }
     fn spec(&self) -> Option<Value> {
         self.inner.spec()
+    }
+    fn bind_session(&self, scope: &Arc<SessionScope>) {
+        self.inner.bind_session(scope);
     }
     fn execute(&self, input: Value) -> Result<Value, String> {
         let Some(decision) = self.decide(&input) else {
