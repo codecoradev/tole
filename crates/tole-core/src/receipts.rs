@@ -3,7 +3,9 @@
 //! [`match_quote`] checks a claimed quote against already-extracted page
 //! text. Both sides are normalised to word tokens (lower case, punctuation
 //! and quote glyphs dropped, ligatures folded, line-end hyphenation joined,
-//! zero-width characters ignored). Then:
+//! zero-width characters ignored; but a number keeps its sign, `%`, currency
+//! symbol and `,` / `.` digit separators, so `-5`, `$5`, `5%` and `1,000` are
+//! never `5`, `€5` or `1.000`). Then:
 //!
 //! - `full`: the quote's tokens occur verbatim, contiguously and in order,
 //!   inside one paragraph (a blank line is a boundary a quote cannot cross
@@ -95,6 +97,22 @@ fn ignorable(c: char) -> bool {
 
 type Chars<'a> = std::iter::Peekable<std::str::CharIndices<'a>>;
 
+/// Line breaks `c` stands for: `\n`, a lone `\r`, U+0085 and U+2028 are one,
+/// U+2029 is a paragraph break (two); the `\r` of `\r\n` counts nothing.
+fn line_breaks(c: char, next: Option<char>) -> u32 {
+    match c {
+        '\r' => (next != Some('\n')) as u32,
+        '\n' | '\u{85}' | '\u{2028}' => 1,
+        '\u{2029}' => 2,
+        _ => 0,
+    }
+}
+
+/// Symbols that change what a number says: currency, percent.
+fn is_symbol(c: char) -> bool {
+    matches!(c, '$' | '\u{A2}'..='\u{A5}' | '%' | '\u{2030}' | '\u{20A0}'..='\u{20CF}')
+}
+
 /// The rest of the text after a hyphen that ends a line (one newline, then a
 /// lower-case letter), when `c` is such a hyphen inside a word.
 fn hyphen_join<'a>(c: char, in_word: bool, it: &Chars<'a>) -> Option<Chars<'a>> {
@@ -106,13 +124,14 @@ fn hyphen_join<'a>(c: char, in_word: bool, it: &Chars<'a>) -> Option<Chars<'a>> 
         if !x.is_whitespace() {
             break;
         }
-        lines += (x == '\n') as u32;
         look.next();
+        lines += line_breaks(x, look.peek().map(|&(_, y)| y));
     }
     (lines == 1 && look.peek().is_some_and(|&(_, x)| x.is_lowercase())).then_some(look)
 }
 
-/// Word tokens of `s`; a run of whitespace with two newlines is a
+/// Word tokens of `s` (a number keeps its sign, `%`, currency symbol and
+/// digit separators as part of what it says); a whitespace run with two line breaks is a
 /// [`BOUNDARY`]. `intern` gives quote words ids; other words are `UNKNOWN`.
 fn tokenize(s: &str, ids: &mut HashMap<String, u32>, intern: bool) -> Vec<Tok> {
     let mut toks: Vec<Tok> = Vec::new();
@@ -162,6 +181,22 @@ fn tokenize(s: &str, ids: &mut HashMap<String, u32>, intern: bool) -> Vec<Tok> {
             }
             fold(c, &mut word);
             we = i + n;
+        } else if is_symbol(c)
+            || (word.is_empty()
+                && matches!(c, '-' | '+' | '\u{2212}')
+                && it.peek().is_some_and(|&(_, x)| x.is_numeric()))
+        {
+            // a symbol or a leading sign is a token of its own, so `-5`, `$5`
+            // and `5%` are never `5`
+            flush(&mut word, ws, we, &mut nl, &mut toks, ids);
+            word.push(if c == '\u{2212}' { '-' } else { c });
+            flush(&mut word, i, i + n, &mut nl, &mut toks, ids);
+        } else if matches!(c, ',' | '.')
+            && word.ends_with(|x: char| x.is_numeric())
+            && it.peek().is_some_and(|&(_, x)| x.is_numeric())
+        {
+            word.push(c); // a digit separator: `1,000` is not `1.000`
+            we = i + n;
         } else if matches!(c, '\'' | '\u{2019}' | '\u{2018}' | '\u{02BC}')
             && !word.is_empty()
             && it.peek().is_some_and(|&(_, x)| x.is_alphanumeric())
@@ -171,7 +206,7 @@ fn tokenize(s: &str, ids: &mut HashMap<String, u32>, intern: bool) -> Vec<Tok> {
             it = rest; // a hyphen that ends a line joins the word to the next line's
         } else {
             flush(&mut word, ws, we, &mut nl, &mut toks, ids);
-            nl += (c == '\n') as u32;
+            nl += line_breaks(c, it.peek().map(|&(_, x)| x));
         }
     }
     flush(&mut word, ws, we, &mut nl, &mut toks, ids);
