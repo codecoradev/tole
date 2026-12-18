@@ -15,10 +15,12 @@ logging, nothing is written into the sessions it scans):
               diagnostics tool worth a design note?)
 
 Usage:
-  python3 evals/ledger_stats.py <session-dir-or-file>... [--only edit|compaction|cycles]
+  python3 evals/ledger_stats.py [<session-dir-or-file>...] [--only edit|compaction|cycles]
                                 [--build-re REGEX] [--json]
 
-Each path is scanned recursively for `*.jsonl`. A session line is either one
+With no path, `.tole/sessions` under the current directory is scanned (the
+default of `tole --sessions-dir`). Each path is scanned recursively for
+`*.jsonl`, streamed line by line, never written. A session line is either one
 record object or an array of them (batched appends); both are read. Bad lines
 are skipped. Counts only: no prompt, command or file content is printed.
 
@@ -62,6 +64,8 @@ from pathlib import Path
 
 EDIT_TOOLS = ("edit_file", "write_file")
 NO_OVERRIDE = "default (no override)"
+# `tole --sessions-dir` defaults to `.tole/sessions` under the cwd (main.rs).
+DEFAULT_SESSIONS_DIR = ".tole/sessions"
 DEFAULT_BUILD_RE = (
     r"^("
     r"cargo\s+(check|build|clippy|test|nextest)"
@@ -76,26 +80,51 @@ DEFAULT_BUILD_RE = (
     r")(\s|$)"
 )
 HEAD_WORDS = 4
+COMMAND_KEEP_CHARS = 512
+# Failure classes of `edit_file`, matched against the tool's error text
+# (crates/tole-core/src/tools/file_tools.rs). First match wins; the rest is
+# "other". `bad_args` is a call without path/old_hash/old_text/new_text;
+# `path_refused` is a path outside the jail, a directory or a missing file.
 EDIT_REASONS = (
     ("stale_anchor", "stale anchor"),
     ("not_found", "old_text not found"),
     ("ambiguous", "old_text matches"),
+    ("bad_args", "edit_file: missing '"),
+    ("path_refused", "not found in jail"),
+    ("path_refused", "is a directory"),
+    ("path_refused", "edit_file: stat "),
 )
+EDIT_CLASSES = ("stale_anchor", "not_found", "ambiguous", "bad_args", "path_refused", "other")
 
 
 def iter_records(path: Path):
-    """Records of one session file, in order; bad lines are skipped."""
-    for line in path.read_text(errors="replace").splitlines():
-        line = line.strip().rstrip(",")
-        if not line:
-            continue
-        try:
-            obj = json.loads(line)
-        except ValueError:
-            continue
-        for r in obj if isinstance(obj, list) else [obj]:
-            if isinstance(r, dict):
-                yield r
+    """Records of one session file, in order; bad lines are skipped.
+
+    Streams the file line by line, so memory is bounded by the longest line and
+    not by the file. A torn last line (a writer killed mid-append) is just a
+    bad line."""
+    try:
+        f = open(path, "r", encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    with f:
+        while True:
+            try:
+                line = f.readline()
+            except OSError:
+                return
+            if not line:
+                return
+            line = line.strip().rstrip(",")
+            if not line:
+                continue
+            try:
+                obj = json.loads(line)
+            except ValueError:
+                continue
+            for r in obj if isinstance(obj, list) else [obj]:
+                if isinstance(r, dict):
+                    yield r
 
 
 def _usage_tokens(usage):
@@ -118,6 +147,22 @@ def _str(x):
 
 def _dict(x):
     return x if isinstance(x, dict) else {}
+
+
+def _slim_input(tool, inp):
+    """What the reports read of one call's input, so a huge session does not hold
+    every file body it edited: edit_file keeps the path and the two lengths,
+    run_command the first characters of the command, any other tool nothing."""
+    if tool == "edit_file":
+        old, new = inp.get("old_text"), inp.get("new_text")
+        return {
+            "path": inp.get("path") if isinstance(inp.get("path"), str) else None,
+            "old_text_len": len(old) if isinstance(old, str) else 0,
+            "new_text_len": len(new) if isinstance(new, str) else 0,
+        }
+    if tool == "run_command" and isinstance(inp.get("command"), str):
+        return {"command": inp["command"][:COMMAND_KEEP_CHARS]}
+    return {}
 
 
 def scan_session(path: Path):
@@ -174,7 +219,7 @@ def scan_session(path: Path):
                 {
                     "id": rid,
                     "tool": p["tool"],
-                    "input": _dict(p.get("input")),
+                    "input": _slim_input(p["tool"], _dict(p.get("input"))),
                     "ts": ts,
                     "model": model or NO_OVERRIDE,
                 }
@@ -239,6 +284,7 @@ def edit_report(sessions) -> dict:
     per = {}
     for idx, s in enumerate(sessions):
         prev_failed_path = None
+        pending = {}  # path -> failed attempts since the last landed edit of it
         for c in s["calls"]:
             if c["tool"] != "edit_file":
                 continue
@@ -246,8 +292,9 @@ def edit_report(sessions) -> dict:
                 c["model"],
                 {
                     "sessions": 0, "calls": 0, "failed": 0, "retries": 0,
+                    "landed_after_failure": 0, "failed_attempts_before_landing": 0,
                     "old_text_chars": 0, "new_text_chars": 0,
-                    **{n: 0 for n, _ in EDIT_REASONS}, "other": 0,
+                    **{n: 0 for n in EDIT_CLASSES},
                     "_seen": set(),
                 },
             )
@@ -255,10 +302,8 @@ def edit_report(sessions) -> dict:
                 m["_seen"].add(idx)
                 m["sessions"] += 1
             m["calls"] += 1
-            old = c["input"].get("old_text")
-            new = c["input"].get("new_text")
-            m["old_text_chars"] += len(old) if isinstance(old, str) else 0
-            m["new_text_chars"] += len(new) if isinstance(new, str) else 0
+            m["old_text_chars"] += c["input"].get("old_text_len", 0)
+            m["new_text_chars"] += c["input"].get("new_text_len", 0)
             o = s["outcome"].get(c["id"], {"failed": False, "error": None})
             path = c["input"].get("path")
             if prev_failed_path is not None and path == prev_failed_path:
@@ -267,8 +312,13 @@ def edit_report(sessions) -> dict:
                 m["failed"] += 1
                 m[_classify_edit_error(o["error"] or "")] += 1
                 prev_failed_path = path
+                if isinstance(path, str):
+                    pending[path] = pending.get(path, 0) + 1
             else:
                 prev_failed_path = None
+                if isinstance(path, str) and pending.get(path):
+                    m["landed_after_failure"] += 1
+                    m["failed_attempts_before_landing"] += pending.pop(path)
     for m in per.values():
         m.pop("_seen", None)
         total = m["old_text_chars"] + m["new_text_chars"]
@@ -386,7 +436,13 @@ def _print_edit(per):
         print(
             f"    failed {m['failed']} ({_pct(m['failure_share'])}): "
             f"stale_anchor {m['stale_anchor']}, old_text_not_found {m['not_found']}, "
-            f"ambiguous {m['ambiguous']}, other {m['other']}; retried on the same path {m['retries']}"
+            f"ambiguous {m['ambiguous']}, bad_args {m['bad_args']}, "
+            f"path_refused {m['path_refused']}, other {m['other']}"
+        )
+        print(
+            f"    retried on the same path {m['retries']}; landed after an earlier failure on the "
+            f"same path {m['landed_after_failure']} (after {m['failed_attempts_before_landing']} "
+            "failed attempt(s))"
         )
         print(
             f"    old_text {_pct(m['old_text_share_chars'])} of the edit characters "
@@ -428,7 +484,12 @@ def _print_cycles(c):
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    ap.add_argument("paths", nargs="+")
+    ap.add_argument(
+        "paths",
+        nargs="*",
+        help=f"session directories or files (default: {DEFAULT_SESSIONS_DIR}, tole's "
+        "default sessions dir under the current directory)",
+    )
     ap.add_argument("--only", choices=("edit", "compaction", "cycles"))
     ap.add_argument("--build-re", default=DEFAULT_BUILD_RE)
     ap.add_argument("--json", action="store_true")
@@ -439,7 +500,7 @@ def main(argv=None) -> int:
         print(f"ledger_stats: invalid --build-re: {e}", file=sys.stderr)
         return 2
     try:
-        sessions = collect(a.paths)
+        sessions = collect(a.paths or [DEFAULT_SESSIONS_DIR])
     except FileNotFoundError as e:
         print(f"ledger_stats: {e}", file=sys.stderr)
         return 2

@@ -76,12 +76,53 @@ class Edit(unittest.TestCase):
             m = per["m1"]
             self.assertEqual((m["calls"], m["failed"]), (5, 4))
             self.assertEqual(
-                (m["not_found"], m["ambiguous"], m["stale_anchor"], m["other"]), (1, 1, 1, 1)
+                (m["not_found"], m["ambiguous"], m["stale_anchor"], m["bad_args"], m["other"]),
+                (1, 1, 1, 1, 0),
             )
             self.assertEqual(m["retries"], 1)
+            self.assertEqual((m["landed_after_failure"], m["failed_attempts_before_landing"]), (1, 1))
             self.assertEqual(m["old_text_chars"], 10 + 10 + 2 + 1 + 1)
             self.assertEqual(m["new_text_chars"], 2 + 2 + 4 + 1 + 1)
             self.assertAlmostEqual(m["failure_share"], 0.8)
+
+    def test_landing_counts_failures_on_that_path_even_with_other_calls_between(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                edit(1, "a.rs", "x", "y", 1),
+                error(1, "edit_file: old_text not found in a.rs.", 2),
+                edit(2, "b.rs", "x", "y", 3),  # another path in between
+                result(2, 4),
+                edit(3, "a.rs", "x", "y", 5),
+                error(3, "edit_file: stale anchor for a.rs: content hash is now 1", 6),
+                intent(4, "read_file", {"path": "a.rs"}, 7),
+                result(4, 8),
+                edit(5, "a.rs", "x", "y", 9),
+                result(5, 10),  # lands after two failed attempts
+                edit(6, "c.rs", "x", "y", 11),
+                error(6, "edit_file: old_text not found in c.rs.", 12),  # never lands
+            ]
+            write_session(d, "s", recs)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["calls"], m["failed"]), (5, 3))
+            self.assertEqual((m["landed_after_failure"], m["failed_attempts_before_landing"]), (1, 2))
+
+    def test_path_refusals_and_unknown_errors_are_classified(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                edit(1, "../x", "x", "y", 1),
+                error(1, "edit_file: not found in jail: ../x", 2),
+                edit(2, "dir", "x", "y", 3),
+                error(2, "edit_file: is a directory: dir", 4),
+                edit(3, "a.rs", "x", "y", 5),
+                error(3, "something nobody has seen", 6),
+                {"kind": "entry", "id": "i4", "type": "intent", "timestamp": 7,
+                 "payload": {"tool": "edit_file", "input": {"path": 5, "old_text": 7}}},
+                error(4, "edit_file: missing 'old_hash' (read the file first)", 8),
+            ]
+            write_session(d, "s", recs)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["path_refused"], m["other"], m["bad_args"]), (2, 1, 1))
+            self.assertEqual(m["old_text_chars"], 3)  # the non-string old_text counts as 0
 
     def test_no_edits_means_no_groups(self):
         with tempfile.TemporaryDirectory() as d:
@@ -290,6 +331,52 @@ class Forks(unittest.TestCase):
             self.assertEqual(len(sessions), 2)
             total = sum(len([c for c in s["calls"] if c["tool"] == "edit_file"]) for s in sessions)
             self.assertEqual(total, 2)  # parent 1 + fork's own 1, not 3
+
+
+class Streaming(unittest.TestCase):
+    def test_torn_last_line_and_a_huge_line_do_not_break_the_scan(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "s.jsonl"
+            recs = [json.dumps({"kind": "header", "id": "s"})]
+            recs.append(json.dumps(edit(1, "a.rs", "x" * 3_000_000, "y", 1)))  # a 3 MB line
+            recs.append(json.dumps(error(1, "edit_file: old_text not found in a.rs.", 2)))
+            body = "\n".join(recs) + "\n" + '{"kind": "entry", "id": "i2", "type": "int'  # torn
+            path.write_text(body)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["calls"], m["failed"], m["old_text_chars"]), (1, 1, 3_000_000))
+
+    def test_scan_keeps_lengths_not_file_bodies(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [edit(1, "a.rs", "x" * 1000, "yy", 1), result(1, 2)])
+            (call,) = collect([d])[0]["calls"]
+            self.assertEqual(call["input"], {"path": "a.rs", "old_text_len": 1000, "new_text_len": 2})
+
+    def test_the_ledgers_are_not_modified(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [edit(1, "a.rs", "x", "y", 1), result(1, 2)])
+            f = Path(d) / "s.jsonl"
+            before = (f.read_bytes(), f.stat().st_mtime_ns, sorted(p.name for p in Path(d).iterdir()))
+            with redirect_stdout(io.StringIO()):
+                main([d])
+            after = (f.read_bytes(), f.stat().st_mtime_ns, sorted(p.name for p in Path(d).iterdir()))
+            self.assertEqual(before, after)
+
+    def test_default_directory_is_tole_sessions_under_the_cwd(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as d:
+            sess = Path(d) / ".tole" / "sessions"
+            sess.mkdir(parents=True)
+            write_session(str(sess), "s", [edit(1, "a.rs", "x", "y", 1), result(1, 2)])
+            old = os.getcwd()
+            os.chdir(d)
+            try:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    self.assertEqual(main(["--json", "--only", "edit"]), 0)
+            finally:
+                os.chdir(old)
+            self.assertEqual(json.loads(buf.getvalue())["edit"]["default (no override)"]["calls"], 1)
 
 
 class Inputs(unittest.TestCase):
