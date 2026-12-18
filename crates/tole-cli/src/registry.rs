@@ -16,6 +16,7 @@ use tole_core::approval::AllowlistApprover;
 use tole_core::tool::ToolRegistry;
 
 #[cfg(test)]
+#[path = "../tests/unit/registry_tests.rs"]
 mod tests;
 
 pub(crate) fn build_approver(
@@ -25,6 +26,16 @@ pub(crate) fn build_approver(
     InteractiveApprover::stdio()
         .with_allow_patterns(allow_patterns.to_vec())
         .with_auto_write(yes)
+        .with_grants(grant_sink())
+}
+
+/// Where the prompt's "always" answer is saved: the user config (#1490).
+pub(crate) fn grant_sink() -> Option<std::sync::Arc<dyn tole_cli::approver::GrantSink>> {
+    #[cfg(feature = "shell-tools")]
+    return tole_cli::approval_grant::UserConfigGrants::for_session()
+        .map(|g| std::sync::Arc::new(g) as _);
+    #[cfg(not(feature = "shell-tools"))]
+    None
 }
 
 /// The MCP client servers of the OWNER for a server session (#946), read once

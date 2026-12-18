@@ -155,6 +155,10 @@ fn workspace_guard_keeps_dot_paths_and_escapes_prompting() {
         "MAKEFI~1",
         "docs/BUILD~1.RS",
         ".git./hooks/x",
+        // a built binary under target/ is what an exact `cargo test` runs (#1490)
+        "target/debug/deps/x",
+        "Target/release/x",
+        "crates/a/target/x",
     ] {
         assert!(!workspace_guard_ok(bad), "{bad}");
     }

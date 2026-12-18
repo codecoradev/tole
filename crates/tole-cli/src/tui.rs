@@ -35,7 +35,8 @@ pub(crate) fn tui_command(
     let (prompter, approvals) = tole_tui::approval_channel();
     let approver = InteractiveApprover::new(tole_cli::tui_host::TuiPrompt(prompter))
         .with_allow_patterns(allow_patterns.to_vec())
-        .with_auto_write(yes);
+        .with_auto_write(yes)
+        .with_grants(crate::registry::grant_sink());
     let mut registry = build_registry(approver, host, allow_patterns)?;
     if host.plan_mode {
         registry.retain_read_only();
