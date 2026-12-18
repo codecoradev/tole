@@ -143,6 +143,8 @@ pub struct SessionScope {
     id: Mutex<Option<String>>,
     made: Mutex<Vec<(PathBuf, String)>>,
     swept: AtomicBool,
+    /// What the session created with the file tools (#1491, `authored`).
+    ledger: crate::authored::Ledger,
     /// A scratch root other than the default; for tests.
     root: Option<PathBuf>,
 }
@@ -153,6 +155,10 @@ impl SessionScope {
         let mut s = Self::default();
         s.root = Some(root);
         s
+    }
+
+    pub(crate) fn ledger(&self) -> &crate::authored::Ledger {
+        &self.ledger
     }
 
     /// The turn loop names the session being run.
