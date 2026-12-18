@@ -58,6 +58,7 @@ fn fresh_mission_prompt_names_the_review_flow_only_when_the_tools_are_attached()
     assert!(p.contains("MISSION MODE") && p.contains(MISSION_COMPLETE_MARKER));
 }
 
+use super::verify::verify_run_error;
 use super::*;
 use std::time::Duration;
 
