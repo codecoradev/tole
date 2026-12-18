@@ -129,7 +129,6 @@ file crates/tole-cli/src/skill/approve.rs 1274
 file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
-file crates/tole-cli/src/skill/recall.rs 441
 file crates/tole-cli/src/tool_roster.rs 1356
 file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
 file crates/tole-cli/src/webhook_out/send_tests.rs 667
@@ -184,6 +183,7 @@ file crates/tole-core/src/delegation/tests.rs 823
 file crates/tole-core/src/discussion/log.rs 1153
 file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
+file crates/tole-core/src/integrations/gh.rs 657
 file crates/tole-core/src/integrations/git.rs 1336
 file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
