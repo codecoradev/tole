@@ -386,6 +386,49 @@ executes) was considered and is not built: it needs a plan-aware `todo_write`,
 a new status and an answer for serve, which has no route that continues a
 mission. See the design note, section 3.
 
+## 5. Temporary files: use the session scratch directory
+
+A mission that stages a helper script, a scan result or a download outside the
+workspace has nowhere safe to put it: `/tmp` is not cleaned, and the agent cannot
+clean it itself, because a recursive `rm` rooted outside the workspace is refused
+(threat model, RC-1). Since #1491 every session has a scratch directory the
+harness owns:
+
+- **Where.** `<tole data dir>/scratch/<session id>/` (`$CODECORA_HOME/tole/` when
+  that is set), outside every workspace, created on first use with mode 0700.
+- **How the agent finds it.** `run_command` sets `TOLE_SCRATCH` to it for the
+  command it runs, and the tool's description tells the model to use it instead
+  of `/tmp`. There is no shell, so `$TOLE_SCRATCH` in an argument is not
+  expanded: a command reads the variable itself (`python3 -c ...`,
+  `sh -c 'cp x "$TOLE_SCRATCH"'`), or the agent learns the path once with
+  `printenv TOLE_SCRATCH`.
+- **Who removes it.** The harness, never an agent tool call: when the session's
+  registry goes (the mission ends, a `tole serve` session is closed or the server
+  stops, a `tole run` ends) and, for a session whose process was killed, the next
+  session that uses a scratch directory removes the directories idle for more than
+  7 days. After a clean end the directory is gone, so a resumed session starts
+  with a new empty one; after a crash it was never removed, and the resumed session
+  (same id) reuses it, old contents included (the sweep skips the current id).
+  Every removal is confined to the scratch root: a link or an odd name there is
+  refused, never followed.
+- **Where it is not set.** Not when the `run_command` sandbox consumer is on (the
+  sandbox hides the data directory; its own `/tmp` is private and goes with the
+  command), not for `job_start`, and not on `tole mcp` / the MCP-over-HTTP file
+  tools, which run no session. Without it the agent keeps temporary files inside
+  the workspace, where `rm -rf` of a relative path is an ordinary `Write` call;
+  a scan script has no business being committed, so ignore or delete it before
+  the mission's verify gate and its worktree-hygiene checks run.
+
+The guard itself is unchanged, with one narrow exception (RC-1 row of the
+[threat model](threat-model.md)): a recursive `rm` is let through to the normal
+approval gate when every target is a file or directory the session itself created
+with `write_file`. Those files are inside the workspace (the file tools are
+jailed to it), so this covers, for example, `rm -rf /abs/path/to/ws/scan.sh`,
+which RC-1 would refuse for being absolute. A file made through `run_command`,
+a pre-existing file, another session's file and a directory that holds anything
+else stay refused. On a file system that reports no
+birth time the exception never applies.
+
 ## See also
 
 - [approving-delegated-work.md](approving-delegated-work.md): a child that
