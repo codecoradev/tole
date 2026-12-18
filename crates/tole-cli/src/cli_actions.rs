@@ -23,6 +23,16 @@ pub(crate) enum SessionsAction {
 }
 
 #[derive(Subcommand)]
+pub(crate) enum MissionAction {
+    /// Steps, tokens and minutes a mission session used and has left, and
+    /// why it stopped (#1494). Read-only: nothing is written or locked.
+    Status {
+        /// The mission's session id.
+        id: String,
+    },
+}
+
+#[derive(Subcommand)]
 pub(crate) enum DelegationAction {
     /// Approval requests of this workspace's delegated children.
     Approvals {
@@ -155,4 +165,13 @@ pub(crate) enum ConfigAction {
     },
     /// Forget the trust record for the config (no error if absent).
     Untrust,
+    /// First-run setup (#1490): explain what asks, then write a commented
+    /// user-config template (no key is set) once, after a `y`. Never touches
+    /// an existing file; with no terminal it prints a hint and writes nothing
+    /// unless `--yes` is given.
+    Onboard {
+        /// Write without asking (required where there is no terminal).
+        #[arg(long)]
+        yes: bool,
+    },
 }

@@ -143,7 +143,7 @@ impl BudgetWatch {
 }
 
 /// A count as `3.3M` / `820.0k` / `42`, one decimal, rounded down.
-fn human(n: u64) -> String {
+pub(super) fn human(n: u64) -> String {
     let n = u128::from(n);
     for (unit, suffix) in [(1_000_000u128, "M"), (1_000, "k")] {
         if n >= unit {

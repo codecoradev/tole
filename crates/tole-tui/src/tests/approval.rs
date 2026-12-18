@@ -200,3 +200,124 @@ fn an_approval_that_never_gets_an_answer_is_denied_once_whatever_ended_it() {
     assert!(!post_remote(&p, Risk::Write, &verdicts));
     assert_eq!(*verdicts.lock().unwrap(), [Verdict::Deny]);
 }
+
+fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
+    let (tx, rx) = mpsc::channel();
+    let mut request = ApprovalRequest::new("todo_write", risk);
+    if label {
+        request = request.with_always("todo_write -> the config");
+    }
+    app.on_msg(Msg::Approval(Pending::with_answer(request, move |a| {
+        let _ = tx.send(a);
+    })));
+    rx
+}
+
+#[test]
+fn a_answers_always_only_when_the_request_offered_it() {
+    let mut app = App::default();
+    let rx = offering(&mut app, Risk::Write, true);
+    app.on_key(key(KeyCode::Char('a')));
+    assert_eq!(rx.recv().unwrap(), Answer::Always);
+    // not offered: `a` is not an answer, the prompt keeps asking
+    let rx = offering(&mut app, Risk::Write, false);
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err());
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(rx.recv().unwrap(), Answer::Once);
+}
+
+#[test]
+fn a_destructive_request_never_carries_an_offer() {
+    let mut app = App::default();
+    let rx = offering(&mut app, Risk::Destructive, true);
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err());
+    app.on_key(key(KeyCode::Char('n')));
+    assert_eq!(rx.recv().unwrap(), Answer::Deny);
+    assert!(ApprovalRequest::new("x", Risk::Destructive)
+        .with_always("p")
+        .always()
+        .is_none());
+}
+
+#[test]
+fn an_always_answer_without_an_offer_resolves_as_a_denial() {
+    let (tx, rx) = mpsc::channel();
+    let p = Pending::with_answer(ApprovalRequest::new("x", Risk::Write), move |a| {
+        let _ = tx.send(a);
+    });
+    p.resolve_answer(Answer::Always);
+    assert_eq!(rx.recv().unwrap(), Answer::Deny);
+}
+
+#[test]
+fn a_note_reaches_the_transcript_without_asking_anything() {
+    let (prompter, rx) = approval_channel();
+    prompter.note("saved `todo_write` to /x/config.toml");
+    let mut app = App::default();
+    let p = rx
+        .try_recv()
+        .expect("the note travels the approval channel");
+    app.on_msg(Msg::Approval(p));
+    assert!(app.approval.is_none(), "a note is not a question");
+    let text = notes(&mut app);
+    assert!(text.contains("saved `todo_write`"), "{text}");
+}
+
+/// The screen text of `app` drawn at `width` columns.
+fn drawn(app: &App, width: u16) -> String {
+    let mut term = Terminal::with_options(
+        TestBackend::new(width, 12),
+        TerminalOptions {
+            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
+        },
+    )
+    .unwrap();
+    term.draw(|f| app.draw(f)).unwrap();
+    format!("{}", term.backend())
+}
+
+#[test]
+fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
+    let pattern = "run_command:cargo test --workspace --no-fail-fast --features tui,shell-tools,mcp -p tole-cli -p tole-core";
+    let mut app = App::default();
+    let (tx, _rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command cargo test", Risk::Write).with_always(pattern),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let text = drawn(&app, 50);
+    // every character of the pattern is on screen before `a` can be pressed
+    let flat: String = text
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '"')
+        .collect();
+    let want: String = format!("always: {pattern}")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    assert!(flat.contains(&want), "{text}");
+    assert!(text.contains("[a] always"), "{text}");
+}
+
+#[test]
+fn a_pattern_that_does_not_fit_the_window_disables_a_instead_of_clipping() {
+    let pattern = "x".repeat(140);
+    let mut app = App::default();
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("tool", Risk::Write).with_always(&pattern),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let text = drawn(&app, 40); // 3 rows of 40 hold 120 < 148 chars
+    assert!(text.contains("no [a]"), "{text}");
+    assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    assert!(rx.try_recv().is_err(), "a was ignored, still asking");
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(rx.recv().unwrap(), Answer::Once);
+}
