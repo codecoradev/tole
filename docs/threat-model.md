@@ -79,6 +79,7 @@ lives) / **gap** (tracked) / **N/A** (with rationale).
 | A webhook fires work with more power than intended | **control (#582 part 2b)** | A delivery fires only the route's `cron_job`, an existing job, never a job described by the payload. It goes through the same claim path as a scheduled run: the #640 trust check (an agent's or unknown-origin job must be enabled by its owner and within its creator's grant, and a non-owner script never runs), the delivery check, the daily token cap, and the job's model pin, budgets and allowlist. A paused or running job is refused (`409`). The fired run is ReadOnly by default: its roster is built in plan mode, so Write tools are absent and the job's allowlist cannot bring them back. Only `allow_writes = true` in the user config lifts that. The payload context is appended to that one run's prompt and never stored in the job. Events and filters are checked before any LLM work. |
 | Outbound webhook (`[webhook_out.<name>]`, #911) pointed somewhere the owner did not choose | **control (#911)** | A destination (URL, key, events) exists in the USER config only: a project config's `webhook_out` is ignored with a warning, a cron job only names a destination (`deliver = ["webhook:gateway"]`), and an agent-created job may name one only with `allow_agent_jobs = true` and after the owner enables it (#640). A payload field never picks a URL, header, key or event type. The address policy runs per attempt in the resolver: loopback needs `allow_loopback` and a host that is `localhost` or a loopback IP (a name that resolves to 127.0.0.1 is refused; `allow_private` does not unlock it), private ranges need `allow_private`, redirects are not followed, the environment proxy is off. |
 | Secret in an outbound webhook (payload, outbox, ledger, logs) | **control + documented residual (#911)** | The destination key, its URL and each long query value or path segment of the URL are role secrets, redacted on egress and scrubbed from children; the payload goes through `SecretSet::redact` before it is stored or signed; the outbox keeps the already-redacted body (0600); the ledger, doctor and stderr carry only the destination name and a fixed code, never a URL, header or response. An approval `description` is redacted too, including `${NAME}` header secrets, and an event carries no storage path or call fingerprint. A real-binary leak check (a key and a URL token printed by a job in halves) covers the receiver, the outbox, the ledger and stderr. Residual: a value added to the secret set after an event is queued is not re-redacted in a stored body. |
+| Model-written `verification` card in a cron run's outbound payload (#990) | **control + documented residual** | The card is parsed by a strict, bounded reader (`webhook_out::verification`): one closed `verification` fence that ends the message (a block quoted mid-draft is text), at most 8 KiB, only the documented fields (unknown keys ignored), at most 10 entries a list, 200 bytes a text and 3 KiB for the serialized card (so it can never push the event past its body limit and blank the summary), control and invisible characters (bidi, zero-width, separators, variation selectors, the Tag block) flattened, every text redacted after JSON unescaping and then cut. Anything else is no card: never an error, never a failed run, and no key in the event. The card names no destination, target or tool and is read by nothing in tole as an instruction; a `command:` delivery gets it only as the data variable `TOLE_CRON_VERIFICATION`. Residual: the claims, sources and scores are the model's own unverified words, so a gateway must render them as plain text and treat them as a hint for the approver, not as evidence. |
 | Forged or tampered outbox line (same account) | **control + documented residual (#911)** | The sender re-validates every line before signing: a destination the config does not name, a body naming another destination, an event type the destination does not list, an id that is not the body's, an unknown schema version, a time in the future or past the deadline, an oversized or malformed body is refused and marked dead. Residual: the same account can edit the user config, so a well-formed event for a configured destination can still be appended. |
 | A webhook mistaken for authority | **control (#911)** | A notification only says that a run finished or that an approval is pending. It carries no credential, token or link; the decision arrives only on `POST /approvals/{id}/decision` with serve's own credential. A receiver that applies the documented 300 s timestamp window rejects a replay, and a replay cannot grant anything. The notifier on the approval queue cannot change, delay by lock or fail an approval (called after every lock is released, panics caught, an event announced exactly once). |
 | Transcript, tool output or error text leaves through the `turn_finished` webhook (#962) | **control (#962, provisional defaults for D1-D10)** | The event is built from a typed `TurnEnd` (a status enum, a fixed code enum, an integer log position) made inside `session/host.rs` by one exhaustive match on `TurnOutcome` with no wildcard arm: every payload string (the final answer, a provider message, a tool name, a stop-gate reason, a storage error) is dropped there and no `String` field exists to hold free text, so adding a variant or a field fails to compile or fails the key-set test. The body is the session id, a status word, `last_seq` and, only when they apply, an approval id read from the approval queue entry (never from the outcome) or a fixed code; at most 1 KiB, refused rather than cut. An id outside its charset or one the redactor would change is not sent (counted, one stderr line with the destination name and `bad_id`). A destination receives it only when it lists `turn_finished` in `events` (user config only; the default is unchanged, so an existing destination gets nothing new); a serve session is the only producer. A real-binary leak check puts a marker in the environment, the prompt, a tool result, the final answer, a provider error message and an unknown tool name, and requires it in no delivered body and in none of the notifier's stderr lines, while a separate assertion shows the marker was in the session log. Residual: the pre-existing `log_outcome` stderr line still prints a provider message, a tool name and a gate reason (a named, older sink); a volatile queue loses queued events when `tole serve` restarts (the receiver reconciles through the authenticated reads); which `status` word appears can be influenced by an agent that causes a failure, a loop or a stop-gate trip (the same trust position as `approval_resolved.status`). |
@@ -375,6 +376,67 @@ agent always inherits its parent's denies, and a child's command pattern
 must be covered argument by argument by a parent pattern: a parent whose
 program token is a glob covers nothing, because for an allow the program is
 literal.
+
+## Built-in `routine` defaults, "always allow" and `config onboard` (#1490)
+
+**`routine` preset.** The interactive faces (`run`, `chat`, `resume` with
+stdin and stdout on a terminal, and the TUI) add the trust preset `routine`
+unless the trust list holds `none`: the `git` tool, `todo_write`,
+`write_file@workspace` / `edit_file@workspace` (the guard above, plus any path
+with a `target` component) and ten exact `run_command` lines (`cargo build`,
+`test` and `check`, each bare or with `--workspace`; `cargo clippy` bare or
+with `--workspace --all-targets`; `cargo fmt` bare or with `--all`). No
+trailing `*`: an extra argument
+(`--manifest-path`, `--target-dir`, `--config`, `-- <path>`) prompts. It is
+appended to the effective `allow`, so a `!` deny still wins; headless faces
+(`mission`, `serve`, `mcp`, cron) and a run without a terminal never get it
+unless they pass `--trust routine`. Unlike `--trust workspace`, it needs no
+explicit workspace: the file tools' jail is `--workspace` or else the cwd.
+Residual risk, accepted: at a terminal the agent writes ordinary source and
+test files and runs `cargo build` / `cargo test` unprompted, and those execute
+`build.rs`, proc macros and the tests — code the agent may have just written.
+The guard keeps `build.rs`, `Cargo.toml` and `.cargo/` prompting, not
+`src/` or `tests/`. This is the code-execution reach of an unreviewed
+pull request, granted to a human who is watching the terminal; `trust =
+["none"]` removes it.
+
+**"Always" answer.** At a prompt, `a` saves an allow pattern into the USER
+config (never the project file) and allows the call. The pattern is derived by
+code from the request, never from model text, and shown before the human
+answers. It is offered only from a positive list (`todo_write`, `git`,
+`write_file@workspace`, `edit_file@workspace`, and a `run_command` as exactly
+the argv shown for `cargo` (only its `build`, `check`, `test`, `clippy`, `fmt`,
+`doc`, `tree` and `metadata` subcommands, a positive list: `add`, `update`,
+`fetch`, `vendor`, `fix`, `clean`, `new`, `init`, `package`, `remove`, `run` and
+`install` get no offer) or a bare `ls`, `cat`, `head`, `tail`, `wc`, `grep`,
+`rg`, `stat` or `which`, with no `/`, `..`, glob or shell character and none of
+the arguments that write a file, read configuration or run a program, `--fix`
+and `--allow-dirty|staged|no-vcs` included), never for `Destructive`
+(`InteractiveApprover` passes no offer for it, and the TUI request drops one),
+only when stdin and stdout are terminals or in the TUI, and never in a process
+an agent session started (#684). The edit is textual, re-parsed and must
+equal the old config plus exactly that pattern; a profile's empty `allow` is
+seeded from the top-level list so the save cannot drop it. Residual risks:
+
+- An exact-argv grant is exact in its arguments, not in what they act on: a
+  saved `run_command:cargo test` (or `cat notes.txt`) is replayed by the
+  model later, in any repository, after it changed the files that command
+  reads or runs. `cargo test` saved once is unprompted code execution for
+  every later test file the agent writes: the model-written tests run with
+  your rights. Accepted residual risk, as for the `routine` preset above.
+- The saved pattern reaches every face that reads the user config,
+  `mission`, `serve`, `mcp` and cron included, not only the terminal where
+  it was answered.
+- The config edit re-reads the file right before the atomic rename and gives
+  up if it changed, but there is no lock: an edit by another process in the
+  short window between that re-read and the rename is lost. The edit is the
+  owner's own interactive answer, so this was accepted rather than locked.
+
+**`tole config onboard`.** Writes a comments-only template (no key, so it
+switches nothing on for any face), create-only (exclusive create, mode 0600;
+an existing file is never touched), after a `y` at a terminal or with
+`--yes`, and refuses under an agent session. The first-run hint is one line
+on stderr for a human at a terminal; it never reads input or writes.
 
 ## Memory loop — decision typing (#143)
 
