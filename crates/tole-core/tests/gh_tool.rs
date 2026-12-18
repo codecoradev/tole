@@ -1,8 +1,9 @@
 //! Unit-style tests of the `gh` tool. Moved out of `src/integrations/gh.rs` (#1046 size
 //! offset): they only use the public API of the crate.
 
-#![cfg(all(unix, feature = "shell-tools"))]
+#![cfg(feature = "shell-tools")]
 
+#[cfg(unix)]
 #[path = "support/test_dir.rs"]
 mod test_dir;
 
@@ -156,6 +157,7 @@ fn rejects_argument_injection() {
         .is_ok());
 }
 
+#[cfg(unix)]
 #[test]
 fn fake_gh_binary_end_to_end() {
     // Write a fake `gh` shell script that records its argv to a file

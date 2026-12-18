@@ -181,3 +181,116 @@ fn the_call_is_checked_and_the_tool_is_read_only() {
         .describe(&json!({"url": "https://example.com"}))
         .contains("https://example.com"));
 }
+
+#[test]
+fn two_different_secrets_are_not_the_same_quote() {
+    // shape-based redaction masks the value of `API_KEY=...`, so matching on
+    // redacted text would call these two lines identical
+    let text = "The notes say API_KEY=Zx9kQ2mPz7Lw4Rt8Vb3N is required for the admin panel today.";
+    let set = SecretSet::default();
+    let (t, _) = tool(page(text, false));
+    let t = t.with_secrets(&set);
+    let call = |q: &str| {
+        t.execute(json!({"quote": q, "url": "https://example.com"}))
+            .unwrap()
+    };
+    let wrong = call("API_KEY=Qw8nB5vXc2Lp9Tr4Jh7M is required for the admin panel today");
+    assert_ne!(wrong["supported"], "full", "{wrong}");
+    // the right value is full, and what comes back is redacted
+    let right = call("API_KEY=Zx9kQ2mPz7Lw4Rt8Vb3N is required for the admin panel today");
+    assert_eq!(right["supported"], "full", "{right}");
+    assert!(
+        !right.to_string().contains("Zx9kQ2mPz7Lw4Rt8Vb3N"),
+        "{right}"
+    );
+    assert!(
+        right["matched_quote"]
+            .as_str()
+            .unwrap()
+            .contains("[REDACTED"),
+        "{right}"
+    );
+    // a known value is redacted in the returned passage and url too
+    let secret = "tok_0123456789abcdefghijklmnopqrstuvwxyzAB";
+    let set = SecretSet::collect([("GITHUB_TOKEN".to_string(), secret.to_string())], []);
+    let (t, _) = tool(Ok(
+        json!({"url": format!("https://example.com/?k={secret}"),
+        "truncated": false, "text": format!("the key is {secret} and it opens the door")}),
+    ));
+    let out = t
+        .with_secrets(&set)
+        .execute(json!({"quote": format!("the key is {secret} and it opens"), "url": "https://example.com"}))
+        .unwrap();
+    assert_eq!(out["supported"], "full", "{out}");
+    assert!(!out.to_string().contains(secret), "{out}");
+}
+
+#[test]
+fn the_url_is_redacted_in_the_description_and_a_failed_result() {
+    let secret = "tok_0123456789abcdefghijklmnopqrstuvwxyzAB";
+    let set = SecretSet::collect([("GITHUB_TOKEN".to_string(), secret.to_string())], []);
+    let (t, _) = tool(Err("web_fetch: refused".into()));
+    let t = t.with_secrets(&set);
+    let url = format!("https://example.com/?k={secret}");
+    assert!(!t.describe(&json!({"url": url})).contains(secret));
+    let out = t
+        .execute(json!({"quote": "some words that make a quote", "url": url}))
+        .unwrap();
+    assert!(!out.to_string().contains(secret), "{out}");
+}
+
+#[test]
+fn a_text_cut_at_the_lane_cap_is_flagged_even_when_the_lane_does_not() {
+    // the direct lane cuts at 20,000 characters and does not say so
+    let filler = "pad ".repeat(5000);
+    let (t, _) = tool(page(&filler, false));
+    let out = t
+        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
+        .unwrap();
+    assert_eq!(
+        (out["supported"].clone(), out["truncated"].clone()),
+        (json!("none"), json!(true))
+    );
+    assert!(
+        out["reason"].as_str().unwrap().contains("beyond the cut"),
+        "{out}"
+    );
+    // a short page is not flagged
+    let (t, _) = tool(page(PAGE, false));
+    let out = t
+        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
+        .unwrap();
+    assert_eq!(out["truncated"], false);
+}
+
+#[test]
+fn a_long_full_match_on_a_flattened_page_carries_a_note() {
+    let words: Vec<String> = (0..80).map(|i| format!("word{i}")).collect();
+    let long = words.join(" ");
+    let call = |text: &str, quote: &str| {
+        let (t, _) = tool(page(text, false));
+        t.execute(json!({"quote": quote, "url": "https://example.com"}))
+            .unwrap()
+    };
+    // flattened (no line break anywhere): the verdict stays full, the reason says what is unknown
+    let out = call(&format!("intro {long} outro"), &long);
+    assert_eq!(out["supported"], "full", "{out}");
+    assert!(
+        out["reason"].as_str().unwrap().contains("flattened"),
+        "{out}"
+    );
+    // a short quote, or a page that has line breaks, carries no note
+    let out = call(
+        &format!("intro {long} outro"),
+        "word1 word2 word3 word4 word5",
+    );
+    assert_eq!(
+        (out["supported"].clone(), out["reason"].clone()),
+        (json!("full"), Value::Null)
+    );
+    let out = call(&format!("intro\n\n{long} outro"), &long);
+    assert_eq!(
+        (out["supported"].clone(), out["reason"].clone()),
+        (json!("full"), Value::Null)
+    );
+}

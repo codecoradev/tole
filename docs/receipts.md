@@ -24,8 +24,8 @@ It returns:
 | `similarity` | 1000 for `full`; for `partial` the alignment score in per mille (750 or more); 0 for `none` |
 | `url` | the page the text came from, after redirects |
 | `fetched_at` | when it was fetched (UTC, RFC 3339); `null` when the fetch failed |
-| `truncated` | the page text was cut (by the fetch cap or the 2 MiB matcher cap) |
-| `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage`, or `fetch failed: <cause>` |
+| `truncated` | the page text may have been cut: the lane said so, the text is within 100 characters of the 20,000-character cap `web_fetch` applies (the direct lane cuts there without saying so), or it passed the 2 MiB matcher cap |
+| `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage` (with a note that the quote may lie beyond the cut when `truncated`), or `fetch failed: <cause>`; on a `full` it is `null`, or a note that the page text is flattened (below) |
 
 A failed fetch is a `none` that says so, never a guess. When the page text was
 cut, a `none` says the quote may lie beyond the cut: `web_fetch` returns at
@@ -50,11 +50,39 @@ zero-width characters are ignored. Then:
   (too short to prove anything), one over 400 words is refused, never cut.
 
 Limits: no Unicode normalisation (a decomposed accent differs from the composed
-one), and a lane that flattens a page to one line (the direct lane does for
-HTML) gives the paragraph rule nothing to work with; it bites on text that
-keeps its blank lines. The known secrets of the
-session are redacted from the page text and the quote before matching, so a
-matched quote never holds one.
+one). A number keeps its sign, `%`, currency symbol and `,` / `.` digit
+separators, so `-5`, `$5`, `5%` and `1,000` never match `5`, `€5`, `5` and
+`1.000` as `full`.
+
+### What `full` guarantees, per lane
+
+`full` always means: the quote's words occur contiguously, in order, in the
+text the lane returned. It means "inside one paragraph" only where that text
+keeps its blank lines, and the lanes differ (read from their code):
+
+| lane | text for an HTML page | paragraph breaks |
+|---|---|---|
+| direct (`web_fetch` without `web-builtin`) | `html_to_text`: tags become spaces, all whitespace collapses to one space | none: adjacent blocks (a heading and the next paragraph, list items, table cells) can join into one `full` |
+| built-in (`web-builtin`) | nginjen-lite `text`: the text nodes of the body (not `nav`, `footer`, `header`, `aside`, scripts, styles) joined, all whitespace collapsed to one space | none, and two blocks with no whitespace between their tags can glue their edge words into one |
+| nginjen backend, generic `TOLE_WEB_FETCH_URL` backend | whatever the service returns as `content` (not verifiable from this repository) | unknown |
+| any lane, a plain-text, JSON or XML body | the body as served | kept (the matcher sees its blank lines) |
+
+So on an HTML page from the first two lanes a `full` can span adjacent blocks.
+To make that visible, a `full` over more than 60 words or 400 characters from
+a page text with no line break at all carries `reason: "page text is
+flattened; ..."`; the verdict is unchanged, and a shorter match can still
+span blocks without a note. Read `matched_quote` before relying on a `full`
+from these lanes.
+
+The text a lane returns is cut at 20,000 characters (`web_fetch`), so a `none`
+on a long page can be a false negative; the result says so (`truncated`).
+
+The page text and the quote are matched as they are: redacting first could make
+two different secret values look alike. The returned `matched_quote`, `url` and
+error text are redacted with the session's secrets (known values and the secret
+shapes) before they are returned. Residual: a secret shape that needs words
+outside the matched passage to be recognised (`API_KEY=` before the passage)
+is not masked in the passage.
 
 ## The `[quote | URL]` convention
 

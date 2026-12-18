@@ -8,6 +8,9 @@ use crate::secrets::SecretSet;
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
 
+/// Characters of text the lanes return at most (`web_fetch` cuts there).
+const LANE_TEXT_CAP: usize = 20_000;
+
 /// The `verify_quote` tool, wrapping a `web_fetch` tool of any lane.
 pub struct VerifyQuoteTool {
     fetch: Box<dyn Tool>,
@@ -71,10 +74,8 @@ impl Tool for VerifyQuoteTool {
             .into()
     }
     fn describe(&self, input: &Value) -> String {
-        format!(
-            "verify a quote against {}",
-            input["url"].as_str().unwrap_or("?")
-        )
+        let url = self.secrets.redact(input["url"].as_str().unwrap_or("?"));
+        format!("verify a quote against {url}")
     }
     fn spec(&self) -> Option<Value> {
         Some(json!({
@@ -92,37 +93,48 @@ impl Tool for VerifyQuoteTool {
         let quote = arg("quote").ok_or("verify_quote: 'quote' is required")?;
         let url = arg("url").ok_or("verify_quote: 'url' is required")?;
         let fetched_at = rfc3339((self.now)());
+        let red = |t: &str| self.secrets.redact(t).into_owned();
         let page = match self.fetch.execute(json!({"url": url, "format": "text"})) {
             Ok(p) => p,
             Err(e) => {
                 // a failed fetch is a receipt of `none` with its reason, never a guess
-                let reason = format!("fetch failed: {}", self.secrets.redact(&e));
                 return Ok(
                     json!({"supported": "none", "matched_quote": null, "similarity": 0,
-                    "url": url, "fetched_at": null, "truncated": false, "reason": reason}),
+                    "url": red(url), "fetched_at": null, "truncated": false,
+                    "reason": format!("fetch failed: {}", red(&e))}),
                 );
             }
         };
-        // redact, then match: a matched quote can never hold a known secret
-        let text = self.secrets.redact(page["text"].as_str().unwrap_or(""));
-        let m = match_quote(&self.secrets.redact(quote), &text);
-        let cut = m.text_truncated || page["truncated"].as_bool().unwrap_or(false);
-        let reason = match (m.reason, cut) {
-            (Some("no matching passage"), true) => Some(
+        // Match on the raw text and quote (redacting first could make two different
+        // secrets look alike); redact what is returned.
+        let text = page["text"].as_str().unwrap_or("");
+        let m = match_quote(quote, text);
+        // a lane cuts its text at LANE_TEXT_CAP, and the direct lane does not flag that cut
+        let cut = m.text_truncated
+            || page["truncated"].as_bool().unwrap_or(false)
+            || text.chars().count() >= LANE_TEXT_CAP - 100;
+        let matched = m.matched_quote.as_deref().map(red);
+        let flat = !text.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']);
+        let long = matched
+            .as_deref()
+            .is_some_and(|q| q.split_whitespace().count() > 60 || q.len() > 400);
+        let reason = match (m.reason, m.supported, cut) {
+            (Some("no matching passage"), _, true) => Some(
                 "no matching passage in the fetched text; the page text was cut, so the quote \
                  may lie beyond the cut",
             ),
-            (r, _) => r,
+            (None, Support::Full, _) if flat && long => Some(
+                "page text is flattened; block boundaries unknown, the passage may span blocks",
+            ),
+            (r, _, _) => r,
         };
         let supported = match m.supported {
             Support::Full => "full",
             Support::Partial => "partial",
             Support::None => "none",
         };
-        Ok(
-            json!({"supported": supported, "matched_quote": m.matched_quote,
-            "similarity": m.similarity, "url": page["url"].as_str().unwrap_or(url),
-            "fetched_at": fetched_at, "truncated": cut, "reason": reason}),
-        )
+        Ok(json!({"supported": supported, "matched_quote": matched,
+            "similarity": m.similarity, "url": red(page["url"].as_str().unwrap_or(url)),
+            "fetched_at": fetched_at, "truncated": cut, "reason": reason}))
     }
 }

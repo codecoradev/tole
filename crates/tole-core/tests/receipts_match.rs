@@ -232,3 +232,97 @@ fn the_verdict_serialises_for_the_tool_output() {
         (Some("none"), true)
     );
 }
+
+#[test]
+fn a_changed_sign_symbol_or_separator_is_never_full() {
+    // (source phrase, claimed phrase): each pair differs only in what a number says
+    let pairs = [
+        (
+            "the net result was -5 points overall",
+            "the net result was 5 points overall",
+        ),
+        (
+            "the net result was \u{2212}5 points overall",
+            "the net result was 5 points overall",
+        ),
+        (
+            "the net result was -5 points overall",
+            "the net result was +5 points overall",
+        ),
+        (
+            "the price rose to $5 for the whole pack",
+            "the price rose to \u{20AC}5 for the whole pack",
+        ),
+        (
+            "the price rose to $5 for the whole pack",
+            "the price rose to 5 for the whole pack",
+        ),
+        (
+            "the share rose to 5% for the whole year",
+            "the share rose to 5 for the whole year",
+        ),
+        (
+            "the fund holds 1,000 shares in the firm",
+            "the fund holds 1.000 shares in the firm",
+        ),
+        (
+            "the fund holds 1,000 shares in the firm",
+            "the fund holds 1000 shares in the firm",
+        ),
+    ];
+    for (source, claim) in pairs {
+        let text = format!("Intro text here. {source}. Closing words follow.");
+        let m = match_quote(claim, &text);
+        assert_eq!(
+            m.supported,
+            Support::Partial,
+            "{claim:?} vs {source:?}: {m:?}"
+        );
+        assert!(m.similarity < 1000);
+        // and the other way round
+        let m = match_quote(
+            source,
+            &format!("Intro text here. {claim}. Closing words follow."),
+        );
+        assert_eq!(
+            m.supported,
+            Support::Partial,
+            "{source:?} vs {claim:?}: {m:?}"
+        );
+    }
+    // controls: the same number with other punctuation, glyphs and spacing is full
+    let text = "The net result was -5 points, a \u{201C}fall\u{201D} of $1,000 or 5% overall.";
+    for quote in [
+        "the net result was -5 points a fall of $1,000 or 5% overall",
+        "THE NET RESULT WAS \u{2212}5 POINTS, A \"FALL\" OF $ 1,000 OR 5 % OVERALL",
+        "a 'fall' of $1,000 or 5% overall",
+    ] {
+        full(quote, text);
+    }
+}
+
+#[test]
+fn every_line_break_style_can_be_a_paragraph_boundary() {
+    for sep in [
+        "\n\n",
+        "\r\n\r\n",
+        "\r\r",
+        "\n\r\n",
+        "\u{2029}",
+        "\u{85}\u{85}",
+        "\u{2028}\u{2028}",
+    ] {
+        let text = format!("alpha beta gamma delta epsilon.{sep}zeta eta theta iota kappa.");
+        let m = match_quote("delta epsilon zeta eta theta", &text);
+        assert_ne!(m.supported, Support::Full, "{sep:?}: {m:?}");
+    }
+    // a single break of any style is plain wrapping, and a line-end hyphen still joins
+    for sep in ["\n", "\r\n", "\r", "\u{85}", "\u{2028}"] {
+        let text = format!("alpha beta gamma delta epsilon.{sep}zeta eta theta iota kappa.");
+        full("delta epsilon zeta eta theta", &text);
+        full(
+            "the international deal covered it",
+            &format!("the inter-{sep}national deal covered it"),
+        );
+    }
+}
