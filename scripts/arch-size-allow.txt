@@ -144,7 +144,7 @@ file crates/tole-cli/tests/serve_profile_e2e.rs 653
 file crates/tole-cli/tests/serve_session_cancel.rs 552
 # 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
 # SessionStatus literal in serve_status_fields_equal_tole_status.
-crate tole-cli 79780
+crate tole-cli 79850
 crate tole-core 62039
 file crates/tole-cli/tests/serve_shutdown.rs 615
 file crates/tole-cli/tests/serve_socket.rs 615

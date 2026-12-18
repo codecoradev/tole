@@ -230,7 +230,7 @@ pub fn deliver(
     let result = match target {
         Target::Log | Target::Session => Ok(()),
         Target::File(p) => append_file(run, p),
-        Target::Command(line) => run_command(run, line),
+        Target::Command(line) => run_command(run, line, secrets),
         // Never reached from the tick (a webhook target goes to the outbox,
         // see `cron::webhook`): if something calls this, fail visibly and
         // never claim `sent`.
@@ -318,7 +318,7 @@ fn safe_parent(root: &Path, dir: &Path) -> Result<std::path::PathBuf, String> {
     Ok(cur)
 }
 
-fn run_command(run: &RunInfo<'_>, line: &str) -> Result<(), String> {
+fn run_command(run: &RunInfo<'_>, line: &str, secrets: &SecretSet) -> Result<(), String> {
     let argv = tole_core::run_command::RunCommandTool::split_argv(line)?;
     tole_core::subprocess::check_destructive_argv(&argv)?;
     // The one launcher (#748 slice 3): plain, or in the sandbox when
@@ -330,6 +330,11 @@ fn run_command(run: &RunInfo<'_>, line: &str) -> Result<(), String> {
         .env("TOLE_CRON_JOB", &run.job.id)
         .env("TOLE_CRON_FIRE", run.fire_id)
         .env("TOLE_CRON_STATUS", status_text(run.status));
+    // The run's `verification` card as compact JSON, when it ended with a valid one (#990).
+    let redact = |s: &str| secrets.redact(s).into_owned();
+    if let Some(card) = crate::webhook_out::verification::extract(run.output, &redact) {
+        prepared.cmd.env("TOLE_CRON_VERIFICATION", card.to_string());
+    }
     let out = match tole_core::subprocess::run_with_timeout_stdin(
         &mut prepared.cmd,
         COMMAND_TIMEOUT,

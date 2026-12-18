@@ -685,6 +685,61 @@ poll. Named destinations in the user config, v2 HMAC signing like the inbound
 gate, at-least-once with a durable outbox for cron results. Full design:
 [webhook-delivery-design.md](webhook-delivery-design.md).
 
+### The self-check card of a run (#990)
+
+An agent job that drafts something for a human to approve can end its final
+message with one fenced block whose info string is exactly `verification`. The
+block is a convention, not a flag or a new subsystem: the run's text is
+delivered as it always was, and where the block is valid the same facts also
+ride as one small object next to it.
+
+````text
+Here is the draft post ...
+
+```verification
+{
+  "verified": [{"claim": "Release 1.4 shipped on 3 March", "source": "https://example.test/changelog"}],
+  "cut": [{"claim": "It doubles throughput", "reason": "no source found"}],
+  "score": 0.82,
+  "threshold": 0.8
+}
+```
+````
+
+- **Fields (all optional, nothing else is read):** `verified` (a list of
+  `{claim, source?}`), `cut` (a list of `{claim, reason?}`), `score` and
+  `threshold` (numbers on one scale the job picks). Unknown keys are ignored.
+  tole does not compare `score` with `threshold`; the gateway does.
+- **Where it goes:** the `cron_run_finished` event gets an additive
+  `data.verification` object (see
+  [webhook-delivery-design.md](webhook-delivery-design.md)); a `command:`
+  delivery gets the same object as compact JSON in `TOLE_CRON_VERIFICATION`
+  (unset when there is no card). A `file:` delivery is unchanged: the block is
+  already in the text it appends. Without a valid block there is no key and no
+  variable, and the event body is byte for byte what it was before.
+- **Strict reading** (`webhook_out::verification`): exactly one closed fence
+  (CommonMark rules: 3+ backticks or tildes, at most three spaces of indent; a
+  block inside another fence is text) that ENDS the final message: only
+  whitespace may follow its closing line, so a block quoted mid-draft (a web
+  page, an issue body) is text, not a card; a block of more than 8 KiB, invalid JSON,
+  a wrong type for a documented field, an entry without a `claim`, no field at
+  all, a second block or an unclosed one is **no card**, never an error and
+  never a failed run.
+- **Bounded and sanitized:** at most 10 entries per list, 200 bytes per text
+  and 3 KiB for the whole serialized card (entries are dropped from the end of
+  the longer list until it fits); control characters and every invisible or
+  reordering one (bidi, zero-width, line/paragraph separators, variation
+  selectors, the Unicode Tag block) become spaces; every text is redacted after
+  JSON unescaping, then cut. A cut sets `truncated: true` on the card so a
+  gateway never shows a clipped list as complete. The 3 KiB cap is structural:
+  with the 4 KiB summary cap (8 KiB at worst once JSON-escaped) and the
+  envelope fields, a card can never push the event over its 16 KiB body limit,
+  so it never costs the run's text its place in the event.
+- **It is data:** the block is model-written and unverified. It selects no
+  destination, target, tool or permission, and a gateway must render its texts
+  as plain text. It is a hint for the approver, not evidence: the claims and
+  sources are the model's own words.
+
 ## 10. Phasing (1 issue = 1 branch = 1 PR, ≲ 20 files each)
 
 1. **Core fold + cron parser + claim/recovery** in `tole-core`, with the
