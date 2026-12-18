@@ -404,10 +404,13 @@ config (never the project file) and allows the call. The pattern is derived by
 code from the request, never from model text, and shown before the human
 answers. It is offered only from a positive list (`todo_write`, `git`,
 `write_file@workspace`, `edit_file@workspace`, and a `run_command` as exactly
-the argv shown for a bare `cargo`, `ls`, `cat`, `head`, `tail`, `wc`, `grep`,
+the argv shown for `cargo` (only its `build`, `check`, `test`, `clippy`, `fmt`,
+`doc`, `tree` and `metadata` subcommands, a positive list: `add`, `update`,
+`fetch`, `vendor`, `fix`, `clean`, `new`, `init`, `package`, `remove`, `run` and
+`install` get no offer) or a bare `ls`, `cat`, `head`, `tail`, `wc`, `grep`,
 `rg`, `stat` or `which`, with no `/`, `..`, glob or shell character and none of
-the arguments that write a file, read configuration or run a program; `cargo
-install|publish|run|bench|...` excluded), never for `Destructive`
+the arguments that write a file, read configuration or run a program, `--fix`
+and `--allow-dirty|staged|no-vcs` included), never for `Destructive`
 (`InteractiveApprover` passes no offer for it, and the TUI request drops one),
 only when stdin and stdout are terminals or in the TUI, and never in a process
 an agent session started (#684). The edit is textual, re-parsed and must
@@ -418,7 +421,8 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
   saved `run_command:cargo test` (or `cat notes.txt`) is replayed by the
   model later, in any repository, after it changed the files that command
   reads or runs. `cargo test` saved once is unprompted code execution for
-  every later test file the agent writes.
+  every later test file the agent writes: the model-written tests run with
+  your rights. Accepted residual risk, as for the `routine` preset above.
 - The saved pattern reaches every face that reads the user config,
   `mission`, `serve`, `mcp` and cron included, not only the terminal where
   it was answered.
