@@ -67,6 +67,10 @@
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
+# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
 # is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs and serve/past_sessions tests to tests/unit/.
 # 2026-12-18: re-measured on the merged tree (develop at the #1503/#1499/#1501/#1498/#1497 state).
 # 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
@@ -75,7 +79,7 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-crate tole-cli 80376
+crate tole-cli 80043
 crate tole-core 62039
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
