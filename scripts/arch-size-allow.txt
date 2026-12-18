@@ -173,7 +173,6 @@ file crates/tole-core/src/discussion/log.rs 1153
 file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
 file crates/tole-core/src/integrations/git.rs 1336
-file crates/tole-core/src/integrations/gitea.rs 601
 file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
