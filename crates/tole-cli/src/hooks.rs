@@ -202,3 +202,7 @@ fn read_key_file(path: &str) -> Result<Vec<u8>, String> {
         .map_or(0, |i| i + 1);
     Ok(bytes[..end].to_vec())
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/hooks_tests.rs"]
+mod tests;

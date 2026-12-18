@@ -36,6 +36,7 @@ pub(crate) fn run_command(
     // Build everything that can fail BEFORE the session file exists, so a
     // failed startup does not leave a stray empty session polluting
     // `sessions` / `--last` (CodeCora scan 2026-09-18).
+    tole_cli::onboarding::first_run_hint();
     let mut registry = build_registry(build_approver(allow_patterns, yes), host, allow_patterns)?;
     // Plan mode (issue #109): the guarantee is ABSENCE on the wire, not
     // approval — filtered tools never appear in specs().
@@ -236,6 +237,7 @@ pub(crate) fn resume_command(
     let cfg = tole_cli::turn_runner::provider_config().map_err(anyhow::Error::msg)?;
     let mut storage = JsonlStorage::open(&path).context("replaying session log")?;
 
+    tole_cli::onboarding::first_run_hint();
     let mut registry = build_registry(build_approver(allow_patterns, yes), host, allow_patterns)?;
     // Task-list tools (issue #198): state hydrated from the replayed
     // transcript so a resumed session keeps its plan; todo_write is

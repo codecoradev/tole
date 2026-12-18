@@ -100,6 +100,10 @@ pub(crate) fn gate_policy(cmd: &Command) -> GatePolicy {
         Command::Run { prompt_file, .. } if prompt_file.as_deref() == Some("-") => {
             GatePolicy::NoPrompt
         }
+        // `mission status` replays a file, read-only: no prompt, no turn.
+        Command::Mission {
+            action: Some(_), ..
+        } => GatePolicy::NoPrompt,
         Command::Run { .. }
         | Command::Chat { .. }
         | Command::Resume { .. }
@@ -164,9 +168,9 @@ pub(crate) fn config_flags(cli: &Cli) -> tole_cli::config_apply::Flags {
             allow_patterns,
             ..
         } => {
-            f.max_steps = *max_steps;
+            f.max_steps = max_steps.map(|b| b.value);
             f.max_minutes = *max_minutes;
-            f.max_tokens = *max_tokens;
+            f.max_tokens = max_tokens.map(|b| b.value);
             f.verify = verify.clone();
             f.verify_timeout = *verify_timeout;
             f.allow = allow_patterns.clone();

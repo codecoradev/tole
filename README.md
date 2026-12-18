@@ -224,6 +224,7 @@ tole route "Summarize open PRs" --kind cron --risk read_only  # dry run of [rout
 tole pack apply --example daily-digest --workdir ~/notes  # template pack (#1394): shows the plan, asks, then creates what is missing: a profile (persona, no allow) in the USER config, its skills as unapproved text, and PAUSED cron jobs; run it again and it opens what exists, changes nothing; also: apply FILE [--dry-run] [--yes], list. Owner only (refuses under an agent session); enable with `tole cron resume ID`, approve a skill with `tole skills approve NAME --hash H`
 tole hook test gh --event push --payload push.json  # local dry run: sign, filter, print the fenced context; fires nothing (--fire --url http://127.0.0.1:PORT posts it to a loopback serve); also: list, remove ROUTE
 tole status [id]                            # pc / seq / turns / token + cache usage / request-size split; model, effort, context used/window, tokens, compactions (default: latest session)
+tole mission status <id>                    # steps / tokens / minutes used and left of a mission session, and why it stopped (read-only); resume with --max-steps +N / --max-tokens +N
 tole audit [goal] [--json]                  # this workspace's delegation tree, read-only, capped and redacted (default: list the goals)
 tole audit --discussions                    # the multi-round discussions in the data dir, read-only (also: --discussion <ID>)
 tole delegation approvals list [--all]      # owner-only (#714): the approval requests of delegated children, read-only
@@ -235,7 +236,7 @@ tole plugin audit [NAME] [--json]           # read-only report: tier, approved v
 tole plugin list                            # every MCP server with its lock state (approved, changed, unapproved, revoked); also: diff NAME, approve NAME [--hash H], revoke NAME
 tole skills list                            # discovered skills with approval status and hash; approve NAME [--hash H], revoke NAME, drafts list|show|reject|verdict|promote|revoke, index|retire|search
 tole curator status                         # the skill curator: run [--dry-run], restore, pin, lock, adopt, pause, schedule
-tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust
+tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust, onboard (first-run setup, #1490)
 tole setup cora                             # install or upgrade the cora binary (--check only reports, --yes skips the prompt)
 ```
 
@@ -294,6 +295,31 @@ trust: `internal` / `read_only` / `workspace` — `read_only` plus
 refused, and the guard is also available as `--allow 'write_file@workspace'`.
 Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a SKILL.md),
 `--plan-mode` (read-only wire), `--on-turnend <cmd>` (final-message gate).
+
+**Built-in `routine` defaults (#1490).** When a human is at a terminal (the
+`tole` / `tui` face, and `run`, `chat`, `resume` with stdin AND stdout on a
+terminal) the preset `routine` is on without any config: no prompt for the
+`git` tool (no push, redacted output), `todo_write`, `write_file` / `edit_file`
+through the `@workspace` path guard (build files, CI, hooks, dot-paths and
+`target/` still ask), and ten EXACT `run_command` lines, no extra argument: `cargo build`,
+`cargo test`, `cargo check`, `cargo fmt`, `cargo build|test|check --workspace`,
+`cargo clippy`, `cargo clippy --workspace --all-targets` and `cargo fmt --all`.
+A run without a terminal (CI, `</dev/null`, a pipe, `--prompt-file -`) gets none
+of it. It does not cover `gh`, `job_*`, any `run_command:git ...` or `cora ...`,
+`delete_file` (Destructive: no pattern reaches it) or any shell or interpreter.
+Narrow it with `!pattern` in `allow`, turn it off with `trust = ["none"]` (or
+`--trust none`), add it to a headless face (`mission`, `serve`, `mcp`, cron)
+with `--trust routine`; your own `allow` is added to it, never replaced by it.
+`cargo build` / `test` run the repository's own code and tests, so review what
+the agent wrote (a test file is a program) the way you would a pull request. At
+a terminal prompt, `a` allows the call and saves its allow pattern (offered for
+a short positive list only, see docs/tui.md) to your user config.
+`tole config onboard` explains this and, after one `y`, writes a commented user
+config template that sets no key (a key there would reach `serve`, `mission`,
+`mcp` and cron too, which have no human to ask); it never overwrites a file,
+and with no terminal it only prints a hint unless `--yes` is given. While no
+user config exists, `run`, `chat`, `resume` and the TUI print one hint line on
+stderr and carry on.
 
 ## Configuration (environment)
 
