@@ -71,7 +71,7 @@
 # device_tokens/tests.rs, skill/state_tests.rs, registry/tests.rs and mission/verify_error_tests.rs to
 # tests/unit/ (slice 2 adds the `routine` trust preset and its config check line; slice 3 the
 # onboarding module, offset by moving the hooks tests and the config check consumer-defaults loop out of src).
-crate tole-cli 80206
+crate tole-cli 79985
 crate tole-core 62493
 # device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
 # the `routine` trust preset and its config check line).
