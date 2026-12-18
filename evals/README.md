@@ -73,7 +73,7 @@ counts only, no content is printed):
 - `edit` (#1356): grouped by the session's model override (`fact/model`; a
   session that never set one is `default (no override)`, because the ledger does
   not record the default model), how many `edit_file` calls failed (stale anchor,
-  `old_text` not found, ambiguous, missing arguments, refused path, other), how
+  `old_text` not found, ambiguous, missing arguments, refused path, unusable file, other; calls that never ran are counted apart), how
   many were retried on the same path or landed after an earlier failure on it,
   and how much of the edit text is the old text the model had to retype
   (an estimate, characters / 4).

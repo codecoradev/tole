@@ -34,7 +34,13 @@ What the numbers are, and are not:
     to the fork point; those copied entries are skipped, so a parent's edits and
     compactions are not counted twice. A fork also does not copy registers or
     usage rows, so its model override reads as `default (no override)`.
-  * A failed tool call is an `error` entry whose parentId is the intent. A
+  * An `error` entry under an `edit_file` intent is a tool verdict only when the tool
+    wrote it. The turn loop also writes error entries for a call that never ran
+    ("not executed: an earlier call in this batch failed", "cancelled before
+    execution", "interrupted: ...", "replay denied ..."); those are counted apart
+    (`not_executed`, `cancelled`, `interrupted`, `replay_denied`, plus `unsettled`
+    for a call with no outcome) and stay out of failed, retries, landing and the
+    failure share. A failed tool call is an `error` entry whose parentId is the intent. A
     `run_command` that ran but exited non-zero is a `tool_result` with
     output.status != 0.
   * Edit "tokens" are an ESTIMATE (characters / 4). The ledger does not record
@@ -81,20 +87,39 @@ DEFAULT_BUILD_RE = (
 )
 HEAD_WORDS = 4
 COMMAND_KEEP_CHARS = 512
-# Failure classes of `edit_file`, matched against the tool's error text
+# Failure classes of `edit_file`, matched against the tool's own error text
 # (crates/tole-core/src/tools/file_tools.rs). First match wins; the rest is
-# "other". `bad_args` is a call without path/old_hash/old_text/new_text;
-# `path_refused` is a path outside the jail, a directory or a missing file.
+# "other".
+#   bad_args       a required field (path, old_hash, old_text, new_text) is missing
+#   path_refused   the path escapes the jail, is not inside the workspace, or is not found there
+#   file_unusable  a directory, unreadable (stat/read), or over the size cap
 EDIT_REASONS = (
     ("stale_anchor", "stale anchor"),
     ("not_found", "old_text not found"),
     ("ambiguous", "old_text matches"),
     ("bad_args", "edit_file: missing '"),
+    ("path_refused", "path escapes the jail"),
+    ("path_refused", "path is not inside the workspace"),
     ("path_refused", "not found in jail"),
-    ("path_refused", "is a directory"),
-    ("path_refused", "edit_file: stat "),
+    ("path_refused", "cannot resolve jail root"),
+    ("file_unusable", "is a directory"),
+    ("file_unusable", "edit_file: stat "),
+    ("file_unusable", "edit_file: read "),
+    ("file_unusable", "bytes (max "),
 )
-EDIT_CLASSES = ("stale_anchor", "not_found", "ambiguous", "bad_args", "path_refused", "other")
+# Error entries that are NOT a verdict of the tool: the call never ran (or its
+# outcome is unknown), written by the turn loop (crates/tole-core/src/turn/).
+# They are counted apart and stay out of failed, retries, landing and the
+# failure share. Matched on the start of the text, in this order.
+EDIT_NON_VERDICTS = (
+    ("not_executed", "not executed: an earlier call in this batch failed"),
+    ("cancelled", "cancelled before execution"),
+    ("interrupted", "interrupted: "),
+    ("replay_denied", "replay denied"),
+)
+NON_VERDICT_CLASSES = tuple(n for n, _ in EDIT_NON_VERDICTS) + ("unsettled",)
+ERROR_KEEP_CHARS = 200  # the error text kept per edit_file call; enough for every needle above
+EDIT_CLASSES = ("stale_anchor", "not_found", "ambiguous", "bad_args", "path_refused", "file_unusable", "other")
 
 
 def iter_records(path: Path):
@@ -170,6 +195,7 @@ def scan_session(path: Path):
     None when the file is not a session ledger (its first record is no header)."""
     calls = []  # {"id","tool","input","ts","model"}
     outcome = {}  # intent id -> {"failed": bool, "error": str|None}
+    edit_ids = set()  # ids of edit_file intents: only theirs keep the error text
     compactions = []
     usage_by_entry = {}
     usage_rows = 0
@@ -215,6 +241,8 @@ def scan_session(path: Path):
         parent = _str(r.get("parentId"))
         ts = r.get("timestamp") if isinstance(r.get("timestamp"), (int, float)) else None
         if t == "intent" and _str(p.get("tool")):
+            if p["tool"] == "edit_file" and rid is not None:
+                edit_ids.add(rid)
             calls.append(
                 {
                     "id": rid,
@@ -225,7 +253,8 @@ def scan_session(path: Path):
                 }
             )
         elif t == "error" and parent:
-            outcome[parent] = {"failed": True, "error": str(p.get("error", ""))}
+            text = str(p.get("error", ""))[:ERROR_KEEP_CHARS] if parent in edit_ids else ""
+            outcome[parent] = {"failed": True, "error": text}
         elif t == "tool_result" and parent:
             out = p.get("output")
             status = out.get("status") if isinstance(out, dict) else None
@@ -273,6 +302,11 @@ def collect(paths):
 
 
 def _classify_edit_error(msg: str) -> str:
+    """A tool verdict class, a non-verdict class (EDIT_NON_VERDICTS) or "other"."""
+    text = msg.lstrip()
+    for name, prefix in EDIT_NON_VERDICTS:
+        if text.startswith(prefix):
+            return name
     for name, needle in EDIT_REASONS:
         if needle in msg:
             return name
@@ -280,7 +314,16 @@ def _classify_edit_error(msg: str) -> str:
 
 
 def edit_report(sessions) -> dict:
-    """Per model: edit_file calls, failures by reason, retries, old-text share."""
+    """Per model: edit_file calls, failures by reason, retries, old-text share.
+
+    `failed`, `retries`, landing and `failure_share` (failed / verdict_calls) count only
+    calls the tool gave a verdict on. A call whose error entry is a non-verdict
+    (not executed, cancelled, interrupted, replay denied) or that has no outcome
+    is counted in its own field and in `calls`, and its text still counts toward
+    the old/new share (the model wrote it). Edge cases of "landed": paths are
+    compared as written (`a.rs` and `./a.rs` differ); a `write_file` of the path
+    does not clear a pending failure; only a settled, successful `edit_file`
+    lands."""
     per = {}
     for idx, s in enumerate(sessions):
         prev_failed_path = None
@@ -294,7 +337,9 @@ def edit_report(sessions) -> dict:
                     "sessions": 0, "calls": 0, "failed": 0, "retries": 0,
                     "landed_after_failure": 0, "failed_attempts_before_landing": 0,
                     "old_text_chars": 0, "new_text_chars": 0,
+                    "verdict_calls": 0,
                     **{n: 0 for n in EDIT_CLASSES},
+                    **{n: 0 for n in NON_VERDICT_CLASSES},
                     "_seen": set(),
                 },
             )
@@ -304,13 +349,22 @@ def edit_report(sessions) -> dict:
             m["calls"] += 1
             m["old_text_chars"] += c["input"].get("old_text_len", 0)
             m["new_text_chars"] += c["input"].get("new_text_len", 0)
-            o = s["outcome"].get(c["id"], {"failed": False, "error": None})
+            o = s["outcome"].get(c["id"])
             path = c["input"].get("path")
+            if o is None:
+                m["unsettled"] += 1  # no outcome yet: neither a failure nor a landing
+                continue
+            if o["failed"]:
+                kind = _classify_edit_error(o["error"] or "")
+                if kind in NON_VERDICT_CLASSES:
+                    m[kind] += 1  # the tool never gave a verdict: out of every other count
+                    continue
+            m["verdict_calls"] += 1
             if prev_failed_path is not None and path == prev_failed_path:
                 m["retries"] += 1
             if o["failed"]:
                 m["failed"] += 1
-                m[_classify_edit_error(o["error"] or "")] += 1
+                m[kind] += 1
                 prev_failed_path = path
                 if isinstance(path, str):
                     pending[path] = pending.get(path, 0) + 1
@@ -322,7 +376,7 @@ def edit_report(sessions) -> dict:
     for m in per.values():
         m.pop("_seen", None)
         total = m["old_text_chars"] + m["new_text_chars"]
-        m["failure_share"] = m["failed"] / m["calls"] if m["calls"] else None
+        m["failure_share"] = m["failed"] / m["verdict_calls"] if m["verdict_calls"] else None
         m["old_text_share_chars"] = m["old_text_chars"] / total if total else None
         m["est_old_text_tokens"] = m["old_text_chars"] // 4
         m["est_new_text_tokens"] = m["new_text_chars"] // 4
@@ -434,10 +488,17 @@ def _print_edit(per):
     for model, m in sorted(per.items()):
         print(f"  model {model}: {m['sessions']} session(s), {m['calls']} edit_file call(s)")
         print(
-            f"    failed {m['failed']} ({_pct(m['failure_share'])}): "
+            f"    {m['verdict_calls']} with a tool verdict; failed {m['failed']} "
+            f"({_pct(m['failure_share'])} of those): "
             f"stale_anchor {m['stale_anchor']}, old_text_not_found {m['not_found']}, "
             f"ambiguous {m['ambiguous']}, bad_args {m['bad_args']}, "
-            f"path_refused {m['path_refused']}, other {m['other']}"
+            f"path_refused {m['path_refused']}, file_unusable {m['file_unusable']}, "
+            f"other {m['other']}"
+        )
+        print(
+            f"    no verdict (not counted above): not_executed {m['not_executed']}, "
+            f"cancelled {m['cancelled']}, interrupted {m['interrupted']}, "
+            f"replay_denied {m['replay_denied']}, unsettled {m['unsettled']}"
         )
         print(
             f"    retried on the same path {m['retries']}; landed after an earlier failure on the "

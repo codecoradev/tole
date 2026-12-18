@@ -16,24 +16,38 @@ whether an additive anchored edit mode deserves a design issue (candidate A1 of
 
 ## Method
 
-The measurement is `evals/ledger_stats.py --only edit` (merged with #1361,
-hardened for this page, see "Changes to the script"). It reads session ledgers
+The measurement is `evals/ledger_stats.py --only edit` (on `develop` since
+d20caf2 per `git log`; the issue thread names #1361 as its PR; hardened for this
+page, see "Changes to the script"). It reads session ledgers
 (append-only JSONL), never writes to them, and prints counts only: no prompt,
 path, command or file content.
 
-- A call is an `intent` entry whose tool is `edit_file`. It failed when an
-  `error` entry has that intent as parent, or its `tool_result` has `ok: false`.
-  A call with no outcome yet (a crash before settlement) counts as not failed.
+- A call is an `intent` entry whose tool is `edit_file`. Its outcome is an
+  `error` entry (or a `tool_result` with `ok: false`) under that intent, or a
+  successful `tool_result`.
+- Only the tool's own verdict counts as a failure. The turn loop also writes
+  `error` entries for a call that never ran: `not executed: an earlier call in
+  this batch failed` (the rest of a batch after one failure), `cancelled before
+  execution`, `interrupted: ...` (the process stopped before the call settled)
+  and `replay denied ...` (a crash replay refused). These are counted apart as
+  `not_executed`, `cancelled`, `interrupted`, `replay_denied`, and a call with
+  no outcome as `unsettled`. They stay out of `failed`, the retry counts and
+  the failure share, whose denominator is the calls that got a tool verdict.
 - The failure reason is read from the tool's own error text: `stale anchor`
   (`old_hash` no longer matches the file), `old_text not found`, `old_text
   matches N times` (ambiguous), `bad_args` (a required field is missing),
-  `path_refused` (outside the jail, a directory, unreadable). Anything else is
-  `other`.
+  `path_refused` (path escapes the jail, is not inside the workspace, not found
+  there), `file_unusable` (a directory, unreadable, over the size cap). Anything
+  else is `other`.
 - Retries, two counts. `retried on the same path`: calls whose directly
   preceding `edit_file` failed on the same path. `landed after an earlier
   failure`: a successful edit of a path that had at least one failed edit since
   its last successful one, in the same session, with other calls allowed in
-  between; the failed attempts before it are summed.
+  between; the failed attempts before it are summed. Edge cases, by decision:
+  paths are compared as written (`a.rs` and `./a.rs` are different paths); a
+  `write_file` of the path does not clear a pending failure; only a settled,
+  successful `edit_file` lands; a call with no outcome neither fails nor lands;
+  a non-verdict call is invisible to both counts.
 - Old versus new text: characters of `old_text` and `new_text` in the intent's
   input; "tokens" are characters / 4, an estimate. The ledger does not record
   the tokens of one call's arguments, only provider usage per step. The share is
@@ -90,12 +104,17 @@ quoted here, not reproduced, and it was not re-run for this page:
 | `old_text` share of edit characters | 40.9% (about 774 of 1894 estimated tokens) |
 | model | not recorded (`default (no override)`) |
 
-Two readings of it need care. The classes then known were stale anchor, not
-found and ambiguous, so the 5 `other` failures were not the "retype the old
-text" class the issue asks about; the script now separates `bad_args` and
-`path_refused` from `other` so a re-run shows which they were (a call without
-`old_hash` is the likely candidate, since the tool requires it). And 14 calls
-is too few to put a per-model number on anything.
+Two readings of it need care. At that time the script knew three classes
+(stale anchor, not found, ambiguous), so every other error entry was `other`.
+The 5 `other` failures are therefore not necessarily the "retype the old text"
+class the issue asks about, and they need not be the tool's verdict at all:
+calls skipped after an earlier failure in the same batch, cancelled or
+interrupted calls are error entries too, and the old script counted them as
+failures. The script now separates those (`not_executed`, `cancelled`,
+`interrupted`, `replay_denied`) and splits `bad_args`, `path_refused` and
+`file_unusable` out of `other`, so a re-run over the same ledgers shows which
+they were; the 35.7% may drop. And 14 calls is too few to put a per-model number
+on anything.
 
 ## Honest limits
 
@@ -104,9 +123,12 @@ is too few to put a per-model number on anything.
   groups most sessions under `default (no override)`. Recording the model in
   the session header would fix that, and is a product change this spike does not
   make.
-- "Failed" is the tool's verdict. It does not say whether the model then
-  succeeded some other way (for example `write_file` of the whole file), and
-  `landed after an earlier failure` looks at `edit_file` only.
+- `failed` is a verdict of `edit_file` on a call that ran. It does not say
+  whether the model then succeeded some other way (for example `write_file` of
+  the whole file), and `landed after an earlier failure` looks at `edit_file`
+  only.
+- The classes come from matching the tool's current error texts. A ledger
+  written by an older tole with different texts lands in `other`.
 - The `old_text` share is of edit arguments, estimated at 4 characters per
   token. It overstates tokens for code with short identifiers and understates
   them for dense text; treat it as a ratio of characters.
@@ -128,17 +150,33 @@ sessions, which come from serve tests.
 
 ## Decision
 
-The decision rule in #1356 is pending: if the failure share or the `old_text`
+The decision rule in #1356 (issue body): if the failure share or the `old_text`
 share of edit output passes a threshold, open a design issue for an additive
 anchored mode that keeps today's `old_text` mode; otherwise close the issue.
-The owner sets the threshold and records the decision on the issue. This page
-sets neither.
+The threshold is the owner's.
+
+What the owner has recorded on the issue (comment of 2026-12-02, quoted, not
+extended by this page): the sample (14 `edit_file` calls, 5 failed, 35.7%, model
+behind `default` unknown) is too small to justify an anchored edit mode
+(candidate A1 of #1353); the issue stays open as the measurement gate, to be
+re-run with `evals/ledger_stats.py` once at least 100 `edit_file` calls exist and
+the ledger records the model; the owner's threshold proposal for that run is a
+failure rate above 15% with `old_text` above 30% of edit output, which opens a
+design issue for the additive anchored mode, and below that the issue is closed.
+This page makes no decision. It adds no data to that gate: the sample here is 0
+calls. Note for that re-run: the script's failure rate now excludes calls that
+never ran, so it is not directly comparable to the 35.7%, and the ledger does
+not yet record the model, so the "model recorded" condition is not met by any
+current ledger.
 
 ## Changes to the script made for this page
 
-`evals/ledger_stats.py` already existed; the changes keep its output compatible:
-streaming read instead of reading a whole file; no path argument defaults to
-`.tole/sessions`; the edit scan keeps lengths, not text; new fields
-`bad_args`, `path_refused`, `landed_after_failure` and
-`failed_attempts_before_landing` in the edit report (the `other` count shrinks
-by what moves into the two new classes).
+`evals/ledger_stats.py` already existed. The changes: streaming read instead of
+reading a whole file; no path argument defaults to `.tole/sessions`; the edit
+scan keeps the path and two lengths, and at most 200 characters of the error
+text of `edit_file` calls only; new fields `bad_args`, `path_refused`,
+`file_unusable`, `not_executed`, `cancelled`, `interrupted`, `replay_denied`,
+`unsettled`, `verdict_calls`, `landed_after_failure` and
+`failed_attempts_before_landing`. Two numbers change meaning: `failed` and
+`failure_share` no longer count calls that never ran (the share is failed over
+`verdict_calls`), and `other` shrinks by what moved into the new classes.
