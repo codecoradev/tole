@@ -35,9 +35,12 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 /// Most entries the ledger keeps, and most entries one directory walk visits.
 const MAX_ENTRIES: usize = 2000;
-/// Deepest directory nesting a walk follows.
+/// Deepest directory nesting a walk follows. `rm`-only: the walk runs from
+/// `covers_tree`, which only the `rm` clear path reaches.
+#[cfg(feature = "shell-tools")]
 const MAX_DEPTH: usize = 16;
 /// Most targets one `rm` may name to be considered.
+#[cfg(feature = "shell-tools")]
 const MAX_TARGETS: usize = 64;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -117,6 +120,8 @@ impl Ledger {
     }
 
     /// `p` is covered and, for a directory, so is everything below it.
+    /// `rm`-only (reached from the clear path in run_command).
+    #[cfg(feature = "shell-tools")]
     fn covers_tree(&self, p: &Path) -> bool {
         let (mut stack, mut seen) = (vec![(p.to_path_buf(), 0usize)], 0usize);
         while let Some((q, depth)) = stack.pop() {
@@ -151,6 +156,7 @@ fn leaf(p: &Path) -> Option<PathBuf> {
 /// clustered), `--recursive --force --verbose` and `--`; every target is a
 /// plain path (no glob character, no `~`, no `..`, no NUL) relative to `cwd` or
 /// absolute, that the ledger covers in full.
+#[cfg(feature = "shell-tools")]
 pub(crate) fn rm_targets(argv: &[String], cwd: &Path, ledger: &Ledger) -> Option<Vec<PathBuf>> {
     let (prog, args) = argv.split_first()?;
     if prog != "rm" {
@@ -194,6 +200,7 @@ pub(crate) fn rm_targets(argv: &[String], cwd: &Path, ledger: &Ledger) -> Option
 
 /// Forget what a cleared `rm` may have removed (an entry must never outlive
 /// its file: an inode can be reused).
+#[cfg(feature = "shell-tools")]
 pub(crate) fn forget(ledger: &Ledger, targets: &[PathBuf]) {
     targets.iter().for_each(|t| ledger.forget_tree(t));
 }
@@ -316,7 +323,10 @@ mod tests {
         assert!(!ledger.covers(&f));
         assert!(ledger.map().is_empty(), "the unusable entry is pruned");
         ledger.map().insert(f.clone(), unborn);
-        let argv = ["rm".to_owned(), "-rf".to_owned(), f.display().to_string()];
-        assert!(rm_targets(&argv, &dir, &ledger).is_none());
+        #[cfg(feature = "shell-tools")]
+        {
+            let argv = ["rm".to_owned(), "-rf".to_owned(), f.display().to_string()];
+            assert!(rm_targets(&argv, &dir, &ledger).is_none());
+        }
     }
 }
