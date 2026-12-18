@@ -272,6 +272,24 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   the session and the exit is nonzero. `--max-minutes` is the wall clock of
   one invocation, not of the session (it restarts with each resume), and so
   does the count of verify failures.
+- **Extend instead of calculating** (#1494): `--max-steps +100` and
+  `--max-tokens +2000000` mean 100 steps / 2,000,000 tokens MORE than the
+  session already used, so a resume never needs the arithmetic against the
+  hidden cumulative counters. On a fresh mission `+N` is just N. A plain
+  number stays the ceiling of the whole session, the two forms mix freely
+  (`--max-steps +100 --max-tokens 8000000`), and `+N` is only for these two
+  flags (not for config keys). A malformed value (`++5`, `-5`, `5k`) is a
+  usage error, exit 2.
+- **`tole mission status <session-id> [-s DIR]`** (#1494) prints, read-only (the
+  session file is replayed without the writer lock and nothing is written, so
+  it is safe next to a running mission), `status:`, `steps:` and `tokens:`
+  as used/ceiling/left with the flag value that resumes, `minutes:` of the
+  last run, and `stalled:` with the last error of the session when it ended
+  on one (for example the poll limit). The ceilings are those of the last
+  run, from its summary; a session that never settled prints the used counts
+  only. It needs no provider key. A goal that is literally the word `status`
+  must be passed with `--goal-file`. Give `-s` after the id (or before
+  `mission`), not between `mission` and `status`.
 - **What `--max-tokens` counts** (#1494): for every provider step recorded in
   the session ledger, the `prompt_tokens` the provider reports plus its
   `completion_tokens`, summed over the whole session (every resume, and the

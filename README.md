@@ -223,6 +223,7 @@ tole route "Summarize open PRs" --kind cron --risk read_only  # dry run of [rout
 tole pack apply --example daily-digest --workdir ~/notes  # template pack (#1394): shows the plan, asks, then creates what is missing: a profile (persona, no allow) in the USER config, its skills as unapproved text, and PAUSED cron jobs; run it again and it opens what exists, changes nothing; also: apply FILE [--dry-run] [--yes], list. Owner only (refuses under an agent session); enable with `tole cron resume ID`, approve a skill with `tole skills approve NAME --hash H`
 tole hook test gh --event push --payload push.json  # local dry run: sign, filter, print the fenced context; fires nothing (--fire --url http://127.0.0.1:PORT posts it to a loopback serve); also: list, remove ROUTE
 tole status [id]                            # pc / seq / turns / token + cache usage / request-size split; model, effort, context used/window, tokens, compactions (default: latest session)
+tole mission status <id>                    # steps / tokens / minutes used and left of a mission session, and why it stopped (read-only); resume with --max-steps +N / --max-tokens +N
 tole audit [goal] [--json]                  # this workspace's delegation tree, read-only, capped and redacted (default: list the goals)
 tole audit --discussions                    # the multi-round discussions in the data dir, read-only (also: --discussion <ID>)
 tole delegation approvals list [--all]      # owner-only (#714): the approval requests of delegated children, read-only

@@ -2,6 +2,54 @@
 //! session (the durable usage ledger), so a resume starts at what the session
 //! already used; minutes are the wall clock of this run only.
 
+/// A `--max-steps` / `--max-tokens` value: `N` is the ceiling for the whole
+/// session, `+N` leaves N more than the session already used (#1494).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Flag {
+    pub value: u64,
+    pub extend: bool,
+}
+
+impl std::str::FromStr for Flag {
+    type Err = String;
+    fn from_str(s: &str) -> Result<Self, String> {
+        let (extend, digits) = s.strip_prefix('+').map_or((false, s), |d| (true, d));
+        if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(format!(
+                "expected a number or +N (N more than used), got {s:?}"
+            ));
+        }
+        let value = digits.parse().map_err(|_| format!("{s:?} is too large"))?;
+        Ok(Self { value, extend })
+    }
+}
+
+/// Which ceilings were given as `+N`: the value is then an increment.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Extend {
+    pub steps: bool,
+    pub tokens: bool,
+}
+
+impl Extend {
+    pub fn of(steps: Option<Flag>, tokens: Option<Flag>) -> Self {
+        Self {
+            steps: steps.is_some_and(|f| f.extend),
+            tokens: tokens.is_some_and(|f| f.extend),
+        }
+    }
+
+    /// The ceilings `(steps, tokens)` once `+N` values are added to the
+    /// session's `used` counters; the others stay as given.
+    pub fn apply(self, used: (u64, u64), max: (u64, u64)) -> (u64, u64) {
+        let add = |on: bool, u: u64, m: u64| if on { u.saturating_add(m) } else { m };
+        (
+            add(self.steps, used.0, max.0),
+            add(self.tokens, used.1, max.1),
+        )
+    }
+}
+
 /// The refusal for a resume whose ceilings are at or under what the session
 /// already used: names each spent counter and the smallest flag value that
 /// leaves room, instead of settling with zero turns.

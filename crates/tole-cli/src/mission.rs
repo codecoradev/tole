@@ -31,7 +31,8 @@ use tole_core::storage::{JsonlStorage, Storage};
 use tole_core::tool::ToolRegistry;
 use tole_core::turn::TurnOutcome;
 
-mod budget;
+pub mod budget;
+pub mod status;
 mod verify;
 mod warn;
 
@@ -118,6 +119,8 @@ pub struct MissionConfig {
     /// (#1239): config `mission.turn_cap_trips`, default `3`
     /// (the config key may raise or lower it).
     pub turn_cap_trips: u32,
+    /// `+N` budget flags (#1494): N more than the session used.
+    pub extend: budget::Extend,
 }
 
 /// The mission addendum appended to the default system prompt.
@@ -316,15 +319,12 @@ pub fn run_mission_outcome(
             (storage, session_id, Some(cfg.goal.clone()))
         }
     };
-    // The budgets count the whole session: refuse a resume that has no room left (#1494).
     if cfg.resume_id.is_some() {
-        budget::refuse_spent(
-            (steps_used(&storage), cfg.max_steps),
-            (tokens_used(&storage), cfg.max_tokens),
-        )
-        .map_err(|why| anyhow::anyhow!("mission: cannot resume {session_id}: {why}"))?;
+        let used = (steps_used(&storage), tokens_used(&storage));
+        (cfg.max_steps, cfg.max_tokens) = cfg.extend.apply(used, (cfg.max_steps, cfg.max_tokens));
+        budget::refuse_spent((used.0, cfg.max_steps), (used.1, cfg.max_tokens))
+            .map_err(|why| anyhow::anyhow!("mission: cannot resume {session_id}: {why}"))?;
     }
-    // What is left, from the wall clock of this run and the ledger of the session.
     let left = |s: &JsonlStorage| {
         let mins = started.elapsed().as_secs() / 60;
         budget::remaining(
