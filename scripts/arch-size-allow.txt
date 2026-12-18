@@ -66,7 +66,7 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
-crate tole-cli 81104
+crate tole-cli 80973
 crate tole-core 62494
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
@@ -85,7 +85,7 @@ file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
 file crates/tole-cli/src/main.rs 2199
-file crates/tole-cli/src/mission.rs 812
+file crates/tole-cli/src/mission.rs 686
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
