@@ -904,17 +904,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     &config_apply::real_env,
                 )?;
                 println!("{out}");
-                // An unset verify or turnend is not "off" (#748): say what the
-                // default is, since the listing above shows only written keys.
-                for k in ["verify", "turnend"] {
-                    if !out.contains(&format!("sandbox.consumers.{k} = ")) {
-                        println!(
-                            "sandbox.consumers.{k}: not set, so optional (default): sandboxed \
-                             where bubblewrap works, unsandboxed with a warning only where the \
-                             host has no sandbox; set it to \"off\" in the user config to opt out"
-                        );
-                    }
-                }
+                tole_cli::config::consumer_defaults(&out);
                 // Validity != trust: the exit code stays 0 either way.
                 if tole_cli::config::discover(&cwd, explicit).is_some() {
                     let (subject, _) = tole_cli::config_trust::Subject::resolve(&cwd, explicit)?;
@@ -933,6 +923,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     &mut tole_cli::config_trust::StdIo,
                 )
             }
+            ConfigAction::Onboard { yes } => tole_cli::onboarding::cli(*yes),
             ConfigAction::Untrust => {
                 let store = tole_cli::config_trust::default_store_path()?;
                 tole_cli::config_trust::untrust_cmd(

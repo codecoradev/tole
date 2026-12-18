@@ -32,6 +32,7 @@ pub(crate) fn tui_command(
             anyhow::bail!("session {id} not found in {}", sessions_dir.display());
         }
     }
+    tole_cli::onboarding::first_run_hint();
     let (prompter, approvals) = tole_tui::approval_channel();
     let approver = InteractiveApprover::new(tole_cli::tui_host::TuiPrompt(prompter))
         .with_allow_patterns(allow_patterns.to_vec())
