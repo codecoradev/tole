@@ -719,14 +719,22 @@ Here is the draft post ...
   variable, and the event body is byte for byte what it was before.
 - **Strict reading** (`webhook_out::verification`): exactly one closed fence
   (CommonMark rules: 3+ backticks or tildes, at most three spaces of indent; a
-  block inside another fence is text); a block of more than 8 KiB, invalid JSON,
+  block inside another fence is text) that ENDS the final message: only
+  whitespace may follow its closing line, so a block quoted mid-draft (a web
+  page, an issue body) is text, not a card; a block of more than 8 KiB, invalid JSON,
   a wrong type for a documented field, an entry without a `claim`, no field at
   all, a second block or an unclosed one is **no card**, never an error and
   never a failed run.
-- **Bounded and sanitized:** at most 10 entries per list and 200 bytes per
-  text; control, bidi and zero-width characters become spaces; every text is
-  redacted after JSON unescaping, then cut. A cut sets `truncated: true` on the
-  card so a gateway never shows a clipped list as complete.
+- **Bounded and sanitized:** at most 10 entries per list, 200 bytes per text
+  and 3 KiB for the whole serialized card (entries are dropped from the end of
+  the longer list until it fits); control characters and every invisible or
+  reordering one (bidi, zero-width, line/paragraph separators, variation
+  selectors, the Unicode Tag block) become spaces; every text is redacted after
+  JSON unescaping, then cut. A cut sets `truncated: true` on the card so a
+  gateway never shows a clipped list as complete. The 3 KiB cap is structural:
+  with the 4 KiB summary cap (8 KiB at worst once JSON-escaped) and the
+  envelope fields, a card can never push the event over its 16 KiB body limit,
+  so it never costs the run's text its place in the event.
 - **It is data:** the block is model-written and unverified. It selects no
   destination, target, tool or permission, and a gateway must render its texts
   as plain text. It is a hint for the approver, not evidence: the claims and

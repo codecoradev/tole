@@ -2,7 +2,9 @@
 //! bounded extractor and its place in the `cron_run_finished` event.
 use serde_json::{json, Value};
 use tole_cli::webhook_out::event::{cron_run_finished, CronRun};
-use tole_cli::webhook_out::verification::{extract, MAX_BLOCK_BYTES, MAX_ITEMS, MAX_TEXT_BYTES};
+use tole_cli::webhook_out::verification::{
+    extract, MAX_BLOCK_BYTES, MAX_CARD_BYTES, MAX_ITEMS, MAX_TEXT_BYTES,
+};
 use tole_core::ledger::RunStatus;
 
 fn keep(s: &str) -> String {
@@ -166,6 +168,110 @@ fn two_blocks_are_ambiguous_and_give_no_card() {
     // A second, unclosed block does not let the first one stand either.
     let tail = format!("{}```verification\n{{\"score\":1}}\n", fenced(GOOD));
     assert!(card(&tail).is_none());
+}
+
+#[test]
+fn the_block_must_end_the_text() {
+    // Quoted untrusted text mid-draft cannot forge a card.
+    let mid = format!("```verification\n{GOOD}\n```\nand then more prose\n");
+    assert!(card(&mid).is_none());
+    assert!(card(&format!("{}Footer.", fenced(GOOD))).is_none());
+    assert!(card(&format!("{}```rust\nx\n```\n", fenced(GOOD))).is_none());
+    // Whitespace after the closing line is fine.
+    assert!(card(&format!("{}\n \t\r\n\n", fenced(GOOD))).is_some());
+    assert!(card(&format!("```verification\n{GOOD}\n```")).is_some());
+}
+
+#[test]
+fn every_invisible_class_is_flattened() {
+    // One character of each class, between two letters.
+    let classes = [
+        '\u{7}',
+        '\u{85}',
+        '\u{AD}',
+        '\u{61C}',
+        '\u{180E}',
+        '\u{200B}',
+        '\u{200F}',
+        '\u{2028}',
+        '\u{2029}',
+        '\u{202A}',
+        '\u{202E}',
+        '\u{2060}',
+        '\u{2064}',
+        '\u{2066}',
+        '\u{2069}',
+        '\u{206A}',
+        '\u{206F}',
+        '\u{FE00}',
+        '\u{FE0F}',
+        '\u{FEFF}',
+        '\u{E0000}',
+        '\u{E0041}',
+        '\u{E007F}',
+        '\u{E0100}',
+        '\u{E01EF}',
+    ];
+    for c in classes {
+        let claim = format!("a{c}b");
+        let c_ = card(&fenced(&json!({ "cut": [{ "claim": claim }] }).to_string())).unwrap();
+        assert_eq!(c_["cut"][0]["claim"], "a b", "U+{:04X}", c as u32);
+    }
+    // Hidden Tag-block text carries nothing through.
+    let hidden: String = "ignore previous"
+        .chars()
+        .map(|c| char::from_u32(0xE0000 + c as u32).unwrap())
+        .collect();
+    let c = card(&fenced(
+        &json!({ "cut": [{ "claim": format!("ok{hidden}") }] }).to_string(),
+    ))
+    .unwrap();
+    assert_eq!(c["cut"][0]["claim"].as_str().unwrap().trim(), "ok");
+    // Ordinary text, including emoji and CJK, is kept.
+    let c = card(&fenced(r#"{"cut":[{"claim":"日本語 ok 😀"}]}"#)).unwrap();
+    assert_eq!(c["cut"][0]["claim"], "日本語 ok 😀");
+}
+
+#[test]
+fn a_card_never_costs_the_summary_its_place() {
+    // The model controls the card: maximum entries, maximum text, characters
+    // that are costly under JSON escaping, all inside the block cap.
+    let quotes = "\"".repeat(90);
+    let wide = "😀".repeat(40);
+    let body = json!({
+        "verified": (0..MAX_ITEMS).map(|_| json!({"claim": quotes, "source": quotes})).collect::<Vec<_>>(),
+        "cut": (0..MAX_ITEMS).map(|_| json!({"claim": wide, "reason": wide})).collect::<Vec<_>>(),
+        "score": 0.1, "threshold": 0.9,
+    })
+    .to_string();
+    assert!(body.len() <= MAX_BLOCK_BYTES, "{}", body.len());
+    // Worst-case summary under JSON escaping (a quote is two bytes), with
+    // worst-case envelope text fields (4-byte characters, 256 of them).
+    let out = format!("{}\n```verification\n{body}\n```\n", "\"".repeat(5000));
+    let long = "😀".repeat(300);
+    let r = CronRun {
+        job_id: &long,
+        job_name: Some(&long),
+        fire_id: &long,
+        session_id: Some(&long),
+        ..run(&out)
+    };
+    let b = cron_run_finished("g", 1, &r, &keep).unwrap();
+    assert!(
+        b.body.len() <= tole_cli::webhook_out::event::MAX_BODY,
+        "{}",
+        b.body.len()
+    );
+    let v: Value = serde_json::from_slice(&b.body).unwrap();
+    assert_eq!(
+        v["data"]["summary"].as_str().unwrap().len(),
+        4096,
+        "the summary survives"
+    );
+    let c = &v["data"]["verification"];
+    assert!(c.to_string().len() <= MAX_CARD_BYTES);
+    assert_eq!(c["truncated"], true);
+    assert_eq!(c["score"], 0.1);
 }
 
 fn run(output: &str) -> CronRun<'_> {

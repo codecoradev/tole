@@ -17,15 +17,23 @@ use serde_json::{json, Map, Value};
 pub const MAX_BLOCK_BYTES: usize = 8 * 1024;
 /// Entries kept per list; more are dropped and `truncated` is set.
 pub const MAX_ITEMS: usize = 10;
+/// The serialized card, at most: entries are dropped from the end of the
+/// longer list (and `truncated` set) until it fits. With the 4 KiB summary
+/// cap (8 KiB at worst once JSON-escaped) and the envelope fields, a card this
+/// size can never push the body over `event::MAX_BODY`, so it never costs the
+/// run's text its place in the event.
+pub const MAX_CARD_BYTES: usize = 3 * 1024;
 /// Each text field, in bytes after redaction; longer is cut and `truncated` set.
 pub const MAX_TEXT_BYTES: usize = 200;
 
-/// The body of the one `verification` fence of `text`, if there is exactly one.
+/// The body of the one `verification` fence of `text`, if there is exactly one
+/// and it ENDS the text: only whitespace may follow its closing line, so a
+/// block quoted mid-draft (a web page, an issue body) is no card.
 /// A fence is CommonMark's: 3+ backticks or tildes (at most 3 spaces of
 /// indent), closed by a line of the same character, at least as long and
 /// nothing else, so a block inside another fence (a quoted example) is text.
 fn find_block(text: &str) -> Option<&str> {
-    let (mut pos, mut found, mut count) = (0, None, 0);
+    let (mut pos, mut found, mut count, mut after) = (0, None, 0, 0);
     // (fence char, length, is ours, body start)
     let mut open: Option<(u8, usize, bool, usize)> = None;
     for raw in text.split('\n') {
@@ -54,21 +62,29 @@ fn find_block(text: &str) -> Option<&str> {
                 if ours {
                     count += 1;
                     found = Some(&text[body..start]);
+                    after = pos.min(text.len());
                 }
                 open = None;
             }
             _ => {}
         }
     }
-    // An unclosed block of ours, or a second one, is ambiguous: no card.
-    (count == 1 && !matches!(open, Some((_, _, true, _)))).then_some(found?)
+    // An unclosed block of ours, a second one, or text after it: no card.
+    let closed = !matches!(open, Some((_, _, true, _)));
+    (count == 1 && closed && text[after..].trim().is_empty()).then_some(found?)
 }
 
-/// Format and control characters become spaces (they can hide or reorder text).
+/// Control characters and every invisible or reordering one become spaces
+/// (they can hide or reorder text): the C0/C1 controls, soft hyphen, Arabic
+/// letter mark, Mongolian vowel separator, zero-width and bidi marks and
+/// controls (U+200B..200F, 202A..202E, 2066..2069, 206A..206F), line and
+/// paragraph separators, word joiner and invisible operators, BOM, variation
+/// selectors and the Tag block (hidden-text smuggling).
 fn flat(c: char) -> char {
-    let format = matches!(c, '\u{AD}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}'
-        | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}');
-    if c.is_control() || format {
+    let hidden = matches!(c, '\u{AD}' | '\u{61C}' | '\u{180E}' | '\u{200B}'..='\u{200F}'
+        | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}'
+        | '\u{FE00}'..='\u{FE0F}' | '\u{E0000}'..='\u{E007F}' | '\u{E0100}'..='\u{E01EF}');
+    if c.is_control() || hidden {
         ' '
     } else {
         c
@@ -153,14 +169,25 @@ pub fn extract(output: &str, redact: &dyn Fn(&str) -> String) -> Option<Value> {
     if verified.is_empty() && dropped.is_empty() && score.is_none() && threshold.is_none() {
         return None;
     }
-    let mut card = json!({ "verified": verified, "cut": dropped });
-    for (key, n) in [("score", score), ("threshold", threshold)] {
-        if let Some(n) = n {
-            card[key] = json!(n);
+    let (mut verified, mut dropped) = (verified, dropped);
+    loop {
+        let mut card = json!({ "verified": verified, "cut": dropped });
+        for (key, n) in [("score", score), ("threshold", threshold)] {
+            if let Some(n) = n {
+                card[key] = json!(n);
+            }
+        }
+        if cut {
+            card["truncated"] = json!(true);
+        }
+        if card.to_string().len() <= MAX_CARD_BYTES || (verified.is_empty() && dropped.is_empty()) {
+            return Some(card);
+        }
+        cut = true;
+        if verified.len() >= dropped.len() {
+            verified.pop();
+        } else {
+            dropped.pop();
         }
     }
-    if cut {
-        card["truncated"] = json!(true);
-    }
-    Some(card)
 }

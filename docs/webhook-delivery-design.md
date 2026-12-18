@@ -167,7 +167,8 @@ Envelope (one JSON object, UTF-8, at most **16 KiB** after serialization):
   [automation-design.md](automation-design.md) "The self-check card of a run"),
   `verification`: `{verified: [{claim, source?}], cut: [{claim, reason?}],
   score?, threshold?, truncated?}`, each text redacted and at most 200 bytes,
-  at most 10 entries a list. The key is absent otherwise, so an event of a run
+  at most 10 entries a list and 3 KiB serialized (the block must end the
+  message). The key is absent otherwise, so an event of a run
   without a card is unchanged. **Silent rule:**
   `deliver::silent` (`deliver.rs`, ~144) treats empty output as silent for any
   status. For a webhook that applies only to status `ok`; an `error`, `budget`,
