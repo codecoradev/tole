@@ -66,8 +66,12 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# attributes on the rm-only ledger helpers and one cfg test block - 10 net
+# lines of annotation, no new logic (same raise as #1504).
 crate tole-cli 80970
-crate tole-core 62030
+crate tole-core 62040
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
