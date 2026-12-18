@@ -181,6 +181,7 @@ const ALL_TOOLS: &[&str] = &[
     "todo_read",
     "todo_write",
     "verify_package",
+    "verify_quote",
     "web_fetch",
     "web_search",
     "write_file",
@@ -192,6 +193,7 @@ const READ_ONLY_TOOLS: &[&str] = &[
     "search_history",
     "todo_read",
     "verify_package",
+    "verify_quote",
     "web_fetch",
     "web_search",
 ];

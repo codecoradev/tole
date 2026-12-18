@@ -731,6 +731,20 @@ generic backends.
 The order per tool is a `TOLE_WEB_*` backend, then nginjen, then the
 built-in tools. `tole doctor` names the lane, never the URL or the key.
 
+Receipts (#1046): `verify_quote` is ReadOnly and wraps the session's own
+`web_fetch` tool (a second instance of the same lane), so it adds no fetch
+path, no egress and no new disclosure: every guard above applies to its fetch
+unchanged. It calls the matcher (`tole_core::receipts`, pure string windows,
+inputs bounded: quote 400 words, text 2 MiB) on the fetched text. The text
+and the quote are redacted with the session's secrets before matching, so a
+matched quote cannot carry a known secret, and the matched quote shows
+invisible and bidi characters as `\u{..}` escapes. Residual: the output is a
+passage of an untrusted page (model content, never executed, as above, and a
+skill-draft taint source like `web_fetch`); a `partial` match is evidence for
+a human to read, not proof; `web_fetch` cuts a page at 20,000 characters, so
+a `none` on a long page can be a false negative (the result says when the
+text was cut).
+
 Fetch backend (#532): with `TOLE_WEB_FETCH_URL` set, `web_fetch` sends the
 target to that backend instead of fetching directly (backend only, no
 fallback, so behavior is predictable). It stays ReadOnly with the same

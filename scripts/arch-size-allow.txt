@@ -66,8 +66,8 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
-crate tole-cli 81104
-crate tole-core 62482
+crate tole-cli 81102
+crate tole-core 62360
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -104,7 +104,7 @@ file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
 file crates/tole-cli/src/skill/recall.rs 823
-file crates/tole-cli/src/tool_roster.rs 1358
+file crates/tole-cli/src/tool_roster.rs 1356
 file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
 file crates/tole-cli/src/webhook_out/send_tests.rs 667
 file crates/tole-cli/src/webhook_out/volatile_tests.rs 537
@@ -173,7 +173,6 @@ file crates/tole-core/src/skills/draft.rs 840
 file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
-file crates/tole-core/src/systemone.rs 681
 file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1244
 file crates/tole-core/src/web.rs 2348

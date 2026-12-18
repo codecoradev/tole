@@ -234,9 +234,8 @@ impl Draft {
 }
 
 /// Tools whose output is text written by someone outside the owner's trust:
-/// a web page, an MCP server's result, an issue or PR body (`gh`, `gitea`),
-/// what a child agent or another session produced, and shared memory.
-///
+/// a web page (`verify_quote` quotes one), an MCP server's result, an issue or
+/// PR body (`gh`, `gitea`), what a child agent or session produced, shared memory.
 /// Deliberately not listed: `read_file` and `run_command`. A coding session
 /// reads files and runs commands all the time, so counting them would taint
 /// every draft and `--accept-taint` would become a reflex. The tradeoff is
@@ -246,6 +245,7 @@ pub fn is_untrusted_tool(name: &str) -> bool {
     matches!(
         name,
         "web_fetch"
+            | "verify_quote"
             | "web_search"
             | "gh"
             | "gitea"

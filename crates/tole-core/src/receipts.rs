@@ -23,6 +23,9 @@
 //! normalisation (a decomposed accent differs from the composed one) and a
 //! hyphen that ends a line joins its halves.
 
+mod tool;
+pub use tool::VerifyQuoteTool;
+
 use crate::sanitize::sanitize_one_line;
 use serde::Serialize;
 use std::collections::HashMap;

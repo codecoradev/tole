@@ -178,6 +178,7 @@ fn taint_records_only_untrusted_tools_and_is_shared_by_clones() {
     for outside in [
         "gh",
         "gitea",
+        "verify_quote",
         "agent_poll",
         "delegate_poll",
         "uteke_recall",
