@@ -297,6 +297,12 @@ fn the_poll_budget_is_not_a_step_cap() {
     assert_eq!(r.count("turns:"), 1, "{}", r.out);
     assert_eq!(r.count("steps:"), 120, "{}", r.out);
     assert!(!r.err.contains("step cap"), "{}", r.err);
+    // #1494: the stop line says it is the poll limit, not a mission budget.
+    assert!(
+        r.err.contains("turn settled: BudgetExhausted (the poll limit: 120 polls in one turn; not --max-steps,"),
+        "{}",
+        r.err
+    );
 }
 
 /// A turn that ends in a final answer resets the count: with the mock's script
