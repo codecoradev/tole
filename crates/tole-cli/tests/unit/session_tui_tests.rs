@@ -399,4 +399,5 @@ fn status_lines_reuse_the_session_status_snapshot() {
     assert!(lines.iter().any(|l| l.starts_with("model:")));
 }
 
+#[path = "session_tui_family_tests.rs"]
 mod family;

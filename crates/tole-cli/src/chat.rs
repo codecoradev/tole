@@ -59,6 +59,7 @@ pub(crate) fn chat_command(
     // Build everything that can fail BEFORE the fresh session file is
     // created, so a failed startup does not leave a stray empty session
     // polluting `sessions` / `--last` (CodeCora scan 2026-09-18).
+    tole_cli::onboarding::first_run_hint();
     let mut registry = build_registry(build_approver(allow_patterns, yes), host, allow_patterns)?;
     // Plan mode (issue #109): the guarantee is ABSENCE on the wire, not
     // approval — filtered tools never appear in specs().

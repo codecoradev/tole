@@ -1,6 +1,7 @@
 //! #476, real binary + scripted mock: after a denied approval (or a
 //! `--on-pretool` exit 2) `resume <id> "<prompt>"` runs a new turn whose
 //! request carries the denial, instead of being refused with rc 1.
+//! The write is to `Makefile`, a path the built-in `routine` defaults keep asking about (#1490).
 
 mod common;
 use common::WorkDir;
@@ -48,7 +49,7 @@ fn spawn_mock(reqs: Arc<Mutex<Vec<Value>>>) -> String {
                     json!({"role": "assistant", "content": null,
                         "tool_calls": [{"id": "c1", "type": "function",
                             "function": {"name": "write_file",
-                                "arguments": json!({"path": "out.txt", "content": "x"}).to_string()}}]})
+                                "arguments": json!({"path": "Makefile", "content": "x"}).to_string()}}]})
                 } else {
                     json!({"role": "assistant", "content": "RESUMED-OK"})
                 };
@@ -57,7 +58,7 @@ fn spawn_mock(reqs: Arc<Mutex<Vec<Value>>>) -> String {
                     let delta = if first {
                         json!({"tool_calls": [{"index": 0, "id": "c1", "function": {
                             "name": "write_file",
-                            "arguments": json!({"path": "out.txt", "content": "x"}).to_string()}}]})
+                            "arguments": json!({"path": "Makefile", "content": "x"}).to_string()}}]})
                     } else {
                         json!({"content": "RESUMED-OK"})
                     };
@@ -145,14 +146,14 @@ fn denied_first_run(
         let o = run(&d, &url, &args);
         let err = text(&o.stderr);
         if o.status.code() == Some(2) && err.contains("approval denied for 'write_file'") {
-            assert!(!d.join("out.txt").exists(), "a denied write must not run");
+            assert!(!d.join("Makefile").exists(), "a denied write must not run");
             assert_eq!(reqs.lock().unwrap().len(), 1);
             return (reqs, url, d);
         }
         let diag = format!(
-            "attempt {attempt}: rc={:?} out.txt={} reqs={} stderr={err}",
+            "attempt {attempt}: rc={:?} Makefile={} reqs={} stderr={err}",
             o.status.code(),
-            d.join("out.txt").exists(),
+            d.join("Makefile").exists(),
             reqs.lock().unwrap().len()
         );
         assert!(attempt < 3, "first run never denied: {diag}");
@@ -183,7 +184,7 @@ fn deny_then_resume_with_prompt(
         "{}",
         text(&o.stdout)
     );
-    assert!(!d.join("out.txt").exists());
+    assert!(!d.join("Makefile").exists());
 
     let reqs = reqs.lock().unwrap();
     assert_eq!(reqs.len(), 2, "exactly one new provider request");
@@ -257,7 +258,7 @@ fn bare_build_refuses_hook_flags_loudly() {
         "{}",
         text(&o.stderr)
     );
-    assert!(!d.join("out.txt").exists());
+    assert!(!d.join("Makefile").exists());
     assert!(reqs.lock().unwrap().is_empty());
     let _ = std::fs::remove_dir_all(&d);
 }
