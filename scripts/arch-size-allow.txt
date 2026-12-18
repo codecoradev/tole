@@ -80,8 +80,6 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-crate tole-cli 79823
-crate tole-core 62039
 =======
 crate tole-cli 79823
 crate tole-core 62039
