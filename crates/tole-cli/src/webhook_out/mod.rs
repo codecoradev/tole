@@ -31,6 +31,7 @@ pub mod send;
 pub mod sign;
 pub mod store;
 pub mod turn;
+pub mod verification;
 pub mod volatile;
 
 /// Longest destination name.
