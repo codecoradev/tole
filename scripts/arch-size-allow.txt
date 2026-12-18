@@ -68,8 +68,9 @@
 # per the exact-match rule.
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
 # is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs and serve/past_sessions tests to tests/unit/.
-crate tole-cli 80510
-crate tole-core 62493
+# 2026-12-18: re-measured on the merged tree (develop at the #1503/#1499/#1501/#1498/#1497 state).
+crate tole-cli 80376
+crate tole-core 62255
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -87,12 +88,12 @@ file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
 file crates/tole-cli/src/main.rs 2199
-file crates/tole-cli/src/mission.rs 812
+file crates/tole-cli/src/mission.rs 686
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 945
+file crates/tole-cli/src/review_gate.rs 942
 file crates/tole-cli/src/serve.rs 1031
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
@@ -152,7 +153,7 @@ file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
 file crates/tole-core/src/integrations/gh.rs 657
 file crates/tole-core/src/integrations/git.rs 1336
-file crates/tole-core/src/integrations/gitea.rs 783
+file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
 file crates/tole-core/src/jobs.rs 573

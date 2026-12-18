@@ -67,11 +67,8 @@ impl Op {
 /// children that name the same file differently still agree. Symlinks are
 /// not resolved: the jail already confined every path.
 pub fn normalize(root: &Path, path: &str) -> String {
-    let joined = if Path::new(path).is_absolute() {
-        PathBuf::from(path)
-    } else {
-        root.join(path)
-    };
+    // `join` of an absolute path replaces the root.
+    let joined = root.join(path);
     let mut out = PathBuf::new();
     for c in joined.components() {
         match c {
@@ -179,6 +176,9 @@ impl Tool for Tracked {
     }
     fn spec(&self) -> Option<Value> {
         self.inner.spec()
+    }
+    fn bind_session(&self, scope: &std::sync::Arc<crate::scratch::SessionScope>) {
+        self.inner.bind_session(scope);
     }
     fn execute(&self, input: Value) -> Result<Value, String> {
         let result = self.inner.execute(input.clone());
