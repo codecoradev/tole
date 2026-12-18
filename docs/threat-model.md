@@ -377,6 +377,67 @@ must be covered argument by argument by a parent pattern: a parent whose
 program token is a glob covers nothing, because for an allow the program is
 literal.
 
+## Built-in `routine` defaults, "always allow" and `config onboard` (#1490)
+
+**`routine` preset.** The interactive faces (`run`, `chat`, `resume` with
+stdin and stdout on a terminal, and the TUI) add the trust preset `routine`
+unless the trust list holds `none`: the `git` tool, `todo_write`,
+`write_file@workspace` / `edit_file@workspace` (the guard above, plus any path
+with a `target` component) and ten exact `run_command` lines (`cargo build`,
+`test` and `check`, each bare or with `--workspace`; `cargo clippy` bare or
+with `--workspace --all-targets`; `cargo fmt` bare or with `--all`). No
+trailing `*`: an extra argument
+(`--manifest-path`, `--target-dir`, `--config`, `-- <path>`) prompts. It is
+appended to the effective `allow`, so a `!` deny still wins; headless faces
+(`mission`, `serve`, `mcp`, cron) and a run without a terminal never get it
+unless they pass `--trust routine`. Unlike `--trust workspace`, it needs no
+explicit workspace: the file tools' jail is `--workspace` or else the cwd.
+Residual risk, accepted: at a terminal the agent writes ordinary source and
+test files and runs `cargo build` / `cargo test` unprompted, and those execute
+`build.rs`, proc macros and the tests — code the agent may have just written.
+The guard keeps `build.rs`, `Cargo.toml` and `.cargo/` prompting, not
+`src/` or `tests/`. This is the code-execution reach of an unreviewed
+pull request, granted to a human who is watching the terminal; `trust =
+["none"]` removes it.
+
+**"Always" answer.** At a prompt, `a` saves an allow pattern into the USER
+config (never the project file) and allows the call. The pattern is derived by
+code from the request, never from model text, and shown before the human
+answers. It is offered only from a positive list (`todo_write`, `git`,
+`write_file@workspace`, `edit_file@workspace`, and a `run_command` as exactly
+the argv shown for `cargo` (only its `build`, `check`, `test`, `clippy`, `fmt`,
+`doc`, `tree` and `metadata` subcommands, a positive list: `add`, `update`,
+`fetch`, `vendor`, `fix`, `clean`, `new`, `init`, `package`, `remove`, `run` and
+`install` get no offer) or a bare `ls`, `cat`, `head`, `tail`, `wc`, `grep`,
+`rg`, `stat` or `which`, with no `/`, `..`, glob or shell character and none of
+the arguments that write a file, read configuration or run a program, `--fix`
+and `--allow-dirty|staged|no-vcs` included), never for `Destructive`
+(`InteractiveApprover` passes no offer for it, and the TUI request drops one),
+only when stdin and stdout are terminals or in the TUI, and never in a process
+an agent session started (#684). The edit is textual, re-parsed and must
+equal the old config plus exactly that pattern; a profile's empty `allow` is
+seeded from the top-level list so the save cannot drop it. Residual risks:
+
+- An exact-argv grant is exact in its arguments, not in what they act on: a
+  saved `run_command:cargo test` (or `cat notes.txt`) is replayed by the
+  model later, in any repository, after it changed the files that command
+  reads or runs. `cargo test` saved once is unprompted code execution for
+  every later test file the agent writes: the model-written tests run with
+  your rights. Accepted residual risk, as for the `routine` preset above.
+- The saved pattern reaches every face that reads the user config,
+  `mission`, `serve`, `mcp` and cron included, not only the terminal where
+  it was answered.
+- The config edit re-reads the file right before the atomic rename and gives
+  up if it changed, but there is no lock: an edit by another process in the
+  short window between that re-read and the rename is lost. The edit is the
+  owner's own interactive answer, so this was accepted rather than locked.
+
+**`tole config onboard`.** Writes a comments-only template (no key, so it
+switches nothing on for any face), create-only (exclusive create, mode 0600;
+an existing file is never touched), after a `y` at a terminal or with
+`--yes`, and refuses under an agent session. The first-run hint is one line
+on stderr for a human at a terminal; it never reads input or writes.
+
 ## Memory loop — decision typing (#143)
 
 The session summary stored by the memory loop keeps its content contract
