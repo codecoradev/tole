@@ -74,7 +74,8 @@
 # attributes on the rm-only ledger helpers (rm_targets, forget, covers_tree,
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
-# exact-match rule.file crates/tole-cli/src/approvals.rs 1247
+# exact-match rule.
+file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
 file crates/tole-cli/src/cron/agent.rs 506
