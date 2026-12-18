@@ -72,6 +72,11 @@ fn all_tools() -> Vec<Box<dyn Tool>> {
         tools.push(Box::new(tole_cli::web_builtin::BuiltinFetchTool::new(
             Arc::clone(&http),
         )));
+        tools.push(Box::new(tole_core::receipts::VerifyQuoteTool::new(
+            Box::new(tole_cli::web_builtin::BuiltinFetchTool::new(Arc::clone(
+                &http,
+            ))),
+        )));
         tools.push(Box::new(tole_cli::web_builtin::BuiltinSearchTool::new(
             http,
             &tole_core::secrets::SecretSet::default(),
@@ -80,6 +85,9 @@ fn all_tools() -> Vec<Box<dyn Tool>> {
     #[cfg(not(feature = "web-builtin"))]
     {
         tools.push(Box::new(tole_core::web::WebFetchTool::default()));
+        tools.push(Box::new(tole_core::receipts::VerifyQuoteTool::new(
+            Box::new(tole_core::web::WebFetchTool::default()),
+        )));
         if let Ok(Some(t)) = tole_core::web::WebSearchTool::from_env() {
             tools.push(Box::new(t));
         }

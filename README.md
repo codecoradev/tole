@@ -612,6 +612,7 @@ hard error.
 | `gh` | Write | read-only ops, argv-validated per op; `repo` defaults to the checkout's GitHub remote, optional per-call override (validated) |
 | `run_command` | Write | argv-split (no shell), cwd-jailed, timeout + output cap |
 | `verify_package` | RO | crates.io / npm registry check before any install — hallucinated names get NOT FOUND + candidates, edit-distance-1 candidates get a typo-squat warning |
+| `verify_quote` | RO | a receipt for a quote (#1046): `verify_quote(quote, url)` fetches the page through the session's own `web_fetch` lane (same SSRF guard, robots.txt and caps, no fetch path of its own) and matches the quote against the page text with no model involved: `supported` `full` (verbatim after normalising case, punctuation, quote glyphs and hyphenation), `partial` (a close, non-verbatim passage) or `none`, with `matched_quote` (the page's own words), `url` and `fetched_at`; a failed fetch is a `none` with its reason. See [docs/receipts.md](docs/receipts.md) |
 | `load_skill` | RO | loads a discovered SKILL.md on demand (`--skill` pins one upfront; `--no-skills` disables) |
 | `skill_search` | RO | with `TOLE_SKILL_INDEX=uteke` (#590): finds skills by meaning in the uteke index; returns names and descriptions from the local skill files, bodies still come through `load_skill` |
 | `gitea` | Write | Gitea counterpart of `gh` over the instance REST API — registers when `origin` is a Gitea remote AND `TOLE_GITEA_TOKEN`/`GITEA_TOKEN` is set; same six ops |

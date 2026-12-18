@@ -89,16 +89,80 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-crate tole-cli 79850
+crate tole-cli 79848
+# 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
+# module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
+# tracked feature track.
+crate tole-core 62337
+file crates/tole-cli/src/approvals.rs 1247
+file crates/tole-cli/src/config/apply.rs 1551
+file crates/tole-cli/src/config/project_trust.rs 587
+file crates/tole-cli/src/cron/agent.rs 506
+file crates/tole-cli/src/cron/mod.rs 1201
+file crates/tole-cli/src/cron/tick.rs 637
+file crates/tole-cli/src/cron/webhook.rs 780
+file crates/tole-cli/src/delegation/approver_tests.rs 570
+file crates/tole-cli/src/delegation/delegate.rs 948
+file crates/tole-cli/src/delegation/delegate_tests.rs 1752
+file crates/tole-cli/src/discuss/host.rs 1325
+file crates/tole-cli/src/discuss/host_tests.rs 1308
+file crates/tole-cli/src/discuss/tests.rs 1056
+file crates/tole-cli/src/discuss/tool.rs 636
+file crates/tole-cli/src/discuss/tool_tests.rs 898
+file crates/tole-cli/src/doctor.rs 1561
+file crates/tole-cli/src/main.rs 2190
+file crates/tole-cli/src/mission.rs 686
+file crates/tole-cli/src/plugin/cmd.rs 1658
+file crates/tole-cli/src/plugin/cmd_tests.rs 1989
+file crates/tole-cli/src/plugin/gate.rs 940
+file crates/tole-cli/src/plugin/gate_tests.rs 701
+file crates/tole-cli/src/review_gate.rs 942
+file crates/tole-cli/src/serve.rs 1031
+file crates/tole-cli/src/serve_support/auth.rs 545
+file crates/tole-cli/src/serve_support/transport.rs 855
+file crates/tole-cli/src/session/assemble.rs 885
+file crates/tole-cli/src/session/export.rs 546
+file crates/tole-cli/src/session/host.rs 1305
+file crates/tole-cli/src/session/tools.rs 513
+file crates/tole-cli/src/session/usage.rs 781
+file crates/tole-cli/src/skill/approve.rs 1274
+file crates/tole-cli/src/skill/curator.rs 736
+file crates/tole-cli/src/skill/drafts.rs 532
+file crates/tole-cli/src/skill/fetch.rs 517
+file crates/tole-cli/src/tool_roster.rs 1356
+file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
+file crates/tole-cli/src/webhook_out/send_tests.rs 667
+file crates/tole-cli/src/webhook_out/volatile_tests.rs 537
+file crates/tole-cli/tests/client_contract.rs 812
+file crates/tole-cli/tests/config_apply.rs 741
+file crates/tole-cli/tests/config_sensitive.rs 1141
+file crates/tole-cli/tests/cron_agent.rs 791
+file crates/tole-cli/tests/cron_profile_e2e.rs 522
+file crates/tole-cli/tests/cron_sandbox.rs 679
+file crates/tole-cli/tests/cron_webhook_send.rs 980
+file crates/tole-cli/tests/mission_e2e.rs 936
+file crates/tole-cli/tests/serve_basic_e2e.rs 834
+file crates/tole-cli/tests/serve_profile_e2e.rs 653
+file crates/tole-cli/tests/serve_session_cancel.rs 552
+# 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
+# SessionStatus literal in serve_status_fields_equal_tole_status.
+file crates/tole-cli/tests/serve_shutdown.rs 615
+file crates/tole-cli/tests/serve_socket.rs 615
+file crates/tole-cli/tests/serve_webhook_out.rs 649
+file crates/tole-cli/tests/serve_webhook_turn.rs 808
+file crates/tole-cli/tests/skill_approval_e2e.rs 605
+file crates/tole-cli/tests/verify_sandbox.rs 1171
+file crates/tole-client/src/client.rs 612
+file crates/tole-client/src/http.rs 807
+file crates/tole-client/src/sse.rs 514
+file crates/tole-client/src/types.rs 784
 # 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
 # matcher tables (+114) and the restored hook/gh test blocks that the
 # branch's merge history had dropped (+294) live in tole-core. Owner-tracked
 # feature track; slices must offset later work in this crate.
-crate tole-core 62447
 # tracked feature track; slices must offset later work in this crate.
 # matcher tables live in tole-core (+114 lines on the merged tree). Owner-
 # 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
-
 # 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
 # SessionStatus literal in serve_status_fields_equal_tole_status.
 # 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
@@ -145,7 +209,6 @@ file crates/tole-core/src/skills/draft.rs 840
 file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
-file crates/tole-core/src/systemone.rs 681
 file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1244
 file crates/tole-core/src/web.rs 2348
@@ -158,68 +221,8 @@ file crates/tole-core/tests/turn_loop.rs 2050
 file crates/tole-core/tests/wire_size_missions.rs 809
 # mirroring the serve route's additive `windowAssumed` wire key.
 # 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
-file crates/tole-cli/tests/serve_shutdown.rs 615
-file crates/tole-cli/tests/serve_socket.rs 615
-file crates/tole-cli/tests/serve_webhook_out.rs 649
-file crates/tole-cli/tests/serve_webhook_turn.rs 808
-file crates/tole-cli/tests/skill_approval_e2e.rs 605
-file crates/tole-cli/tests/verify_sandbox.rs 1171
-file crates/tole-client/src/client.rs 612
-file crates/tole-client/src/http.rs 807
-file crates/tole-client/src/sse.rs 514
-file crates/tole-client/src/types.rs 784
 # SessionStatus literal in serve_status_fields_equal_tole_status.
 # 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
-file crates/tole-cli/src/approvals.rs 1247
-file crates/tole-cli/src/config/apply.rs 1551
-file crates/tole-cli/src/config/project_trust.rs 587
-file crates/tole-cli/src/cron/agent.rs 506
-file crates/tole-cli/src/cron/mod.rs 1201
-file crates/tole-cli/src/cron/tick.rs 637
-file crates/tole-cli/src/cron/webhook.rs 780
-file crates/tole-cli/src/delegation/approver_tests.rs 570
-file crates/tole-cli/src/delegation/delegate.rs 948
-file crates/tole-cli/src/delegation/delegate_tests.rs 1752
-file crates/tole-cli/src/discuss/host.rs 1325
-file crates/tole-cli/src/discuss/host_tests.rs 1308
-file crates/tole-cli/src/discuss/tests.rs 1056
-file crates/tole-cli/src/discuss/tool.rs 636
-file crates/tole-cli/src/discuss/tool_tests.rs 898
-file crates/tole-cli/src/doctor.rs 1561
-file crates/tole-cli/src/main.rs 2190
-file crates/tole-cli/src/mission.rs 686
-file crates/tole-cli/src/plugin/cmd.rs 1658
-file crates/tole-cli/src/plugin/cmd_tests.rs 1989
-file crates/tole-cli/src/plugin/gate.rs 940
-file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 942
-file crates/tole-cli/src/serve.rs 1031
-file crates/tole-cli/src/serve_support/auth.rs 545
-file crates/tole-cli/src/serve_support/transport.rs 855
-file crates/tole-cli/src/session/assemble.rs 885
-file crates/tole-cli/src/session/export.rs 546
-file crates/tole-cli/src/session/host.rs 1305
-file crates/tole-cli/src/session/tools.rs 513
-file crates/tole-cli/src/session/usage.rs 781
-file crates/tole-cli/src/skill/approve.rs 1274
-file crates/tole-cli/src/skill/curator.rs 736
-file crates/tole-cli/src/skill/drafts.rs 532
-file crates/tole-cli/src/skill/fetch.rs 517
-file crates/tole-cli/src/tool_roster.rs 1358
-file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
-file crates/tole-cli/src/webhook_out/send_tests.rs 667
-file crates/tole-cli/src/webhook_out/volatile_tests.rs 537
-file crates/tole-cli/tests/client_contract.rs 812
-file crates/tole-cli/tests/config_apply.rs 741
-file crates/tole-cli/tests/config_sensitive.rs 1141
-file crates/tole-cli/tests/cron_agent.rs 791
-file crates/tole-cli/tests/cron_profile_e2e.rs 522
-file crates/tole-cli/tests/cron_sandbox.rs 679
-file crates/tole-cli/tests/cron_webhook_send.rs 980
-file crates/tole-cli/tests/mission_e2e.rs 936
-file crates/tole-cli/tests/serve_basic_e2e.rs 834
-file crates/tole-cli/tests/serve_profile_e2e.rs 653
-file crates/tole-cli/tests/serve_session_cancel.rs 552
 # exact-match rule.
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
