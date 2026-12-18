@@ -43,7 +43,7 @@ the BREAKING changes with opt-outs first under `[0.13.0]`; migration guides:
 |---|---|---|---|
 | `tole` (TUI) | inline terminal UI, `@file`, `/` commands | `/model <id>` | `/thinking [level]` per session |
 | `tole mission` | autonomous goal→PR runs, `--verify`, `--max-steps/--max-minutes/--max-tokens` | config/env/flag | `low` by default (flag/env/config override) |
-| `tole acp` | editor agent (Zed et al.): durable sessions, permission requests, model picker | ACP config options, persists `fact/model` per session | per-session `fact/reasoning_effort` (register exists; picker in progress) |
+| `tole acp` | editor agent (Zed et al.): durable sessions, permission requests, model picker | ACP config options, persists `fact/model` per session | ACP config option, persists `fact/reasoning_effort` per session (#1479) |
 | `tole serve` | token-authenticated REST + multi-session MCP-over-HTTP daemon | per session (`fact/model`) | process-level (env/config) |
 | `tole mcp` | hardened tool server for any MCP client | client's choice | process-level |
 
@@ -147,7 +147,7 @@ tole is the agent harness of the CodeCora ecosystem — the hands:
 - **tole as an ACP agent**: `tole acp` speaks the Agent Client Protocol —
   editors (Zed et al.) drive durable tole sessions, and tool approvals
   surface as permission requests in the editor. Native pickers via ACP
-  config options (#176): `TOLE_MODELS` (comma-separated ids) advertises a
+  config options (#176; guide: [docs/acp.md](docs/acp.md)): `TOLE_MODELS` (comma-separated ids) advertises a
   model switch that persists durably per session across resumes, an
   approval selector (`ask` / `auto`, session-scoped), and a reasoning-effort
   selector (#1479: `unset` / `minimal` / `low` / `medium` / `high`, durable
@@ -223,6 +223,7 @@ tole route "Summarize open PRs" --kind cron --risk read_only  # dry run of [rout
 tole pack apply --example daily-digest --workdir ~/notes  # template pack (#1394): shows the plan, asks, then creates what is missing: a profile (persona, no allow) in the USER config, its skills as unapproved text, and PAUSED cron jobs; run it again and it opens what exists, changes nothing; also: apply FILE [--dry-run] [--yes], list. Owner only (refuses under an agent session); enable with `tole cron resume ID`, approve a skill with `tole skills approve NAME --hash H`
 tole hook test gh --event push --payload push.json  # local dry run: sign, filter, print the fenced context; fires nothing (--fire --url http://127.0.0.1:PORT posts it to a loopback serve); also: list, remove ROUTE
 tole status [id]                            # pc / seq / turns / token + cache usage / request-size split; model, effort, context used/window, tokens, compactions (default: latest session)
+tole mission status <id>                    # steps / tokens / minutes used and left of a mission session, and why it stopped (read-only); resume with --max-steps +N / --max-tokens +N
 tole audit [goal] [--json]                  # this workspace's delegation tree, read-only, capped and redacted (default: list the goals)
 tole audit --discussions                    # the multi-round discussions in the data dir, read-only (also: --discussion <ID>)
 tole delegation approvals list [--all]      # owner-only (#714): the approval requests of delegated children, read-only
@@ -743,6 +744,11 @@ injecting fewer items, and the turn proceeds without memory.
   OpenAI-compatible provider (crates.io; embedders build with
   `--no-default-features` — CI keeps the mobile targets compile-checked).
 - `crates/tole-cli` — headless CLI host (the `tole` binary).
+- `crates/tole-desktop`, `crates/tole-desktop-model`, `desktop/` — the native
+  desktop client (a thin client of `tole serve`). **Deferred** (2026-12-11):
+  the current focus is the delegation-agent faces (CLI, TUI, ACP, serve,
+  mission); the desktop track resumes from #1028-#1044. See
+  [docs/desktop-design.md](docs/desktop-design.md).
 - `evals/` — agentic eval harness: Tier 1 CI contracts, Tier 2 live
   missions, Tier 3 release baselines (see [`evals/README.md`](evals/README.md)).
 
@@ -759,7 +765,7 @@ injecting fewer items, and the turn proceeds without memory.
   [Skills registry](docs/skills-registry-design.md) ·
   [Third-party plugins](docs/third-party-plugins-design.md) ·
   [Daemon](docs/daemon-design.md) · [Mobile control](docs/mobile-control.md) ·
-  [TUI](docs/tui.md)
+  [TUI](docs/tui.md) · [ACP editor agent](docs/acp.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, issue/PR rules, merge gate,
   cora review gate, live-mission binary hygiene
 - [AGENTS.md](AGENTS.md) — the same rules for AI coding agents

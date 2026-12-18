@@ -58,6 +58,8 @@ the issue lands, and the test then fails until it is.
 
 ## ACP and the TUI are local hosts
 
+Per-face guides: [acp.md](acp.md) and [tui.md](tui.md).
+
 Owner decision (2026-11-27): each difference of `tole acp` from `tole serve` in
 the table below is **policy**, not a gap to implement. `tole acp` is a local
 stdio host: an editor spawns it, it trusts that parent process (see "Identity
@@ -70,8 +72,8 @@ start `tole acp` over `ssh`; that is the editor's setup, and it is neither
 tested nor documented here as a supported way to run it. The TUI is likewise a
 local, direct host: it runs the session in its own process and has no `serve`
 client inside it. Where ACP does reach a capability it is through
-`session/set_config_option` (the model picker and the per-session `approval`
-selector, `acp.rs`), through the `plan` `session/update` that carries the
+`session/set_config_option` (the model picker, the per-session `approval`
+selector and the reasoning-effort selector, #1479, `acp.rs`), through the `plan` `session/update` that carries the
 model's execution plan (the `update_plan` tool, `tool_roster.rs`) to the editor, or through the process flags of `tole acp`.
 By policy the capability itself lives in the shared assembly
 (`session::assemble`, `tool_roster`, `turn_runner`) and the session host, so a
@@ -94,6 +96,7 @@ true; the status column says where the work is.
 | Make an open session stricter (`POST /sessions/{id}/care`, `configured` < `ask_first` < `look_only`; the allow list stops applying at `ask_first`, so every call that changes something asks, and the helpers the session starts follow the level; narrow-only, a looser level is a `409`; one `fact/care` register in the log, floor on resume; never the user config) | no (a CLI session's allow list is its flags and config) | yes (`serve` only: the level is a `CareHandle` that `serve/live_sessions.rs` creates with the session (`CareHandle::new`) and passes through `SessionOverrides.care` to the shared `session::host` assembly, which gives it to the session's `QueueApprover`, to the `delegate` and cron helpers (`tool_roster`) and to `SessionState.care`; missions and cron runs build their own approver and keep the default) | no | no | policy for `serve`: the clients of `serve` are the only ones with an owner who is not at the session's terminal. Widening has no route, see "Write the user config or a profile" and "Change the allow list" below |
 | Fork, tree, compact, name a session | yes | yes (`serve` only, #947: `POST /sessions/{id}/fork`, the tree, compact and name routes). `tole acp` has no method for them: it handles `initialize`, `session/new`, `session/load`, `session/prompt`, `session/set_config_option` and the `session/cancel` notification, and answers a request (a message with an id) for any other method with an error | n/a | n/a | one path for `serve`; policy for ACP (an editor that drives ACP has its own fork, history and compact UI; fork is `JsonlStorage::fork` in `tole-core`, called by the TUI (`session/tui.rs`) and by `serve` (`serve/session_routes.rs`); compact and name are `session_settings::request_compaction` and `set_name`, called by both too, so by policy nothing is derived twice; an editor can still reopen a session with `session/load`) |
 | Mission chaining with a budget | yes | yes (`serve` only, `POST /missions`, #947; a mission is its own session, one at a time, refused under `--plan-mode`; `tole acp` has no mission method) | n/a | n/a | one path for `serve`; policy for ACP (an editor drives its own turns, and a mission is a budgeted, headless chain that `serve` and the CLI host). On `serve` the verify command, the budget ceilings and the workspace are owner configuration; a request may only lower a budget. The start warnings (no `--verify` gate or one that looks like it always succeeds, #1335; a budget past 80%, #1336) are printed by `run_mission_outcome`, so both faces say the same lines, on stderr of the process that hosts the mission (the server's own stderr on `serve`, which has no event for them) |
+| Mission budget status and `+N` extension (#1494: `tole mission status <id>` prints steps, tokens and minutes used, left and the stop reason, read-only; `--max-steps +N` / `--max-tokens +N` on `--resume`) | yes (read from the session file with `open_read_only`; no writer lock) | partly (`serve` has no resume, so no `+N`; `GET /missions/{id}` returns the settled summary with `steps`, `tokens`, `wallSeconds` and `summary.budget`, from which a client computes what is left) | n/a | n/a | policy (the resume and the terminal read-out are the CLI's; a `serve` client has the same figures in the summary route) |
 | The `turn_finished` outbound webhook event (#962; ids and a status word, opt-in per destination) | no | yes (`serve` only: the serve prompt route and the approval-resume thread; ACP, the TUI and `tole mcp` have no outbound webhook sink) | no | no (a cron run has `cron_run_finished`) | policy (a webhook is how a gateway learns that a turn of a remote `serve` session ended. `tole acp` is a local stdio host that an editor spawns and talks to directly: the editor already receives the turn's end as the `session/prompt` reply and does not need a callback. The event is built from the session host's typed turn end, so a sink on another face would only be a new destination, not new derivation) |
 | Every turn through `turn_runner` | yes (#944) | yes | n/a | yes | one path |
 | Tool roster built by `roster_for` and a `FacePolicy` (#943) | yes | yes | yes | yes | one path |
