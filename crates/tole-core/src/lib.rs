@@ -133,6 +133,7 @@ pub mod paths;
 pub mod problem;
 pub mod process_guard;
 pub mod provider;
+pub mod receipts;
 pub mod scratch;
 // `provider/` holds the modules below; these re-exports keep the old top-level paths working.
 #[doc(inline)]
