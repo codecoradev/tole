@@ -66,7 +66,6 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
-<<<<<<< HEAD
 # 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
 # is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
 # device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
@@ -80,10 +79,8 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-=======
 crate tole-cli 79823
 crate tole-core 62039
->>>>>>> origin/feat/mission-budget-1494-3
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
