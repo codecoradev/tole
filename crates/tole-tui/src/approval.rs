@@ -22,6 +22,25 @@ pub struct ApprovalRequest {
     text: String,
     risk: Risk,
     summary: Option<ActionSummary>,
+    always: Option<String>,
+}
+
+/// What the human chose: this call only, this call and every later one the
+/// offered pattern covers (#1490), or no.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Answer {
+    Once,
+    Always,
+    Deny,
+}
+
+impl From<Verdict> for Answer {
+    fn from(v: Verdict) -> Self {
+        match v {
+            Verdict::Allow => Self::Once,
+            Verdict::Deny => Self::Deny,
+        }
+    }
 }
 
 impl ApprovalRequest {
@@ -31,7 +50,20 @@ impl ApprovalRequest {
             text: one_line(text.as_ref()),
             risk,
             summary: None,
+            always: None,
         }
+    }
+
+    /// Offer the "always" answer, worded as `label` (the pattern and where it
+    /// is saved). Ignored for a `Destructive` request.
+    pub fn with_always(mut self, label: impl AsRef<str>) -> Self {
+        self.always = (!self.is_destructive()).then(|| one_line(label.as_ref()));
+        self
+    }
+
+    /// The label of the offered "always" answer, if there is one.
+    pub fn always(&self) -> Option<&str> {
+        self.always.as_deref()
     }
 
     /// A request worded by the shared summary (#1041): the plain-language line
@@ -43,6 +75,7 @@ impl ApprovalRequest {
             text: one_line(&format!("{} :: {detail}", summary.sentence())),
             risk,
             summary: Some(summary),
+            always: None,
         }
     }
 
@@ -77,15 +110,39 @@ impl ApprovalRequest {
 /// dropped connection can never leave a call allowed.
 pub struct Pending {
     pub(crate) request: ApprovalRequest,
-    reply: Option<Box<dyn FnOnce(Verdict) + Send>>,
+    reply: Option<Box<dyn FnOnce(Answer) + Send>>,
+    /// A line for the transcript instead of a question (see [`Prompter::note`]).
+    pub(crate) notice: Option<String>,
 }
 
 impl Pending {
     pub fn new(request: ApprovalRequest, reply: impl FnOnce(Verdict) + Send + 'static) -> Self {
+        Self::with_answer(request, move |a| {
+            reply(if a == Answer::Once {
+                Verdict::Allow
+            } else {
+                Verdict::Deny
+            })
+        })
+    }
+
+    /// Like [`new`](Self::new), for a source that offers "always".
+    pub fn with_answer(
+        request: ApprovalRequest,
+        reply: impl FnOnce(Answer) + Send + 'static,
+    ) -> Self {
         Self {
             request,
             reply: Some(Box::new(reply)),
+            notice: None,
         }
+    }
+
+    /// A transcript line that travels the approval channel: it asks nothing.
+    fn notice(text: &str) -> Self {
+        let mut p = Self::with_answer(ApprovalRequest::new(text, Risk::ReadOnly), |_| {});
+        p.notice = Some(one_line(text));
+        p
     }
 
     pub fn request(&self) -> &ApprovalRequest {
@@ -93,9 +150,15 @@ impl Pending {
     }
 
     /// Answer and consume.
-    pub(crate) fn resolve(mut self, verdict: Verdict) {
+    pub(crate) fn resolve(self, verdict: Verdict) {
+        self.resolve_answer(verdict.into());
+    }
+
+    pub(crate) fn resolve_answer(mut self, answer: Answer) {
         if let Some(reply) = self.reply.take() {
-            reply(verdict);
+            // "Always" only when it was offered: anything else is a denial.
+            let ok = answer != Answer::Always || self.request.always.is_some();
+            reply(if ok { answer } else { Answer::Deny });
         }
     }
 }
@@ -103,7 +166,7 @@ impl Pending {
 impl Drop for Pending {
     fn drop(&mut self) {
         if let Some(reply) = self.reply.take() {
-            reply(Verdict::Deny);
+            reply(Answer::Deny);
         }
     }
 }
@@ -129,13 +192,37 @@ impl Prompter {
             .is_ok()
     }
 
+    /// Put one line in the transcript, e.g. what an "always" answer saved (or
+    /// failed to save) AFTER the save ran. Asks nothing; dropped when the UI is gone.
+    pub fn note(&self, text: &str) {
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .send(Pending::notice(text));
+    }
+
     /// Ask and block until the UI answers (the in-process turn thread).
     pub fn ask(&self, request: ApprovalRequest) -> Verdict {
+        match self.ask_answer(request) {
+            Answer::Once => Verdict::Allow,
+            _ => Verdict::Deny,
+        }
+    }
+
+    /// [`ask`](Self::ask) for a request that may offer "always".
+    pub fn ask_answer(&self, request: ApprovalRequest) -> Answer {
         let (tx, rx) = mpsc::channel();
-        self.post(request, move |v| {
-            let _ = tx.send(v);
+        let pending = Pending::with_answer(request, move |a| {
+            let _ = tx.send(a);
         });
-        rx.recv().unwrap_or(Verdict::Deny)
+        // A gone UI drops the `Pending` unanswered, which denies.
+        let _ = self
+            .0
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .send(pending);
+        rx.recv().unwrap_or(Answer::Deny)
     }
 }
 

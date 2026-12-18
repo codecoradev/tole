@@ -36,6 +36,17 @@ session. Next: #464 (detach key).
   the tool and target in the viewport and waits for `y` / `n`. The prompt is
   read through the event loop, so rendering stays live. Allowlist, `--yes` and
   the Destructive-always-asks rule are unchanged (they live in the approver).
+  Below Destructive, `a` (#1490) allows the call AND saves its allow pattern
+  (shown in the prompt) into the user config: the selected profile's `allow`,
+  or the top-level `allow` without `--profile`. `a` is not offered where the
+  pattern cannot be bounded: it is a positive list (`todo_write`, `git`,
+  `write_file` / `edit_file` outside guarded paths, and a `run_command` saved
+  as exactly the argv shown, no wildcard, for a short list of dev programs);
+  every other tool is asked each time. Nor under an agent session. The save
+  runs after the answer and its result (saved, or why not) is printed as a
+  note; a save that fails still runs the call once. A key typed before the
+  prompt appeared is not told apart from one typed after, so do not type
+  ahead while a tool may ask.
 
 ## Keys
 
@@ -58,7 +69,7 @@ Keys marked *(action)* can be rebound with `[tui.keys]` (see
 | `Ctrl+L` | *(`model_picker`)* model picker (`/models`); type to filter, `Enter` picks, `Esc` closes |
 | `Ctrl+P` | *(`cycle_model`)* cycle the models used in this run |
 | `Shift+Tab` | *(`cycle_thinking`)* cycle thinking: `minimal → low → medium → high → unset` |
-| `y` / `n` | answer an approval prompt: the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored) |
+| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored) |
 | `Esc` | cancel the running turn **and return the queue to the editor**; at an approval prompt: deny and cancel |
 | `Ctrl+C` | cancel the running turn (queue returned); when idle, twice to quit |
 

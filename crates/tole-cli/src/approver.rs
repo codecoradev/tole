@@ -12,11 +12,54 @@ use tole_core::tool::Risk;
 
 pub use crate::stdio_prompt::StdioPrompt;
 
+/// What a human answered at a prompt that offered "always" (#1490).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PromptAnswer {
+    Once,
+    Always,
+    Deny,
+}
+
+impl From<Verdict> for PromptAnswer {
+    fn from(v: Verdict) -> Self {
+        match v {
+            Verdict::Allow => Self::Once,
+            Verdict::Deny => Self::Deny,
+        }
+    }
+}
+
+/// The "always" answer a prompt may offer: the exact allow pattern it would
+/// save and where it saves it. Built by code, never by the model.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Offer {
+    pub pattern: String,
+    pub saves_to: String,
+}
+
+/// Where an "always" answer is made permanent (#1490).
+pub trait GrantSink: Send + Sync {
+    /// The offer for this request, `None` = "always" is not offered.
+    fn offer(&self, req: &ToolRequest<'_>) -> Option<Offer>;
+    /// Save the pattern; `Ok` is a note for the human, `Err` why it was not.
+    fn persist(&self, pattern: &str) -> Result<String, String>;
+}
+
 /// How the approver asks a human and reads the answer. Injectable for
 /// tests; [`StdioPrompt`] is the production impl.
 pub trait PromptFn: Send + Sync {
     /// Render the request and return the human's verdict.
     fn prompt(&self, req: &ToolRequest<'_>) -> Verdict;
+
+    /// Like [`prompt`](Self::prompt), with an "always" answer when `offer` is
+    /// set. A prompt that cannot offer it keeps this default: yes or no.
+    fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
+        let _ = offer;
+        self.prompt(req).into()
+    }
+
+    /// A line for the human after an "always" answer was handled.
+    fn note(&self, _text: &str) {}
 }
 
 /// y/N approver: allowlist patterns first, then the human prompt.
@@ -30,6 +73,7 @@ pub trait PromptFn: Send + Sync {
 pub struct InteractiveApprover<P: PromptFn> {
     patterns: std::sync::Arc<std::sync::Mutex<Vec<String>>>,
     auto_write: std::sync::Arc<std::sync::Mutex<bool>>,
+    grants: Option<Arc<dyn GrantSink>>,
     prompter: P,
 }
 
@@ -44,7 +88,42 @@ impl<P: PromptFn> InteractiveApprover<P> {
         Self {
             patterns: Arc::new(std::sync::Mutex::new(Vec::new())),
             auto_write: Arc::new(std::sync::Mutex::new(false)),
+            grants: None,
             prompter,
+        }
+    }
+
+    /// Offer "always" at the prompt and save it through `sink` (#1490).
+    pub fn with_grants(mut self, sink: Option<Arc<dyn GrantSink>>) -> Self {
+        self.grants = sink;
+        self
+    }
+
+    /// Ask the human. "Always" is offered only below `Destructive`, and an
+    /// answer that was not offered is a denial; the pattern joins this
+    /// session's list at once and is saved through the sink.
+    fn ask(&self, req: &ToolRequest<'_>) -> Verdict {
+        let offer = match (&self.grants, req.risk) {
+            (_, Risk::Destructive) | (None, _) => None,
+            (Some(g), _) => g.offer(req),
+        };
+        match self.prompter.prompt_offer(req, offer.as_ref()) {
+            PromptAnswer::Once => Verdict::Allow,
+            PromptAnswer::Always => {
+                let (Some(o), Some(g)) = (offer, &self.grants) else {
+                    return Verdict::Deny;
+                };
+                self.patterns
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .push(o.pattern.clone());
+                self.prompter.note(&match g.persist(&o.pattern) {
+                    Ok(note) => note,
+                    Err(e) => format!("not saved ({e}); allowed for this session only"),
+                });
+                Verdict::Allow
+            }
+            PromptAnswer::Deny => Verdict::Deny,
         }
     }
 
@@ -117,7 +196,7 @@ impl<P: PromptFn> Approver for InteractiveApprover<P> {
         if req.risk == Risk::Destructive {
             // Never auto-allowed: always a human decision. Runtime
             // patterns and auto-write are unreachable for this tier.
-            return self.prompter.prompt(req);
+            return self.ask(req);
         }
         let auto_write = *self
             .auto_write
@@ -133,10 +212,10 @@ impl<P: PromptFn> Approver for InteractiveApprover<P> {
         drop(patterns);
         match verdict {
             PatternVerdict::Deny => Verdict::Deny,
-            PatternVerdict::Ask => self.prompter.prompt(req),
+            PatternVerdict::Ask => self.ask(req),
             PatternVerdict::Allow => Verdict::Allow,
             PatternVerdict::NoMatch if auto_write => Verdict::Allow,
-            PatternVerdict::NoMatch => self.prompter.prompt(req),
+            PatternVerdict::NoMatch => self.ask(req),
         }
     }
 

@@ -318,10 +318,10 @@ fn allow_from_config_runs_a_listed_write_tool_without_a_prompt() {
 #[test]
 fn a_tool_not_in_the_config_allow_list_is_denied() {
     let (url, _) = spawn_mock(vec![
-        Step::Tool("write_file", r#"{"path":"out.txt","content":"x"}"#),
+        Step::Tool("write_file", r#"{"path":"Makefile","content":"x"}"#),
         Step::Final("done"),
     ]);
-    // stdin is /dev/null: the prompt reads EOF = deny.
+    // stdin is /dev/null: EOF = deny (Makefile: `routine` keeps asking, #1490).
     let (d, home) = project("allow = [\"edit_file\"]\n");
     let o = finish(with_provider(base_cmd(&d, &home, &["run", "go"]), &url));
     assert!(!o.status.success());
@@ -330,13 +330,13 @@ fn a_tool_not_in_the_config_allow_list_is_denied() {
         "{}",
         text(&o.stderr)
     );
-    assert!(!d.join("out.txt").exists());
+    assert!(!d.join("Makefile").exists());
 }
 
 #[test]
 fn a_flag_allow_list_replaces_the_config_list_wholesale() {
     let (url, _) = spawn_mock(vec![
-        Step::Tool("write_file", r#"{"path":"out.txt","content":"x"}"#),
+        Step::Tool("write_file", r#"{"path":"Makefile","content":"x"}"#),
         Step::Final("done"),
     ]);
     // Config would allow write_file; the (non-empty) flag list replaces it.
@@ -349,7 +349,7 @@ fn a_flag_allow_list_replaces_the_config_list_wholesale() {
         !o.status.success(),
         "flag list must replace the config list"
     );
-    assert!(!d.join("out.txt").exists());
+    assert!(!d.join("Makefile").exists());
 }
 
 // ---------------------------------------------------------------- trust

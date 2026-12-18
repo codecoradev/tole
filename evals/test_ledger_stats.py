@@ -76,12 +76,102 @@ class Edit(unittest.TestCase):
             m = per["m1"]
             self.assertEqual((m["calls"], m["failed"]), (5, 4))
             self.assertEqual(
-                (m["not_found"], m["ambiguous"], m["stale_anchor"], m["other"]), (1, 1, 1, 1)
+                (m["not_found"], m["ambiguous"], m["stale_anchor"], m["bad_args"], m["other"]),
+                (1, 1, 1, 1, 0),
             )
             self.assertEqual(m["retries"], 1)
+            self.assertEqual((m["landed_after_failure"], m["failed_attempts_before_landing"]), (1, 1))
             self.assertEqual(m["old_text_chars"], 10 + 10 + 2 + 1 + 1)
             self.assertEqual(m["new_text_chars"], 2 + 2 + 4 + 1 + 1)
             self.assertAlmostEqual(m["failure_share"], 0.8)
+
+    def test_landing_counts_failures_on_that_path_even_with_other_calls_between(self):
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                edit(1, "a.rs", "x", "y", 1),
+                error(1, "edit_file: old_text not found in a.rs.", 2),
+                edit(2, "b.rs", "x", "y", 3),  # another path in between
+                result(2, 4),
+                edit(3, "a.rs", "x", "y", 5),
+                error(3, "edit_file: stale anchor for a.rs: content hash is now 1", 6),
+                intent(4, "read_file", {"path": "a.rs"}, 7),
+                result(4, 8),
+                edit(5, "a.rs", "x", "y", 9),
+                result(5, 10),  # lands after two failed attempts
+                edit(6, "c.rs", "x", "y", 11),
+                error(6, "edit_file: old_text not found in c.rs.", 12),  # never lands
+            ]
+            write_session(d, "s", recs)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["calls"], m["failed"]), (5, 3))
+            self.assertEqual((m["landed_after_failure"], m["failed_attempts_before_landing"]), (1, 2))
+
+    def test_refusals_and_unusable_files_use_the_real_error_texts(self):
+        # the texts file_tools.rs writes: refusal(), jailed(), execute()
+        texts = [
+            ("path_refused", "edit_file: path escapes the jail: ../x (use a path inside the workspace /w; --workspace <dir> widens it)"),
+            ("path_refused", "edit_file: path is not inside the workspace (/w): /etc/x (use a path relative to /w, or an absolute path under it; --workspace <dir> widens it)"),
+            ("path_refused", "edit_file: not found in jail: nope.rs"),
+            ("path_refused", "edit_file: cannot resolve jail root: boom"),
+            ("file_unusable", "edit_file: is a directory: dir"),
+            ("file_unusable", "edit_file: stat /w/a.rs: Permission denied (os error 13)"),
+            ("file_unusable", "edit_file: read /w/a.rs: stream did not contain valid UTF-8"),
+            ("file_unusable", "edit_file: big.rs is 9999999 bytes (max 1048576)"),
+            ("bad_args", "edit_file: missing 'old_hash' (read the file first)"),
+            ("other", "something nobody has seen"),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            recs = []
+            for i, (_, text) in enumerate(texts, 1):
+                recs += [edit(i, f"f{i}.rs", "x", "y", 2 * i), error(i, text, 2 * i + 1)]
+            write_session(d, "s", recs)
+            m = edit_report(collect([d]))["default (no override)"]
+            for cls in ("path_refused", "file_unusable", "bad_args", "other"):
+                self.assertEqual(m[cls], sum(1 for c, _ in texts if c == cls), cls)
+            self.assertEqual(m["failed"], len(texts))
+
+    def test_non_verdicts_stay_out_of_failures_retries_and_landing(self):
+        # the texts turn/mod.rs and turn/settle.rs write for a call that never ran
+        replay = " \u2014 the outcome is UNKNOWN: the effect may have run before the interruption; check state before retrying"
+        texts = [
+            ("not_executed", "not executed: an earlier call in this batch failed"),
+            ("cancelled", "cancelled before execution"),
+            ("interrupted", "interrupted: the process stopped before this call settled; it was not re-run" + replay),
+            ("replay_denied", "replay denied: no fresh approval for a guarded effect" + replay),
+            ("replay_denied", "replay denied by pre-hook: no" + replay),
+        ]
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                edit(1, "a.rs", "0123456789", "ab", 1),
+                error(1, "edit_file: old_text not found in a.rs.", 2),  # a real failure
+            ]
+            for i, (_, text) in enumerate(texts, 2):
+                recs += [edit(i, "a.rs", "0123456789", "ab", 2 * i + 1), error(i, text, 2 * i + 2)]
+            n = len(texts) + 2
+            recs += [edit(n, "a.rs", "01234", "ab", 90), result(n, 91)]  # lands after ONE failure
+            recs += [edit(n + 1, "z.rs", "x", "y", 92)]  # no outcome: unsettled
+            write_session(d, "s", recs)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual(m["calls"], 1 + len(texts) + 1 + 1)
+            for cls in ("not_executed", "cancelled", "interrupted", "replay_denied"):
+                self.assertEqual(m[cls], sum(1 for c, _ in texts if c == cls), cls)
+            self.assertEqual(m["unsettled"], 1)
+            self.assertEqual((m["failed"], m["other"], m["not_found"]), (1, 0, 1))
+            self.assertEqual(m["verdict_calls"], 2)
+            self.assertAlmostEqual(m["failure_share"], 0.5)
+            self.assertEqual(m["retries"], 1)  # the landing call follows the failed one; stubs do not count
+            self.assertEqual((m["landed_after_failure"], m["failed_attempts_before_landing"]), (1, 1))
+            self.assertEqual(m["old_text_chars"], 10 * (1 + len(texts)) + 5 + 1)  # their text was still written
+
+    def test_error_text_is_kept_only_for_edit_calls_and_is_truncated(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [
+                intent(1, "run_command", {"command": "x"}, 1), error(1, "boom " * 100, 2),
+                edit(2, "a.rs", "x", "y", 3), error(2, "z" * 1000, 4),
+            ])
+            out = collect([d])[0]["outcome"]
+            self.assertEqual(out["i1"]["error"], "")
+            self.assertEqual(len(out["i2"]["error"]), 200)
 
     def test_no_edits_means_no_groups(self):
         with tempfile.TemporaryDirectory() as d:
@@ -290,6 +380,52 @@ class Forks(unittest.TestCase):
             self.assertEqual(len(sessions), 2)
             total = sum(len([c for c in s["calls"] if c["tool"] == "edit_file"]) for s in sessions)
             self.assertEqual(total, 2)  # parent 1 + fork's own 1, not 3
+
+
+class Streaming(unittest.TestCase):
+    def test_torn_last_line_and_a_huge_line_do_not_break_the_scan(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "s.jsonl"
+            recs = [json.dumps({"kind": "header", "id": "s"})]
+            recs.append(json.dumps(edit(1, "a.rs", "x" * 3_000_000, "y", 1)))  # a 3 MB line
+            recs.append(json.dumps(error(1, "edit_file: old_text not found in a.rs.", 2)))
+            body = "\n".join(recs) + "\n" + '{"kind": "entry", "id": "i2", "type": "int'  # torn
+            path.write_text(body)
+            m = edit_report(collect([d]))["default (no override)"]
+            self.assertEqual((m["calls"], m["failed"], m["old_text_chars"]), (1, 1, 3_000_000))
+
+    def test_scan_keeps_lengths_not_file_bodies(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [edit(1, "a.rs", "x" * 1000, "yy", 1), result(1, 2)])
+            (call,) = collect([d])[0]["calls"]
+            self.assertEqual(call["input"], {"path": "a.rs", "old_text_len": 1000, "new_text_len": 2})
+
+    def test_the_ledgers_are_not_modified(self):
+        with tempfile.TemporaryDirectory() as d:
+            write_session(d, "s", [edit(1, "a.rs", "x", "y", 1), result(1, 2)])
+            f = Path(d) / "s.jsonl"
+            before = (f.read_bytes(), f.stat().st_mtime_ns, sorted(p.name for p in Path(d).iterdir()))
+            with redirect_stdout(io.StringIO()):
+                main([d])
+            after = (f.read_bytes(), f.stat().st_mtime_ns, sorted(p.name for p in Path(d).iterdir()))
+            self.assertEqual(before, after)
+
+    def test_default_directory_is_tole_sessions_under_the_cwd(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as d:
+            sess = Path(d) / ".tole" / "sessions"
+            sess.mkdir(parents=True)
+            write_session(str(sess), "s", [edit(1, "a.rs", "x", "y", 1), result(1, 2)])
+            old = os.getcwd()
+            os.chdir(d)
+            try:
+                buf = io.StringIO()
+                with redirect_stdout(buf):
+                    self.assertEqual(main(["--json", "--only", "edit"]), 0)
+            finally:
+                os.chdir(old)
+            self.assertEqual(json.loads(buf.getvalue())["edit"]["default (no override)"]["calls"], 1)
 
 
 class Inputs(unittest.TestCase):

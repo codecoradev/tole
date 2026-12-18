@@ -29,8 +29,8 @@
 
 mod apply;
 mod cmd;
-mod config_edit;
-mod files;
+pub(crate) mod config_edit;
+pub(crate) mod files;
 mod plan;
 mod schema;
 mod seeds;

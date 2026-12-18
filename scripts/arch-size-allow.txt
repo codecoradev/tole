@@ -66,8 +66,29 @@
 # line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
 # tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
 # per the exact-match rule.
-crate tole-cli 81102
-crate tole-core 62316
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# attributes on the rm-only ledger helpers and one cfg test block - 10 net
+# lines of annotation, no new logic (same raise as #1504).
+# 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
+# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
+# device_tokens/tests.rs, skill/state_tests.rs, registry/tests.rs and mission/verify_error_tests.rs to
+# tests/unit/ (slice 2 adds the `routine` trust preset and its config check line; slice 3 the
+# onboarding module, offset by moving the hooks tests and the config check consumer-defaults loop out of src).
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs and serve/past_sessions tests to tests/unit/.
+# 2026-12-18: re-measured on the merged tree (develop at the #1503/#1499/#1501/#1498/#1497 state).
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# attributes on the rm-only ledger helpers (rm_targets, forget, covers_tree,
+# MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
+# annotation, no new logic. Measured sizes after the fix, exact per the
+# exact-match rule.
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -84,13 +105,14 @@ file crates/tole-cli/src/discuss/tests.rs 1056
 file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
-file crates/tole-cli/src/main.rs 2199
-file crates/tole-cli/src/mission.rs 812
+
+file crates/tole-cli/src/main.rs 2190
+file crates/tole-cli/src/mission.rs 686
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 945
+file crates/tole-cli/src/review_gate.rs 942
 file crates/tole-cli/src/serve.rs 1031
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
@@ -105,6 +127,7 @@ file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
 file crates/tole-cli/src/skill/recall.rs 823
 file crates/tole-cli/src/tool_roster.rs 1356
+file crates/tole-cli/src/tool_roster.rs 1358
 file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
 file crates/tole-cli/src/webhook_out/send_tests.rs 667
 file crates/tole-cli/src/webhook_out/volatile_tests.rs 537
@@ -121,6 +144,8 @@ file crates/tole-cli/tests/serve_profile_e2e.rs 653
 file crates/tole-cli/tests/serve_session_cancel.rs 552
 # 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
 # SessionStatus literal in serve_status_fields_equal_tole_status.
+crate tole-cli 79778
+crate tole-core 62039
 file crates/tole-cli/tests/serve_shutdown.rs 615
 file crates/tole-cli/tests/serve_socket.rs 615
 file crates/tole-cli/tests/serve_webhook_out.rs 649
@@ -134,11 +159,9 @@ file crates/tole-client/src/types.rs 784
 # 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
 # mirroring the serve route's additive `windowAssumed` wire key.
 file crates/tole-core/src/action_summary.rs 966
-file crates/tole-core/src/approval.rs 610
+file crates/tole-core/src/approval.rs 609
 file crates/tole-core/src/children/agents.rs 2316
-file crates/tole-core/src/children/handoff.rs 659
 file crates/tole-core/src/children/memory.rs 682
-file crates/tole-core/src/children/sibling_watch.rs 675
 file crates/tole-core/src/delegation/approvals.rs 1038
 file crates/tole-core/src/delegation/approvals_tests.rs 1427
 file crates/tole-core/src/delegation/mod.rs 1301
@@ -150,6 +173,7 @@ file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
 file crates/tole-core/src/integrations/git.rs 1336
 file crates/tole-core/src/integrations/gitea.rs 601
+file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
 file crates/tole-core/src/jobs.rs 573

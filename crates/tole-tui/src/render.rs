@@ -12,7 +12,25 @@ use ratatui::Frame;
 use crate::theme::{Role, Theme};
 use crate::{clip, menu, one_line, App, KeyAction, Kind, EDITOR_ROWS, LIVE_ROWS};
 
+/// Rows the live area leaves for the "always" pattern: the question and the
+/// key line take two of [`LIVE_ROWS`].
+const ALWAYS_ROWS: usize = LIVE_ROWS as usize - 2;
+
+/// The offered "always" pattern, hard-wrapped to `w` columns, never cut: the
+/// whole pattern is on screen before `a` can be pressed.
+fn always_rows(label: &str, w: usize) -> Vec<String> {
+    let chars: Vec<char> = format!("always: {label}").chars().collect();
+    chars.chunks(w.max(1)).map(|c| c.iter().collect()).collect()
+}
+
 impl App {
+    /// May `a` answer now? Only when the whole pattern fits the rows the last
+    /// frame had for it (an undrawn app counts as wide enough).
+    pub(crate) fn always_visible(&self, label: &str) -> bool {
+        let w = self.view_width.get() as usize;
+        w == 0 || always_rows(label, w).len() <= ALWAYS_ROWS
+    }
+
     pub fn draw(&self, f: &mut Frame) {
         let area = f.area();
         let th = &self.theme;
@@ -31,6 +49,7 @@ impl App {
         let edit = block.inner(edit_box);
         f.render_widget(block, edit_box);
         let w = area.width as usize;
+        self.view_width.set(area.width);
 
         let mut live_lines = Vec::new();
         let menu = self.menu();
@@ -46,7 +65,22 @@ impl App {
                 format!("? {}", clip(p.request.text(), w.saturating_sub(2))),
                 th.get(Role::Approval),
             ));
-            live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel"));
+            match p.request.always() {
+                Some(a) if self.always_visible(a) => {
+                    live_lines.push(Line::from(
+                        "[y] allow  [a] always  [n] deny  [Esc] deny + cancel",
+                    ));
+                    live_lines.extend(always_rows(a, w).into_iter().map(Line::from));
+                }
+                Some(_) => {
+                    live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel"));
+                    live_lines.push(Line::from(clip(
+                        "no [a]: widen the window to show the whole pattern",
+                        w,
+                    )));
+                }
+                None => live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel")),
+            }
         } else if !at.is_empty() {
             live_lines.extend(at.into_iter().map(|l| Line::styled(l, th.get(Role::Menu))));
             live_lines.push(Line::styled(

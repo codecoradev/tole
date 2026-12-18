@@ -31,20 +31,20 @@ pub struct Tracking {
 /// a tracked child, or when the id is not a well-formed agent id (never
 /// trusted blindly: it ends up in the shared log).
 pub fn tracking_from_env(env: &dyn Fn(&str) -> Option<String>) -> Option<Tracking> {
-    let (agent, log) = tole_core::child_env::sibling(env)?;
-    Some(Tracking { agent, log })
+    tole_core::child_env::sibling(env).map(|(agent, log)| Tracking { agent, log })
 }
 
-/// Wrap a file tool so its successful accesses are recorded; identity when
-/// not tracking.
+/// Wrap a file tool so its successful accesses are recorded (child agents) and
+/// its creations are kept in the authored-file ledger.
 pub fn track(tool: Box<dyn Tool>, tracking: Option<&Tracking>, root: &Path) -> Box<dyn Tool> {
-    match tracking {
+    let tool: Box<dyn Tool> = match tracking {
         Some(t) => Box::new(Tracked::new(
             tool,
             TouchRecorder::new(t.agent.clone(), t.log.clone(), root),
         )),
         None => tool,
-    }
+    };
+    Box::new(tole_core::authored::Authored::new(tool, root.to_path_buf()))
 }
 
 /// Background watcher; stops when dropped.

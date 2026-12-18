@@ -35,7 +35,7 @@ fn approval_screen(envs: &[(&str, &str)]) -> String {
     let mut t = Pty::spawn_full(&dir, &url, &[], envs);
     t.expect("effort:");
     t.send("write it\r");
-    t.expect("create the file out.txt");
+    t.expect("create the file Makefile");
     t.send("n");
     t.expect("approval denied");
     t.idle();
@@ -66,7 +66,7 @@ fn tui_mono_theme_emits_no_color_sequences_and_default_still_does() {
         assert_eq!(sgr_colors(&mono), Vec::<String>::new(), "{envs:?}");
         assert!(!mono.contains("\x1b[38;"), "{envs:?}");
         // Still readable: the approval prompt is on screen, and bold.
-        assert!(mono.contains("create the file out.txt"), "{mono:?}");
+        assert!(mono.contains("create the file Makefile"), "{mono:?}");
         assert!(
             mono.contains("\x1b[1m"),
             "bold carries the prompt: {mono:?}"

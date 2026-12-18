@@ -26,7 +26,11 @@ impl App {
             Msg::Reasoning(t) => self.transcript.push(Kind::Reasoning, &t),
             Msg::Tool(t) => self.transcript.line(Kind::Tool, &t),
             Msg::ToolResult { ok, preview } => self.transcript.tool_result(ok, &preview),
-            Msg::Approval(p) => {
+            Msg::Approval(mut p) => {
+                if let Some(text) = p.notice.take() {
+                    self.note(&format!("  {text}"));
+                    return;
+                }
                 let mut v = self.transcript.flush();
                 let tag = if p.request.is_destructive() {
                     "destructive"
