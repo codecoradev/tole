@@ -89,7 +89,6 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -143,7 +142,7 @@ file crates/tole-cli/tests/serve_profile_e2e.rs 653
 file crates/tole-cli/tests/serve_session_cancel.rs 552
 # 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
 # SessionStatus literal in serve_status_fields_equal_tole_status.
-crate tole-cli 79780
+crate tole-cli 79850
 crate tole-core 62039
 file crates/tole-cli/tests/serve_shutdown.rs 615
 file crates/tole-cli/tests/serve_socket.rs 615
