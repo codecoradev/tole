@@ -133,6 +133,13 @@ pub fn check(
     if let Some(s) = &merged.sandbox {
         lines.extend(sandbox::effective_lines(s));
     }
+    let off = (merged.trust.iter().flatten()).any(|t| t.eq_ignore_ascii_case("none"));
+    lines.push(format!(
+        "built-in allow defaults (trust preset `routine`, #1490): {} on run, chat, resume and tui, \
+         only with a terminal (no prompt for git, todo_write, guarded file writes and ten exact \
+         cargo lines; `trust = [\"none\"]` turns them off)",
+        if off { "OFF" } else { "ON" }
+    ));
     lines.push(
         "note: precedence is flag > env > config > user config > default; a higher layer \
          replaces a whole list key, flags can only turn boolean keys on, and --no-config \

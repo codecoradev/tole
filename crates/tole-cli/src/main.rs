@@ -1333,12 +1333,12 @@ fn dispatch(cli: Cli) -> Result<()> {
     // Trust presets (issue #159): expand once, before dispatch — every
     // allow_patterns-consuming subcommand appends these. --trust >
     // TOLE_TRUST > config `trust`, the higher layer replacing the whole
-    // list (the env splits on commas/whitespace so one variable can carry
-    // several presets).
+    // list (the env splits on commas/whitespace). The interactive faces add
+    // the built-in `routine` preset unless the list has `none` (#1490).
     let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
-    // `--trust workspace` (#437) needs an explicit workspace that is not a
-    // home / filesystem root; resolved only when the preset is used.
+    // `--trust workspace` (#437): an explicit workspace, not a home or root.
     let trust_names = config_apply::values(&settings.trust);
+    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
     if trust_names
         .iter()
         .any(|p| p.eq_ignore_ascii_case("workspace"))
@@ -1406,7 +1406,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             yes,
             images,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             // Prompt resolution (issue #216): exactly one of positional
             // PROMPT / --prompt-file ('-' = stdin).
             let prompt = match (prompt, prompt_file.as_deref()) {
@@ -1461,7 +1461,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             allow_patterns: _,
             yes,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             resume_command(
                 &sessions_dir,
                 &id,
@@ -2159,7 +2159,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             allow_patterns: _,
             yes,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             tui_command(
                 &sessions_dir,
                 settings.system_prompt.as_ref().map(|e| e.value.as_str()),
@@ -2178,7 +2178,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             yes,
             images,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             let images = tole_cli::turn_runner::resolve_images(&images)?;
             chat_command(
                 &sessions_dir,

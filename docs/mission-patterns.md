@@ -19,7 +19,7 @@ A mission asks for a Write the way `tole run` does: the allow list first, then
 a `[y/N]` prompt on stdout with the answer read from stdin
 (`InteractiveApprover::stdio` in `crates/tole-cli/src/approver.rs`; the prompt
 and the read are `ask` in `crates/tole-cli/src/stdio_prompt.rs`, which denies on
-end of file, on a read error and on any answer but `y` or `yes`). Two ways it
+end of file, on a read error and on any answer but `y` or `yes`, or `a` / `always` where the prompt offers "always allow", #1490). Two ways it
 goes wrong headless:
 
 - **stdin stays open and nobody types**: the mission waits at the prompt. It
