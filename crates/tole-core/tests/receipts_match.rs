@@ -1,0 +1,234 @@
+//! #1046: the deterministic quote matcher (`tole_core::receipts`). Table tests:
+//! verbatim and near matches, partial matches, failures, and adversarial input.
+
+use tole_core::receipts::{
+    match_quote, Support, MAX_QUOTE_TOKENS, MAX_TEXT_BYTES, PARTIAL_MIN_PERMILLE,
+};
+
+const PAGE: &str = "Acme Corp reported that revenue grew 14% in 2023, driven by the new \
+    “Atlas” product line. The CEO said the company does not plan layoffs.\n\n\
+    Separately, the board approved a state-of-the-art data centre in Jakarta.";
+
+fn full(quote: &str, text: &str) -> String {
+    let m = match_quote(quote, text);
+    assert_eq!(m.supported, Support::Full, "{quote:?}: {m:?}");
+    assert_eq!(m.similarity, 1000);
+    assert_eq!(m.reason, None);
+    m.matched_quote.expect("a full match carries its passage")
+}
+
+#[test]
+fn verbatim_and_normalised_quotes_are_full() {
+    for quote in [
+        "revenue grew 14% in 2023, driven by the new",
+        "REVENUE GREW 14% IN 2023 DRIVEN BY THE NEW",
+        "revenue   grew\n14% in\t2023 -- driven by the new",
+        "the new \"Atlas\" product line",
+        "the new 'Atlas' product line",
+        "The CEO said the company does not plan layoffs",
+        "a state of the art data centre in Jakarta",
+        "reported that revenue grew 14% in 2023, driven by the new “Atlas” product line.",
+    ] {
+        full(quote, PAGE);
+    }
+}
+
+#[test]
+fn the_matched_quote_is_the_source_passage() {
+    let got = full(
+        "revenue grew 14% in 2023 driven by the new atlas product",
+        PAGE,
+    );
+    assert_eq!(
+        got,
+        "revenue grew 14% in 2023, driven by the new “Atlas” product"
+    );
+}
+
+#[test]
+fn glyphs_hyphenation_ligatures_and_invisibles_are_normalised() {
+    let text = "The ﬁnal inter-\nnational agreement doesn’t cover the zero\u{200B}width case \
+        or the soft\u{00AD}hyphen one.";
+    for quote in [
+        "the final international agreement doesn't cover",
+        "doesn’t cover the zerowidth case or the softhyphen one",
+        "THE FINAL INTERNATIONAL AGREEMENT",
+    ] {
+        full(quote, text);
+    }
+}
+
+#[test]
+fn a_changed_number_or_a_dropped_word_is_partial_never_full() {
+    let cases = [
+        (
+            "revenue grew 12% in 2023, driven by the new Atlas product line",
+            "14%",
+        ),
+        (
+            "the CEO said the company does plan layoffs next year",
+            "does not plan",
+        ),
+        (
+            "Acme Corp announced that revenue grew 14% in 2023 driven by Atlas",
+            "reported",
+        ),
+    ];
+    for (quote, _what) in cases {
+        let m = match_quote(quote, PAGE);
+        assert_eq!(m.supported, Support::Partial, "{quote:?}: {m:?}");
+        assert!(
+            m.similarity >= PARTIAL_MIN_PERMILLE && m.similarity < 1000,
+            "{m:?}"
+        );
+        let passage = m.matched_quote.unwrap();
+        assert!(
+            passage.contains("revenue") || passage.contains("CEO"),
+            "{passage}"
+        );
+    }
+}
+
+#[test]
+fn unrelated_or_absent_quotes_are_none_with_a_reason() {
+    for quote in [
+        "the moon is made of green cheese and nothing else",
+        "Acme Corp reported that profit collapsed in 2019 because of fraud",
+        "completely different words about gardening in spring weather",
+    ] {
+        let m = match_quote(quote, PAGE);
+        assert_eq!(m.supported, Support::None, "{quote:?}: {m:?}");
+        assert_eq!((m.matched_quote, m.similarity), (None, 0));
+        assert_eq!(m.reason, Some("no matching passage"));
+    }
+    let m = match_quote("some quote that is long enough to check", "");
+    assert_eq!(m.supported, Support::None);
+}
+
+#[test]
+fn a_quote_smuggled_across_paragraphs_is_not_full() {
+    // the tail of paragraph one joined to the head of paragraph two
+    let m = match_quote(
+        "does not plan layoffs. Separately, the board approved",
+        PAGE,
+    );
+    assert_ne!(m.supported, Support::Full, "{m:?}");
+    // the same words inside one paragraph are full
+    let flat = PAGE.replace("\n\n", " ");
+    full(
+        "does not plan layoffs. Separately, the board approved",
+        &flat,
+    );
+    // a quote with its own paragraph break matches a text with that break
+    full(
+        "does not plan layoffs.\n\nSeparately, the board approved",
+        PAGE,
+    );
+    // a window never spans two paragraphs: half and half is not a partial match
+    let text = "alpha beta gamma delta epsilon.\n\nzeta eta theta iota kappa.";
+    let m = match_quote("alpha beta gamma delta zeta eta theta iota", text);
+    assert_eq!(m.supported, Support::None, "{m:?}");
+}
+
+#[test]
+fn short_and_long_quotes_are_refused() {
+    for quote in [
+        "",
+        "   ",
+        "revenue grew",
+        "revenue grew 14%",
+        "a b c d e",
+        "x y z w",
+    ] {
+        let m = match_quote(quote, PAGE);
+        assert_eq!(m.supported, Support::None, "{quote:?}");
+        assert_eq!(m.reason, Some("quote too short to verify"));
+    }
+    let words = vec!["word"; MAX_QUOTE_TOKENS + 1].join(" ");
+    let m = match_quote(&words, &words);
+    assert_eq!(
+        (m.supported, m.reason),
+        (Support::None, Some("quote too long"))
+    );
+    let ok = vec!["word"; MAX_QUOTE_TOKENS].join(" ");
+    assert_eq!(match_quote(&ok, &ok).supported, Support::Full);
+    let huge = "x".repeat(100_000);
+    assert_eq!(match_quote(&huge, &huge).reason, Some("quote too long"));
+}
+
+#[test]
+fn repeated_text_matches_the_first_passage_and_stays_fast() {
+    let text = "the cat sat on the mat. ".repeat(5000);
+    let got = full("the cat sat on the mat the cat sat", &text);
+    assert!(got.starts_with("the cat sat on the mat."), "{got}");
+    // pathological repetition for the matcher's inner loops
+    let a = "a ".repeat(200_000);
+    let q = "a ".repeat(MAX_QUOTE_TOKENS - 1) + "b";
+    let t = std::time::Instant::now();
+    assert_eq!(match_quote(&q, &a).supported, Support::Partial);
+    assert!(t.elapsed().as_secs() < 20, "took {:?}", t.elapsed());
+}
+
+#[test]
+fn oversized_odd_and_hostile_text_never_panics() {
+    let big = "lorem ipsum dolor sit amet ".repeat(MAX_TEXT_BYTES / 20);
+    let m = match_quote("lorem ipsum dolor sit amet lorem", &big);
+    assert_eq!(m.supported, Support::Full);
+    assert!(m.text_truncated);
+    // a passage past the cap is not found and the verdict says why it may be
+    let tail = format!(
+        "{}needle haystack thread cotton wool",
+        "pad ".repeat(MAX_TEXT_BYTES)
+    );
+    let m = match_quote("needle haystack thread cotton wool", &tail);
+    assert_eq!((m.supported, m.text_truncated), (Support::None, true));
+    // the cut lands inside a multi-byte character
+    let wide = "é".repeat(MAX_TEXT_BYTES);
+    assert!(match_quote("some quote that is long enough", &wide).text_truncated);
+    for text in [
+        "\0\0\0 \u{FFFD}\u{FFFD} \u{202E}evil\u{202C} word word word word",
+        &"-\n".repeat(10_000),
+        &"\u{200B}".repeat(10_000),
+        &"'".repeat(10_000),
+        &"x".repeat(MAX_TEXT_BYTES),
+        "ünï cödé ẞ ǅ İ ﬃ ﬆ 😀😀😀 日本語のテキスト",
+    ] {
+        match_quote("word word word word and more words", text);
+        match_quote(
+            &String::from_utf8_lossy(&[0xff, 0xfe, b' ', 0x80, b'a']),
+            text,
+        );
+    }
+}
+
+#[test]
+fn the_matched_quote_shows_invisible_characters_and_stays_bounded() {
+    let text = "this is a \u{202E}spoofed\u{202C} passage of text here";
+    let got = full("this is a spoofed passage of text here", text);
+    assert!(
+        got.contains("\\u{202e}") && got.contains("\\u{202c}"),
+        "{got}"
+    );
+    assert!(
+        !got.chars().any(|c| c.is_control() || c == '\u{202E}'),
+        "{got}"
+    );
+    let spaced = format!("alpha{}beta gamma delta epsilon zeta", " \t".repeat(50_000));
+    assert_eq!(
+        full("alpha beta gamma delta epsilon zeta", &spaced),
+        "alpha beta gamma delta epsilon zeta"
+    );
+}
+
+#[test]
+fn the_verdict_serialises_for_the_tool_output() {
+    let m = match_quote("revenue grew 14% in 2023 driven by", PAGE);
+    let v = serde_json::to_value(&m).unwrap();
+    assert_eq!(v["supported"], "full");
+    assert_eq!(v["text_truncated"], false);
+    let n = serde_json::to_value(match_quote("too short", PAGE)).unwrap();
+    assert_eq!(
+        (n["supported"].as_str(), n["matched_quote"].is_null()),
+        (Some("none"), true)
+    );
+}
