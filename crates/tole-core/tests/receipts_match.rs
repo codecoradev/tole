@@ -302,6 +302,118 @@ fn a_changed_sign_symbol_or_separator_is_never_full() {
 }
 
 #[test]
+fn a_sign_or_percent_clipped_at_the_span_edge_is_never_full() {
+    // (source phrase, claimed phrase): the source number carries a sign or
+    // unit token that sits just outside the claimed run's edge (#1523)
+    let pairs = [
+        // sign clipped left: the text says -5, the quote claims 5
+        (
+            "-5 percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+        (
+            "\u{2212}5 percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+        // currency clipped left: $5 claimed as 5
+        (
+            "$5 percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+        // percent clipped left: %45 claimed as 45
+        (
+            "%45 index level today overall",
+            "45 index level today overall",
+        ),
+        // percent clipped right: the text says 5%, the quote claims 5
+        (
+            "the overall index grew by 5%",
+            "the overall index grew by 5",
+        ),
+        (
+            "the overall index grew by 5\u{2030}",
+            "the overall index grew by 5",
+        ),
+        // currency clipped right
+        (
+            "the overall price fell to 5\u{20AC}",
+            "the overall price fell to 5",
+        ),
+        // both edges clipped at once
+        (
+            "-5 reportedly grew from 9 to 77%",
+            "5 reportedly grew from 9 to 77",
+        ),
+    ];
+    for (source, claim) in pairs {
+        let text = format!("Intro text here. {source}. Closing words follow.");
+        let m = match_quote(claim, &text);
+        assert_eq!(
+            m.supported,
+            Support::Partial,
+            "{claim:?} vs {source:?}: {m:?}"
+        );
+        assert!(
+            m.similarity >= PARTIAL_MIN_PERMILLE && m.similarity < 1000,
+            "{m:?}"
+        );
+        // the passage shown to the human carries the clipped token
+        let passage = m
+            .matched_quote
+            .expect("a partial match carries its passage");
+        assert!(
+            passage.contains(source),
+            "{claim:?} vs {source:?}: {passage:?}"
+        );
+    }
+    // the same at the very start and the very end of the text
+    let m = match_quote(
+        "5 percent growth rate overall",
+        "-5 percent growth rate overall. Closing words follow.",
+    );
+    assert_eq!(m.supported, Support::Partial, "{m:?}");
+    let m = match_quote(
+        "the overall index grew by 5",
+        "Intro text here. the overall index grew by 5%.",
+    );
+    assert_eq!(m.supported, Support::Partial, "{m:?}");
+
+    // controls: the quote stays full when nothing at the run's edge is clipped
+    for (source, claim) in [
+        // no sign or symbol next to the edge number
+        (
+            "5 percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+        // the quote carries the sign itself
+        (
+            "-5 percent growth rate overall",
+            "-5 percent growth rate overall",
+        ),
+        // ordinary punctuation next to the run is dropped, not clipped
+        (
+            ", 5 percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+        (
+            "the overall index grew by 5.",
+            "the overall index grew by 5",
+        ),
+        // a hyphen after the number is punctuation: the tokenizer makes no
+        // sign token of it, so there is nothing to clip
+        (
+            "5- percent growth rate overall",
+            "5 percent growth rate overall",
+        ),
+    ] {
+        full(
+            claim,
+            &format!("Intro text here. {source}. Closing words follow."),
+        );
+    }
+}
+
+#[test]
 fn every_line_break_style_can_be_a_paragraph_boundary() {
     for sep in [
         "\n\n",
