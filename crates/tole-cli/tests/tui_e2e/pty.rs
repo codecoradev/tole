@@ -121,7 +121,7 @@ impl Pty {
                 if b[..n].windows(4).any(|w| w == b"\x1b[6n") {
                     let _ = answer.write_all(b"\x1b[1;1R");
                 }
-                if b[..n].windows(4).any(|w| w == b"\x1b[c") {
+                if b[..n].windows(3).any(|w| w == b"\x1b[c") {
                     // DA1: a VT100-class reply without the kitty flags — the
                     // probe reads it as "no kitty keyboard protocol".
                     let _ = answer.write_all(b"\x1b[?1;2c");
