@@ -92,10 +92,19 @@ pub(crate) fn run_host_cmd(host: &dyn TuiHost, app: &mut App, cmd: HostCmd) {
             }
         }
         (Cmd::Tree, Err(e)) => app.note(&format!("(tree: {e})")),
-        (Cmd::Fork, Ok(HostReply::Session(id))) => done(app, format!("forked → {id}")),
+        (Cmd::Fork, Ok(HostReply::Session { id, replay })) => {
+            done(app, format!("forked → {id}"));
+            app.replay(&replay);
+        }
         (Cmd::Fork, Err(e)) => app.note(&format!("(fork: {e})")),
-        (Cmd::New, Ok(HostReply::Session(id))) => done(app, format!("new session {id}")),
-        (Cmd::Switch, Ok(HostReply::Session(id))) => done(app, format!("resumed {id}")),
+        (Cmd::New, Ok(HostReply::Session { id, replay })) => {
+            done(app, format!("new session {id}"));
+            app.replay(&replay);
+        }
+        (Cmd::Switch, Ok(HostReply::Session { id, replay })) => {
+            done(app, format!("resumed {id}"));
+            app.replay(&replay);
+        }
         (Cmd::Status, Ok(HostReply::Lines(lines))) => {
             for l in lines {
                 app.note(&l);

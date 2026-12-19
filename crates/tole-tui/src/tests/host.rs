@@ -49,7 +49,13 @@ fn a_change_is_one_apply_call_and_the_wording_is_the_uis() {
 
 #[test]
 fn new_and_switch_report_the_session_the_host_names() {
-    let (notes, stale, _) = host_says(HostCmd::New, Ok(HostReply::Session("s-9".into())));
+    let (notes, stale, _) = host_says(
+        HostCmd::New,
+        Ok(HostReply::Session {
+            id: "s-9".into(),
+            replay: Vec::new(),
+        }),
+    );
     assert!(
         notes.iter().any(|n| n.contains("new session s-9")),
         "{notes:?}"
@@ -57,7 +63,10 @@ fn new_and_switch_report_the_session_the_host_names() {
     assert!(stale);
     let (notes, _, _) = host_says(
         HostCmd::Switch("s-1".into()),
-        Ok(HostReply::Session("s-1".into())),
+        Ok(HostReply::Session {
+            id: "s-1".into(),
+            replay: Vec::new(),
+        }),
     );
     assert!(notes.iter().any(|n| n.contains("resumed s-1")), "{notes:?}");
 }
@@ -86,7 +95,13 @@ fn fork_and_tree_commands_map_to_host_actions() {
 
 #[test]
 fn fork_reports_the_new_session_and_refusals_with_the_hosts_error() {
-    let (notes, stale, _) = host_says(HostCmd::Fork(None), Ok(HostReply::Session("s-fork".into())));
+    let (notes, stale, _) = host_says(
+        HostCmd::Fork(None),
+        Ok(HostReply::Session {
+            id: "s-fork".into(),
+            replay: Vec::new(),
+        }),
+    );
     assert!(
         notes.iter().any(|n| n.contains("forked → s-fork")),
         "{notes:?}"

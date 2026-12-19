@@ -19,22 +19,31 @@ use crate::host_cmd::{attach_pasted, run_host_cmd};
 use crate::observer::ChanObserver;
 use crate::render::{styled, wrap};
 use crate::{
-    clipboard, term_input, Action, App, HostCmd, HostReply, Msg, Pending, TerminalGuard, TuiHost,
-    TurnEnd, VIEWPORT_HEIGHT,
+    caps, clipboard, term_input, Action, App, HostCmd, HostReply, Msg, Pending, TerminalGuard,
+    TuiHost, TurnEnd, VIEWPORT_HEIGHT,
 };
 
 /// Run the TUI until quit. SIGINT is a plain `Ctrl+C` key event in raw mode.
 pub fn run(host: &dyn TuiHost, approvals: Receiver<Pending>) -> io::Result<()> {
     let _guard = TerminalGuard::enter()?;
+    // The capability probe (#1524) runs before the loop starts: it queries
+    // through the same crossterm reader the loop polls, so it must not
+    // overlap with it.
+    let caps = caps::probe();
     let mut term: Terminal<CrosstermBackend<Stdout>> = Terminal::with_options(
         CrosstermBackend::new(io::stdout()),
         TerminalOptions {
             viewport: Viewport::Inline(VIEWPORT_HEIGHT),
         },
     )?;
-    let mut app = App::with_theme(host.footer(), host.theme()).with_keymap(host.keymap());
+    let mut app = App::with_theme(host.footer(), host.theme())
+        .with_keymap(host.keymap())
+        .with_caps(caps);
     if let Some(n) = host.startup_note() {
         app.note(&format!("({n})"));
+    }
+    if let Some(note) = caps::degraded_note(caps) {
+        app.note(note);
     }
     event_loop(&mut term, host, &mut app, &approvals, |d| {
         if event::poll(d)? {

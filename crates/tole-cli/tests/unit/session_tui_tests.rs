@@ -117,16 +117,22 @@ fn name_and_compact_request_are_durable_registers() {
 fn new_and_switch_keep_one_open_handle_per_session() {
     let dir = tmp("swap");
     let s = session(&dir, "s-1");
-    let two = s.new_session().unwrap();
+    let Ok(HostReply::Session { id: two, .. }) = s.new_session() else {
+        panic!("New answers with the new session id");
+    };
     assert_ne!(two, "s-1");
     assert_eq!(s.footer().session, two);
     // s-1 is closed: a second handle opens without `Locked`
     drop(JsonlStorage::open(dir.join("s-1.jsonl")).expect("old handle released"));
     // switching back releases `two` and re-opens s-1
-    assert_eq!(s.switch_session("s-1").unwrap(), "s-1");
+    let opened = |r: Result<HostReply, String>| match r {
+        Ok(HostReply::Session { id, .. }) => id,
+        other => panic!("switch refused: {other:?}"),
+    };
+    assert_eq!(opened(s.switch_session("s-1")), "s-1");
     drop(JsonlStorage::open(dir.join(format!("{two}.jsonl"))).expect("released"));
     // the same session again is a no-op, not a self-lock
-    assert_eq!(s.switch_session("s-1").unwrap(), "s-1");
+    assert_eq!(opened(s.switch_session("s-1")), "s-1");
     assert!(s.switch_session("s-missing").is_err());
     assert!(s.switch_session("../x").is_err());
     assert_eq!(
@@ -177,15 +183,15 @@ fn apply_dispatches_each_command_to_its_session_operation() {
     assert!(s.apply(HostCmd::Name("a\x1bb".into())).is_err());
 
     // sessions: New and Switch answer with the session now in use
-    let Ok(HostReply::Session(two)) = s.apply(HostCmd::New) else {
+    let Ok(HostReply::Session { id: two, .. }) = s.apply(HostCmd::New) else {
         panic!("New answers with the new session id");
     };
     assert_ne!(two, "s-1");
     assert_eq!(s.session_id(), two);
-    assert_eq!(
-        s.apply(HostCmd::Switch("s-1".into())),
-        Ok(HostReply::Session("s-1".into()))
-    );
+    match s.apply(HostCmd::Switch("s-1".into())) {
+        Ok(HostReply::Session { id, .. }) => assert_eq!(id, "s-1"),
+        other => panic!("switch refused: {other:?}"),
+    }
     assert!(s.apply(HostCmd::Switch("s-missing".into())).is_err());
     assert_eq!(s.session_id(), "s-1", "a failed switch keeps the session");
 

@@ -64,7 +64,7 @@ fn fork_defaults_to_the_last_settled_entry_while_this_process_holds_the_lock() {
     let src_bytes = std::fs::read(dir.join("s-1.jsonl")).unwrap();
     // s-1 is open (writer lock held by THIS process) while it is forked.
     let reply = s.apply(HostCmd::Fork(None));
-    let Ok(HostReply::Session(new_id)) = reply else {
+    let Ok(HostReply::Session { id: new_id, .. }) = reply else {
         panic!("fork refused: {reply:?}");
     };
     assert_ne!(new_id, "s-1");
@@ -82,11 +82,15 @@ fn fork_defaults_to_the_last_settled_entry_while_this_process_holds_the_lock() {
     let re = JsonlStorage::open(dir.join("s-1.jsonl")).expect("source released, not locked");
     assert!(re.forked_from().is_none());
     drop(re);
-    assert_eq!(s.switch_session("s-1").unwrap(), "s-1");
-    assert_eq!(
-        s.apply(HostCmd::Switch(new_id.clone())),
-        Ok(HostReply::Session(new_id))
-    );
+    let opened = match s.switch_session("s-1") {
+        Ok(HostReply::Session { id, .. }) => id,
+        other => panic!("switch refused: {other:?}"),
+    };
+    assert_eq!(opened, "s-1");
+    match s.apply(HostCmd::Switch(new_id.clone())) {
+        Ok(HostReply::Session { id, .. }) => assert_eq!(id, new_id),
+        other => panic!("switch refused: {other:?}"),
+    }
 }
 
 #[test]
@@ -94,7 +98,7 @@ fn fork_at_an_earlier_settled_entry_cuts_there_and_new_work_stays_on_the_fork() 
     let dir = tmp("fork-at");
     let (s, a, _b) = two_turns(&dir, "s-1");
     let src_bytes = std::fs::read(dir.join("s-1.jsonl")).unwrap();
-    let Ok(HostReply::Session(new_id)) = s.apply(HostCmd::Fork(Some(a.clone()))) else {
+    let Ok(HostReply::Session { id: new_id, .. }) = s.apply(HostCmd::Fork(Some(a.clone()))) else {
         panic!("fork refused");
     };
     {
@@ -188,7 +192,7 @@ fn tree_lists_parent_siblings_and_grandchildren_indented_with_the_current_marked
 fn tree_after_fork_shows_the_new_session_under_the_source_and_switches_back() {
     let dir = tmp("tree-fork");
     let (s, _a, b) = two_turns(&dir, "s-1");
-    let Ok(HostReply::Session(f1)) = s.apply(HostCmd::Fork(None)) else {
+    let Ok(HostReply::Session { id: f1, .. }) = s.apply(HostCmd::Fork(None)) else {
         panic!("fork refused");
     };
     let Ok(HostReply::Sessions(rows)) = s.apply(HostCmd::PickTree) else {
@@ -200,10 +204,10 @@ fn tree_after_fork_shows_the_new_session_under_the_source_and_switches_back() {
     assert_eq!(rows[1].id, f1);
     assert_eq!(rows[1].label, format!("└─ {f1} (@{b})  2 turns  (current)"));
     // picking the parent switches there (Switch), and the tree still has both
-    assert_eq!(
-        s.apply(HostCmd::Switch("s-1".into())),
-        Ok(HostReply::Session("s-1".into()))
-    );
+    match s.apply(HostCmd::Switch("s-1".into())) {
+        Ok(HostReply::Session { id, .. }) => assert_eq!(id, "s-1"),
+        other => panic!("switch refused: {other:?}"),
+    }
     let ids: Vec<_> = s.tree().unwrap().into_iter().map(|r| r.id).collect();
     assert_eq!(ids, ["s-1".to_string(), f1]);
 }

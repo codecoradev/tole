@@ -102,7 +102,11 @@ impl Pty {
         let master = std::fs::File::from(master);
         let mut reader = master.try_clone().unwrap();
         // The inline viewport asks the terminal for the cursor (CSI 6n); a
-        // real terminal answers, so the fixture must too.
+        // real terminal answers, so the fixture must too. It also answers
+        // the primary device attributes (`CSI c`) that the capability probe
+        // (#1524) sends right after its kitty query — every real terminal
+        // answers DA1, and a fixture that answers nothing pins the probe to
+        // its 2s timeout with crossterm's event reader held.
         let mut answer = master.try_clone().unwrap();
         let out = Arc::new(Mutex::new(Vec::new()));
         let sink = out.clone();
@@ -116,6 +120,11 @@ impl Pty {
                 }
                 if b[..n].windows(4).any(|w| w == b"\x1b[6n") {
                     let _ = answer.write_all(b"\x1b[1;1R");
+                }
+                if b[..n].windows(4).any(|w| w == b"\x1b[c") {
+                    // DA1: a VT100-class reply without the kitty flags — the
+                    // probe reads it as "no kitty keyboard protocol".
+                    let _ = answer.write_all(b"\x1b[?1;2c");
                 }
                 sink.lock().unwrap().extend_from_slice(&b[..n]);
             }

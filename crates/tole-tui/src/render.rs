@@ -127,11 +127,17 @@ impl App {
                 } else if self.armed {
                     "press Ctrl+C again to quit".to_string()
                 } else {
+                    // One row (#1524): the hotkeys that have no menu of their
+                    // own, the newline hint following the probed capability
+                    // (Ctrl+J everywhere, Shift+Enter only on a terminal
+                    // that speaks the kitty protocol). `/` and `@` announce
+                    // themselves: the panels they open carry hint rows.
                     format!(
-                        "Enter sends · / commands · @ file · {} model · {} thinking · {} newline",
-                        key(KeyAction::ModelPicker),
+                        "Enter sends · {} · {} model · {} thinking · {} reasoning",
+                        crate::caps::newline_hint(self.caps),
+                        key(KeyAction::CycleModel),
                         key(KeyAction::CycleThinking),
-                        key(KeyAction::Newline)
+                        key(KeyAction::ToggleReasoning),
                     )
                 },
                 th.get(Role::Hint),
