@@ -9,7 +9,9 @@
 //!
 //! - `full`: the quote's tokens occur verbatim, contiguously and in order,
 //!   inside one paragraph (a blank line is a boundary a quote cannot cross
-//!   unless it has the same boundary itself);
+//!   unless it has the same boundary itself; a sign, currency or percent
+//!   token attached to the run's edge number belongs to the number, so a
+//!   run that clips `-5` or `5%` down to `5` is not full);
 //! - `partial`: not verbatim, but a window of one paragraph aligns with at
 //!   least [`PARTIAL_MIN_PERMILLE`] of the quote (Dice score of the token
 //!   LCS against the span it covers); a changed number or a dropped "not"
@@ -280,6 +282,26 @@ fn span(text: &str, from: usize, to: usize) -> String {
         .collect()
 }
 
+/// Is this token's source text a number (it starts with a numeric char)?
+fn number_token(tok: &Tok, src: &str) -> bool {
+    src[tok.start..tok.end]
+        .chars()
+        .next()
+        .is_some_and(char::is_numeric)
+}
+
+/// Is this token's source text one sign character (`-`, `+`, U+2212)?
+fn sign_token(tok: &Tok, src: &str) -> bool {
+    let mut it = src[tok.start..tok.end].chars();
+    matches!(it.next(), Some('-' | '+' | '\u{2212}')) && it.next().is_none()
+}
+
+/// Is this token's source text one symbol character (currency, percent)?
+fn symbol_token(tok: &Tok, src: &str) -> bool {
+    let mut it = src[tok.start..tok.end].chars();
+    it.next().is_some_and(is_symbol) && it.next().is_none()
+}
+
 fn none(reason: &'static str, text_truncated: bool) -> QuoteMatch {
     QuoteMatch {
         supported: Support::None,
@@ -324,10 +346,38 @@ pub fn match_quote(quote: &str, text: &str) -> QuoteMatch {
     let tid: Vec<u32> = t.iter().map(|x| x.id).collect();
     let qid: Vec<u32> = q.iter().map(|x| x.id).collect();
     if let Some(i) = find(&qid, &tid) {
-        let (s, e) = (t[i].start, t[i + qid.len() - 1].end);
+        let last = i + qid.len() - 1;
+        // a sign or symbol token just outside the run changes what the run's
+        // edge number says (#1523): the quote claims `5` where the text says
+        // `-5` or `5%`, so the run clips the number's own sign or unit token
+        let left = i > 0
+            && number_token(&q[0], quote)
+            && (sign_token(&t[i - 1], text) || symbol_token(&t[i - 1], text));
+        let right = i + qid.len() < t.len()
+            && number_token(&q[qid.len() - 1], quote)
+            && symbol_token(&t[i + qid.len()], text);
+        if left || right {
+            // the passage shown to the human includes the clipped token
+            let (s, e) = (
+                if left { t[i - 1].start } else { t[i].start },
+                if right {
+                    t[i + qid.len()].end
+                } else {
+                    t[last].end
+                },
+            );
+            let toks = qid.len() + usize::from(left) + usize::from(right);
+            return QuoteMatch {
+                supported: Support::Partial,
+                matched_quote: Some(span(text, s, e)),
+                similarity: (2000 * qid.len() / (qid.len() + toks)) as u16,
+                reason: None,
+                text_truncated: truncated,
+            };
+        }
         return QuoteMatch {
             supported: Support::Full,
-            matched_quote: Some(span(text, s, e)),
+            matched_quote: Some(span(text, t[i].start, t[last].end)),
             similarity: 1000,
             reason: None,
             text_truncated: truncated,
