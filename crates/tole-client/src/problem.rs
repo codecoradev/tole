@@ -21,4 +21,13 @@ pub struct Problem {
     /// session's secrets and cut by the server.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Why a provider call failed, decided by the server from the HTTP status
+    /// and the transport's error class and never from the error text: `network`,
+    /// `timeout`, `auth_refused`, `limit_reached`, `server_error`, `bad_request`
+    /// or `unknown` today. Only a `provider` problem carries it. A name a newer
+    /// server adds, or a value of another type, reads as `unknown`, never as a
+    /// decode error; an older server sends none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(test, schemars(with = "Option<String>"))]
+    pub failure_kind: Option<tole_core::provider::failure::FailureKind>,
 }

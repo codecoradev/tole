@@ -271,3 +271,72 @@ fn a_child_that_ignores_sigterm_is_killed_and_a_zombie_group_is_forgotten() {
     assert_eq!(tole_cli::spawned::pending(), 0);
     assert_eq!(tole_cli::spawned::terminate_all(), 0);
 }
+
+/// #1481, the no-effort half: this test process never installs a default
+/// effort, so the parent's effective effort is unset and the child's argv
+/// carries no `--effort` flag — a delegated spawn behaves like a direct
+/// `tole mission` (the child resolves its own effort from env and config).
+#[test]
+fn a_child_of_a_parent_without_an_effort_is_launched_without_the_flag() {
+    let _serial = serial();
+    let dir = TestDir::new("tole-deleg-children-noeffort");
+    let (root, data) = (dir.join("work"), dir.join("data"));
+    std::fs::create_dir_all(&root).unwrap();
+    let bin = fake_tole(&dir, "printf '%s\\n' \"$@\" > \"$PWD/argv-$$\"\nexit 0");
+    let t = tool(&root.canonicalize().unwrap(), &data, bin);
+    let out = start(&t, "consult");
+    let pid = out["pid"].as_u64().unwrap();
+    let file = root.join(format!("argv-{pid}"));
+    let argv = common::wait_for(common::WAIT, "the child's argv", || {
+        std::fs::read_to_string(&file)
+            .ok()
+            .filter(|s| !s.is_empty())
+    });
+    assert!(!argv.lines().any(|l| l == "--effort"), "{argv}");
+}
+
+/// #1481: an explicit `effort` on the spawn call reaches the child's argv
+/// as `--effort` (case and space forgiven, like the CLI flag is).
+#[test]
+fn an_explicit_effort_reaches_the_child_as_a_flag() {
+    let _serial = serial();
+    let dir = TestDir::new("tole-deleg-children-effort");
+    let (root, data) = (dir.join("work"), dir.join("data"));
+    std::fs::create_dir_all(&root).unwrap();
+    let bin = fake_tole(&dir, "printf '%s\\n' \"$@\" > \"$PWD/argv-$$\"\nexit 0");
+    let t = tool(&root.canonicalize().unwrap(), &data, bin);
+    let out = t
+        .execute(json!({"task": "look around", "mode": "consult", "effort": " HIGH "}))
+        .unwrap();
+    let pid = out["pid"].as_u64().unwrap();
+    let file = root.join(format!("argv-{pid}"));
+    let argv = common::wait_for(common::WAIT, "the child's argv", || {
+        std::fs::read_to_string(&file)
+            .ok()
+            .filter(|s| !s.is_empty())
+    });
+    let (levels, rest): (Vec<_>, Vec<_>) = argv
+        .lines()
+        .partition(|l| ["minimal", "low", "medium", "high"].contains(l));
+    assert_eq!(levels, ["high"], "{argv}");
+    assert_eq!(rest.iter().filter(|l| **l == "--effort").count(), 1);
+}
+
+/// #1481: an unknown effort is refused before anything is spawned.
+#[test]
+fn an_unknown_effort_is_refused_without_spawning() {
+    let _serial = serial();
+    let dir = TestDir::new("tole-deleg-children-effort-bad");
+    let (root, data) = (dir.join("work"), dir.join("data"));
+    std::fs::create_dir_all(&root).unwrap();
+    let t = tool(
+        &root.canonicalize().unwrap(),
+        &data,
+        fake_tole(&dir, "exit 0"),
+    );
+    let e = t
+        .execute(json!({"task": "look", "mode": "consult", "effort": "ultra"}))
+        .unwrap_err();
+    assert!(e.contains("effort"), "{e}");
+    assert_eq!(tole_cli::spawned::terminate_all(), 0, "nothing spawned");
+}

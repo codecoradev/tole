@@ -28,6 +28,35 @@ pub const CARD_NOT_LOADED: &str = "task-card-not-loaded";
 /// The line that says the answer was not sent.
 pub const CARD_REFUSED: &str = "task-card-refused";
 
+/// The Done card of a finished task: its area above the composer, the card,
+/// its parts and its two controls.
+pub const DONE_AREA: &str = "task-done-area";
+pub const DONE_CARD: &str = "task-done-card";
+pub const DONE_TITLE: &str = "task-done-title";
+pub const DONE_SUMMARY: &str = "task-done-summary";
+pub const DONE_SAFE: &str = "task-done-safe";
+pub const DONE_FILES: &str = "task-done-files";
+pub const DONE_MORE: &str = "task-done-more";
+pub const DONE_OPEN: &str = "task-done-open-folder";
+pub const DONE_DETAILS: &str = "task-done-details";
+pub const DONE_DETAIL_LIST: &str = "task-done-detail-list";
+/// The line that says the folder could not be opened, on the card.
+pub const DONE_FOLDER_NOTE: &str = "task-done-folder-note";
+
+/// A file of the card, a note under its summary and a row of its technical
+/// details, by place (never by words, which come from files).
+pub fn done_file(at: usize) -> String {
+    format!("task-done-file-{at}")
+}
+
+pub fn done_note(at: usize) -> String {
+    format!("task-done-note-{at}")
+}
+
+pub fn done_detail(at: usize) -> String {
+    format!("task-done-detail-{at}")
+}
+
 /// The care statement of the composer (a disabled control, never a menu).
 pub const CARE: &str = "task-care";
 /// The disabled button that would add an image.
@@ -50,6 +79,11 @@ pub const PANEL_NOTE: &str = "task-panel-note";
 pub const PANEL_SEARCH: &str = "task-panel-search";
 pub const PANEL_SEARCH_INPUT: &str = "task-panel-search-input";
 pub const PANEL_SORT: &str = "task-panel-sort";
+/// "Open the folder" of the Files tab, the line that says what its list is
+/// and the line that says the folder could not be opened.
+pub const PANEL_OPEN_FOLDER: &str = "task-panel-open-folder";
+pub const PANEL_FILES_NOTE: &str = "task-panel-files-note";
+pub const PANEL_FOLDER_NOTE: &str = "task-panel-folder-note";
 
 /// A tab of the panel.
 pub fn panel_tab(tab: PanelTab) -> String {
@@ -203,6 +237,9 @@ pub fn of_stop(stop: TaskStop, id: &str, card: Option<&str>) -> Option<String> {
         TaskStop::PanelTab(tab) => panel_tab(tab),
         TaskStop::PanelSearch => PANEL_SEARCH_INPUT.to_owned(),
         TaskStop::PanelSort => PANEL_SORT.to_owned(),
+        TaskStop::PanelOpenFolder => PANEL_OPEN_FOLDER.to_owned(),
+        TaskStop::DoneOpenFolder => DONE_OPEN.to_owned(),
+        TaskStop::DoneDetails => DONE_DETAILS.to_owned(),
     })
 }
 
@@ -244,6 +281,35 @@ mod tests {
             assert!(tabs[i + 1..].iter().all(|b| a != b), "{tabs:?}");
         }
         assert_ne!(panel_row(1), panel_row_name(1));
+        let done = [
+            DONE_AREA,
+            DONE_CARD,
+            DONE_TITLE,
+            DONE_SUMMARY,
+            DONE_SAFE,
+            DONE_FILES,
+            DONE_MORE,
+            DONE_OPEN,
+            DONE_DETAILS,
+            DONE_DETAIL_LIST,
+            DONE_FOLDER_NOTE,
+            PANEL_OPEN_FOLDER,
+            PANEL_FILES_NOTE,
+            PANEL_FOLDER_NOTE,
+        ];
+        let mut all: Vec<String> = done.iter().map(|k| (*k).to_owned()).collect();
+        all.extend([done_file(1), done_note(1), done_detail(1)]);
+        for (i, a) in all.iter().enumerate() {
+            assert!(all[i + 1..].iter().all(|b| a != b), "{a} twice");
+        }
+        assert_eq!(
+            key(TaskStop::DoneOpenFolder, None).as_deref(),
+            Some(DONE_OPEN)
+        );
+        assert_eq!(
+            key(TaskStop::DoneDetails, None).as_deref(),
+            Some(DONE_DETAILS)
+        );
         assert_eq!(
             key(TaskStop::PanelTab(PanelTab::Usage), None),
             Some(tabs[3].clone())

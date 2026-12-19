@@ -29,6 +29,8 @@ pub use delegation::machine_guard;
 pub use delegation::serve_delegation;
 #[doc(inline)]
 pub use delegation::spawned;
+#[cfg(feature = "shell-tools")]
+pub mod approval_grant;
 pub mod approver;
 pub mod serve_support;
 pub mod stdio_prompt;
@@ -115,6 +117,7 @@ pub mod hooks;
 pub mod mission_goal;
 pub mod narrow_guard;
 pub mod no_config_guard;
+pub mod onboarding;
 #[cfg(feature = "shell-tools")]
 pub mod pack;
 pub mod plugin;

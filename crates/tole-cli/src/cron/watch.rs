@@ -334,8 +334,8 @@ pub fn gate(
         )
     };
     let spec = w.spec.as_ref().map_err(|e| failed(e.clone()))?;
-    validate(spec, &job.schedule, &job.extra).map_err(&failed)?;
-    let seen = check::observe(job, spec, cron_dir, cancel).map_err(&failed)?;
+    validate(spec, &job.schedule, &job.extra).map_err(failed)?;
+    let seen = check::observe(job, spec, cron_dir, cancel).map_err(failed)?;
     let record = |changed: bool, baseline: bool| json!({"changed": changed, "baseline": baseline, "key": seen.key, "fp": seen.fp});
     let quiet = |baseline: bool, line: &str| {
         let out = if spec.notify_on_no_change {

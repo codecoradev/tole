@@ -258,6 +258,14 @@ impl Engine {
         {
             self.note_usage(status);
         }
+        // Either kind of status read states the task's care.
+        if let Reply::Status {
+            reply: Ok(status), ..
+        }
+        | Reply::Usage(_, Ok(status)) = &reply
+        {
+            self.note_care(status);
+        }
         let _ = match reply {
             Reply::Entries(after, result) => self.history_reply(after, result, now, out),
             Reply::Approvals(token, result) => self.refresh_reply(token, result, now),

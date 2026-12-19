@@ -149,3 +149,26 @@ fn diff_lines_in_tool_output_are_styled_after_sanitizing() {
     assert_eq!(style_of("-old").fg, Some(Color::Red));
     assert!(style_of("@@").add_modifier.contains(Modifier::DIM));
 }
+
+/// #1524: a stopped turn names the way back to its prompt — the editor
+/// history still holds it, so Up recalls and Enter resends.
+#[test]
+fn a_stopped_turn_names_the_way_back_to_its_prompt() {
+    let mut app = App::default();
+    assert!(matches!(typed(&mut app, "do the thing"), Action::Submit(_)));
+    let _ = texts(&mut app);
+    app.on_msg(Msg::Done(TurnEnd::Stopped("provider error".into())));
+    let out = texts(&mut app);
+    assert!(
+        out.iter().any(|t| t.contains("(provider error)")),
+        "{out:?}"
+    );
+    assert!(
+        out.iter()
+            .any(|t| t.contains("Up, Enter resends the last prompt")),
+        "{out:?}"
+    );
+    // The prompt is one Up away, as the note promises.
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.editor.text(), "do the thing");
+}

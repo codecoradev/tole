@@ -20,9 +20,11 @@ use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tole_core::action_summary::ActionSummary;
-use tole_core::approval::{AllowlistApprover, Approver, ToolRequest, Verdict};
-use tole_core::tool::Risk;
 use tole_core::turn::call_fingerprint;
+
+pub mod care;
+mod queue_approver;
+pub use queue_approver::QueueApprover;
 
 /// Pending decisions expire to denied after this long (lazily pruned).
 pub const EXPIRY_SECS: u64 = 900;
@@ -497,65 +499,6 @@ impl ApprovalQueue {
             .unwrap_or_else(|p| p.into_inner())
             .remove(&(session_id.to_string(), fingerprint))
             .is_some()
-    }
-}
-
-/// The serve-face approver (issue #200): pre-authorized patterns behave
-/// exactly like `AllowlistApprover` (`--allow`, `--trust`); anything
-/// else is queued and denied — the turn settles resumably, a remote
-/// operator decides, and the ALLOW one-shot lets the replayed guarded
-/// effect execute. Destructive stays structurally unreachable (the
-/// registry skips Destructive tools for non-interactive approvers).
-pub struct QueueApprover {
-    allow_only: AllowlistApprover,
-    queue: Arc<ApprovalQueue>,
-    session_id: String,
-    storage_path: std::path::PathBuf,
-}
-
-impl QueueApprover {
-    pub fn new(
-        allow_patterns: Vec<String>,
-        queue: Arc<ApprovalQueue>,
-        session_id: impl Into<String>,
-        storage_path: std::path::PathBuf,
-    ) -> Self {
-        Self {
-            allow_only: AllowlistApprover::allow_only(allow_patterns),
-            queue,
-            session_id: session_id.into(),
-            storage_path,
-        }
-    }
-}
-
-impl Approver for QueueApprover {
-    fn decide(&self, req: &ToolRequest<'_>) -> Verdict {
-        if self.allow_only.decide(req) == Verdict::Allow {
-            return Verdict::Allow;
-        }
-        if req.risk == Risk::ReadOnly {
-            return Verdict::Allow;
-        }
-        let fp = call_fingerprint(req.tool, req.input);
-        if self.queue.take_one_shot(&self.session_id, fp) {
-            return Verdict::Allow;
-        }
-        self.queue.queue_entry_with_summary(
-            &self.session_id,
-            req.tool,
-            &req.description,
-            fp,
-            self.storage_path.clone(),
-            Some(req.action_summary()),
-        );
-        // Fail closed (#84): the turn settles ApprovalRequired — the
-        // remote decision resumes it.
-        Verdict::Deny
-    }
-
-    fn interactive(&self) -> bool {
-        false
     }
 }
 

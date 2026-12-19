@@ -14,6 +14,14 @@ pub fn palette() -> Palette {
     DARK
 }
 
+/// The backdrop gradient of the non-work surfaces (#1420), as Rune paints
+/// it: a top and a bottom colour. The model's token is the source; the ui
+/// layer holds no colour literal.
+pub fn backdrop_gradient() -> (Color, Color) {
+    let g = tole_desktop_model::BACKDROP;
+    (color(g.stop0), color(g.stop3))
+}
+
 /// A model colour as Rune draws it (`Rgb` is sRGB, `Color` is linear light).
 pub fn color(c: Rgb) -> Color {
     let channel = |v: u8| rune::color::srgb_decode(f32::from(v) / 255.0);

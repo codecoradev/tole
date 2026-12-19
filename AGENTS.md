@@ -359,7 +359,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   that way. Opt-in files today (libc FFI and test helpers):
 
 <!-- unsafe-opt-ins:start -->
-- `crates/tole-cli/src/delegation/delegate.rs`: `kill` of a delegated child
+- `crates/tole-cli/src/delegation/delegate/queue.rs`: `kill` of a delegated child
 - `crates/tole-cli/src/delegation/delegate_tests.rs`: test; `atexit` cleanup, `mkfifo`
 - `crates/tole-cli/src/delegation/ledger_file.rs`: pid liveness probes (`kill 0`, macOS `proc_pidinfo`)
 - `crates/tole-cli/src/doctor.rs`: `flock` of the doctor lock file
@@ -381,7 +381,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/tests/unit/store_tests.rs`: test; `mkfifo` (moved from `src/webhook_out/` with #1394, included by `#[path]`)
 - `crates/tole-client/src/unix.rs`: local socket (euid, `poll`)
 - `crates/tole-core/src/children/agents.rs`: `flock` of the agents root lock
-- `crates/tole-core/src/delegation/report_tests.rs`: test; `mkfifo`
+- `crates/tole-core/tests/unit/delegation_report_tests.rs`: test; `mkfifo`
 - `crates/tole-core/src/delegation/resource_guard.rs`: host probes (macOS `sysctl`, `statvfs`, `setpriority`)
 - `crates/tole-core/src/delegation/resource_guard_tests.rs`: test; macOS probe
 - `crates/tole-core/src/integrations/git.rs`: closing inherited descriptors (`syscall`) in the git child; test

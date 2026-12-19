@@ -3,7 +3,7 @@
 //! say they may be old or not all of them (stale, partial).
 
 use rune::{col, text, El, ScrollSpec};
-use tole_desktop_model::strings::{self, panel as words};
+use tole_desktop_model::strings::{self, done, panel as words};
 use tole_desktop_model::task::{PanelBody, PanelTab};
 use tole_desktop_model::tokens::size;
 
@@ -56,6 +56,9 @@ fn line_for(pane: &TaskPane, tab: PanelTab, body: &PanelBody) -> El {
         PanelBody::Empty if tab == PanelTab::Files && !pane.panel.files_search().is_empty() => {
             state(words::NO_MATCH, false)
         }
+        PanelBody::Empty if tab == PanelTab::Files && pane.panel.files_derived() => {
+            state(done::FILES_EMPTY, false)
+        }
         _ => state(strings::PANEL_EMPTY, false),
     }
 }
@@ -71,6 +74,10 @@ pub fn body<S: Host>(m: &Build, id: &str, pane: &TaskPane) -> El {
         .px(size::PADDING)
         .py(size::GUTTER)
         .gap(size::GUTTER);
+    // "Open the folder" is the first thing of the Files tab, whatever it lists.
+    if tab == PanelTab::Files {
+        inner = inner.children(files::folder::<S>(m, id, pane));
+    }
     // The search box and the sort stay while a search matches nothing, so it
     // can be cleared.
     if panel.files_controls() {

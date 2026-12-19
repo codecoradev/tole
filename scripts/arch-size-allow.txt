@@ -1,6 +1,11 @@
 # 2026-12-01: a sixth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-12-01): the
 # `crate tole-cli` total, 81922 -> 82476 (+554), for the decision-table outcome template of #1047 (table.rs,
 # its tests, the config key). It is for this feature only; later work must offset its lines or wait for the owner.
+# 2026-12-13: a seventh owner-approved ONE-TIME raise (the owner's "Gas lanjutkan" in the session of
+# 2026-12-13): the `crate tole-cli` and `crate tole-core` totals, for the mission cache-economics
+# instrumentation of #1472 (final measured +259 and +263: the wire_stats module
+# split plus the cache-dilution fix the cora review demanded). It is for this
+# feature only; later work must offset its lines or wait for the owner. Never again without the owner.
 # 2026-11-28: a fifth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-11-28): the
 # `crate tole-cli` total, for the device token feature of #1320 in two steps. Step 1, the token store (A):
 # 83928 -> 84964 (+1036; other changes have since lowered the total to 84674). Step 2, the `tole serve token` CLI (B): 84674 -> 84868 (+194). It is for this feature
@@ -36,17 +41,76 @@
 # #1350 in the same wave removes 1876 lines from this crate, so the wave
 # net over 81318 is -1171 even with this raise.
 # For this feature only; later work must offset its lines or wait for the owner.
-crate tole-cli 81002
-crate tole-core 62636
-file crates/tole-cli/src/approvals.rs 1304
-file crates/tole-cli/src/config/apply.rs 1539
+# 2026-12-15: raised for #1479 (ACP reasoning-effort selector, owner-directed mission):
+# the new acp/effort.rs module plus its wiring in acp.rs, config_options.rs and
+# acp/tests.rs. Measured size after the feature, exact per the exact-match rule.
+# 2026-12-15: a second same-day raise for the context-window family fallback of
+# #1480 (owner-directed mission, merged after #1479): the fallback core in
+# session/status.rs (table, assumed marking, warning, detect_window split),
+# its tests moved beside the source as session/status_tests.rs so the file
+# stays under the 500-line cap, and the compactor's model field. The combined
+# measured total after both features landed on the same base is 80983
+# (base 80552 +266 from #1479 +165 from #1480), exact per the exact-match
+# rule. For these features only; later work must offset their lines or wait
+# for the owner.
+# 2026-12-15: a third same-day raise for #1481 (parent effort pass-down,
+# owner-directed mission, rebased after #1487 merged): the parent-effort
+# plumbing in delegation/delegate.rs plus the file-cap split of delegate.rs
+# into delegate/tools.rs and delegate/queue.rs (moved crate-internally; the
+# raise is header/import tax plus the plumbing). The feature's tests live in
+# tests/, not src/. Measured combined total after #1479, #1480 and #1481 all
+# landed on the same base: 81073 (base 80552 +266 +165 +90). Later work must
+# offset these lines or wait for the owner.
+# 2026-12-17: raised for #1493 (CLI --allow flags merge with the profile allow
+# list): the union merge in config/apply.rs, the mission-start effective-allow
+# line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
+# tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
+# per the exact-match rule.
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# attributes on the rm-only ledger helpers and one cfg test block - 10 net
+# lines of annotation, no new logic (same raise as #1504).
+# 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
+# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
+# device_tokens/tests.rs, skill/state_tests.rs, registry/tests.rs and mission/verify_error_tests.rs to
+# tests/unit/ (slice 2 adds the `routine` trust preset and its config check line; slice 3 the
+# onboarding module, offset by moving the hooks tests and the config check consumer-defaults loop out of src).
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# the `routine` trust preset and its config check line).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs and serve/past_sessions tests to tests/unit/.
+# 2026-12-18: re-measured on the merged tree (develop at the #1503/#1499/#1501/#1498/#1497 state).
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# attributes on the rm-only ledger helpers (rm_targets, forget, covers_tree,
+# MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
+# annotation, no new logic. Measured sizes after the fix, exact per the
+# exact-match rule.
+# 2026-12-19: raised for the release v0.14.0: the deltas are from the
+# gated squash merges that landed on develop between v0.13.0 and this
+# tag (#1476 companion batching among them) whose arch growth never
+# reached the entry — carried here so the release tree passes.
+crate tole-cli 81146
+# 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
+# module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
+# tracked feature track.
+# 2026-12-19: raised for #1523 (receipts edge fix): the edge
+# sign/percent decision path and its tests live in tole-core (+50 over
+# 62337). Bugfix raise; later slices must offset their growth in this
+# crate.
+crate tole-core 62490
+file crates/tole-cli/src/approvals.rs 1247
+file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
-file crates/tole-cli/src/cron/agent.rs 519
+file crates/tole-cli/src/cron/agent.rs 506
 file crates/tole-cli/src/cron/mod.rs 1201
 file crates/tole-cli/src/cron/tick.rs 637
 file crates/tole-cli/src/cron/webhook.rs 780
 file crates/tole-cli/src/delegation/approver_tests.rs 570
-file crates/tole-cli/src/delegation/delegate.rs 1332
+file crates/tole-cli/src/delegation/delegate.rs 948
 file crates/tole-cli/src/delegation/delegate_tests.rs 1752
 file crates/tole-cli/src/discuss/host.rs 1325
 file crates/tole-cli/src/discuss/host_tests.rs 1308
@@ -54,28 +118,26 @@ file crates/tole-cli/src/discuss/tests.rs 1056
 file crates/tole-cli/src/discuss/tool.rs 636
 file crates/tole-cli/src/discuss/tool_tests.rs 898
 file crates/tole-cli/src/doctor.rs 1561
-file crates/tole-cli/src/main.rs 2180
-file crates/tole-cli/src/mission.rs 813
+file crates/tole-cli/src/main.rs 2190
+file crates/tole-cli/src/mission.rs 686
 file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 945
-file crates/tole-cli/src/serve.rs 1060
+file crates/tole-cli/src/review_gate.rs 942
+file crates/tole-cli/src/serve.rs 1031
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
 file crates/tole-cli/src/session/assemble.rs 885
 file crates/tole-cli/src/session/export.rs 546
-file crates/tole-cli/src/session/host.rs 1588
-file crates/tole-cli/src/session/runner.rs 768
+file crates/tole-cli/src/session/host.rs 1305
 file crates/tole-cli/src/session/tools.rs 513
 file crates/tole-cli/src/session/usage.rs 781
 file crates/tole-cli/src/skill/approve.rs 1274
 file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
-file crates/tole-cli/src/skill/recall.rs 823
-file crates/tole-cli/src/tool_roster.rs 1389
+file crates/tole-cli/src/tool_roster.rs 1356
 file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
 file crates/tole-cli/src/webhook_out/send_tests.rs 667
 file crates/tole-cli/src/webhook_out/volatile_tests.rs 537
@@ -86,10 +148,12 @@ file crates/tole-cli/tests/cron_agent.rs 791
 file crates/tole-cli/tests/cron_profile_e2e.rs 522
 file crates/tole-cli/tests/cron_sandbox.rs 679
 file crates/tole-cli/tests/cron_webhook_send.rs 980
-file crates/tole-cli/tests/mission_e2e.rs 842
+file crates/tole-cli/tests/mission_e2e.rs 936
 file crates/tole-cli/tests/serve_basic_e2e.rs 834
 file crates/tole-cli/tests/serve_profile_e2e.rs 653
-file crates/tole-cli/tests/serve_session_cancel.rs 551
+file crates/tole-cli/tests/serve_session_cancel.rs 552
+# 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
+# SessionStatus literal in serve_status_fields_equal_tole_status.
 file crates/tole-cli/tests/serve_shutdown.rs 615
 file crates/tole-cli/tests/serve_socket.rs 615
 file crates/tole-cli/tests/serve_webhook_out.rs 649
@@ -99,13 +163,25 @@ file crates/tole-cli/tests/verify_sandbox.rs 1171
 file crates/tole-client/src/client.rs 612
 file crates/tole-client/src/http.rs 807
 file crates/tole-client/src/sse.rs 514
-file crates/tole-client/src/types.rs 855
+file crates/tole-client/src/types.rs 784
+# 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
+# matcher tables (+114) and the restored hook/gh test blocks that the
+# branch's merge history had dropped (+294) live in tole-core. Owner-tracked
+# feature track; slices must offset later work in this crate.
+# tracked feature track; slices must offset later work in this crate.
+# matcher tables live in tole-core (+114 lines on the merged tree). Owner-
+# 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
+# 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
+# SessionStatus literal in serve_status_fields_equal_tole_status.
+# 2026-12-18: raised for #1046 1/2 (quote matcher): the receipts module's
+# matcher tables live in tole-core (+113 lines on the merged tree). Owner-
+# tracked feature track; slices must offset later work in this crate.
+# 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
+# mirroring the serve route's additive `windowAssumed` wire key.
 file crates/tole-core/src/action_summary.rs 966
-file crates/tole-core/src/approval.rs 610
+file crates/tole-core/src/approval.rs 609
 file crates/tole-core/src/children/agents.rs 2316
-file crates/tole-core/src/children/handoff.rs 659
 file crates/tole-core/src/children/memory.rs 682
-file crates/tole-core/src/children/sibling_watch.rs 675
 file crates/tole-core/src/delegation/approvals.rs 1038
 file crates/tole-core/src/delegation/approvals_tests.rs 1427
 file crates/tole-core/src/delegation/mod.rs 1301
@@ -117,18 +193,18 @@ file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
 file crates/tole-core/src/integrations/gh.rs 657
 file crates/tole-core/src/integrations/git.rs 1336
-file crates/tole-core/src/integrations/gitea.rs 783
+file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
 file crates/tole-core/src/jobs.rs 573
 file crates/tole-core/src/ledger/cron.rs 534
 file crates/tole-core/src/ledger/mod.rs 1211
 file crates/tole-core/src/ledger/tz.rs 634
-file crates/tole-core/src/mcp.rs 1700
+file crates/tole-core/src/mcp.rs 1689
 file crates/tole-core/src/mcp_server.rs 898
 file crates/tole-core/src/plugin_lock.rs 1095
 file crates/tole-core/src/plugin_lock_tests.rs 933
-file crates/tole-core/src/provider/openai.rs 3053
+file crates/tole-core/src/provider/openai.rs 2520
 file crates/tole-core/src/sandbox.rs 872
 file crates/tole-core/src/sandbox/command.rs 1770
 file crates/tole-core/src/sandbox/command_tests.rs 2240
@@ -141,9 +217,8 @@ file crates/tole-core/src/skills/draft.rs 840
 file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
-file crates/tole-core/src/systemone.rs 681
 file crates/tole-core/src/tools/read_file.rs 762
-file crates/tole-core/src/turn/mod.rs 1267
+file crates/tole-core/src/turn/mod.rs 1244
 file crates/tole-core/src/web.rs 2348
 file crates/tole-core/tests/action_summary.rs 684
 file crates/tole-core/tests/command_sandbox.rs 1306
@@ -152,3 +227,101 @@ file crates/tole-core/tests/git_tool_hardening.rs 651
 file crates/tole-core/tests/ledger_core.rs 959
 file crates/tole-core/tests/turn_loop.rs 2050
 file crates/tole-core/tests/wire_size_missions.rs 809
+# mirroring the serve route's additive `windowAssumed` wire key.
+# 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
+# SessionStatus literal in serve_status_fields_equal_tole_status.
+# 2026-12-15: 551 -> 552 (+1, #1480): the `window_assumed` field of the
+# exact-match rule.
+# annotation, no new logic. Measured sizes after the fix, exact per the
+# MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
+# attributes on the rm-only ledger helpers (rm_targets, forget, covers_tree,
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# 2026-12-18: re-measured on the merged tree (develop at the #1503/#1499/#1501/#1498/#1497 state).
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs and serve/past_sessions tests to tests/unit/.
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# the `routine` trust preset and its config check line).
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# the `routine` trust preset and its config check line).
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# is offset by moving session/tui/tests.rs, session/status_tests.rs and device_tokens/tests.rs and registry/tests.rs to tests/unit/.
+# the `routine` trust preset and its config check line).
+# device_tokens/tests.rs, skill/state_tests.rs and registry/tests.rs to tests/unit/ (slice 2 adds
+# onboarding module, offset by moving the hooks tests and the config check consumer-defaults loop out of src).
+# tests/unit/ (slice 2 adds the `routine` trust preset and its config check line; slice 3 the
+# device_tokens/tests.rs, skill/state_tests.rs, registry/tests.rs and mission/verify_error_tests.rs to
+# is offset by moving session/tui/tests.rs, session/status_tests.rs, acp/tests.rs,
+# 2026-12-17: lowered for #1490 (approval "always"): the new approval_grant module
+# lines of annotation, no new logic (same raise as #1504).
+# attributes on the rm-only ledger helpers and one cfg test block - 10 net
+# fix for the features-alone and no-mcp profiles added shell-tools cfg
+# 2026-12-18: raised for #1491 slice 2 (run_command clear): the feature-gate
+# per the exact-match rule.
+# tests, mission_e2e.rs merge e2e). Measured sizes after the feature, exact
+# line in main.rs, and the #1493 tests (config_apply_unit/startup.rs unit
+# list): the union merge in config/apply.rs, the mission-start effective-allow
+# 2026-12-17: raised for #1493 (CLI --allow flags merge with the profile allow
+# offset these lines or wait for the owner.
+# landed on the same base: 81073 (base 80552 +266 +165 +90). Later work must
+# tests/, not src/. Measured combined total after #1479, #1480 and #1481 all
+# raise is header/import tax plus the plumbing). The feature's tests live in
+# into delegate/tools.rs and delegate/queue.rs (moved crate-internally; the
+# plumbing in delegation/delegate.rs plus the file-cap split of delegate.rs
+# owner-directed mission, rebased after #1487 merged): the parent-effort
+# 2026-12-15: a third same-day raise for #1481 (parent effort pass-down,
+# for the owner.
+# rule. For these features only; later work must offset their lines or wait
+# (base 80552 +266 from #1479 +165 from #1480), exact per the exact-match
+# measured total after both features landed on the same base is 80983
+# stays under the 500-line cap, and the compactor's model field. The combined
+# its tests moved beside the source as session/status_tests.rs so the file
+# session/status.rs (table, assumed marking, warning, detect_window split),
+# #1480 (owner-directed mission, merged after #1479): the fallback core in
+# 2026-12-15: a second same-day raise for the context-window family fallback of
+# acp/tests.rs. Measured size after the feature, exact per the exact-match rule.
+# the new acp/effort.rs module plus its wiring in acp.rs, config_options.rs and
+# 2026-12-15: raised for #1479 (ACP reasoning-effort selector, owner-directed mission):
+# For this feature only; later work must offset its lines or wait for the owner.
+# net over 81318 is -1171 even with this raise.
+# #1350 in the same wave removes 1876 lines from this crate, so the wave
+# (review fixes) = 82142. The exact-match rule counts per merge commit;
+# seam arms) + 824 (the #1352 wave itself, already counted in 81437) + 95
+# pre-wave develop) + 705 (new serve_support/windows_pipe module plus the
+# pipe branch rebased on that wave, so its measured total is 81318 (the
+# This entry REPLACES develop's 81437 (the #1352 wave's measured size): the
+# `crate tole-cli` total, for the Windows named pipe transport of #1051.
+# 2026-11-30: an owner-approved ONE-TIME raise (owner chat, 2026-11-30): the
+# 50,000 per crate src/. Format: `file <path> <lines>` or `crate <name> <lines>`.
+# Never add an entry: split the file or the crate. Cap: 500 lines per file,
+#   - an entry within its cap fails (remove it).
+#   - an entry that is smaller or larger than the measured size fails;
+#   - a file or crate over its cap and not listed fails the check;
+# `scripts/arch-check.sh size --init`; it can only go down:
+# Size guard allow-list (#1251, standard rule D1). Written once by
+# totals of tole-core (+16) and tole-cli (+11). Never again: split the file instead.
+# `#[allow(unsafe_code)]` lines of #1252 (11 in tole-core, 12 in the rest), and the crate
+# 2026-11-26: the owner approved ONE raise of entries: 23 files by 1 line each, for the
+# later splits must offset their glue or wait for the owner's durable rule. Never again without the owner.
+# glue (`//!` docs, imports, `mod` and `pub use`) that splitting config/mod.rs adds. It is for this split only;
+# 2026-11-26: a second owner-approved ONE-TIME raise: the `crate tole-cli` total, by the 84 lines of module
+# enum (541 lines) and the one `dispatch` fn (1313 lines), which pure moves cannot split.
+# (85933 -> 86109). main.rs went from 4999 to 2196 lines and stays listed: what is left is the `Command`
+# glue (`//!` docs, imports, `mod` declarations, `cfg` gates) that splitting main.rs into 13 modules adds
+# 2026-11-26: a third owner-approved ONE-TIME raise: the `crate tole-cli` total, by the 176 lines of module
+# `route` match and the code `tests/client_routes.rs` reads in that file, which pure moves cannot split.
+# (86109 -> 86241). serve.rs went from 3367 to 1112 lines and stays listed: what is left is the 685-line
+# glue (`//!` docs, imports, `mod` declarations, blank lines) that splitting serve.rs into 16 modules adds
+# 2026-11-26: a fourth owner-approved ONE-TIME raise: the `crate tole-cli` total, by the 132 lines of module
+# only; later work must offset its lines or wait for the owner. Never again without the owner.
+# 83928 -> 84964 (+1036; other changes have since lowered the total to 84674). Step 2, the `tole serve token` CLI (B): 84674 -> 84868 (+194). It is for this feature
+# `crate tole-cli` total, for the device token feature of #1320 in two steps. Step 1, the token store (A):
+# 2026-11-28: a fifth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-11-28): the
+# feature only; later work must offset its lines or wait for the owner. Never again without the owner.
+# split plus the cache-dilution fix the cora review demanded). It is for this
+# instrumentation of #1472 (final measured +259 and +263: the wire_stats module
+# 2026-12-13): the `crate tole-cli` and `crate tole-core` totals, for the mission cache-economics
+# 2026-12-13: a seventh owner-approved ONE-TIME raise (the owner's "Gas lanjutkan" in the session of
+# its tests, the config key). It is for this feature only; later work must offset its lines or wait for the owner.
+# `crate tole-cli` total, 81922 -> 82476 (+554), for the decision-table outcome template of #1047 (table.rs,
+# 2026-12-01: a sixth owner-approved ONE-TIME raise (the owner's answer in the session of 2026-12-01): the

@@ -15,8 +15,11 @@
 //!   every failure (a protocol version mismatch among them) as unreachable.
 //!   A remote target is never shown as connected ([`ShellState::apply`]
 //!   clamps it).
-//! - **Only what the backend knows is touched**: not the folders or the
-//!   discussions.
+//! - **Only what the backend knows is touched**: not the folders. The
+//!   discussions count is the list's own `needs_you` (open discussions that
+//!   nothing drives): `Unknown` until the list is read, is current, is all of
+//!   the discussions and the reading of every open one is in
+//!   ([`discussions_badge`]).
 
 use tole_desktop_model::{Action, Badge, ShellState};
 
@@ -54,6 +57,13 @@ pub fn automations_badge(view: &BackendView) -> Badge {
     }
 }
 
+/// The sidebar count of discussions that wait for the owner: the model's own
+/// rule ([`ListState::needs_you`](tole_desktop_model::discussions::ListState::needs_you)),
+/// `Unknown` whenever the list cannot vouch for a number.
+pub fn discussions_badge(view: &BackendView) -> Badge {
+    view.discussions.list.needs_you()
+}
+
 /// The actions that bring the shell up to `view`, in the order to apply them.
 /// A count that is not known is written as `Unknown`, never as a zero.
 pub fn actions(view: &BackendView) -> Vec<Action> {
@@ -62,6 +72,7 @@ pub fn actions(view: &BackendView) -> Vec<Action> {
         Action::SetApprovalsPending(view.approvals.badge),
         Action::SetSkillsNew(skills_badge(view)),
         Action::SetAutomationsOn(automations_badge(view)),
+        Action::SetDiscussionsNeedYou(discussions_badge(view)),
     ]
 }
 

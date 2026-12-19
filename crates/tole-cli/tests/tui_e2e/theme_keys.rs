@@ -35,7 +35,7 @@ fn approval_screen(envs: &[(&str, &str)]) -> String {
     let mut t = Pty::spawn_full(&dir, &url, &[], envs);
     t.expect("effort:");
     t.send("write it\r");
-    t.expect("create the file out.txt");
+    t.expect("create the file Makefile");
     t.send("n");
     t.expect("approval denied");
     t.idle();
@@ -66,7 +66,7 @@ fn tui_mono_theme_emits_no_color_sequences_and_default_still_does() {
         assert_eq!(sgr_colors(&mono), Vec::<String>::new(), "{envs:?}");
         assert!(!mono.contains("\x1b[38;"), "{envs:?}");
         // Still readable: the approval prompt is on screen, and bold.
-        assert!(mono.contains("create the file out.txt"), "{mono:?}");
+        assert!(mono.contains("create the file Makefile"), "{mono:?}");
         assert!(
             mono.contains("\x1b[1m"),
             "bold carries the prompt: {mono:?}"
@@ -115,9 +115,9 @@ fn tui_user_keybinding_acts_on_the_new_key_and_not_the_old_one() {
         "[tui.keys]\ntoggle_tools = \"alt+o\"\nmodel_picker = \"f4\"\n",
     );
     let mut t = Pty::spawn(&dir, &url);
-    // The hint is built from the effective binding, and the idle marker the
-    // other tests rely on is unchanged (cycle_thinking keeps its default).
-    t.expect("F4 model");
+    // The idle row names the default-bound hotkeys (cycle_model,
+    // cycle_thinking, toggle_reasoning); the rebound toggle_tools shows in
+    // the `[+n lines · Alt+O]` marker of the next tool result.
     t.idle();
 
     // The old keys do nothing: Ctrl+L must not open the picker (it would
@@ -169,5 +169,7 @@ fn tui_invalid_keymap_falls_back_to_default_with_one_note() {
     assert_eq!(t.wait_exit(), Some(0));
     let seen = printed(&t);
     assert_eq!(seen.matches("tui.keys.toggle_tools").count(), 1, "{seen:?}");
-    assert!(seen.contains("Ctrl+L model"), "{seen:?}");
+    // The idle row names cycle_model (Ctrl+P) — model_picker has no slot in
+    // the one-row hint anymore (#1524), so its rebind to F4 is not shown.
+    assert!(seen.contains("Ctrl+P model"), "{seen:?}");
 }

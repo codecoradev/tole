@@ -7,7 +7,7 @@ use tole_cli::serve_support::device_tokens::Scope;
 
 /// One stable name per route group of `docs/mobile-control.md`; never renamed.
 const FEATURES: &str =
-    "approvals compact cron delegation.approvals detach discussions discussions.events effort \
+    "approvals care compact cron delegation.approvals detach discussions discussions.events effort \
     entries events.sse fork hooks images interrupt missions models profiles prompt.request_id \
     resume session.name sessions.index skills tools tree";
 

@@ -6,9 +6,11 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod convenience;
 mod flow;
 mod fork_export;
 mod mock;
 mod paste_image;
 mod pty;
+mod routine;
 mod theme_keys;

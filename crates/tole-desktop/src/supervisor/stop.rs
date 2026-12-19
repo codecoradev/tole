@@ -55,6 +55,7 @@ impl Engine {
         self.reap_child();
         self.clean_up(&lock);
         self.hub.set_credential(None);
+        self.stale_provider = false;
         Ok(())
     }
 

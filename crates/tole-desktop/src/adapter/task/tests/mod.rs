@@ -2,6 +2,7 @@
 //! the client's own decoders) are mapped and fed to the real `TaskState`.
 
 mod effects_tests;
+mod failure_tests;
 mod hostile_tests;
 mod live_tests;
 mod replay_tests;

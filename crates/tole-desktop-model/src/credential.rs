@@ -5,7 +5,9 @@
 use std::fmt;
 
 /// A secret value. Not `Clone`, not `Display`, and `Debug` prints no text, so
-/// it cannot reach a log, a screen or a copy of the state by accident.
+/// it cannot reach a log, a screen or a copy of the state by accident. When it
+/// is dropped its text is overwritten first (best effort: the allocator may
+/// have moved or copied the text before, and a caller's own copy is its own).
 pub struct Secret(String);
 
 impl Secret {
@@ -16,6 +18,15 @@ impl Secret {
     /// The text, for the one place that hands it to a [`CredentialStore`].
     pub fn expose(&self) -> &str {
         &self.0
+    }
+}
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        let mut bytes = std::mem::take(&mut self.0).into_bytes();
+        bytes.fill(0);
+        // Keeps the overwrite from being optimised away as a dead store.
+        std::hint::black_box(&bytes);
     }
 }
 
@@ -33,6 +44,11 @@ impl CredentialRef {
     /// The name of the credential of remote entry `id`.
     pub(crate) fn for_remote(id: u32) -> Self {
         CredentialRef(format!("tole-desktop/remote/{id}"))
+    }
+
+    /// The name of the AI service credential `part` (`key`: the saved key and its service).
+    pub(crate) fn for_ai(part: &str) -> Self {
+        CredentialRef(format!("tole-desktop/ai/{part}"))
     }
 
     pub fn as_str(&self) -> &str {

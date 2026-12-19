@@ -210,8 +210,8 @@ struct Cli {
     no_compaction: bool,
 
     /// Reasoning effort sent as `reasoning_effort` on chat completions
-    /// (#457): minimal | low | medium | high. Unset (default) sends
-    /// nothing. Precedence: flag > TOLE_REASONING_EFFORT > config
+    /// (#457): minimal | low | medium | high. Unset sends nothing (missions
+    /// default to `low`). Precedence: flag > TOLE_REASONING_EFFORT > config
     /// `reasoning_effort` > user config. A session's `fact/reasoning_effort`
     /// register overrides it on resume.
     #[arg(long, global = true, value_name = "LEVEL", value_parser = tole_core::openai::parse_reasoning_effort)]
@@ -221,7 +221,9 @@ struct Cli {
     /// config with a persona file, allow list, skills, memory room and model
     /// tiers. Its values sit below the per-key flags (`--system`, `--allow`,
     /// `--skill`) and above the environment and the config files; its
-    /// `default` tier's model beats TOLE_MODEL. Profiles are dormant:
+    /// `default` tier's model beats TOLE_MODEL. The allow list MERGES with
+    /// `--allow` patterns (#1493: profile entries first, flag extras after,
+    /// deduped) instead of being replaced by them. Profiles are dormant:
     /// selecting one only reads its persona file.
     #[arg(long, global = true, value_name = "NAME")]
     profile: Option<String>,
@@ -282,10 +284,14 @@ enum Command {
         system: Option<String>,
 
         /// Auto-allow Write tools matching this glob pattern without
-        /// asking (e.g. --allow 'write_*'). Patterns match tool names
-        /// only: an equivalent-effect tool such as run_command stays
-        /// separately gated, and Destructive tools are never
-        /// auto-allowed. Repeatable.
+        /// asking (e.g. --allow 'write_*'). MERGE semantics (#1493):
+        /// these patterns are UNIONED into the selected profile's
+        /// `allow` list (profile entries first, flag extras after,
+        /// deduped) instead of replacing it, so a short --allow list
+        /// cannot drop what the user config already allows. Patterns
+        /// match tool names only: an equivalent-effect tool such as
+        /// run_command stays separately gated, and Destructive tools
+        /// are never auto-allowed. Repeatable.
         #[arg(long = "allow")]
         allow_patterns: Vec<String>,
 
@@ -308,8 +314,13 @@ enum Command {
     /// MISSION_COMPLETE (and `--verify` exits 0, when set), or a budget
     /// trips (`--max-steps` / `--max-minutes`), or the verify gate fails
     /// too many times. A durable summary lands on the session either way.
-    #[command(after_long_help = tole_cli::mission_goal::UNATTENDED_HELP)]
+    #[command(
+        after_long_help = tole_cli::mission_goal::UNATTENDED_HELP,
+        args_conflicts_with_subcommands = true
+    )]
     Mission {
+        #[command(subcommand)]
+        action: Option<cli_actions::MissionAction>,
         /// The mission goal, verbatim. Optional with --resume (read back
         /// from the session) or with --goal-file.
         goal: Option<String>,
@@ -318,22 +329,22 @@ enum Command {
         #[arg(long, conflicts_with = "goal")]
         goal_file: Option<String>,
 
-        /// Total provider steps across all chained turns (from the
-        /// durable usage ledger). Default: 160 (config `[mission]
-        /// max_steps`).
+        /// Total provider steps across the whole session (the durable
+        /// usage ledger, resumes included); `+N` = N more than the session
+        /// used. Default: 160 (config `[mission] max_steps`).
         #[arg(long)]
-        max_steps: Option<u64>,
+        max_steps: Option<mission::budget::Flag>,
 
         /// Wall-clock cap in minutes. Default: 60 (config `[mission]
         /// max_minutes`).
         #[arg(long)]
         max_minutes: Option<u64>,
 
-        /// Total token ceiling (prompt + completion, from the usage
-        /// ledger). Default: 4,000,000 (config `[mission]
-        /// max_tokens`).
+        /// Total token ceiling over the whole session (cached prompt tokens
+        /// included, plus completion, from the usage ledger); `+N` = N more
+        /// than used. Default: 4,000,000 (config `[mission] max_tokens`).
         #[arg(long)]
-        max_tokens: Option<u64>,
+        max_tokens: Option<mission::budget::Flag>,
 
         /// Verification command run after each turn; exit 0 = goal
         /// achieved (overrides the model's completion marker). Failures
@@ -352,7 +363,9 @@ enum Command {
         #[arg(long)]
         resume: Option<String>,
 
-        /// Same semantics as `run --allow`.
+        /// Same MERGE semantics as `run --allow` (#1493): the patterns
+        /// are UNIONED into the selected profile's `allow` list
+        /// (profile entries first, flag extras after, deduped).
         #[arg(long = "allow")]
         allow_patterns: Vec<String>,
 
@@ -891,17 +904,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     &config_apply::real_env,
                 )?;
                 println!("{out}");
-                // An unset verify or turnend is not "off" (#748): say what the
-                // default is, since the listing above shows only written keys.
-                for k in ["verify", "turnend"] {
-                    if !out.contains(&format!("sandbox.consumers.{k} = ")) {
-                        println!(
-                            "sandbox.consumers.{k}: not set, so optional (default): sandboxed \
-                             where bubblewrap works, unsandboxed with a warning only where the \
-                             host has no sandbox; set it to \"off\" in the user config to opt out"
-                        );
-                    }
-                }
+                tole_cli::config::consumer_defaults(&out);
                 // Validity != trust: the exit code stays 0 either way.
                 if tole_cli::config::discover(&cwd, explicit).is_some() {
                     let (subject, _) = tole_cli::config_trust::Subject::resolve(&cwd, explicit)?;
@@ -920,6 +923,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     &mut tole_cli::config_trust::StdIo,
                 )
             }
+            ConfigAction::Onboard { yes } => tole_cli::onboarding::cli(*yes),
             ConfigAction::Untrust => {
                 let store = tole_cli::config_trust::default_store_path()?;
                 tole_cli::config_trust::untrust_cmd(
@@ -1166,7 +1170,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     }
     config_apply::install_discussion_timeout(&settings.request_timeout);
     config_apply::install_chat_timeout(&settings.chat_timeout);
-    config_apply::install_effort(settings.reasoning_effort.as_ref().map(|e| e.value.clone()));
+    config_apply::install_effort(gate::process_effort(&cli.command, &settings));
     // A config `review_gate` reaches the roster the same way the flag does:
     // as the env var (child agents inherit it). Flag and env already won
     // inside `Settings::resolve`, so only a config value is exported here.
@@ -1325,12 +1329,12 @@ fn dispatch(cli: Cli) -> Result<()> {
     // Trust presets (issue #159): expand once, before dispatch — every
     // allow_patterns-consuming subcommand appends these. --trust >
     // TOLE_TRUST > config `trust`, the higher layer replacing the whole
-    // list (the env splits on commas/whitespace so one variable can carry
-    // several presets).
+    // list (the env splits on commas/whitespace). The interactive faces add
+    // the built-in `routine` preset unless the list has `none` (#1490).
     let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
-    // `--trust workspace` (#437) needs an explicit workspace that is not a
-    // home / filesystem root; resolved only when the preset is used.
+    // `--trust workspace` (#437): an explicit workspace, not a home or root.
     let trust_names = config_apply::values(&settings.trust);
+    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
     if trust_names
         .iter()
         .any(|p| p.eq_ignore_ascii_case("workspace"))
@@ -1398,7 +1402,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             yes,
             images,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             // Prompt resolution (issue #216): exactly one of positional
             // PROMPT / --prompt-file ('-' = stdin).
             let prompt = match (prompt, prompt_file.as_deref()) {
@@ -1453,7 +1457,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             allow_patterns: _,
             yes,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             resume_command(
                 &sessions_dir,
                 &id,
@@ -1591,11 +1595,16 @@ fn dispatch(cli: Cli) -> Result<()> {
             approvals::cli(&action, id.as_deref(), &url, &token)
         }
         Command::Mission {
+            action: Some(cli_actions::MissionAction::Status { id }),
+            ..
+        } => mission::status::print(&sessions_dir, &id),
+        Command::Mission {
+            action: None,
             goal,
             goal_file,
-            max_steps: _,
+            max_steps,
             max_minutes: _,
-            max_tokens: _,
+            max_tokens,
             verify: _,
             verify_timeout: _,
             resume,
@@ -1606,6 +1615,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             let goal =
                 tole_cli::mission_goal::resolve(goal, goal_file.as_deref(), resume.is_some())?;
             let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            eprintln!("{}", mission::status::allow_line(&allow_patterns)); // #1493
             let images = tole_cli::turn_runner::resolve_images(&images)?;
             // A discussion participant (#704) and a delegated `consult` child (#994)
             // are launched as `mission --plan-mode` by their host: read-only is the
@@ -1650,8 +1660,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                 ));
             }
             check_server_face_flags("mission", &host, &settings, explicit_mcp)?;
-            // Budget tier (issue #201): the internal trust preset earns
-            // the trusted tier's headroom; explicit flags always win.
+            // Budget tier (#201): internal trust earns the trusted tier; flags win.
             let trusted = trust_extra.iter().any(|p| p == "todo_write");
             // flag > config > budget tier (no env for the budgets).
             let tier = mission::BudgetTier::resolve(
@@ -1709,6 +1718,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     resume_id: resume,
                     fresh_id: None,
                     turn_cap_trips: settings.turn_cap_trips.value as u32,
+                    extend: mission::budget::Extend::of(max_steps, max_tokens),
                     compaction: host.compaction,
                     images,
                     // A profile's persona replaces the default base prompt.
@@ -2140,7 +2150,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             allow_patterns: _,
             yes,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             tui_command(
                 &sessions_dir,
                 settings.system_prompt.as_ref().map(|e| e.value.as_str()),
@@ -2159,7 +2169,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             yes,
             images,
         } => {
-            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_extra);
+            let allow_patterns = with_trust(config_apply::values(&settings.allow), &trust_tty);
             let images = tole_cli::turn_runner::resolve_images(&images)?;
             chat_command(
                 &sessions_dir,
@@ -2176,5 +2186,5 @@ fn dispatch(cli: Cli) -> Result<()> {
 }
 
 #[cfg(test)]
-#[path = "main_gate_tests.rs"]
+#[path = "../tests/unit/main_gate_tests.rs"]
 mod gate_policy_tests;

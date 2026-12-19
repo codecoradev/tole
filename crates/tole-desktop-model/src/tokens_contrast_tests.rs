@@ -8,7 +8,49 @@
 //! control of the desktop also carries a label or an icon with a name, so none
 //! relies on the hairline; the checklist lists it as a known gap.
 
-use crate::tokens::{tint, Palette, Rgb, Tone, DARK};
+use crate::tokens::{tint, Palette, Rgb, Tone, BACKDROP, DARK};
+
+/// The WCAG contrast of a text token against the backdrop gradient's
+/// lightest stop (#1420: every text token keeps at least 4.5).
+#[test]
+fn every_text_token_keeps_45_contrast_on_the_backdrop_lightest_stop() {
+    let lightest = BACKDROP.lightest();
+    for (name, token) in [
+        ("text_primary", DARK.text_primary),
+        ("text_secondary", DARK.text_secondary),
+        ("text_muted", DARK.text_muted),
+        ("text_faint", DARK.text_faint),
+    ] {
+        let ratio = ratio(token, lightest);
+        assert!(
+            ratio >= 4.5,
+            "{name} on the backdrop's lightest stop is {ratio:.2}, under 4.5"
+        );
+    }
+}
+
+#[test]
+fn the_backdrop_has_four_ascending_stops_and_a_down_angle() {
+    assert_eq!(
+        BACKDROP.angle_degrees, 180,
+        "the backdrop runs top to bottom"
+    );
+    let stops = [
+        BACKDROP.stop0,
+        BACKDROP.stop1,
+        BACKDROP.stop2,
+        BACKDROP.stop3,
+    ];
+    // Ascending in position is structural; here the colours themselves must
+    // stay within the dark family: none lighter than the panel token (the
+    // backdrop is a backdrop, not a surface to read long text on).
+    for (i, stop) in stops.iter().enumerate() {
+        assert!(
+            luminance(*stop) <= luminance(DARK.panel) + 0.02,
+            "stop {i} is lighter than the panel token: the backdrop drifts off the theme"
+        );
+    }
+}
 
 /// The sRGB channel `c` (0 to 255) as linear light.
 fn linear(c: u8) -> f64 {

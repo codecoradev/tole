@@ -35,7 +35,10 @@ use live_sessions::{live, open_serve_session, resume_session, serve_storage_dir,
 use pct::{id_between, with_id};
 use request::{events_target, hook_target, image_target, read_request, upload_target, ReadError};
 use response::{respond, respond_unauthorized, respond_with};
-use session_routes::{compact_route, fork_route, name_route, tree_route, with_idle_session};
+use session_routes::{
+    compact_route, detach_route, fork_route, interrupt_route, name_route, tree_route,
+    with_idle_session,
+};
 use tole_cli::serve_support::device_tokens::Scope;
 use tole_cli::serve_support::profiles::ProfileSource;
 use tole_cli::serve_support::ready::is_probe;
@@ -47,6 +50,7 @@ use tole_core::memory::MemoryConfig;
 use tole_core::storage::Storage;
 
 mod approval_audit;
+mod care_route;
 mod cron;
 mod discussion_events;
 mod discussions;
@@ -819,7 +823,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                     // blocking status on it would pin the endpoint (and
                     // the map) for the entire turn (CodeCora scan
                     // 2026-09-28). try_lock keeps this non-blocking.
-                    let (busy, entries, report, snapshot, stale) = {
+                    let (busy, entries, report, snapshot, stale, care) = {
                         let sessions = lock_sessions(&state.sessions);
                         let Some(st) = sessions.get(id) else {
                             return (404, json!({"error": "unknown session"}));
@@ -835,11 +839,19 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                                 tole_cli::usage_report::usage_json(guard.entries(), guard.usages()),
                                 Some(st.refresh_status(&*guard)),
                                 false,
+                                st.care.as_ref().map(|c| c.get()),
                             ),
                             // Turn in flight: skip the count and report and
                             // answer from the last-known snapshot (#573),
                             // which never needs the turn's lock.
-                            Err(_) => (busy, None, json!(null), st.last_status(), true),
+                            Err(_) => (
+                                busy,
+                                None,
+                                json!(null),
+                                st.last_status(),
+                                true,
+                                st.care.as_ref().map(|c| c.get()),
+                            ),
                         };
                         row
                     };
@@ -852,6 +864,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                         "entries": entries,
                         "busy": busy,
                         "usage_report": report,
+                        "care": care.map(|c| c.as_str()),
                     });
                     if let (Some(o), Some(f)) = (
                         out.as_object_mut(),
@@ -990,58 +1003,15 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                         (404, json!({"error": "unknown session"}))
                     }
                 }
-                ("POST", id, Some("interrupt")) => {
-                    // Soft interrupt (#377): steer the in-flight turn
-                    // without cancelling it. 409 when no turn is running.
-                    let Ok(req) = serde_json::from_str::<serde_json::Value>(body) else {
-                        return (400, json!({"error": "invalid JSON body"}));
-                    };
-                    let Some(text) = req.get("text").and_then(|v| v.as_str()) else {
-                        return (400, json!({"error": "missing text"}));
-                    };
-                    let urgent = req.get("urgent").and_then(|v| v.as_bool()).unwrap_or(false);
-                    let st = match live(state, id) {
-                        Ok(st) => st,
-                        Err(unknown) => return unknown,
-                    };
-                    match tole_cli::session_host::interrupt_session(&st, text, urgent) {
-                        Ok(()) => {
-                            eprintln!(
-                                "tole: session/{id} interrupt queued (serve, urgent={urgent})"
-                            );
-                            (
-                                202,
-                                json!({"queued": true, "urgent": urgent, "sessionId": id}),
-                            )
-                        }
-                        Err(tole_cli::session_host::InterruptRefusal::NotBusy) => {
-                            (409, json!({"error": "no turn is running in this session"}))
-                        }
-                        Err(tole_cli::session_host::InterruptRefusal::Invalid(e)) => {
-                            (400, json!({"error": e}))
-                        }
-                    }
-                }
-                ("POST", id, Some("detach")) => {
-                    // Detach (#217): stop waiting without aborting; the turn
-                    // ends "detached". 409 when no turn is running.
-                    let st = match live(state, id) {
-                        Ok(st) => st,
-                        Err(unknown) => return unknown,
-                    };
-                    if tole_cli::session_host::detach_session(&st) {
-                        eprintln!("tole: session/{id} detach requested (serve)");
-                        (202, json!({"detached": true, "sessionId": id}))
-                    } else {
-                        (409, json!({"error": "no turn is running in this session"}))
-                    }
-                }
+                ("POST", id, Some("interrupt")) => interrupt_route(state, id, body),
+                ("POST", id, Some("detach")) => detach_route(state, id),
                 ("POST", id, Some("fork")) => fork_route(state, id, body),
                 ("GET", id, Some("tree")) => tree_route(state, id),
                 ("POST", id, Some("compact")) => compact_route(state, id),
                 ("POST", id, Some("name")) => name_route(state, id, body),
                 ("POST", id, Some("model")) => models::model_route(state, id, body),
                 ("POST", id, Some("effort")) => models::effort_route(state, id, body),
+                ("POST", id, Some("care")) => care_route::route(state, id, body),
                 _ => (404, json!({"error": "not found"})),
             }
         }
@@ -1052,6 +1022,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
 #[cfg(test)]
 mod tests {
     mod approvals;
+    mod care;
     mod connection;
     mod missions;
     mod models;

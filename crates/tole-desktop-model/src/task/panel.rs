@@ -13,11 +13,12 @@
 //! from the file edits the transcript's tool steps carry, History from the
 //! session's own prompts, Usage from the session's status (`GET
 //! /sessions/{id}/status`: token counters and the context window). The serve
-//! has no route that lists a task's files, so the Files tab reads
-//! [`PanelBody::Unavailable`] until one exists (the rows, search and sort of
-//! the tab are model-complete and tested for that day). What a driver gives
-//! is a [`crate::task::PanelFeed`]; [`TaskPanel::adopt`] turns it into the
-//! tab states. Nothing here reads a clock.
+//! has no route that lists a task's files (on purpose), so the Files tab lists
+//! what the history says Tole saved or edited, and says that is what it is
+//! ([`TaskPanel::files_derived`]); a listing, if a serve ever gives one,
+//! replaces it (the rows, search and sort of the tab are the same). What a
+//! driver gives is a [`crate::task::PanelFeed`]; [`TaskPanel::adopt`] turns it
+//! into the tab states. Nothing here reads a clock.
 
 use crate::plain::printable;
 use crate::plain::Load;
@@ -86,6 +87,9 @@ pub struct PanelFile {
     /// Milliseconds since the Unix epoch (the file's time), when the source
     /// knows; a row with no time sorts last in the Newest order.
     pub time_ms: Option<u64>,
+    /// What Tole did to it, when the list comes from the task's history
+    /// (cleaned and cut); `None` for a list the serve gave.
+    pub action: Option<String>,
 }
 
 /// One entry of the Changes tab: a file the session wrote or edited.
@@ -183,6 +187,12 @@ pub struct TaskPanel {
     pub(super) files_search: String,
     /// The Files sort, applied whenever the visible list is rebuilt.
     pub(super) files_sort: FilesSort,
+    /// The Files rows are the files the history says Tole wrote or edited, not
+    /// a listing of the folder (the serve cannot list one).
+    pub(super) files_derived: bool,
+    /// The last row of the task is Tole's finished answer: a turn that ended
+    /// by answering, which is what a "Done" moment may stand on.
+    pub(super) answered: bool,
     /// The tab the owner chose.
     selected: PanelTab,
     /// The owner hid the panel (it is open until then).
@@ -219,6 +229,22 @@ pub(super) fn path_text(raw: &str) -> String {
     } else {
         clean
     }
+}
+
+/// The identity of a path for the Changes de-duplication: the cleaned text the
+/// rows show ([`path_text`]) with the empty and `.` parts dropped, so `./a`,
+/// `a` and `a/` are one file. A leading `/` is kept: it is another place.
+pub(super) fn path_key(raw: &str) -> String {
+    let clean = path_text(raw);
+    let parts: Vec<&str> = clean
+        .split('/')
+        .filter(|p| !p.is_empty() && *p != ".")
+        .collect();
+    if parts.is_empty() {
+        return clean;
+    }
+    let lead = if clean.starts_with('/') { "/" } else { "" };
+    format!("{lead}{}", parts.join("/"))
 }
 
 impl TaskPanel {
@@ -306,6 +332,17 @@ impl TaskPanel {
     /// How many changes are not file edits and so are not listed.
     pub fn changes_other(&self) -> u32 {
         self.changes_other
+    }
+
+    /// Whether the Files rows come from the history of the task and not from a
+    /// listing of the folder: the tab then says so.
+    pub fn files_derived(&self) -> bool {
+        self.files_derived
+    }
+
+    /// Whether the task's last row is Tole's finished answer.
+    pub fn answered(&self) -> bool {
+        self.answered
     }
 
     /// Whether `tab` holds rows that must not read as current, and why: the

@@ -48,6 +48,7 @@ fn failure_line(f: &ServeFailure) -> MomentView {
         state: &state,
         serve: Some(&serve),
         reads: &Reads::none(),
+        ai: None,
     });
     assert_eq!(v.moment, Moment::Failed);
     assert_clean(&v);
@@ -136,6 +137,7 @@ fn a_folder_name_in_the_folder_step_is_clean_and_cut() {
         state: &state,
         serve: Some(&serve),
         reads: &Reads::none(),
+        ai: None,
     });
     assert_clean(&v);
     let step = v

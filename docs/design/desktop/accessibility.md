@@ -109,11 +109,30 @@ search and sort when they are shown).
 
 ### First moments (boards S1, S11, S12)
 
-The moment of `tole_desktop_model::moment` adds at most one stop: the button of
-its `Next::Press` (the same owner action as the notice's button), and none for
-`Next::Words` or `Next::Nothing`. It is drawn, with scenes, only when the
-follow-up in section 8 lands; the model's tests pin the rule today
+The moment of `tole_desktop_model::moment` is drawn by `desktop/ui/src/moment`,
+either as the whole page (`Placement::Page`: Starting, Connecting, Stopping,
+Stopped, NotSignedIn, Failed, Unreachable, NothingConfigured) or as a card above
+the page (`Placement::Card`: Reconnecting, and Stale, which only a failed read
+raises, never a list read in part); a preview and a ready window
+draw nothing. It adds at most one stop: the button of its `Next::Press` (the
+same owner action as the notice's button, drawn only while an app can press it),
+and none for `Next::Words` or `Next::Nothing`. While a moment draws that button
+the notice does not draw its own for the same action, so one action is one
+button, one stop and one press. The stop sits after the sidebar's list and the
+notice, before the page's own stops; a page moment leaves none of the page's
+stops in the order, because that page is not drawn. The region is labelled
+`MomentView::label` (the title, then the first line, so those two texts are
+hidden from the tree and not read twice), the checklist is a list whose rows are
+`Step::label` ("<step>: <state word>. <note>"), and every mark is hidden. The AI
+key step reads "Unknown"; no field, check button or service chooser exists for
+it. Tests: `a_button_that_a_moment_draws_is_the_only_one_for_its_action_and_the_only_stop`,
+`real_tab_presses_walk_the_order_of_every_moment_scene_and_end_on_the_button`
+(`desktop/ui/tests/moment_focus.rs`), `the_checklist_names_each_step_with_its_state_in_words`,
+`every_mark_is_hidden_so_no_unnamed_image_is_in_the_tree`
+(`desktop/ui/tests/moment_page.rs`); the model pins the rule
 (`a_press_is_offered_only_where_the_serve_has_an_owner_action_and_only_once_per_view`).
+The moment scenes (`moment-page-*`, `moment-card-*`) are in `scenes::all()`, so
+A1 to A6 walk them.
 
 ## 3. Labels for icon-only controls
 
@@ -227,10 +246,12 @@ and the cards.
 2. "New task" on a folder header has no Tab stop (section 6).
 3. The focus ring, the font scaling and Increase Contrast were not looked at:
    no window ran here.
-4. The first-setup and recovery moments have a model and its tests; they are not
-   drawn in the Rune window yet, so no scene exercises them under A1 to A6. The
-   follow-up that draws them must add its scenes (they join the rules
-   automatically through `scenes::all()`) and its stops to section 2.
+4. The connection part of the first-setup and recovery moments is drawn and its
+   scenes are under A1 to A6. Not drawn, and so not checked: the key form of
+   board S1 (on purpose, the serve has no route for keys and the window cannot
+   read whether one is saved) and the four moments inside a task of board S12
+   (they wait for a question tool, a files list and a resume wording). The
+   moment's marks are decoration, so section 3 has no new icon-only control.
 5. A new page adds a section 2 heading with its stops, its icon-only controls to
    section 3 and its states to section 5 in the same change; A8 fails for a page
    with no heading.

@@ -37,8 +37,8 @@ pub const LEDGER_FILE: &str = "doctor-ledger.json";
 
 /// Timeout of the catalog tier's `GET /models`. Generous on purpose: here
 /// the probe IS the check, so a slow but healthy gateway must not be
-/// reported as a blocker (the ACP model picker keeps its 3 s convenience
-/// timeout).
+/// reported as a blocker (the ACP model picker keeps its 5 s convenience
+/// timeout, `PROBE_WAIT` in acp.rs).
 const CATALOG_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Per-call timeout of the `full` tier.

@@ -58,6 +58,24 @@
       "required": ["cancelled","sessionId"],
       "type": "object"
     },
+    "CareReply": {
+      "description": "The answer: the level the session is at now, and whether this request moved it.",
+      "properties": {
+        "care": {"type":"string"},
+        "changed": {"type":"boolean"},
+        "id": {"type":"string"}
+      },
+      "required": ["id","care","changed"],
+      "type": "object"
+    },
+    "CareRequest": {
+      "description": "The body of `POST /sessions/{id}/care`: one field, one of the words above.\nAny other key, a body over 256 bytes or an unknown word is refused.",
+      "properties": {
+        "care": {"type":"string"}
+      },
+      "required": ["care"],
+      "type": "object"
+    },
     "Changed": {
       "description": "`changed` (discussion stream, #1094): the ledger of a discussion is now at\n`seq`. A signal, not the ledger's lines: read the discussion with\n`GET /discussions/{id}`. Several ledger steps may\ncoalesce into one frame, and no contribution or text is ever in it.",
       "properties": {
@@ -560,6 +578,7 @@
       "description": "Why a turn stopped without an answer: the `problem` next to `stopReason` in\nthe `POST /sessions/{id}/prompt` answer. It carries no wording; a client\nwords it from `kind` and `subject`. `kind` is a string, not a closed set:\na newer server may send a kind this client does not know, which then reads\nas a problem of an unknown kind.",
       "properties": {
         "detail": {"description":"The technical text for a \"show details\" disclosure: redacted with the\nsession's secrets and cut by the server.","type":["string","null"]},
+        "failure_kind": {"description":"Why a provider call failed, decided by the server from the HTTP status\nand the transport's error class and never from the error text: `network`,\n`timeout`, `auth_refused`, `limit_reached`, `server_error`, `bad_request`\nor `unknown` today. Only a `provider` problem carries it. A name a newer\nserver adds, or a value of another type, reads as `unknown`, never as a\ndecode error; an older server sends none.","type":["string","null"]},
         "kind": {"description":"`provider`, `storage`, `loop`, `unknown_tool`, `stop_gate`, `approval`,\n`internal` or `budget` today.","type":"string"},
         "retryable": {"description":"A plain retry of the same turn may succeed (a transient provider failure).","type":"boolean"},
         "subject": {"description":"What it is about: the tool of a loop, an unknown tool or an approval.","type":["string","null"]}
@@ -670,6 +689,7 @@
       "description": "`GET /sessions/{id}/status`. Model, effort and context figures are\n`null` until known; `stale` says they come from the last snapshot\nbecause a turn is running.",
       "properties": {
         "busy": {"type":"boolean"},
+        "care": {"description":"`configured`, `ask_first` or `look_only`; absent from a server without it.","type":["string","null"]},
         "contextUsed": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "contextWindow": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "effort": {"type":["string","null"]},
@@ -679,7 +699,8 @@
         "name": {"type":["string","null"]},
         "snapshotAt": {"format":"uint64","minimum":0,"type":["integer","null"]},
         "stale": {"type":"boolean"},
-        "usage_report": {"description":"The usage report as the server builds it (opaque to the client)."}
+        "usage_report": {"description":"The usage report as the server builds it (opaque to the client)."},
+        "windowAssumed": {"default":false,"description":"True when the window is the server's conservative family default\n(#1480), not a configured or probed value; a server without the\nfield means `false`.","type":"boolean"}
       },
       "required": ["id","busy","usage_report","stale"],
       "type": "object"
@@ -854,6 +875,7 @@
     },
     "requests": {
       "properties": {
+        "CareRequest": {"$ref":"#/$defs/CareRequest"},
         "DecisionRequest": {"$ref":"#/$defs/DecisionRequest"},
         "DiscussionRequest": {"$ref":"#/$defs/DiscussionRequest"},
         "EffortRequest": {"$ref":"#/$defs/EffortRequest"},
@@ -865,13 +887,14 @@
         "NewSession": {"$ref":"#/$defs/NewSession"},
         "PromptRequest": {"$ref":"#/$defs/PromptRequest"}
       },
-      "required": ["DecisionRequest","DiscussionRequest","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
+      "required": ["CareRequest","DecisionRequest","DiscussionRequest","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
       "type": "object"
     },
     "responses": {
       "properties": {
         "ApprovalList": {"$ref":"#/$defs/ApprovalList"},
         "CancelReply": {"$ref":"#/$defs/CancelReply"},
+        "CareReply": {"$ref":"#/$defs/CareReply"},
         "CompactReply": {"$ref":"#/$defs/CompactReply"},
         "CronJobState": {"$ref":"#/$defs/CronJobState"},
         "CronJobs": {"$ref":"#/$defs/CronJobs"},
@@ -907,7 +930,7 @@
         "SkillsState": {"$ref":"#/$defs/SkillsState"},
         "ToolsState": {"$ref":"#/$defs/ToolsState"}
       },
-      "required": ["ApprovalList","CancelReply","CompactReply","CronJobState","CronJobs","CronRuns","DecisionReply","DetachReply","Discussion","DiscussionEstimate","DiscussionList","DiscussionResumed","DiscussionStarted","DiscussionStopped","EffortReply","EntriesPage","ForkReply","Health","ImageUploaded","Info","InterruptReply","Mission","MissionCancelled","MissionStarted","ModelReply","Models","NameReply","Profiles","PromptReply","SessionIndex","SessionList","SessionOpened","SessionStatus","SessionTree","SkillsState","ToolsState"],
+      "required": ["ApprovalList","CancelReply","CareReply","CompactReply","CronJobState","CronJobs","CronRuns","DecisionReply","DetachReply","Discussion","DiscussionEstimate","DiscussionList","DiscussionResumed","DiscussionStarted","DiscussionStopped","EffortReply","EntriesPage","ForkReply","Health","ImageUploaded","Info","InterruptReply","Mission","MissionCancelled","MissionStarted","ModelReply","Models","NameReply","Profiles","PromptReply","SessionIndex","SessionList","SessionOpened","SessionStatus","SessionTree","SkillsState","ToolsState"],
       "type": "object"
     }
   },
@@ -1228,6 +1251,15 @@
       "rawBody": null,
       "request": "EffortRequest",
       "response": "EffortReply",
+      "stream": null
+    },
+    {
+      "method": "POST",
+      "path": "/sessions/{id}/care",
+      "query": [],
+      "rawBody": null,
+      "request": "CareRequest",
+      "response": "CareReply",
       "stream": null
     },
     {

@@ -40,7 +40,7 @@ mod tests {
     #[rustfmt::skip]
     fn status(phase: Phase) -> StatusRow {
         let counts = crate::task::Counts::default();
-        StatusRow { phase, counts, steps: 0, look_only: false, started: true, complete: true, can_stop: false, send: SendMode::Send }
+        StatusRow { phase, counts, steps: 0, look_only: false, care: None, started: true, complete: true, can_stop: false, send: SendMode::Send }
     }
 
     fn work(state: StepState) -> Item {

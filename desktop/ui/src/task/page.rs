@@ -19,14 +19,18 @@ use std::collections::{HashMap, HashSet};
 use rune::TextEdit;
 use tole_desktop_model::printable;
 use tole_desktop_model::task::{
-    is_session_id, task_stops, AttachError, AttachmentId, CardStops, Composer, Enter, EnterOutcome,
-    FirstMessage, ImageRoute, Outbox, Pane, PanelShown, Seen, SendMode, StopsOf, Tabs, TaskCall,
-    TaskPanel, TaskStop, TaskView, Tray, MAX_OPEN_TASKS, MAX_TITLE_CHARS,
+    is_session_id, task_stops, AttachError, AttachmentId, CardStops, Composer, DoneStops, Enter,
+    EnterOutcome, FirstMessage, ImageRoute, Outbox, Pane, PanelShown, PanelTab, Seen, SendMode,
+    StopsOf, Tabs, TaskCall, TaskDone, TaskPanel, TaskStop, TaskView, Tray, MAX_OPEN_TASKS,
+    MAX_TITLE_CHARS,
 };
 
+mod done;
 mod first;
 mod layout;
 mod panel;
+
+pub use done::DoneUi;
 
 use super::settle::Measured;
 use super::sim::TaskSim;
@@ -83,6 +87,8 @@ pub struct TaskPane {
     pub panel: TaskPanel,
     /// The text of the Files search box; the panel keeps the cleaned form.
     pub search: TextEdit,
+    /// The Done card's details switch and the last answer of "Open the folder".
+    pub done: DoneUi,
 }
 
 impl TaskPane {
@@ -99,6 +105,7 @@ impl TaskPane {
             measured: Measured::default(),
             panel: TaskPanel::default(),
             search: TextEdit::default(),
+            done: DoneUi::default(),
         }
     }
 
@@ -193,8 +200,10 @@ impl TaskPage {
 
     /// The controls Tab visits on the page, by the model's order; empty when no
     /// task is shown or its view has not come yet. `card` is the card of the
-    /// request the task waits on, which the queue knows and the page does not.
-    pub fn stops(&self, card: Option<CardStops>) -> Vec<TaskStop> {
+    /// request the task waits on, which the queue knows and the page does not;
+    /// `folder` says the shown task's folder is known (the shell's groups and
+    /// folders know it, the page does not): "Open the folder" is then drawn.
+    pub fn stops(&self, card: Option<CardStops>, folder: bool) -> Vec<TaskStop> {
         let Some(pane) = self.shown().and_then(|id| self.panes.get(id)) else {
             return Vec::new();
         };
@@ -208,7 +217,12 @@ impl TaskPage {
             panel: PanelShown {
                 open: pane.panel.is_open(),
                 controls: pane.panel.files_controls(),
+                folder: folder && pane.panel.selected() == PanelTab::Files,
             },
+            done: TaskDone::of(&pane.view, &pane.panel).map(|d| DoneStops {
+                folder,
+                details: d.has_details(),
+            }),
         })
     }
 

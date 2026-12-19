@@ -1,6 +1,6 @@
 # Terminal UI (`tole-tui`)
 
-Status: **MVP + pickers + steering + paste/images + export/copy + fork/tree + themes + keybinding config** (#460, #461, #462, #560, #463 parts 1-4, in `develop`, not yet released). Bare
+Status: **MVP + pickers + steering + paste/images + export/copy + fork/tree + themes + keybinding config + replay + /help** (#460, #461, #462, #560, #463 parts 1-4, #1524, in `develop`, not yet released). Bare
 `tole` on an interactive terminal opens an inline UI over one ordinary tole
 session. Next: #464 (detach key).
 
@@ -36,6 +36,17 @@ session. Next: #464 (detach key).
   the tool and target in the viewport and waits for `y` / `n`. The prompt is
   read through the event loop, so rendering stays live. Allowlist, `--yes` and
   the Destructive-always-asks rule are unchanged (they live in the approver).
+  Below Destructive, `a` (#1490) allows the call AND saves its allow pattern
+  (shown in the prompt) into the user config: the selected profile's `allow`,
+  or the top-level `allow` without `--profile`. `a` is not offered where the
+  pattern cannot be bounded: it is a positive list (`todo_write`, `git`,
+  `write_file` / `edit_file` outside guarded paths, and a `run_command` saved
+  as exactly the argv shown, no wildcard, for a short list of dev programs);
+  every other tool is asked each time. Nor under an agent session. The save
+  runs after the answer and its result (saved, or why not) is printed as a
+  note; a save that fails still runs the call once. A key typed before the
+  prompt appeared is not told apart from one typed after, so do not type
+  ahead while a tool may ask.
 
 ## Keys
 
@@ -58,7 +69,7 @@ Keys marked *(action)* can be rebound with `[tui.keys]` (see
 | `Ctrl+L` | *(`model_picker`)* model picker (`/models`); type to filter, `Enter` picks, `Esc` closes |
 | `Ctrl+P` | *(`cycle_model`)* cycle the models used in this run |
 | `Shift+Tab` | *(`cycle_thinking`)* cycle thinking: `minimal → low → medium → high → unset` |
-| `y` / `n` | answer an approval prompt: the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored) |
+| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored) |
 | `Esc` | cancel the running turn **and return the queue to the editor**; at an approval prompt: deny and cancel |
 | `Ctrl+C` | cancel the running turn (queue returned); when idle, twice to quit |
 
@@ -76,13 +87,17 @@ the session lock). `Ctrl+O`, `Ctrl+T`, `@`, steering and queueing do not.
   shows in the transcript as `> text  [steer]`. A steer the turn never
   reached (it settled first) runs next as a follow-up, or returns to the
   editor if the turn was cancelled. Blank drafts and `/` commands are
-  ignored while a turn runs. Steering is not urgent: a tool call the model
+  ignored while a turn runs; a `/` command gets one note saying so
+  (`commands are ignored mid-turn; Enter again when the turn ends`, #1524). Steering is not urgent: a tool call the model
   already asked for still runs.
 - **Alt+Enter = follow-up queue.** Queued drafts wait (max 16); when the turn
   ends with an answer, the head becomes the next prompt (one at a time, the
   rest stay queued). If a turn stops without an answer (provider error,
   denial) or is cancelled, the queue goes back into the editor (joined by
-  newlines) instead of running.
+  newlines) instead of running. A turn that stops without an answer appends
+  the way back to its note: `— Up, Enter resends the last prompt` (#1524);
+  the failed prompt is the newest entry of the input history, so Up recalls
+  it and Enter sends it again.
 - Terminals that cannot report `Alt+Enter` / `Alt+Up` distinctly send them as
   `Esc` + key; on those the sequence is read as Alt only when it arrives as one
   burst.
@@ -130,7 +145,9 @@ the session lock). `Ctrl+O`, `Ctrl+T`, `@`, steering and queueing do not.
 
 Typing a word that starts with `@` opens a panel of files under the working
 directory (up to 50 shown, filtered as you type, case-insensitive substring).
-The listing is made once per run: depth ≤ 3, at most 2000 files, hidden
+The listing is rebuilt every time a word starting with `@` is typed (#1524):
+files that appeared during the run (the agent's own writes) are found, at
+the cost of a walk per open — depth ≤ 3, at most 2000 files, hidden
 entries, `target/`, `node_modules/` and names with control characters
 skipped. `Tab` / `Enter` replace the `@word` with the path; with no match,
 `Enter` sends the text as typed.
@@ -299,14 +316,34 @@ no TUI ...`.
 `warning: ignoring `tui` in project config ...` at startup, `IGNORED` in
 `tole config check`), so a cloned repository cannot change what a key does.
 
-**Hints follow the binding.** The footer hint (`Ctrl+L model`,
-`Shift+Tab thinking`, `Shift+Enter newline`, `Alt+Enter queues`, `Alt+Up
-unqueues`) and the `[+n lines · Ctrl+O]` marker show the first key of the
-effective binding. The slash-menu descriptions name no key. Terminal limits
+**Hints follow the binding.** The idle hint row is one line: `Enter sends`,
+the newline hint (see the capability probe below), the model and thinking
+hotkeys (`Ctrl+P model`, `Shift+Tab thinking`) and `Ctrl+T reasoning`. While
+a turn runs, the row is `working… Enter steers`, the `queue_follow_up` /
+`pop_queue` keys and `Esc cancels`. Every
+hotkey shows the first key of the effective binding; `/` and `@` are not
+named in the idle row (the panels they open carry hint rows of their own),
+and `Ctrl+L` (the model picker) is reachable as `/model`. The `[+n lines ·
+Ctrl+O]` marker shows the first key of the effective binding, too. The
+slash-menu descriptions name no key. Terminal limits
 still apply: `Alt+` combinations arrive as `Esc` + key, some terminals and
 window managers keep `F11` or `Alt+` shortcuts for themselves, and
 `Shift+Enter` needs the kitty keyboard protocol (see below). An unbound
 `Shift+Enter` or `Alt+Enter` never sends the message.
+
+**Capability probe (#1524).** Before the loop starts, tole asks the terminal
+whether it speaks the kitty keyboard protocol (the query pair kitty's spec
+recommends, through crossterm). A terminal that answers the protocol counts
+as speaking it, and the hint row names `Shift+Enter newline`; every other
+terminal gets the `Ctrl+J newline` hint (which works everywhere) and one
+note at start: `this terminal does not speak the kitty keyboard protocol:
+Shift+Enter submits like Enter, Ctrl+J makes a newline`. Real terminals
+answer the probe immediately (they answer the VT100-era device-attributes
+query it also sends); a tty that answers nothing costs its two-second
+timeout once, before any UI is on screen. Bracketed paste is turned on
+unconditionally and is not probed: asking DECRQM would feed the TUI's parser
+a reply sequence it cannot complete, which would wedge all later input on
+exactly the terminals that support the mode.
 
 ## Scrollback is append-only
 
@@ -333,16 +370,26 @@ tole-core, so a long diff is cut there.
 | `/image [path\|data-url\|clear]` | queue an image for the next message; no argument lists the queue, `clear` empties it (#560) |
 | `/copy` | copy the last assistant answer to the terminal clipboard via OSC 52 (#463) |
 | `/export [path]` | write the transcript to a file: `.html` or `.jsonl`; no path = `.tole/exports/<session id>.html` (#463) |
+| `/help` | print the command table (this table) into the transcript as notes (#1524) |
 | `/quit` | quit |
 
 An unknown command is refused with a prefix hint and nothing is sent. Model,
 effort and name are session registers: the next provider call uses them and
 they survive `tole resume`. `unset` clears the override, so the footer then
-shows the process default (`--effort` / env / config) if one is set, and
-`Shift+Tab` continues from that value. `/new`, `/resume`, `/fork` and picking
-from `/tree` swap the session in
-place (one open handle per session) but do not replay the old transcript on
-screen; the todo list tool keeps the launch session's state.
+shows the process default (`--effort` / env / config; `tole mission` defaults to `low` when unset — set the flag, env, or config for higher effort on hard tasks) if one is set, and
+`Shift+Tab` continues from that value.
+
+**Replay after a switch (#1524).** `/new`, `/resume`, `/fork` and picking
+from `/tree` swap the session in place (one open handle per session) and
+then replay a bounded tail of the new session's log into the transcript —
+the last 20 settled lines as the live view would have shown them: user
+prompts echoed as `> text`, answers as text, one line per tool call
+(`▸ tool arg`, `✗` when it failed), opened with a note naming how many
+lines were replayed. Nothing is re-run: the lines are read from the log the
+handle had already loaded, and no message, tool or model call is made
+because of them. `/new` opens an empty session and replays nothing. A
+parked turn (an intent with no recorded result) is not settled and is not
+shown. The todo list tool keeps the launch session's state.
 
 ## Forking (`/fork`, `/tree`, #463)
 
@@ -372,24 +419,24 @@ A UI over the session branching of #210 (`tole branch`, `tole sessions
   parent and no forks shows just itself, with a note. The data is the same as
   `sessions --tree` (the `forkedFrom` headers of the files in the sessions
   directory); sessions whose source file is gone are roots.
-- While a turn runs both are ignored, like `/new` and `/resume`. There is no
-  transcript replay after the switch (the new session's earlier turns are not
-  redrawn), and in-file branching (several branches inside one file) is a
-  separate, still-deferred follow-up.
+- While a turn runs both are ignored, like `/new` and `/resume`. Switching
+  replays a bounded tail of the target session's log (see Replay after a
+  switch under Commands); in-file branching (several branches inside one
+  file) is a separate, still-deferred follow-up.
 
 **Shift+Enter limitation:** most terminals send the same byte for `Enter` and
 `Shift+Enter`. tole asks for the kitty keyboard protocol (kitty, WezTerm,
 foot, Ghostty and recent iTerm2/Alacritty report it); on terminals that do
 not, `Shift+Enter` submits like `Enter`. `Ctrl+J` and `Alt+Enter` work
-everywhere.
+everywhere. The protocol is probed once at start (#1524) and the hints and a
+startup note follow the answer — see Capability probe above.
 
 ## Not implemented
 
 `/export` writes no Markdown or PDF and does not redact secrets; `/copy` cannot confirm the terminal accepted the clipboard write.
 The editor has no in-buffer cursor movement (Left/Right/Home/End, `Up`/`Down`
 always browse history); no memory loop, MCP prompt commands or sibling
-notices; no `/resume` paging and no transcript replay after `/new` /
-`/resume` / `/fork` / `/tree`; no in-file branching. Markdown is inline styling only: no tables, nested lists, links,
+notices; no `/resume` paging; no in-file branching. Markdown is inline styling only: no tables, nested lists, links,
 italics; a `**` or `` ` `` pair split by line wrapping is not styled.
 `@` inserts a path at the end of the draft (there is no in-buffer cursor).
 Wide characters wrap by character count, not cell width.
@@ -423,7 +470,7 @@ Wide characters wrap by character count, not cell width.
   `apply(HostCmd) -> Result<HostReply, String>`, which covers every slash command
   and hotkey (`/model`, `/effort`, `/compact`, `/new`, `/resume`, `/session`,
   `/name`, the pickers, and #560's `AttachImage(spec)` / `ClearImages` /
-  `Images`, and #463's `LastAnswer` / `Export(path)`). The reply is data only (`Done`, `Session(id)`,
+  `Images`, and #463's `LastAnswer` / `Export(path)`). The reply is data only (`Done`, `Session { id, replay }` (the #1524 replay tail),
   `Models`, `Sessions`, `Lines`, `Images(Vec<ImageItem>)`: the queue after the
   command, `Answer(Option<String>)`, `Path(String)`); the wording shown to the user and the pickers
   are the UI's, so a remote adapter writes three methods and no UI text. The default

@@ -196,6 +196,29 @@ fn command_target_gets_the_output_on_stdin_and_its_failure_is_separate() {
 }
 
 #[test]
+fn command_target_sees_a_valid_verification_card_in_its_environment() {
+    // A run that ends with a card (#990), and one with an invalid block.
+    for (tag, body, want) in [
+        (
+            "card",
+            r#"{"score":0.9,"threshold":0.8,"x":1}"#,
+            Some(r#"{"cut":[],"score":0.9,"threshold":0.8,"verified":[]}"#),
+        ),
+        ("bad", "not json", None),
+    ] {
+        let dir = tmp(&format!("verif-{tag}"));
+        let line = format!("printf 'draft\\n```verification\\n{body}\\n```\\n'");
+        let target = "command:sh -c 'printf %s \"${TOLE_CRON_VERIFICATION-unset}\" > env.txt'";
+        cron::create(&dir, script(&dir, "v", "* * * * *", &line, &[target]), T).unwrap();
+        let r = cron::tick(&dir, T + 60, &OPTS).unwrap();
+        let d = deliveries(&dir, &r.ran[0].0);
+        assert_eq!(d[0].1, DeliveryStatus::Sent, "{d:?}");
+        let got = std::fs::read_to_string(dir.join("env.txt")).unwrap();
+        assert_eq!(got, want.unwrap_or("unset"));
+    }
+}
+
+#[test]
 fn a_command_target_on_a_job_not_saved_by_the_cli_is_blocked() {
     let dir = tmp("untrusted");
     let work = dir.join("w");

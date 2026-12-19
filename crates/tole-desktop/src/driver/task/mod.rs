@@ -109,6 +109,8 @@ mod engine_abandon_tests;
 #[cfg(test)]
 mod engine_cadence_tests;
 #[cfg(test)]
+mod engine_care_tests;
+#[cfg(test)]
 mod engine_failed_tests;
 #[cfg(test)]
 mod engine_guard_tests;

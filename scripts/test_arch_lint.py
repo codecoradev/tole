@@ -788,6 +788,7 @@ class CoraConfig(unittest.TestCase):
                      CORA_OK.replace("ignore:\n", "ignore:\n  rule_ids: [x]\n")):
             self.assertTrue(cora_cfg(text)[1], text)
         self.assertEqual(cora_cfg(CORA_OK.replace("review:\n", "review:\n  max_chunk_chars: 1\n  fail_on_incomplete: true\n")), (SCOPED, []))
+        self.assertEqual(cora_cfg(CORA_OK.replace("review:\n", "review:\n  chunk_concurrency: 4\n")), (SCOPED, []))  # cora >= 0.22.0 (#811)
 
     def test_a_plain_rule_string_may_not_be_a_pattern_or_part_of_the_rule(self):
         def with_rule(name):

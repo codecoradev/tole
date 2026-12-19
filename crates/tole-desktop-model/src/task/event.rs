@@ -102,6 +102,7 @@ pub fn tool_effect(tool: &str) -> ToolEffect {
         | "read_file_raw"
         | "todo_read"
         | "web_fetch"
+        | "verify_quote"
         | "search_history"
         | "web_search"
         | "skill_search"

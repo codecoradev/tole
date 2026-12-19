@@ -1,5 +1,9 @@
 # Trying the Rune desktop (macOS)
 
+> **Status (2026-12-11): deferred.** The current focus is the delegation-agent
+> faces (CLI, TUI, ACP, serve, mission); the desktop track resumes from
+> #1028-#1044. This page describes the build as it was last tried.
+
 How to run the native Rune desktop window (`tole-desktop-rune`) from a CI build,
 without a Rust toolchain. The window is a client of a local `tole serve`; it
 starts that serve itself. What the window does and does not do yet is in

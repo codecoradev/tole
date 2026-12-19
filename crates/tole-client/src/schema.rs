@@ -12,6 +12,7 @@
 //! routes with their request and response type. Keys are sorted so the output
 //! does not depend on a serde_json feature another crate turns on.
 
+use crate::care::{CareReply, CareRequest};
 use crate::route::Route;
 use crate::sse::payload::{
     ClosedData, ResyncData, StateData, TextData, ToolFinishedData, ToolStartedData,
@@ -115,6 +116,7 @@ fn route_types(r: Route) -> (Option<&'static str>, &'static str, &'static [&'sta
         Route::Name => (Some("NameRequest"), "NameReply", &[]),
         Route::SetModel => (Some("ModelRequest"), "ModelReply", &[]),
         Route::Effort => (Some("EffortRequest"), "EffortReply", &[]),
+        Route::Care => (Some("CareRequest"), "CareReply", &[]),
         Route::UploadImage => (None, "ImageUploaded", &[]),
         Route::ReadImage => (None, IMAGE_BYTES, &[]),
         Route::StartMission => (Some("MissionRequest"), "MissionStarted", &[]),
@@ -146,6 +148,7 @@ pub(crate) fn generate() -> Value {
         ("NameRequest", g.subschema_for::<NameRequest>()),
         ("ModelRequest", g.subschema_for::<ModelRequest>()),
         ("EffortRequest", g.subschema_for::<EffortRequest>()),
+        ("CareRequest", g.subschema_for::<CareRequest>()),
         ("MissionRequest", g.subschema_for::<MissionRequest>()),
     ]);
     let responses = group(vec![
@@ -184,6 +187,7 @@ pub(crate) fn generate() -> Value {
         ("NameReply", g.subschema_for::<NameReply>()),
         ("ModelReply", g.subschema_for::<ModelReply>()),
         ("EffortReply", g.subschema_for::<EffortReply>()),
+        ("CareReply", g.subschema_for::<CareReply>()),
         ("ImageUploaded", g.subschema_for::<ImageUploaded>()),
         ("MissionStarted", g.subschema_for::<MissionStarted>()),
         ("Mission", g.subschema_for::<Mission>()),

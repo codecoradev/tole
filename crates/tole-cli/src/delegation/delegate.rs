@@ -44,16 +44,16 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use tole_core::agents::{AgentPollTool, AgentStartTool, ChildOpts};
+use tole_core::agents::AgentPollTool;
 use tole_core::delegation::{
     Budget, BudgetRequest, DelegateRequest, Delegation, Goal, Mode, Node, Outcome, Spend,
     DEFAULT_MAX_DEPTH, DEFAULT_MAX_LIVE_PROCESSES,
 };
-use tole_core::tool::{Risk, Tool};
+use tole_core::tool::Tool;
 
 use crate::config::Config;
 use crate::ledger_file::{lease_alive, lease_of, FileStore};
-use crate::machine_guard::{Gate, Guard, SharedProbe};
+use crate::machine_guard::{Guard, SharedProbe};
 use tole_core::resource_guard::Thresholds;
 
 /// The profile of a discussion's node in the delegation tree. Not a valid
@@ -143,6 +143,13 @@ struct Extras {
     /// is written by this host alone, in the data dir outside every workspace.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     discussion: Option<tole_core::child_env::DiscussionScope>,
+    /// The child's reasoning effort (#1481): an explicit `effort` on the
+    /// spawn call, else the parent's effective effort at delegate time.
+    /// No authority, like `role`: it rides the queue and is read back at
+    /// launch, and a queue file without it (an older host) launches the
+    /// child with no `--effort` flag, as before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    effort: Option<String>,
 }
 
 /// Everything needed to start one child, built from the recorded node.
@@ -166,6 +173,8 @@ struct Spec {
     participant: bool,
     /// Its allowed tools (#1039); only ever read for a participant.
     discussion: Option<tole_core::child_env::DiscussionScope>,
+    /// The child's reasoning effort (#1481), from the extras.
+    effort: Option<String>,
 }
 
 /// One session's delegation host.
@@ -174,6 +183,9 @@ pub struct Delegator {
     root: PathBuf,
     worktrees: bool,
     parent_allows: Vec<String>,
+    /// The session's care: below `Configured` a child gets none of the owner's
+    /// allow entries (the harness still adds its own report tool).
+    care: crate::approvals::care::CareHandle,
     setup: Setup,
     log: PathBuf,
     /// This session's node: set in a delegated child, begun lazily at root.
@@ -182,70 +194,22 @@ pub struct Delegator {
     guard: Guard,
     /// The guard's startup notes are shown once, on the first delegate.
     noted: std::sync::atomic::AtomicBool,
+    /// This process's effective reasoning effort (#1481): what children
+    /// inherit when the spawn call says nothing. Read once, at
+    /// construction, from the startup gate
+    /// ([`crate::config_apply::default_effort`]).
+    parent_effort: Option<String>,
 }
 
-fn now() -> i64 {
+pub(super) fn now() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Largest total of session files the parent reads to measure a child.
-pub const MAX_MEASURED_BYTES: u64 = 256 * 1024 * 1024;
+pub use super::measured::{measured, MAX_MEASURED_BYTES};
 
-/// A node's measured own usage: its agent dir's session usage records.
-/// `None` when they cannot be read safely (the caller charges the carve):
-/// a session entry that is not a regular file (a symlink, a device) or
-/// session files larger than [`MAX_MEASURED_BYTES`] together; the child
-/// can write its own agent dir, so sizes are checked before any read.
-pub fn measured(agent_dir: &Path) -> Option<Spend> {
-    let mut found = false;
-    let mut s = Spend::default();
-    let mut total: u64 = 0;
-    let sessions = agent_dir.join("sessions");
-    if !std::fs::symlink_metadata(&sessions).ok()?.is_dir() {
-        return None;
-    }
-    for e in std::fs::read_dir(&sessions).ok()? {
-        let p = e.ok()?.path();
-        if p.extension().is_none_or(|x| x != "jsonl") {
-            continue;
-        }
-        let meta = std::fs::symlink_metadata(&p).ok()?;
-        total = total.saturating_add(meta.len());
-        if !meta.is_file() || total > MAX_MEASURED_BYTES {
-            return None;
-        }
-        // Opened without blocking or following a link, and checked again
-        // on the open file: the child may swap the entry after the stat.
-        let bytes = tole_core::delegation_report::read_plain_file(&p, MAX_MEASURED_BYTES)
-            .ok()
-            .flatten()?;
-        let usages = usage_records(&bytes);
-        s.tokens = s
-            .tokens
-            .saturating_add(tole_core::transcript::tokens_in_out(&usages));
-        let steps = tole_core::transcript::provider_steps(&usages);
-        s.steps = s
-            .steps
-            .saturating_add(u32::try_from(steps).unwrap_or(u32::MAX));
-        found = true;
-    }
-    found.then_some(s)
-}
-
-/// The usage rows of a session file's bytes (`{"kind":"usage",...}` lines);
-/// any other or malformed line is skipped.
-fn usage_records(bytes: &[u8]) -> Vec<tole_core::storage::UsageRecord> {
-    String::from_utf8_lossy(bytes)
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| v.get("kind").and_then(Value::as_str) == Some("usage"))
-        .filter_map(|v| serde_json::from_value(v).ok())
-        .collect()
-}
-
-fn canonical(p: &Path) -> Result<String, String> {
+pub(super) fn canonical(p: &Path) -> Result<String, String> {
     let c = p
         .canonicalize()
         .map_err(|e| format!("delegate: canonicalizing {}: {e}", p.display()))?;
@@ -253,6 +217,8 @@ fn canonical(p: &Path) -> Result<String, String> {
         .map(str::to_string)
         .ok_or_else(|| format!("delegate: {} is not UTF-8", c.display()))
 }
+
+mod probe;
 
 impl Delegator {
     /// The host for this session, or `None` where it may not delegate: a
@@ -293,13 +259,26 @@ impl Delegator {
             root,
             worktrees,
             parent_allows,
+            care: Default::default(),
             setup,
             log,
             node: Mutex::new(node),
             child,
             guard,
+            parent_effort: crate::config_apply::default_effort(),
             noted: std::sync::atomic::AtomicBool::new(false),
         })
+    }
+
+    /// Follow the session's care level when a child is spawned, and tell the
+    /// handle about this host so the care route can see unsettled children.
+    pub fn with_care(mut self, care: crate::approvals::care::CareHandle) -> std::sync::Arc<Self> {
+        self.care = care.clone();
+        let host = std::sync::Arc::new(self);
+        let probe: std::sync::Weak<dyn crate::approvals::care::ChildProbe> =
+            std::sync::Arc::downgrade(&host) as _;
+        care.set_probe(probe);
+        host
     }
 
     /// Does this session get the agent-level approval tools (#714)? Only in
@@ -455,6 +434,9 @@ impl Delegator {
         let task = tole_core::action_summary::task_text(input, &["task", "prompt"])
             .ok_or("delegate: missing or empty 'task'")?;
         let mode = crate::spawned::mode_of(s("mode").as_deref(), s("role").as_deref())?;
+        // #1481: the child's effort, resolved before the log lock so a bad
+        // explicit level refuses without touching the tree.
+        let effort = child_effort(s("effort").as_deref(), self.parent_effort.clone())?;
         let requested = tole_core::action_summary::requested_allow(input);
         let profile = match s("profile") {
             None => None,
@@ -478,6 +460,9 @@ impl Delegator {
             None if requested.is_empty() => self.parent_allows.clone(),
             None => requested,
         };
+        // Under `ask_first` none of the owner's allow entries reach a child: only the
+        // denies stay (the harness adds the child's report tool after this).
+        let profile_allow = self.care.restrict(&profile_allow);
         let (tokens, steps, minutes) = tole_core::action_summary::budget_numbers(input);
         let budget = BudgetRequest {
             tokens,
@@ -521,6 +506,7 @@ impl Delegator {
                 role: s("role"),
                 consumes: input.get("consumes").cloned(),
                 keep_mailbox: input.get("keep_mailbox").and_then(Value::as_bool) == Some(true),
+                effort,
                 discussion: scope.filter(|_| participant).cloned(),
             };
             let mut out = json!({
@@ -619,19 +605,8 @@ impl Delegator {
             keep_mailbox: x.keep_mailbox,
             participant: n.mode == Mode::Consult && n.task.starts_with(PARTICIPANT_MARKER),
             discussion: x.discussion.clone(),
+            effort: x.effort.clone(),
         })
-    }
-
-    fn queue_dir(&self) -> PathBuf {
-        self.log.with_extension("queued")
-    }
-
-    fn queue(&self, extras: &Extras) -> Result<(), String> {
-        let dir = self.queue_dir();
-        std::fs::create_dir_all(&dir).map_err(|e| format!("delegate: queue: {e}"))?;
-        let body = serde_json::to_vec(extras).map_err(|e| e.to_string())?;
-        std::fs::write(dir.join(format!("{}.json", extras.node)), body)
-            .map_err(|e| format!("delegate: queue: {e}"))
     }
 
     /// Disk paths the guard checks: the data dir, the workspace and, with
@@ -642,93 +617,6 @@ impl Delegator {
             p.push(self.root.join(".tole-worktrees"));
         }
         crate::machine_guard::disk_paths(&p)
-    }
-
-    /// Starts queued children of `goal` in log order while the goal's
-    /// live-process limit and the machine guard allow. It stops at the
-    /// first one that must wait (FIFO: nothing jumps ahead of it) and
-    /// returns why as the second value. Returns each started node with its
-    /// launch output, or `{"error": ...}` when its launch failed (that node
-    /// is settled `failed` and the drain goes on).
-    fn drain(&self, d: &mut Delegation<FileStore>, goal: &str) -> Result<Drained, String> {
-        let (_, max_live) = self.limits();
-        let paths = self.guard_paths();
-        let refs: Vec<&Path> = paths.iter().map(PathBuf::as_path).collect();
-        let mut started = Vec::new();
-        let held = loop {
-            let live = d.live(goal);
-            if live >= max_live.max(1) {
-                break Some(format!(
-                    "queued: {live} children of this goal are running (max_live_processes {})",
-                    max_live.max(1)
-                ));
-            }
-            let Some(next) = d.next_queued(goal).map(|n| n.id.clone()) else {
-                break None;
-            };
-            let file = self.queue_dir().join(format!("{next}.json"));
-            let extras = std::fs::read(&file)
-                .ok()
-                .and_then(|b| serde_json::from_slice::<Extras>(&b).ok())
-                .filter(|x| x.node == next);
-            let Some(extras) = extras else {
-                let _ = std::fs::remove_file(&file);
-                // Never started: it spent nothing.
-                d.settle(
-                    &next,
-                    Outcome::Cancelled,
-                    Spend::default(),
-                    None,
-                    Some("launch spec lost"),
-                    now(),
-                )
-                .map_err(|e| e.to_string())?;
-                continue;
-            };
-            let spec = match self.spec_for(d, &extras) {
-                Ok(spec) => spec,
-                Err(e) => {
-                    // e.g. its profile is gone from the config: it never
-                    // started, so it spent nothing.
-                    let _ = std::fs::remove_file(&file);
-                    d.settle(
-                        &next,
-                        Outcome::Cancelled,
-                        Spend::default(),
-                        None,
-                        Some(&e),
-                        now(),
-                    )
-                    .map_err(|e| e.to_string())?;
-                    continue;
-                }
-            };
-            if spec.mode == Mode::Execute {
-                let ws = spec.root.to_string_lossy().into_owned();
-                if let Some((p, h)) = lease_blocked(d, &ws, spec.worktrees) {
-                    // Waits for the writer ahead of it.
-                    break Some(format!("queued: `{p}` is write-leased by `{h}`"));
-                }
-            }
-            let nice = self.guard.thresholds.child_nice;
-            let gate = self
-                .guard
-                .gate(&refs, now().max(0) as u64, &lease_alive, || {
-                    let _ = std::fs::remove_file(&file);
-                    match launch(d, &spec, &self.log, nice) {
-                        Ok(out) => {
-                            let pid = out["pid"].as_u64().and_then(|p| u32::try_from(p).ok());
-                            (out, pid.map(lease_of))
-                        }
-                        Err(e) => (json!({ "error": e }), None),
-                    }
-                })?;
-            match gate {
-                Gate::Started(out) => started.push((next, out)),
-                Gate::Wait(reason) => break Some(reason),
-            }
-        };
-        Ok((started, held))
     }
 
     /// Starts `task` as a read-only (`consult`) child of this session,
@@ -989,34 +877,6 @@ impl Delegator {
     }
 }
 
-/// What a drain started (each node with its launch output) and, when it
-/// stopped at a queued node, why.
-type Drained = (Vec<(String, Value)>, Option<String>);
-
-/// The goal's queued nodes, oldest first, with how long each has waited
-/// and why: the head carries the reason the drain stopped (`held`), the
-/// rest wait behind it.
-fn queue_view(d: &Delegation<FileStore>, goal: &str, held: Option<&str>) -> Vec<Value> {
-    let q: Vec<_> = d
-        .queued()
-        .into_iter()
-        .filter(|n| n.goal_id == goal)
-        .collect();
-    let head = q.first().map(|n| n.id.clone()).unwrap_or_default();
-    q.iter()
-        .enumerate()
-        .map(|(i, n)| {
-            let reason = match (i, held) {
-                (0, Some(r)) => r.to_string(),
-                (0, None) => "queued: its parent has ended".to_string(),
-                _ => format!("queued: behind `{head}` in the queue"),
-            };
-            json!({"node": n.id, "waited_secs": now().saturating_sub(n.at).max(0),
-                   "queued_reason": reason})
-        })
-        .collect()
-}
-
 /// Is `dir` a plain directory at its canonical path (no symlink anywhere in
 /// it)? The parent reads a child's report and usage only through such a
 /// path, so a child cannot point them at another file.
@@ -1057,273 +917,29 @@ fn settle_finished(d: &mut Delegation<FileStore>, n: &Node) -> Result<(), String
         .map_err(|e| e.to_string())
 }
 
-/// The live lease that blocks a new writer in `workspace` (canonical), as
-/// `(path, holder)`. In place, the writer leases the whole workspace, so any
-/// lease overlapping it blocks. With worktrees it gets a fresh directory
-/// under `.tole-worktrees`, so only a lease on that dir or above it (someone
-/// holding the whole workspace) blocks; sibling worktrees do not.
-fn lease_blocked(
-    d: &Delegation<FileStore>,
-    workspace: &str,
-    worktrees: bool,
-) -> Option<(String, String)> {
-    if worktrees {
-        d.lease_ancestor_conflict(&format!("{workspace}/.tole-worktrees"), "")
-    } else {
-        d.lease_conflict(workspace, "")
-    }
-}
+mod queue;
 
-/// Spawns the child of `spec` (under the log lock), records its start and,
-/// for an `execute` child, its write lease on the canonical directory it
-/// works in.
-fn launch(
-    d: &mut Delegation<FileStore>,
-    spec: &Spec,
-    log: &Path,
-    nice: u32,
-) -> Result<Value, String> {
-    let minutes = ((spec.budget.deadline - now()).max(60) + 59) / 60;
-    let mut command: Vec<std::ffi::OsString> = vec![
-        "mission".into(),
-        "--max-steps".into(),
-        spec.budget.steps.to_string().into(),
-        "--max-minutes".into(),
-        minutes.to_string().into(),
-        "--max-tokens".into(),
-        spec.budget.tokens.to_string().into(),
-    ];
-    if let Some(p) = &spec.profile {
-        command.extend(["--profile".into(), p.into()]);
-    }
-    if spec.participant || spec.mode == Mode::Consult {
-        // `consult` never writes (#994): plan mode has no Write tool (report tool apart).
-        command.push("--plan-mode".into());
-    }
-    let mut start = AgentStartTool::new(spec.bin.clone(), spec.root.clone())
-        .with_worktrees(spec.worktrees)
-        .with_parent_allows(spec.allow.clone());
-    start.max_concurrent = usize::MAX; // the delegation tree's guard rules
-    start.opts = ChildOpts {
-        command,
-        depth: spec.depth,
-        delegated: true,
-        delegation: Some((log.to_path_buf(), spec.node.clone())),
-        keep_secrets: spec.keep_secrets.clone(),
-        nice: Some(nice),
-        participant: spec.participant,
-        // Only a participant has a scope (see `Extras::discussion`).
-        discussion: spec.discussion.clone().filter(|_| spec.participant),
-    };
-    let mut input = json!({"prompt": spec.task, "keep_mailbox": spec.keep_mailbox});
-    if let Some(r) = &spec.role {
-        input["role"] = json!(r);
-    }
-    if let Some(c) = &spec.consumes {
-        input["consumes"] = c.clone();
-    }
-    let out = match start.execute(input) {
-        Ok(o) => o,
-        Err(e) => {
-            let _ = d.settle(
-                &spec.node,
-                Outcome::Failed,
-                Spend::default(),
-                None,
-                Some(&e),
-                now(),
-            );
-            return Err(e);
-        }
-    };
-    let agent = out["agent"].as_str().unwrap_or_default().to_string();
-    let pid = out["pid"]
-        .as_u64()
-        .and_then(|p| u32::try_from(p).ok())
-        .unwrap_or(0);
-    let dir = tole_core::agents::agent_dir(&spec.root, &agent)
-        .ok_or_else(|| format!("delegate: invalid agent id {agent:?}"))?;
-    d.start(
-        &spec.node,
-        crate::spawned::record(lease_of(pid)),
-        Some(&dir.to_string_lossy()),
-        now(),
-    )
-    .map_err(|e| e.to_string())?;
-    if spec.mode == Mode::Execute {
-        let cwd = out["worktree"]
-            .as_str()
-            .map_or(spec.root.clone(), PathBuf::from);
-        let leased = canonical(&cwd).and_then(|p| {
-            d.lease_write(&spec.node, &p, now())
-                .map_err(|e| e.to_string())
-        });
-        if let Err(e) = leased {
-            kill(pid);
-            let used = measured(&dir).unwrap_or_else(|| Spend::all_of(spec.budget));
-            let _ = d.settle(&spec.node, Outcome::Cancelled, used, None, Some(&e), now());
-            return Err(e);
-        }
-    }
-    Ok(out)
-}
+use queue::{lease_blocked, queue_view};
 
-#[allow(unsafe_code)] // SAFETY: kill of a pid the delegation started; see the block.
-fn kill(pid: u32) {
-    #[cfg(unix)]
-    if let Ok(pid) = libc::pid_t::try_from(pid) {
-        // SAFETY: plain signal to the child's own process group.
-        unsafe {
-            libc::kill(-pid, libc::SIGTERM);
-        }
-    }
-    #[cfg(not(unix))]
-    let _ = pid;
-}
+mod tools;
 
-/// `delegate` (or its alias `agent_start`).
-pub struct DelegateTool {
-    pub name: &'static str,
-    pub host: std::sync::Arc<Delegator>,
-}
+pub use tools::{DelegatePollTool, DelegateTool};
 
-impl Tool for DelegateTool {
-    fn name(&self) -> &str {
-        self.name
-    }
-    fn risk(&self) -> Risk {
-        Risk::Write
-    }
-    fn summary(&self) -> String {
-        let alias = if self.name == "agent_start" {
-            " Deprecated alias of `delegate`."
-        } else {
-            ""
-        };
-        format!(
-            "Delegate one task to a child session (optionally as a profile), with a budget carved \
-             from yours; collect its result with delegate_poll.{alias}"
-        )
-    }
-    fn action_summary(&self, input: &Value) -> Option<tole_core::action_summary::ActionSummary> {
-        use tole_core::action_summary::{budget_line, requested_allow, short_name, task_text};
-        // Every field below is parsed by the code `delegate_as` runs
-        // (`task_text`, `requested_allow`, `budget_numbers`): what is shown is
-        // what will happen, not a second reading of the input.
-        let task = task_text(input, &["task", "prompt"]).unwrap_or_default();
-        let profile = input.get("profile").and_then(Value::as_str);
-        let requested = requested_allow(input);
-        let mut policy = vec![format!(
-            "mode (requested by the model): {}",
-            short_name(
-                input
-                    .get("mode")
-                    .and_then(Value::as_str)
-                    .unwrap_or("execute")
-            )
-        )];
-        // The child's allowlist, as `delegate_as` decides it: a profile brings
-        // its own (and refuses an `allow`), else the requested list, else the
-        // parent's own.
-        match (profile, requested.is_empty()) {
-            (Some(_), false) => policy.push(
-                "child allowlist: REFUSED, a profile brings its own allow list; drop 'allow'"
-                    .into(),
-            ),
-            (Some(_), true) => policy.push(
-                "child allowlist: the profile's own list (read from the profile when the child starts, not shown here)"
-                    .into(),
-            ),
-            (None, _) => policy.extend(tole_core::agents::child_allow_lines(
-                &requested,
-                &self.host.parent_allows,
-            )),
-        }
-        if let Some(line) = budget_line("budget (requested by the model)", input) {
-            policy.push(line);
-        }
-        if let Some(r) = input.get("role").and_then(Value::as_str) {
-            policy.push(format!("role (requested by the model): {}", short_name(r)));
-        }
-        Some(tole_core::action_summary::delegate_summary(
-            profile, &task, &policy,
-        ))
-    }
-    fn describe(&self, input: &Value) -> String {
-        // The whole task and the allowlist `delegate_as` will really use,
-        // parsed by the same code (`task_text`, `requested_allow`): the text
-        // the summary's cut markers point at is complete and is the truth.
-        let task = tole_core::action_summary::task_text(input, &["task", "prompt"])
-            .unwrap_or_else(|| "<missing task>".to_string());
-        let profile = input.get("profile").and_then(Value::as_str);
-        let requested = tole_core::action_summary::requested_allow(input);
-        let allow = if !requested.is_empty() {
-            format!("{requested:?}")
-        } else if profile.is_some() {
-            "the profile's own list".to_string()
-        } else {
-            format!("inherited {:?}", self.host.parent_allows)
-        };
-        format!(
-            "delegate {:?} as {} ({}), allow {}",
-            task,
-            profile.unwrap_or("no profile"),
-            input
-                .get("mode")
-                .and_then(Value::as_str)
-                .unwrap_or("execute"),
-            allow,
-        )
-    }
-    fn spec(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": {
-                "task": {"type": "string", "description": "The child's task (alias: prompt)"},
-                "prompt": {"type": "string", "description": "Alias of task"},
-                "profile": {"type": "string", "description": "Run the child as this configured profile"},
-                "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult runs in plan mode, never writes, takes no role (default execute)"},
-                "budget": {"type": "object", "description": "Carved from yours; omitted parts take half of what is left",
-                    "properties": {"tokens": {"type": "integer"}, "steps": {"type": "integer"}, "minutes": {"type": "integer"}}},
-                "allow": {"type": "array", "items": {"type": "string"}, "description": "Without a profile: allow patterns, each covered by one of yours"},
-                "role": {"type": "string", "enum": ["explore", "implement", "verify", "fix"]},
-                "consumes": {"type": "array", "items": {"type": "object"}},
-                "keep_mailbox": {"type": "boolean"}
-            }
-        }))
-    }
-    fn execute(&self, input: Value) -> Result<Value, String> {
-        self.host.delegate(&input)
-    }
-}
-
-/// `delegate_poll` (or its alias `agent_poll`).
-pub struct DelegatePollTool {
-    pub name: &'static str,
-    pub host: std::sync::Arc<Delegator>,
-    pub inner: AgentPollTool,
-}
-
-impl Tool for DelegatePollTool {
-    fn name(&self) -> &str {
-        self.name
-    }
-    fn risk(&self) -> Risk {
-        Risk::Write
-    }
-    fn is_poll(&self) -> bool {
-        true
-    }
-    fn summary(&self) -> String {
-        "Poll a delegated child for its status and result; a settled child is charged its \
-         measured usage."
-            .into()
-    }
-    fn spec(&self) -> Option<Value> {
-        self.inner.spec()
-    }
-    fn execute(&self, input: Value) -> Result<Value, String> {
-        self.host.poll(&self.inner, input)
+/// #1481: the reasoning effort a delegate child is launched with. An
+/// explicit `effort` on the spawn call wins over the parent's effective
+/// effort; neither set means no `--effort` flag, so the child keeps its own
+/// resolution chain (env, config, and — a direct `tole mission` only — the
+/// #1477 low default). The explicit level is validated and canonicalized
+/// like `--effort` is (case and surrounding space forgiven).
+fn child_effort(
+    explicit: Option<&str>,
+    inherited: Option<String>,
+) -> Result<Option<String>, String> {
+    match explicit {
+        Some(raw) => tole_core::openai::parse_reasoning_effort(raw)
+            .map(Some)
+            .map_err(|e| format!("delegate: {e}")),
+        None => Ok(inherited),
     }
 }
 

@@ -10,7 +10,7 @@ use std::time::Duration;
 #[test]
 fn model_picker_auto_advertised_from_provider_models() {
     use std::sync::atomic::Ordering;
-    let (base_url, _seen, models_hits) = spawn_mock();
+    let (base_url, _seen, models_hits, _efforts) = spawn_mock();
     let mut acp = AcpProcess::spawn_with(&[
         ("TOLE_BASE_URL", base_url.as_str()),
         ("TOLE_MODEL", "model-a"),
@@ -54,7 +54,7 @@ fn model_picker_auto_advertised_from_provider_models() {
 #[test]
 fn tole_models_override_skips_provider_probe() {
     use std::sync::atomic::Ordering;
-    let (base_url, _seen, models_hits) = spawn_mock();
+    let (base_url, _seen, models_hits, _efforts) = spawn_mock();
     let mut acp = AcpProcess::spawn_with(&[
         ("TOLE_BASE_URL", base_url.as_str()),
         ("TOLE_MODEL", "model-a"),
@@ -91,7 +91,7 @@ fn tole_models_override_skips_provider_probe() {
 /// entry only, no model picker, no error surfaced to the client.
 #[test]
 fn failed_probe_degrades_to_no_picker() {
-    let (base_url, _seen, _hits) = spawn_mock_with(ModelsReply::ServerError);
+    let (base_url, _seen, _hits, _efforts) = spawn_mock_with(ModelsReply::ServerError);
     let mut acp = AcpProcess::spawn_with(&[
         ("TOLE_BASE_URL", base_url.as_str()),
         ("TOLE_MODEL", "model-a"),
@@ -105,15 +105,16 @@ fn failed_probe_degrades_to_no_picker() {
     }));
     let created = acp.wait_response(2, Duration::from_secs(20));
     let opts = created["result"]["configOptions"].as_array().unwrap();
-    assert_eq!(opts.len(), 1, "approval only: {opts:?}");
+    assert_eq!(opts.len(), 2, "approval and effort, no picker: {opts:?}");
     assert_eq!(opts[0]["id"], "approval");
+    assert_eq!(opts[1]["id"], "effort");
 }
 
 /// Issue #195: an empty /models list degrades exactly like a failure —
 /// approval only, one stderr note, no picker.
 #[test]
 fn empty_models_list_degrades_to_no_picker() {
-    let (base_url, _seen, _hits) = spawn_mock_with(ModelsReply::Empty);
+    let (base_url, _seen, _hits, _efforts) = spawn_mock_with(ModelsReply::Empty);
     let mut acp = AcpProcess::spawn_with(&[
         ("TOLE_BASE_URL", base_url.as_str()),
         ("TOLE_MODEL", "model-a"),
@@ -127,8 +128,9 @@ fn empty_models_list_degrades_to_no_picker() {
     }));
     let created = acp.wait_response(2, Duration::from_secs(20));
     let opts = created["result"]["configOptions"].as_array().unwrap();
-    assert_eq!(opts.len(), 1, "approval only: {opts:?}");
+    assert_eq!(opts.len(), 2, "approval and effort, no picker: {opts:?}");
     assert_eq!(opts[0]["id"], "approval");
+    assert_eq!(opts[1]["id"], "effort");
 }
 
 /// Issue #319: a /models endpoint that never answers must not stall
@@ -137,7 +139,7 @@ fn empty_models_list_degrades_to_no_picker() {
 #[test]
 fn hanging_models_endpoint_does_not_stall_session_new() {
     use std::sync::atomic::Ordering;
-    let (base_url, _seen, models_hits) = spawn_mock_with(ModelsReply::Hang);
+    let (base_url, _seen, models_hits, _efforts) = spawn_mock_with(ModelsReply::Hang);
     let mut acp = AcpProcess::spawn_with(&[
         ("TOLE_BASE_URL", base_url.as_str()),
         ("TOLE_MODEL", "model-a"),
@@ -154,7 +156,8 @@ fn hanging_models_endpoint_does_not_stall_session_new() {
     let created = acp.wait_response(2, Duration::from_secs(15));
     assert!(started.elapsed() < Duration::from_secs(15));
     let opts = created["result"]["configOptions"].as_array().unwrap();
-    assert_eq!(opts.len(), 1, "approval only: {opts:?}");
+    assert_eq!(opts.len(), 2, "approval and effort, no picker: {opts:?}");
+    assert_eq!(opts[1]["id"], "effort");
     assert_eq!(models_hits.load(Ordering::SeqCst), 1);
 
     // Within the failure TTL: instant answer, no second probe.
