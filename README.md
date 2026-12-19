@@ -11,8 +11,8 @@ anything destructive. One binary, five faces, one session store: everything
 a session does is a write-once JSONL log you can replay forever, so a crash
 costs you nothing.
 
-**Status:** v0.13.0 is the latest release ([CHANGELOG.md](CHANGELOG.md) lists
-the BREAKING changes with opt-outs first under `[0.13.0]`; migration guides:
+**Status:** v0.14.0 is the latest release ([CHANGELOG.md](CHANGELOG.md) lists
+the BREAKING changes with opt-outs first under `[0.14.0]`; migration guides:
 [docs/migrating-0.11.md](docs/migrating-0.11.md)).
 
 ## Why tole
