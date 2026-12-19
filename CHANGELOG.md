@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+### Changed
+
+## [0.14.0] — 2026-12-19
+
+### Added
+
 - **The approval prompt's `a` answer** (#1490): on any interactive face, `a` allows the call AND saves its allow pattern into the user config (the selected profile's `allow`, or the top-level one) — offered only where the pattern stays a short positive list, never for a Destructive call, never under an agent session. The save runs after the call and reports itself (`saved`, or why not); a save that fails still runs the call once. Docs: `docs/approval-setup.md` and `docs/faces.md` cover what `a` saves.
 - **A `routine` trust preset** (#1490): one setting that pre-allows a small built-in positive list of routine Write-tier calls (the list ships in the code, is shown where the preset is set, and stays narrower than any hand-written allow list) for interactive faces. Destructive keeps asking; `docs/threat-model.md` records the residual.
 - **`tole config onboard` (#1490)**: first-run setup that, after one `[y/N]`, writes a commented user-config template. It deliberately sets no key (a key in the user config would reach `serve`, `mission`, `mcp` and cron, which have no human to ask) and never overwrites an existing file. While no user config exists, `run`, `chat`, `resume` and the TUI print one hint line on stderr and carry on; with no terminal it prints the hint unless `--yes`.
