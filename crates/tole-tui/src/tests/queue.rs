@@ -30,7 +30,13 @@ fn cancelled_and_stopped_leave_a_note() {
     app.on_msg(Msg::Done(TurnEnd::Cancelled));
     app.on_msg(Msg::Done(TurnEnd::Stopped("provider failed".into())));
     let texts: Vec<_> = app.take_out().into_iter().map(|o| o.text).collect();
-    assert_eq!(texts, ["(turn cancelled)", "(provider failed)"]);
+    assert_eq!(
+        texts,
+        [
+            "(turn cancelled)",
+            "(provider failed) — Up, Enter resends the last prompt"
+        ]
+    );
 }
 
 #[test]

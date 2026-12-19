@@ -212,7 +212,15 @@ impl App {
                 if self.running {
                     // Steer: a non-empty, non-slash draft becomes a soft interrupt.
                     let t = self.editor.text().trim();
-                    if t.is_empty() || t.starts_with('/') {
+                    if t.is_empty() {
+                        return Action::None;
+                    }
+                    if t.starts_with('/') {
+                        // Nothing is queued or refused here: say why Enter
+                        // did nothing (#1524).
+                        self.note(
+                            "(commands are ignored mid-turn; Enter again when the turn ends)",
+                        );
                         return Action::None;
                     }
                     return self.editor.submit().map_or(Action::None, Action::Steer);
@@ -239,10 +247,15 @@ impl App {
             Key::Char(c) if !ctrl => {
                 self.menu_sel = 0;
                 self.at_sel = 0;
-                if c == '@' && self.files.is_none() {
-                    self.files = Some(
-                        std::env::current_dir().map_or_else(|_| Vec::new(), |d| files::list(&d)),
-                    );
+                if c == '@' {
+                    // #1524: rebuilt on every open, so files created earlier
+                    // in the run (by the agent's own tools) are listed too.
+                    // The walk is capped (depth ≤ 3, 2000 files), cheap.
+                    let root = self
+                        .files_root
+                        .clone()
+                        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                    self.files = Some(files::list(&root));
                 }
                 self.editor.insert(c)
             }

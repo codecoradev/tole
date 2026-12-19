@@ -123,43 +123,65 @@ fn picker_filters_selects_and_escapes_and_sanitizes() {
     assert_eq!(app.editor.text(), "", "picker keys never reach the editor");
 }
 
+/// A temp dir with `files` written, for the `@` panel tests (the callers
+/// remove it; unique per tag and test process).
+pub(crate) fn files_dir(tag: &str, files: &[&str]) -> std::path::PathBuf {
+    let dir = std::env::temp_dir().join(format!("tole-tui-at-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    for f in files {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    dir
+}
+
 #[test]
 fn at_panel_filters_files_and_tab_inserts_the_path() {
+    let dir = files_dir("filter", &["main.rs", "lib.rs", "README.md"]);
     let mut app = App::default();
-    app.set_files(vec![
-        "src/main.rs".into(),
-        "src/lib.rs".into(),
-        "README.md".into(),
-    ]);
+    app.set_files_root(dir.clone());
     type_str(&mut app, "see @li");
-    assert_eq!(app.at_matches(), ["src/lib.rs"]);
+    assert_eq!(app.at_matches(), ["lib.rs"]);
     app.on_key(key(KeyCode::Tab));
-    assert_eq!(app.editor.text(), "see src/lib.rs ");
+    assert_eq!(app.editor.text(), "see lib.rs ");
     assert!(app.at_matches().is_empty());
     // Enter inserts too (no submit) and Down selects
+    let dir = files_dir("pick", &["a.rs", "b.rs"]);
     let mut app = App::default();
-    app.set_files(vec!["a.rs".into(), "b.rs".into()]);
+    app.set_files_root(dir.clone());
     type_str(&mut app, "@");
     assert_eq!(app.at_matches().len(), 2);
     app.on_key(key(KeyCode::Down));
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::Redraw);
     assert_eq!(app.editor.text(), "b.rs ");
     // no match: Enter sends the draft as typed
+    let dir = files_dir("nomatch", &["a.rs"]);
     let mut app = App::default();
-    app.set_files(vec!["a.rs".into()]);
+    app.set_files_root(dir.clone());
     assert_eq!(typed(&mut app, "@zzz"), Action::Submit("@zzz".into()));
+    for dir in ["filter", "pick", "nomatch"] {
+        let _ = std::fs::remove_dir_all(
+            std::env::temp_dir().join(format!("tole-tui-at-{dir}-{}", std::process::id())),
+        );
+    }
 }
 
 #[test]
 fn at_panel_caps_results_and_sanitizes_rows() {
+    let names: Vec<String> = (0..80).map(|i| format!("f{i}.rs")).collect();
+    let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+    let dir = files_dir("cap", &refs);
     let mut app = App::default();
-    app.set_files((0..80).map(|i| format!("f{i}.rs")).collect());
+    app.set_files_root(dir.clone());
     type_str(&mut app, "@f");
     assert_eq!(app.at_matches().len(), files::MAX_RESULTS);
     assert!(app
         .at_lines(80)
         .iter()
         .all(|l| !l.chars().any(char::is_control)));
+    let _ = std::fs::remove_dir_all(
+        std::env::temp_dir().join(format!("tole-tui-at-cap-{}", std::process::id())),
+    );
 }
 
 #[test]

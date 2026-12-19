@@ -6,6 +6,7 @@
 
 #[path = "../common/mod.rs"]
 mod common;
+mod convenience;
 mod flow;
 mod fork_export;
 mod mock;

@@ -66,7 +66,12 @@ impl App {
                         v.extend(self.transcript.line(Kind::Note, "(turn cancelled)"))
                     }
                     TurnEnd::Stopped(m) => {
-                        v.extend(self.transcript.line(Kind::Note, &format!("({m})")))
+                        // The failed prompt is the editor's newest history
+                        // entry: name the way back to it (#1524).
+                        v.extend(self.transcript.line(
+                            Kind::Note,
+                            &format!("({m}) — Up, Enter resends the last prompt"),
+                        ))
                     }
                 }
                 v
