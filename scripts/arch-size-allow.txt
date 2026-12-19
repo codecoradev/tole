@@ -93,7 +93,11 @@ crate tole-cli 79848
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
-crate tole-core 62337
+# 2026-12-19: raised for #1523 (receipts edge fix): the edge
+# sign/percent decision path and its tests live in tole-core (+50 over
+# 62337). Bugfix raise; later slices must offset their growth in this
+# crate.
+crate tole-core 62387
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
