@@ -9,6 +9,7 @@
 
 mod app;
 mod approval;
+mod caps;
 mod clipboard;
 mod editor;
 mod event_loop;
@@ -24,21 +25,23 @@ mod menu;
 mod observer;
 mod paste;
 mod render;
+mod replay;
 mod sanitize;
 mod term_input;
 mod theme;
 mod transcript;
 
 pub use app::{Action, Msg};
-pub use approval::{approval_channel, ApprovalRequest, Pending, Prompter};
+pub use approval::{approval_channel, Answer, ApprovalRequest, Pending, Prompter};
 pub use editor::Editor;
 pub use event_loop::{event_loop, run};
 pub use guard::TerminalGuard;
-pub use host::{Footer, HostCmd, HostReply, ImageItem, SessionItem, TuiHost, TurnEnd};
+pub use host::{Footer, HostCmd, HostReply, ImageItem, ReplayLine, SessionItem, TuiHost, TurnEnd};
 pub use input::{Input, Key, KeyPress, Mods};
 pub use keymap::{KeyAction, KeySpec, Keymap};
 pub use menu::{Item, PickKind};
 pub use observer::tool_line;
+pub use replay::replay_tail;
 pub(crate) use sanitize::{clip, one_line, sanitize};
 pub use theme::{parse_color, parse_spec, Role, Theme, BUILTIN as BUILTIN_THEMES};
 pub use transcript::{Kind, Out, Transcript};
@@ -69,8 +72,10 @@ pub struct App {
     queue: Vec<String>,
     /// Steering the turn never picked up (set by the loop at settle).
     leftover: Vec<String>,
-    /// Lazily listed files for the `@` panel.
+    /// Lazily listed files for the `@` panel (rebuilt per open, #1524).
     files: Option<Vec<String>>,
+    /// The directory the `@` walk lists (tests; `None` = the cwd).
+    files_root: Option<std::path::PathBuf>,
     at_sel: usize,
     /// Images the host has queued for the next message (#560), as last
     /// reported by it.
@@ -87,6 +92,12 @@ pub struct App {
     theme: Theme,
     /// Key bindings (#463); the host supplies it, the UI reads no file or env.
     keymap: Keymap,
+    /// What the terminal has answered to the capability probe (#1524); the
+    /// idle hints render from it.
+    caps: caps::Caps,
+    /// Width of the last drawn frame (0 = never drawn): whether `a` may answer
+    /// depends on the offered pattern being fully visible at this width.
+    view_width: std::cell::Cell<u16>,
 }
 
 /// Follow-ups that may wait, and queue rows shown above the editor.

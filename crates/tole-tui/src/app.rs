@@ -9,6 +9,7 @@ mod images;
 mod keys;
 mod msg;
 mod queue;
+mod replay;
 
 pub use keys::Action;
 pub use msg::Msg;

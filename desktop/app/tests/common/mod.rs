@@ -3,6 +3,8 @@
 //! dead code.
 #![allow(dead_code)]
 
+pub mod discussions;
+
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -18,12 +20,14 @@ use tole_desktop::ui::{Source, Status, TaskCall};
 use tole_desktop_model::approvals::{
     ActionSummary, ApprovalRequest, ApprovalsAction, ApprovalsState, Decision, FetchId, Scope, Tab,
 };
+use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
 use tole_desktop_model::is_hidden_char;
 use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::{status_row, Phase, Resume, Run, Transcript, Visible};
 use tole_desktop_model::{
-    Action, Badge, OwnerAction, Section, ServeState, SessionIndex, ShellState, SkillsPane,
+    Action, Badge, OpenOutcome, OwnerAction, Section, ServeState, SessionIndex, ShellState,
+    SkillsPane,
 };
 use tole_rune_app::host::LiveHost;
 use tole_rune_app::live::{Live, Slot, Wake};
@@ -74,6 +78,9 @@ pub struct Inner {
     /// real driver builds the whole view every time.
     pub task_view_reads: usize,
     pub refreshes: usize,
+    /// How many times a driver's page was asked for (`session_index`,
+    /// `approvals`, `automations`, `skills_page`): what a quiet pump must not do.
+    pub driver_reads: usize,
     pub wake: Option<Wake>,
     // The pages: what the drivers say and what the host asked of them.
     /// The approvals driver's queue (`Source::approvals_state`), and the
@@ -86,6 +93,8 @@ pub struct Inner {
     pub queue_calls: Vec<ApprovalsCall>,
     /// The automations driver's view.
     pub auto: AutomationsView,
+    /// The discussions driver (see `discussions`).
+    pub disc: discussions::Disc,
     /// The index driver's list (`Source::session_index`).
     pub index: SessionIndex,
     pub auto_refuse: Option<AutomationsRefused>,
@@ -106,6 +115,13 @@ pub struct Inner {
     pub resumes: Vec<String>,
     /// What `task_resume` answers, by session (none listed: nothing to say).
     pub resume_states: Vec<(String, Resume)>,
+    /// The folders "Open the folder" was asked to show, as paths, in order.
+    pub folders_opened: Vec<String>,
+    /// What the opener double answers.
+    /// (`None`: nothing yet, as a disk that does not answer).
+    pub open_folder_answer: Option<OpenOutcome>,
+    /// The tickets it has not answered.
+    pub open_folder_held: Vec<u64>,
 }
 
 pub type Handle = Rc<RefCell<Inner>>;
@@ -143,6 +159,7 @@ impl Inner {
             task_calls: Vec::new(),
             task_view_reads: 0,
             refreshes: 0,
+            driver_reads: 0,
             wake: None,
             queue: ApprovalsState::new(),
             queue_failures: 0,
@@ -150,6 +167,7 @@ impl Inner {
             queue_refuse: None,
             queue_calls: Vec::new(),
             auto: AutomationsView::not_loaded(),
+            disc: discussions::Disc::default(),
             index: SessionIndex::unknown(),
             auto_refuse: None,
             auto_calls: Vec::new(),
@@ -162,6 +180,9 @@ impl Inner {
             close_removes: false,
             resumes: Vec::new(),
             resume_states: Vec::new(),
+            folders_opened: Vec::new(),
+            open_folder_answer: Some(OpenOutcome::Opened),
+            open_folder_held: Vec::new(),
         }
     }
 }
@@ -183,6 +204,7 @@ impl Source for Fake {
         shell.apply(Action::SetApprovalsPending(s.approvals));
         shell.apply(Action::SetSkillsNew(s.skills));
         shell.apply(Action::SetAutomationsOn(s.automations));
+        shell.apply(Action::SetDiscussionsNeedYou(s.disc.view.list.needs_you()));
         Status {
             serve: s.serve.clone(),
             skills_unknown: s.skills == Badge::Unknown,
@@ -225,7 +247,8 @@ impl Source for Fake {
     }
 
     fn approvals(&self) -> ApprovalsView {
-        let s = self.0.borrow();
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
         ApprovalsView::preview(&s.queue, NOW, s.queue_failures, s.queue_parked.clone())
     }
 
@@ -241,7 +264,9 @@ impl Source for Fake {
     }
 
     fn automations(&self) -> AutomationsView {
-        self.0.borrow().auto.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.auto.clone()
     }
 
     fn automations_call(&self, call: AutomationsCall) -> Result<(), AutomationsRefused> {
@@ -251,8 +276,21 @@ impl Source for Fake {
         s.auto_refuse.map_or(Ok(()), Err)
     }
 
+    fn discussions(&self) -> DiscussionsView {
+        self.0.borrow().disc.view.clone()
+    }
+
+    fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
+        let mut s = self.0.borrow_mut();
+        s.log.push("discussions_call".into());
+        s.disc.calls.push(call);
+        s.disc.refuse.map_or(Ok(()), Err)
+    }
+
     fn skills_page(&self) -> Option<SkillsPane> {
-        self.0.borrow().skills_pane.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.skills_pane.clone()
     }
 
     fn refresh_skills(&self) {
@@ -317,7 +355,9 @@ impl Source for Fake {
     }
 
     fn session_index(&self) -> SessionIndex {
-        self.0.borrow().index.clone()
+        let mut s = self.0.borrow_mut();
+        s.driver_reads += 1;
+        s.index.clone()
     }
 
     fn task_resume(&self, session: &str) -> Resume {
@@ -369,11 +409,13 @@ pub fn host() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let (handle, slot) = installed();
     let clock = Rc::new(std::cell::Cell::new(1_700_000_000_000));
     let read = Rc::clone(&clock);
-    let host = LiveHost::new(boot_shell(), slot).with_clock(Box::new(move || read.get()));
+    let host = LiveHost::new(boot_shell(), slot)
+        .with_clock(Box::new(move || read.get()))
+        .with_opener(Box::new(FakeOpener(Rc::clone(&handle))));
     (host, handle, clock)
 }
 
-/// A host on a double with the four pages connected, and the clock as in
+/// A host on a double with the pages connected, and the clock as in
 /// [`host`]. The double starts with a ready serve.
 pub fn paged() -> (LiveHost, Handle, Rc<std::cell::Cell<u64>>) {
     let (host, handle, clock) = host();

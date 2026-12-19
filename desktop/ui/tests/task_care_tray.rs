@@ -62,7 +62,10 @@ fn care_is_a_statement_with_its_reason_for_both_cares_and_never_a_stop() {
     for look_only in [false, true] {
         let sim = finished().sim(look_only);
         let mut rt = open(host_shell(&[(ID, &sim)]));
-        let care = TaskCare::of(look_only);
+        // A plan-mode task says look only; one the serve has not stated a care
+        // for says it does not know (never a guess).
+        let care = look_only.then_some(TaskCare::LookOnly);
+        assert_eq!(view(&rt, ID).status.care, care);
         let tree = Tree::of(&rt);
         let node = tree.key(keys::CARE).expect("the care is said");
         assert_eq!(tree.name(node).as_deref(), Some(words::care_label(care)));
@@ -80,10 +83,14 @@ fn care_is_a_statement_with_its_reason_for_both_cares_and_never_a_stop() {
         assert!(!visited.is_empty());
         assert!(!visited.iter().any(|k| k == keys::CARE || k == keys::ATTACH));
     }
-    // The two cares are two statements.
+    // The cares are different statements, the unknown one included.
     assert_ne!(
-        words::care_label(TaskCare::AskFirst),
-        words::care_label(TaskCare::LookOnly)
+        words::care_label(Some(TaskCare::AskFirst)),
+        words::care_label(Some(TaskCare::LookOnly))
+    );
+    assert_ne!(
+        words::care_label(None),
+        words::care_label(Some(TaskCare::AskFirst))
     );
 }
 
@@ -137,14 +144,14 @@ fn the_tray_draws_one_chip_per_image_and_a_press_takes_one_out_in_tab_order() {
     assert!(at(keys::remove_image(ID, b)) < at(keys::composer_input(ID)));
     // The page's own order is the model's.
     assert_eq!(
-        rt.state.shell.task.stops(None)[..2],
+        rt.state.shell.task.stops(None, false)[..2],
         [TaskStop::Tab(0), TaskStop::CloseTab(0)]
     );
     assert!(rt
         .state
         .shell
         .task
-        .stops(None)
+        .stops(None, false)
         .contains(&TaskStop::RemoveImage(a)));
     press(&mut rt, &keys::remove_image(ID, a));
     let tree = Tree::of(&rt);
@@ -157,7 +164,7 @@ fn the_tray_draws_one_chip_per_image_and_a_press_takes_one_out_in_tab_order() {
         .state
         .shell
         .task
-        .stops(None)
+        .stops(None, false)
         .iter()
         .any(|s| matches!(s, TaskStop::RemoveImage(_))));
 }
@@ -177,7 +184,12 @@ fn a_message_waits_while_the_tray_holds_an_image_and_goes_once_it_is_out() {
     enter(&mut rt, false);
     assert!(sends(&mut rt).is_empty());
     assert_eq!(page(&rt).composer_text(ID), Some("What is this?"));
-    assert!(!rt.state.shell.task.stops(None).contains(&TaskStop::Send));
+    assert!(!rt
+        .state
+        .shell
+        .task
+        .stops(None, false)
+        .contains(&TaskStop::Send));
     // Out of the tray, the same words go once, and the line goes.
     press(&mut rt, &keys::remove_image(ID, a));
     assert!(Tree::of(&rt).key(keys::IMAGES_HELD).is_none());

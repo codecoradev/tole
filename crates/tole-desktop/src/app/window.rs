@@ -1,6 +1,7 @@
 //! The app as the window's source: what the window reads, in the window's terms.
 
 use tole_desktop_model::approvals::ApprovalsState;
+use tole_desktop_model::discussions::{DiscussionsCall, DiscussionsRefused, DiscussionsView};
 use tole_desktop_model::settings::SettingsFeed;
 use tole_desktop_model::{
     Action, Badge, ConnectionStatus, OwnerAction, Section, SessionIndex, ShellState, SkillsPane,
@@ -52,6 +53,7 @@ pub(super) fn refresh(state: &mut ShellState, view: BackendView, running: bool) 
         state.apply(Action::SetApprovalsPending(Badge::Unknown));
         state.apply(Action::SetSkillsNew(Badge::Unknown));
         state.apply(Action::SetAutomationsOn(Badge::Unknown));
+        state.apply(Action::SetDiscussionsNeedYou(Badge::Unknown));
         return Status::backend_ended();
     }
     Status {
@@ -185,6 +187,18 @@ impl Source for App {
         match sent {
             None => Err(AutomationsRefused::NoServe),
             Some(Err(_)) => Err(AutomationsRefused::Busy),
+            Some(Ok(())) => Ok(()),
+        }
+    }
+
+    fn discussions(&self) -> DiscussionsView {
+        self.view().discussions
+    }
+
+    fn discussions_call(&self, call: DiscussionsCall) -> Result<(), DiscussionsRefused> {
+        match self.backend_discussions(|handle| handle.call(call)) {
+            None => Err(DiscussionsRefused::NoServe),
+            Some(Err(_)) => Err(DiscussionsRefused::Busy),
             Some(Ok(())) => Ok(()),
         }
     }

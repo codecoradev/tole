@@ -11,6 +11,7 @@ use std::borrow::Cow;
 
 use serde::Serialize;
 
+use crate::provider::failure::FailureKind;
 use crate::secrets::SecretSet;
 use crate::turn::TurnOutcome;
 
@@ -115,6 +116,11 @@ pub struct WireProblem {
     pub retryable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// Why a provider call failed, when the outcome is a provider failure.
+    /// `None` here; a host that holds the log fills it in from
+    /// [`FailureKind::recorded`](crate::provider::failure::FailureKind::recorded).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failure_kind: Option<FailureKind>,
 }
 
 impl Problem {
@@ -125,6 +131,7 @@ impl Problem {
             subject: self.subject.as_ref().map(|t| cut(t, MAX_SUBJECT_BYTES)),
             retryable: self.retryable,
             detail: self.detail.as_ref().map(|t| cut(t, MAX_DETAIL_BYTES)),
+            failure_kind: None,
         }
     }
 }

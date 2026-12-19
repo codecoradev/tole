@@ -13,10 +13,10 @@ use tole_core::storage::{JsonlStorage, Storage};
 use tole_core::tool::ToolRegistry;
 use tole_core::turn::{TurnObserver, TurnOutcome};
 use tole_tui::{
-    ApprovalRequest, Footer, HostCmd, HostReply, Prompter, SessionItem, TuiHost, TurnEnd,
+    Answer, ApprovalRequest, Footer, HostCmd, HostReply, Prompter, SessionItem, TuiHost, TurnEnd,
 };
 
-use crate::approver::PromptFn;
+use crate::approver::{Offer, PromptAnswer, PromptFn};
 use crate::compaction_host::{CompactionSettings, ModelsCatalog, WindowSource};
 use crate::session::problem::{describe_outcome, Face};
 use crate::status::session_status;
@@ -27,6 +27,13 @@ pub struct TuiPrompt(pub Prompter);
 
 impl PromptFn for TuiPrompt {
     fn prompt(&self, req: &ToolRequest<'_>) -> Verdict {
+        match self.prompt_offer(req, None) {
+            PromptAnswer::Once => Verdict::Allow,
+            _ => Verdict::Deny,
+        }
+    }
+
+    fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
         // The plain-language summary (#1041), the same one `GET /approvals`
         // carries, then the tool's whole text as this prompt always showed it
         // (not cut: the structured summary is bounded, this is not); the tier
@@ -38,11 +45,23 @@ impl PromptFn for TuiPrompt {
             req.description,
             target.unwrap_or_default()
         );
-        self.0.ask(ApprovalRequest::from_summary(
-            req.action_summary(),
-            &detail,
-            req.risk,
-        ))
+        let mut request = ApprovalRequest::from_summary(req.action_summary(), &detail, req.risk);
+        if let Some(o) = offer {
+            // The pattern alone: the TUI shows all of it; where it is saved is
+            // named in the note printed after the save.
+            request = request.with_always(&o.pattern);
+        }
+        match self.0.ask_answer(request) {
+            Answer::Once => PromptAnswer::Once,
+            Answer::Always => PromptAnswer::Always,
+            Answer::Deny => PromptAnswer::Deny,
+        }
+    }
+
+    /// What an "always" answer saved (or failed to save), shown in the
+    /// transcript after the save ran.
+    fn note(&self, text: &str) {
+        self.0.note(text);
     }
 }
 
@@ -161,15 +180,15 @@ impl TuiSession {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Swap the session in place. The new handle is opened BEFORE the old
-    /// one is dropped, and never for the id already open (that would
-    /// self-lock, #475): one open handle per session at all times.
-    fn swap(&self, storage: JsonlStorage) -> String {
+    /// Swap the session in place and answer `Session` with the new id plus
+    /// the log tail the UI replays (#1524); the new handle is opened BEFORE
+    /// the old one is dropped, and never for the already-open id (#475).
+    fn swap(&self, storage: JsonlStorage) -> HostReply {
         let id = storage.session_id().to_string();
         let mut g = self.lock();
         g.storage = storage;
         g.window = None;
-        id
+        HostReply::session(id, g.storage.entries())
     }
 }
 
@@ -324,10 +343,10 @@ impl TuiHost for TuiSession {
             }
             // `/compact` instructions are not supported yet (the UI says so).
             HostCmd::Compact(_) => self.request_compaction().map(|()| HostReply::Done),
-            HostCmd::New => self.new_session().map(HostReply::Session),
+            HostCmd::New => self.new_session(),
             HostCmd::PickSession => self.sessions().map(HostReply::Sessions),
-            HostCmd::Switch(id) => self.switch_session(&id).map(HostReply::Session),
-            HostCmd::Fork(at) => self.fork_session(at.as_deref()).map(HostReply::Session),
+            HostCmd::Switch(id) => self.switch_session(&id),
+            HostCmd::Fork(at) => self.fork_session(at.as_deref()),
             HostCmd::PickTree => self.tree().map(HostReply::Sessions),
             HostCmd::Status => Ok(HostReply::Lines(self.status_lines())),
             HostCmd::Name(n) => self.set_name(&n).map(|()| HostReply::Done),
@@ -372,4 +391,5 @@ fn map(o: TurnOutcome) -> TurnEnd {
 
 mod ops;
 #[cfg(test)]
+#[path = "../../tests/unit/session_tui_tests.rs"]
 mod tests;

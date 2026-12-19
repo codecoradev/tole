@@ -102,9 +102,8 @@ pub fn changes_other_text(count: u32) -> String {
     format!("{count} {rest}")
 }
 
-/// A count of tokens with its unit ("1,250 tokens"), thousands separated by a
-/// comma so a long figure reads at a glance.
-pub fn tokens_text(n: u64) -> String {
+/// A number with a comma between thousands ("1,250").
+pub fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
@@ -113,7 +112,13 @@ pub fn tokens_text(n: u64) -> String {
         }
         out.push(c);
     }
-    format!("{out} {TOKENS}")
+    out
+}
+
+/// A count of tokens with its unit ("1,250 tokens"), thousands separated by a
+/// comma so a long figure reads at a glance.
+pub fn tokens_text(n: u64) -> String {
+    format!("{} {TOKENS}", thousands(n))
 }
 
 /// A cost in millionths of a dollar, to ten-thousandths ("$0.0123"): a

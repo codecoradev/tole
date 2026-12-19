@@ -913,9 +913,9 @@ fn low_memory_queues_in_order_and_a_later_delegate_starts_them_when_it_recovers(
         assert!(nice >= 10, "nice {nice}");
     }
     for v in c3["started_from_queue"].as_array().unwrap() {
-        kill(pid_of(&v["result"]));
+        queue::kill(pid_of(&v["result"]));
     }
-    kill(pid_of(&c3));
+    queue::kill(pid_of(&c3));
     let _ = std::fs::remove_dir_all(&root);
     let _ = std::fs::remove_dir_all(&data);
 }
@@ -959,7 +959,7 @@ fn two_goals_share_the_machine_count_and_a_dead_child_frees_its_slot() {
     );
     // A dies without anyone settling it: its registered lease is dead, so
     // its slot frees for B's head; B's second spawn waits behind it.
-    kill(pid_of(&a));
+    queue::kill(pid_of(&a));
     wait_dead(pid_of(&a));
     std::thread::sleep(std::time::Duration::from_millis(2100)); // spawn interval
     let b2 = sb
@@ -971,7 +971,7 @@ fn two_goals_share_the_machine_count_and_a_dead_child_frees_its_slot() {
         b2["queued_reason"].as_str().unwrap().contains("max 1"),
         "{b2}"
     );
-    kill(pid_of(&b2["started_from_queue"][0]["result"]));
+    queue::kill(pid_of(&b2["started_from_queue"][0]["result"]));
     for d in [&ra, &rb, &data] {
         let _ = std::fs::remove_dir_all(d);
     }

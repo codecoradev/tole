@@ -282,7 +282,7 @@ pub fn verify(
     exact: bool,
     base_override: Option<(&str, &str)>,
 ) -> Result<Value, String> {
-    let agent = ureq::Agent::config_builder()
+    let agent = crate::tls::agent_config_builder()
         .timeout_global(Some(HTTP_TIMEOUT))
         .build()
         .new_agent();

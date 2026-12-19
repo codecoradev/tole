@@ -4,6 +4,7 @@
 
 use tole_core::approval::Verdict;
 
+use crate::approval::Answer;
 use crate::{
     files, paste, App, HostCmd, Input, Key, KeyAction, KeyPress, Kind, Pending, MAX_QUEUE,
 };
@@ -211,7 +212,15 @@ impl App {
                 if self.running {
                     // Steer: a non-empty, non-slash draft becomes a soft interrupt.
                     let t = self.editor.text().trim();
-                    if t.is_empty() || t.starts_with('/') {
+                    if t.is_empty() {
+                        return Action::None;
+                    }
+                    if t.starts_with('/') {
+                        // Nothing is queued or refused here: say why Enter
+                        // did nothing (#1524).
+                        self.note(
+                            "(commands are ignored mid-turn; Enter again when the turn ends)",
+                        );
                         return Action::None;
                     }
                     return self.editor.submit().map_or(Action::None, Action::Steer);
@@ -238,10 +247,15 @@ impl App {
             Key::Char(c) if !ctrl => {
                 self.menu_sel = 0;
                 self.at_sel = 0;
-                if c == '@' && self.files.is_none() {
-                    self.files = Some(
-                        std::env::current_dir().map_or_else(|_| Vec::new(), |d| files::list(&d)),
-                    );
+                if c == '@' {
+                    // #1524: rebuilt on every open, so files created earlier
+                    // in the run (by the agent's own tools) are listed too.
+                    // The walk is capped (depth ≤ 3, 2000 files), cheap.
+                    let root = self
+                        .files_root
+                        .clone()
+                        .unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
+                    self.files = Some(files::list(&root));
                 }
                 self.editor.insert(c)
             }
@@ -261,8 +275,14 @@ impl App {
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
         let (verdict, note) = match key.key {
-            Key::Char('y' | 'Y') if plain => (Verdict::Allow, "allowed"),
-            Key::Char('n' | 'N') if plain => (Verdict::Deny, "denied"),
+            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
+            // Only when the request offered it, and never for a Destructive one.
+            Key::Char('a' | 'A')
+                if plain && p.request.always().is_some_and(|a| self.always_visible(a)) =>
+            {
+                (Answer::Always, "allowed, and always (saving...)")
+            }
+            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             Key::Esc => {
                 p.resolve(Verdict::Deny);
                 let lines = self.transcript.line(Kind::Note, "  denied");
@@ -275,7 +295,7 @@ impl App {
                 return Action::None;
             }
         };
-        p.resolve(verdict);
+        p.resolve_answer(verdict);
         let lines = self.transcript.line(Kind::Note, &format!("  {note}"));
         self.out.extend(lines);
         Action::Redraw

@@ -112,6 +112,7 @@
 //! except for the few the client leaves out on purpose.
 
 mod body;
+mod care;
 mod client;
 mod error;
 mod http;
@@ -127,9 +128,11 @@ mod tls;
 mod tls_io;
 pub mod transport;
 mod types;
+mod types_ctors;
 #[cfg(unix)]
 mod unix;
 
+pub use care::{CareReply, CareRequest, CARE_ASK_FIRST, CARE_CONFIGURED, CARE_LOOK_ONLY};
 pub use client::{Client, IndexQuery};
 pub use error::{Error, Result, MAX_ERROR_BODY, MAX_STATUS_MESSAGE};
 pub use http::ResponseBody;
@@ -139,6 +142,7 @@ pub use resume::{ReconnectPolicy, ResumingStream, StreamItem};
 pub use route::Route;
 pub use sse::{Changed, Event, Frame, FrameReader, Ready, SseItem, SseParser};
 pub use tls::TlsTransport;
+pub use tole_core::provider::failure::FailureKind;
 pub use transport::{Connection, TcpTransport, Transport};
 pub use types::*;
 #[cfg(unix)]

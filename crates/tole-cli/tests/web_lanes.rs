@@ -130,6 +130,10 @@ fn the_registry_registers_the_lanes_tools() {
     assert!(desc("web_fetch").unwrap().contains("nginjen backend"));
     assert!(desc("web_search").is_some(), "search through the backend");
     assert!(
+        desc("verify_quote").is_some(),
+        "receipts ride on the same lane"
+    );
+    assert!(
         !format!("{specs:?}").contains(KEY),
         "the key is never in a spec"
     );

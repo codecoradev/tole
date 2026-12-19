@@ -12,12 +12,11 @@ use tole_desktop_model::strings::StartProblem;
 use tole_desktop_model::task::PanelUsage;
 use tole_desktop_model::{
     Action, AutomationsView, FilterAction, FolderId, IndexGroups, ListNote, OwnerAction,
-    PrefsAction, Section, ServeState, ShellState, SidebarFilter, SidebarTab, SidebarView,
+    PrefsAction, Reads, Section, ServeState, ShellState, SidebarFilter, SidebarTab, SidebarView,
     StatusFilter, TaskGroup, ViewPrefs,
 };
 
 use crate::automations::AutomationsCall;
-use crate::notice::Notice;
 use crate::task::TaskPage;
 
 /// The shell's inputs and the presses that change them.
@@ -42,6 +41,12 @@ pub struct ShellModel {
     /// A button of the notice does something: there is an app behind the
     /// window to press it on.
     pub actionable: bool,
+    /// How each list was last read, as the host reports it, when the host takes
+    /// part in the first-setup and recovery moments (see `moment`). `None` is a
+    /// window that draws every page as it is: a scene of one page, a host with
+    /// no serve behind it. A source the host cannot report is left out of the
+    /// reads, never guessed.
+    pub moments: Option<Reads>,
     /// The usage the serve reports the model can use, when it reports one.
     /// `None` is unknown: the rail draws no gauge, never a gauge at zero.
     pub usage: Option<PanelUsage>,
@@ -63,6 +68,9 @@ pub struct ShellModel {
     /// The owner's presses on the Automations page the host has not taken,
     /// oldest first (bounded: see `automations::host::MAX_PENDING_CALLS`).
     pub(crate) automations_calls: std::collections::VecDeque<AutomationsCall>,
+    /// The Discussions page: the model's page, the form's two fields and the
+    /// presses not yet taken (see `discussions`).
+    pub discussions: crate::discussions::DiscussionsUi,
     /// The open tasks and the one in the main area (board S3).
     pub task: TaskPage,
     /// The Settings pages: open or not, the group, what the serve said.
@@ -70,6 +78,9 @@ pub struct ShellModel {
     /// The home page: the box where the first message is written, and the
     /// words held while a task is made.
     pub home: crate::home::HomeUi,
+    /// The folders the host is asked to open, until it takes them (see
+    /// `folder`).
+    pub(crate) folder_requests: std::collections::VecDeque<crate::folder::FolderRequest>,
     owner_action: Option<OwnerAction>,
     open: Option<String>,
 }
@@ -153,11 +164,6 @@ impl ShellModel {
             let kept = self.filter.search().to_owned();
             self.search.replace_text(&kept);
         }
-    }
-
-    /// The notice for the serve as it is, if there is one.
-    pub fn notice(&self) -> Option<Notice> {
-        Notice::of(self.serve.as_ref()?, self.actionable)
     }
 
     /// The button of the notice was pressed; the host takes it with

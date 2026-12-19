@@ -17,6 +17,7 @@
 
 use crate::cancel::CancelToken;
 use crate::entry::Entry;
+use crate::provider::failure::FailureKind;
 use crate::provider::{Provider, ProviderError, ProviderOutput};
 use serde_json::{json, Value};
 use std::time::{Duration, Instant};
@@ -141,6 +142,8 @@ pub struct FailoverProvider {
     /// `[(label, error)]` of the providers that failed before the last
     /// answer of the current step.
     last_failed: Vec<(String, String)>,
+    /// The kind of the last link's failure when the step failed as a whole.
+    last_failure: Option<FailureKind>,
 }
 
 impl FailoverProvider {
@@ -154,6 +157,7 @@ impl FailoverProvider {
             retry_primary_after: DEFAULT_RETRY_PRIMARY_AFTER,
             last_answered: None,
             last_failed: Vec::new(),
+            last_failure: None,
         }
     }
 
@@ -196,6 +200,7 @@ impl Provider for FailoverProvider {
         }
         self.last_answered = None;
         self.last_failed.clear();
+        self.last_failure = None;
         // Active link first, then the rest in chain order, wrapping round:
         // a sticky reserve that fails before the cooldown ends still lets
         // an earlier (maybe recovered) provider answer the step.
@@ -224,6 +229,7 @@ impl Provider for FailoverProvider {
                         .push((self.chain[i].label.clone(), short(&e.0)));
                 }
                 Err(e) => {
+                    self.last_failure = self.chain[i].provider.last_failure_kind();
                     if self.last_failed.is_empty() {
                         return Err(e);
                     }
@@ -264,6 +270,10 @@ impl Provider for FailoverProvider {
         self.answered()
             .map(Provider::last_extra_tool_calls)
             .unwrap_or_default()
+    }
+
+    fn last_failure_kind(&self) -> Option<FailureKind> {
+        self.last_failure
     }
 
     fn last_route(&self) -> Option<Value> {

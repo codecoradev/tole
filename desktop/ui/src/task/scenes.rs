@@ -65,6 +65,7 @@ pub fn scenes() -> Vec<Scene> {
     ];
     scenes.extend(super::approval_scenes::scenes());
     scenes.extend(super::compose_scenes::scenes());
+    scenes.extend(super::done_scenes::scenes());
     scenes.extend(super::panel_scenes::scenes());
     scenes
 }

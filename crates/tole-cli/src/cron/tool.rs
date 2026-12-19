@@ -42,6 +42,8 @@ pub struct CronCreateTool {
     workdir: PathBuf,
     /// The session's allow list: the most a created job may hold.
     creator_allow: Vec<String>,
+    /// The session's care: below `Configured` a job gets only the deny entries.
+    care: crate::approvals::care::CareHandle,
 }
 
 impl CronCreateTool {
@@ -50,7 +52,14 @@ impl CronCreateTool {
             dir,
             workdir,
             creator_allow,
+            care: Default::default(),
         }
+    }
+
+    /// Follow the session's care level when a job is created.
+    pub fn with_care(mut self, care: crate::approvals::care::CareHandle) -> Self {
+        self.care = care;
+        self
     }
 }
 
@@ -122,8 +131,13 @@ impl Tool for CronCreateTool {
             deliver: i.deliver,
             ..CreateSpec::default()
         };
-        let job = super::create_by_agent(&dir, spec, &self.creator_allow, super::now())
-            .map_err(|e| format!("cron_create: {e}"))?;
+        let job = super::create_by_agent(
+            &dir,
+            spec,
+            &self.care.restrict(&self.creator_allow),
+            super::now(),
+        )
+        .map_err(|e| format!("cron_create: {e}"))?;
         Ok(json!({
             "id": job.id,
             "paused": true,

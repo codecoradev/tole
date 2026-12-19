@@ -15,11 +15,11 @@ use super::sys::LaunchLock;
 use super::token::{self, Token};
 use super::{Backoff, Config, StopError, Supervisor};
 
-const TOKEN: &str = "launch-token-aaaaaaaaaaaaaaaa";
+pub(super) const TOKEN: &str = "launch-token-aaaaaaaaaaaaaaaa";
 
 /// A test configuration: a runtime directory and workspace inside `dir`, short
 /// waits, and a `tole` that must not run unless the test says it may.
-fn config(dir: &TestDir) -> (Config, PathBuf) {
+pub(super) fn config(dir: &TestDir) -> (Config, PathBuf) {
     let workspace = dir.path("ws");
     std::fs::create_dir_all(&workspace).unwrap();
     let mut cfg = Config::new(&workspace, dir.path("run"));
@@ -44,7 +44,7 @@ fn config(dir: &TestDir) -> (Config, PathBuf) {
 }
 
 /// An executable shell script `name` in `dir/bin`.
-fn script(dir: &TestDir, name: &str, body: &str) -> PathBuf {
+pub(super) fn script(dir: &TestDir, name: &str, body: &str) -> PathBuf {
     let bin = dir.path("bin");
     std::fs::create_dir_all(&bin).unwrap();
     let path = bin.join(name);
@@ -54,11 +54,11 @@ fn script(dir: &TestDir, name: &str, body: &str) -> PathBuf {
 }
 
 /// What a first launch leaves for a second one: the credential file.
-fn save_token(runtime: &Path, text: &str) {
+pub(super) fn save_token(runtime: &Path, text: &str) {
     token::write(runtime, &Token::from_text(text).unwrap()).unwrap();
 }
 
-fn wait_for(what: &str, sup: &Supervisor, done: impl Fn(&ServeState) -> bool) {
+pub(super) fn wait_for(what: &str, sup: &Supervisor, done: impl Fn(&ServeState) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     while Instant::now() < deadline {
         if done(&sup.state()) {

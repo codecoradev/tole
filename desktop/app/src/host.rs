@@ -10,6 +10,10 @@
 //!    [`start`](crate::start): the words it carries go to the new task once it
 //!    is open), a task row to `open_task`. What a refused one says is the
 //!    model's words on the home page ([`ShellModel::start_problem`]);
+//!    "Open the folder" is the one press that does not go to the app: the
+//!    opener ([`crate::opener`]) is asked at once (its disk work is on a thread
+//!    of its own) and its answer, on this pump or a later one, goes to the
+//!    task's page;
 //! 2. **the app's state comes in**, when it said something changed (and on the
 //!    first pump): the connection and the counts of the shell (`Source::refresh`),
 //!    the serve and whether its buttons do anything and the sidebar's task list;
@@ -17,6 +21,8 @@
 //!    asked for (every pump: it is about the page that is shown), then a start
 //!    from the home page that the app has not answered is looked at (the task
 //!    page knows the task it made by then);
+//!    The moments (`ShellModel::moments`) are fed here too: how each list was
+//!    last read, when the app said something changed;
 //! 4. **the clock moves** to the minute, which is the finest time a row shows.
 //!
 //! The pump never blocks: every call it makes returns at once (the `Source`
@@ -30,16 +36,26 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use rune::{Cx, El, Waker};
 use tole_desktop::ui::{Source, Status};
 use tole_desktop_model::strings::StartProblem;
-use tole_desktop_model::{Action, ConnectionStatus, FolderId, OwnerAction, ServeState, ShellState};
+use tole_desktop_model::{
+    Action, ConnectionStatus, FolderId, OwnerAction, Reads, ServeState, ShellState,
+};
 use tole_rune_ui::{shell, Host, ShellModel};
 
 use crate::hooks::{Frame, NoPages, PageHooks};
 use crate::live::{Live, Slot};
+use crate::opener::{FolderOpener, SystemOpener};
 use crate::start::{self, Outcome, Starting};
 
 /// The shell shows relative times down to the minute, so the clock is read again
 /// at each minute and the model changes (and redraws) no more often than that.
 const CLOCK_STEP_MS: u64 = 60_000;
+
+/// The most opens of a folder the opener may be asked for at once.
+pub(super) const MAX_OPENING: usize = 4;
+
+/// While an open has not been answered, look again this often (the opener
+/// answers from its own thread and wakes nothing).
+const OPENING_STEP: Duration = Duration::from_millis(100);
 
 /// What one [`LiveHost::pump`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,20 +69,48 @@ pub struct Pump {
 
 /// The state of the Rune window.
 pub struct LiveHost {
-    shell: ShellModel,
-    slot: Rc<Slot>,
-    pages: Box<dyn PageHooks>,
-    clock: Box<dyn Fn() -> u64>,
+    pub(super) shell: ShellModel,
+    pub(super) slot: Rc<Slot>,
+    pub(super) pages: Box<dyn PageHooks>,
+    pub(super) clock: Box<dyn Fn() -> u64>,
+    /// Shows a folder in the file manager: "Open the folder".
+    pub(super) opener: Box<dyn FolderOpener>,
+    /// The opens the opener has not answered: its ticket and the task.
+    pub(super) opening: Vec<(u64, String)>,
+    /// The ticket of the next open.
+    pub(super) next_ticket: u64,
     /// An open of a task row that was refused: kept until the next press or
     /// until its cause is gone (see [`cause_holds`]).
-    open_problem: Option<StartProblem>,
+    pub(super) open_problem: Option<StartProblem>,
     /// A start from the home page the app has not answered yet.
-    starting: Option<Starting>,
+    pub(super) starting: Option<Starting>,
     /// The app was read at least once.
-    refreshed: bool,
+    pub(super) refreshed: bool,
     /// The minute `shell.now_ms` was last set for.
-    minute: Option<u64>,
+    pub(super) minute: Option<u64>,
+    /// The stored sidebar preferences, as the file holds them. A model whose
+    /// preferences differ is saved (the owner's #1387 persistence).
+    pub(super) stored_prefs: Option<crate::prefs_store::StoredPrefs>,
+    /// When the preferences last drifted from the stored ones (the host's
+    /// clock, in ms). The save is debounced: a sidebar drag changes the width
+    /// every frame, and writing per frame would stutter it.
+    pub(super) last_change_ms: Option<u64>,
+    /// The debounce window in ms (DEBOUNCE_MS; a test can set 0).
+    pub(super) debounce_ms: u64,
+    /// Saves the preferences: injected, so the tests can point it at a
+    /// temporary directory.
+    pub(super) save_prefs: Option<PrefsSaver>,
 }
+
+/// The saver the host calls when the sidebar preferences drift: words when
+/// the file could not be written.
+pub type PrefsSaver = Box<dyn Fn(&tole_desktop_model::ViewPrefs) -> Result<(), String>>;
+
+/// How long the preferences must be stable before a save runs: a sidebar
+/// drag changes the width every frame, and writing per frame stutters it.
+pub(super) const DEBOUNCE_MS: u64 = 1_000;
+
+impl LiveHost {}
 
 impl fmt::Debug for LiveHost {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -107,15 +151,25 @@ impl LiveHost {
         // The app is there to press the notice's buttons on, but nothing is
         // known about the serve until the first pump has asked.
         shell.actionable = slot.is_live();
+        // This host draws the first-setup and recovery moments: it reports how
+        // each list was read (nothing is known until the first pump).
+        shell.moments = Some(Reads::none());
         LiveHost {
             shell,
             slot,
             pages: Box::new(NoPages),
             clock: Box::new(system_now_ms),
+            opener: Box::new(SystemOpener::default()),
+            opening: Vec::new(),
+            next_ticket: 0,
             open_problem: None,
             starting: None,
             refreshed: false,
             minute: None,
+            stored_prefs: None,
+            save_prefs: None,
+            last_change_ms: None,
+            debounce_ms: DEBOUNCE_MS,
         }
     }
 
@@ -145,6 +199,13 @@ impl LiveHost {
         self
     }
 
+    /// Open folders with `opener` instead of the computer's file manager, for a
+    /// test.
+    pub fn with_opener(mut self, opener: Box<dyn FolderOpener>) -> LiveHost {
+        self.opener = opener;
+        self
+    }
+
     /// The slot the app lives in (the window's state and `main` share it).
     pub fn slot(&self) -> &Rc<Slot> {
         &self.slot
@@ -162,13 +223,37 @@ impl LiveHost {
 
     /// End the app in order, once; the report is for stderr. `None` when there
     /// is no app (it never started, or it was ended already).
-    pub fn quit_app(&self) -> Option<String> {
+    pub fn quit_app(&mut self) -> Option<String> {
+        // A pending debounced save is flushed here: the owner closing the
+        // window must not lose the last change (the pump's save only runs
+        // while the window pumps).
+        self.flush_pending_prefs();
         self.slot.quit()
+    }
+
+    /// Saves the pending preferences now, if the model's drifted from the
+    /// stored ones. Called from `quit_app`; the pump's own save is debounced.
+    pub fn flush_pending_prefs(&mut self) {
+        if let Some(saver) = self.save_prefs.as_ref() {
+            let window_width = tole_desktop_model::tokens::size::WINDOW_WIDTH as u32;
+            let now = crate::prefs_store::StoredPrefs::of(&self.shell.prefs, window_width);
+            // Compared with what was stored, not with the debounce clock: a
+            // change made after the last pump is still saved on quit.
+            if self.stored_prefs.as_ref() == Some(&now) {
+                return;
+            }
+            self.last_change_ms = None;
+            self.stored_prefs = Some(now);
+            if let Err(why) = saver(&self.shell.prefs) {
+                eprintln!("tole-desktop-rune: the sidebar preferences could not be stored: {why}");
+            }
+        }
     }
 
     /// One turn of the loop between the model and the app. See the module docs.
     pub fn pump(&mut self) -> Pump {
         let mut dirty = self.forward_presses();
+        dirty |= self.open_folders();
         let first = !self.refreshed;
         // Disjoint fields: the slot is read while the model is written.
         let slot = Rc::clone(&self.slot);
@@ -190,10 +275,22 @@ impl LiveHost {
             None => dirty |= self.abandon_start(),
         }
         dirty |= self.tick_clock();
-        Pump {
-            dirty,
-            look_in: self.until_next_minute(),
-        }
+        self.save_prefs_when_changed();
+        // A pending debounced save needs a wake-up before the next minute,
+        // else the change would wait until the minute tick to be written; an
+        // open of a folder that is still out is looked at again soon.
+        let prefs_pending = self.last_change_ms.is_some();
+        let base = if prefs_pending {
+            std::time::Duration::from_millis(self.debounce_ms)
+        } else {
+            self.until_next_minute()
+        };
+        let look_in = base.min(if self.opening.is_empty() {
+            Duration::MAX
+        } else {
+            OPENING_STEP
+        });
+        Pump { dirty, look_in }
     }
 
     /// The owner's presses, each to the app once. Taken (and dropped) even when
@@ -313,7 +410,7 @@ impl LiveHost {
         self.shell.set_list(groups);
     }
 
-    /// The five page hooks, in order, then the rail's gauge from what they left
+    /// The page hooks, in order, then the rail's gauge from what they left
     /// in the model (the page shown is the one the gauge is about, so it is
     /// asked on every pump and not only on a change of the app). Whether any of
     /// them changed the model on its own account (see [`Frame::dirty`]).
@@ -327,13 +424,24 @@ impl LiveHost {
         };
         self.pages.approvals(&mut frame);
         self.pages.automations(&mut frame);
+        self.pages.discussions(&mut frame);
         self.pages.skills(&mut frame);
         self.pages.settings(&mut frame);
         self.pages.tasks(&mut frame);
         let usage = self.pages.usage(&mut frame);
         let moved = frame.shell.usage != usage;
         frame.shell.usage = usage;
-        frame.dirty | moved
+        // How each list was last read changes only when the app says something
+        // changed: a quiet pump asks nothing of the drivers.
+        let mut read_again = false;
+        if changed {
+            let reads = self.pages.reads(&mut frame);
+            if frame.shell.moments.as_ref() != Some(&reads) {
+                frame.shell.moments = Some(reads);
+                read_again = true;
+            }
+        }
+        frame.dirty | moved | read_again
     }
 
     /// `now_ms` moves to the clock when the minute changed.

@@ -41,6 +41,7 @@ pub enum Route {
     Name,
     SetModel,
     Effort,
+    Care,
     UploadImage,
     ReadImage,
     StartMission,
@@ -49,7 +50,7 @@ pub enum Route {
 }
 
 impl Route {
-    pub const ALL: [Route; 40] = [
+    pub const ALL: [Route; 41] = [
         Route::Health,
         Route::Info,
         Route::Sessions,
@@ -85,6 +86,7 @@ impl Route {
         Route::Name,
         Route::SetModel,
         Route::Effort,
+        Route::Care,
         Route::UploadImage,
         Route::ReadImage,
         Route::StartMission,
@@ -111,6 +113,7 @@ impl Route {
             | Route::Name
             | Route::SetModel
             | Route::Effort
+            | Route::Care
             | Route::UploadImage
             | Route::StartMission
             | Route::CancelMission => "POST",
@@ -157,6 +160,7 @@ impl Route {
             Route::Name => "/sessions/{id}/name",
             Route::SetModel => "/sessions/{id}/model",
             Route::Effort => "/sessions/{id}/effort",
+            Route::Care => "/sessions/{id}/care",
             Route::UploadImage => "/sessions/{id}/images",
             Route::ReadImage => "/sessions/{id}/images/{hash}",
             Route::StartMission => "/missions",

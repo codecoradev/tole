@@ -100,6 +100,10 @@ pub(crate) fn gate_policy(cmd: &Command) -> GatePolicy {
         Command::Run { prompt_file, .. } if prompt_file.as_deref() == Some("-") => {
             GatePolicy::NoPrompt
         }
+        // `mission status` replays a file, read-only: no prompt, no turn.
+        Command::Mission {
+            action: Some(_), ..
+        } => GatePolicy::NoPrompt,
         Command::Run { .. }
         | Command::Chat { .. }
         | Command::Resume { .. }
@@ -164,9 +168,9 @@ pub(crate) fn config_flags(cli: &Cli) -> tole_cli::config_apply::Flags {
             allow_patterns,
             ..
         } => {
-            f.max_steps = *max_steps;
+            f.max_steps = max_steps.map(|b| b.value);
             f.max_minutes = *max_minutes;
-            f.max_tokens = *max_tokens;
+            f.max_tokens = max_tokens.map(|b| b.value);
             f.verify = verify.clone();
             f.verify_timeout = *verify_timeout;
             f.allow = allow_patterns.clone();
@@ -180,6 +184,43 @@ pub(crate) fn config_flags(cli: &Cli) -> tole_cli::config_apply::Flags {
         _ => {}
     }
     f
+}
+
+/// Default reasoning effort for `tole mission` when `--effort`,
+/// `TOLE_REASONING_EFFORT`, and config `reasoning_effort` are all unset
+/// (#1474): bench round-3 saw 9.8K reasoning tokens in a single step dominate
+/// completion tokens and wall time while correctness stays verified by
+/// objective gates. Discussion, serve, and other subcommands keep the unset
+/// default.
+pub(crate) const MISSION_DEFAULT_EFFORT: &str = "low";
+
+/// Process-wide default reasoning effort installed at startup: an explicit
+/// flag, env, or config value always wins; an unset top-level `tole mission`
+/// defaults to [`MISSION_DEFAULT_EFFORT`], while discussion participants and
+/// delegated children launched via `tole mission` have no default of their
+/// own (#1477): their effort comes from the `--effort` flag their parent's
+/// delegate tool puts on their command line (#1481), or from their own
+/// env/config, and stays unset when neither has one.
+pub(crate) fn process_effort(
+    cmd: &Command,
+    settings: &tole_cli::config_apply::Settings,
+) -> Option<String> {
+    process_effort_with(cmd, settings, &tole_cli::config_apply::real_env)
+}
+
+pub(crate) fn process_effort_with(
+    cmd: &Command,
+    settings: &tole_cli::config_apply::Settings,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Option<String> {
+    settings
+        .reasoning_effort
+        .as_ref()
+        .map(|e| e.value.clone())
+        .or_else(|| {
+            (matches!(cmd, Command::Mission { .. }) && !tole_cli::spawned::may_plan(env))
+                .then(|| MISSION_DEFAULT_EFFORT.into())
+        })
 }
 
 /// #846: the table behind the `--sandbox` / `--no-sandbox` refusals. The

@@ -293,7 +293,7 @@ fn vetted_config(
 /// fresh agent (re-vetted per hop).
 fn fetch_agent_vetted() -> ureq::Agent {
     ureq::Agent::with_parts(
-        vetted_config(ureq::Agent::config_builder()),
+        vetted_config(crate::tls::agent_config_builder()),
         ureq::unversioned::transport::DefaultConnector::default(),
         SsrfResolver {
             vetting: Vetting::Fetch {
@@ -372,7 +372,7 @@ pub fn vetted_get(hop: &Hop<'_>) -> Result<HopResponse, HopError> {
         return Err(HopError::InvalidUrl);
     }
     vet_public_url(hop.url, hop.allow_private).map_err(HopError::Private)?;
-    let config = ureq::Agent::config_builder()
+    let config = crate::tls::agent_config_builder()
         .timeout_global(Some(hop.timeout.min(Duration::from_secs(30))))
         .max_redirects(0)
         .http_status_as_error(false)
@@ -442,7 +442,7 @@ pub fn vetted_get(hop: &Hop<'_>) -> Result<HopResponse, HopError> {
 /// Search-only plumbing (no user URL → no SSRF surface): a 30 s agent
 /// with AUTO-REDIRECTS OFF.
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder()
+    crate::tls::agent_config_builder()
         .timeout_global(Some(Duration::from_secs(30)))
         .max_redirects(0)
         .build()
@@ -1544,7 +1544,7 @@ mod tests {
     fn vetted_fetch_config_never_uses_a_proxy() {
         use super::{fetch_agent_vetted, vetted_config};
         let proxy = ureq::Proxy::new("http://127.0.0.1:3128").unwrap();
-        let seeded = ureq::Agent::config_builder().proxy(Some(proxy));
+        let seeded = crate::tls::agent_config_builder().proxy(Some(proxy));
         assert!(vetted_config(seeded).proxy().is_none());
         assert!(fetch_agent_vetted().config().proxy().is_none());
     }

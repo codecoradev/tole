@@ -52,6 +52,12 @@ pub trait Tool: Send + Sync {
     fn is_poll(&self) -> bool {
         false
     }
+    /// Session bookkeeping that rides in the same sequential batch as the
+    /// calls it goes with (`todo_write`, #1473): one per batch, next to
+    /// read-only calls and at most one other Write. Default false.
+    fn is_batch_companion(&self) -> bool {
+        false
+    }
     /// One-line human summary of what this call will do, shown in
     /// approval prompts (E6). Default: tool name + risk.
     fn describe(&self, _input: &Value) -> String {
@@ -93,6 +99,10 @@ pub trait Tool: Send + Sync {
     fn action_summary(&self, _input: &Value) -> Option<ActionSummary> {
         None
     }
+    /// Called once when the tool joins a registry, with the registry's
+    /// session scope (#1491). Tools that need the session's scratch directory
+    /// keep it; decorators must forward it. Default: nothing.
+    fn bind_session(&self, _scope: &std::sync::Arc<crate::scratch::SessionScope>) {}
     /// Execute with JSON input, return JSON output or a plain error.
     fn execute(&self, input: Value) -> Result<Value, String>;
 }
@@ -121,6 +131,8 @@ pub struct ToolRegistry {
     /// Guards released when the registry (the session) is dropped, e.g. the
     /// lease of a sandboxed MCP server (#601).
     holds: Vec<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
+    /// The session this registry serves, and its scratch directory (#1491).
+    scope: std::sync::Arc<crate::scratch::SessionScope>,
 }
 
 impl ToolRegistry {
@@ -142,6 +154,7 @@ impl ToolRegistry {
             history: None,
             mcp_admitted: Default::default(),
             holds: Vec::new(),
+            scope: Default::default(),
         }
     }
 
@@ -211,6 +224,7 @@ impl ToolRegistry {
     /// registry answers from its last sync, never another session's. A no-op
     /// when the tool is not registered.
     pub fn sync_history(&self, session: &str, entries: &[Entry], secrets: &SecretSet) {
+        self.scope.set_session(session);
         if let Some(h) = &self.history {
             h.sync(session, entries, secrets);
         }
@@ -356,6 +370,7 @@ impl ToolRegistry {
                 }
             }
         }
+        tool.bind_session(&self.scope);
         self.tools.insert(name, tool);
         Ok(())
     }

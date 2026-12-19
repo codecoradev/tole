@@ -4,7 +4,7 @@
 use crate::sanitize::one_line;
 
 /// `(name, one-line help)`; the order is the menu order.
-pub const COMMANDS: [(&str, &str); 13] = [
+pub const COMMANDS: [(&str, &str); 14] = [
     ("/model", "pick the model, or /model <id>"),
     ("/thinking", "set reasoning effort: /thinking [level]"),
     ("/compact", "summarize earlier turns before the next prompt"),
@@ -32,6 +32,7 @@ pub const COMMANDS: [(&str, &str); 13] = [
         "/export",
         "write the transcript: /export [path.html|path.jsonl]",
     ),
+    ("/help", "print the command table into the transcript"),
     ("/quit", "quit"),
 ];
 

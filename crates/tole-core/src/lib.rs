@@ -48,6 +48,7 @@ pub use children::memory;
 pub use children::sibling_watch;
 pub mod action_summary;
 pub mod approval;
+pub mod authored;
 pub mod cancel;
 pub mod ccimport;
 pub mod integrations;
@@ -132,6 +133,8 @@ pub mod paths;
 pub mod problem;
 pub mod process_guard;
 pub mod provider;
+pub mod receipts;
+pub mod scratch;
 // `provider/` holds the modules below; these re-exports keep the old top-level paths working.
 #[doc(inline)]
 pub use provider::failover;
@@ -184,6 +187,7 @@ pub mod turn;
 pub use turn::compaction;
 #[doc(inline)]
 pub use turn::transcript;
+mod tls;
 pub mod update_check;
 
 /// Semantic version of the durable schema (see storage module docs).

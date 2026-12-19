@@ -134,6 +134,37 @@ pub fn finished() -> Script {
         .busy(false)
 }
 
+/// The folder of the scenes whose task has one: a folder the owner added.
+pub const FOLDER_NAME: &str = "Invoices";
+pub const FOLDER_PATH: &str = "/home/o/Invoices";
+
+/// A task that wrote one report, as the board of the moments draws it.
+pub fn wrote_report() -> Script {
+    Script::new()
+        .said("Write this week's report.")
+        .tool("read_file", "notes/week.md", Some(true))
+        .tool(
+            "write_file",
+            "Documents/Reports/Weekly report.txt",
+            Some(true),
+        )
+        .answer("I wrote the report and saved it in your Reports folder.")
+        .busy(false)
+}
+
+/// A task that wrote `n` files into one folder: more than the card lists.
+pub fn wrote_many(n: usize) -> Script {
+    let mut script = Script::new().said("Split the ledger into one file per month.");
+    for at in 1..=n {
+        script = script.tool(
+            "write_file",
+            &format!("ledger/month-{at:02}.csv"),
+            Some(true),
+        );
+    }
+    script.answer("Done: one file per month.").busy(false)
+}
+
 /// A task that only read: nothing changed, so the Changes tab is truly empty.
 pub fn only_read() -> Script {
     Script::new()
@@ -283,6 +314,7 @@ pub fn panel_files() -> Vec<PanelFile> {
         path: path.to_owned(),
         bytes: Some(bytes),
         time_ms: Some(time_ms),
+        action: None,
     };
     vec![
         named("2026-06-invoice-01.pdf", 48_200, 6),
@@ -293,6 +325,7 @@ pub fn panel_files() -> Vec<PanelFile> {
             path: "scan 0413.pdf".to_owned(),
             bytes: None,
             time_ms: None,
+            action: None,
         },
     ]
 }
@@ -318,6 +351,7 @@ pub fn hostile_files() -> Vec<PanelFile> {
         path: path.to_owned(),
         bytes: Some(1),
         time_ms: Some(1),
+        action: None,
     })
     .to_vec()
 }

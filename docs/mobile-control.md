@@ -29,6 +29,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Cancel a turn | `POST /sessions/{id}/cancel` (#178) | the turn settles `cancelled`, durably |
 | Steer a turn | `POST /sessions/{id}/interrupt` `{text, urgent?}` (#377) | `202` queued; delivered at the turn's next safe point (after the running tool, before the next model call) as an attributed user-role entry, nothing is lost. `urgent` also withdraws a tool call that has not started. `409` when no turn is running, `400` for blank/oversized text or a full queue (16 pending) |
 | Detach a turn | `POST /sessions/{id}/detach` (#217) | `202`; the running tool settles, the turn ends `detached` (resumable) and background jobs keep running, nudging the session when they finish. `409` when no turn is running |
+| Make a session stricter | `POST /sessions/{id}/care` `{"care": "configured" \| "ask_first"}` | `200 {"id", "care", "changed"}`: the session's care is now the stricter of the level it had and the one asked for. Only tightening: a looser level is a `409` that changes nothing and names the level the session is at, the same level again is `200` with `"changed":false` and writes nothing, `look_only` is a `409` (plan mode is chosen when a session starts). Never writes the user config or a profile; the change is one `fact/care` register entry in the session log. `400` for an unknown level word, a missing or non-string `care` or any other key, `413` over 256 bytes, `404` unknown session, `409` while a turn runs, `403` for a read-only device token. See [Care of an open session](#care-of-an-open-session) |
 | Follow a discussion | `GET /discussions/{id}/events?after=<seq>` (#1094) | Server-Sent Events: a small `changed` signal per ledger step, see [Following a discussion](#following-a-discussion-1094) |
 | Live events | `GET /sessions/{id}/events?after=<seq>` (#524) | Server-Sent Events, see [Event stream](#event-stream-524); replays the log from a `seq`, then follows it |
 | Start in plan mode | `POST /sessions` `{cwd, "plan_mode": true}` (#947) | the same registry filter as `--plan-mode`: mutation tools (write, run_command, agent_start, todo_write, ...) are ABSENT from the session's tool list, not asked about. Answers `planMode: true`. A request can only turn it on: `false` or absence leaves the default, and a `tole serve --plan-mode` process keeps every session in plan mode. `400` for a non-boolean, or combined with `resume` |
@@ -47,7 +48,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Rename a session | `POST /sessions/{id}/name` `{"name": "<label>"}` (#947) | `200 {"id", "name"}` (the trimmed label): the TUI `/name` (the `fact/session_name` register). `400` for a missing, blank, control-character or over-120-character name, `404` unknown session, `409` while a turn runs |
 | List pickable models | `GET /models` (#574) | `200 {"models": ["<id>", ...], "default": "<id>" \| null}`: the models a client may pick, decided by the OWNER: the configured default model (always first, so a client can switch back) plus the ids of `TOLE_MODELS` (comma separated, the variable that advertises the ACP model picker; read once at start-up). With no `TOLE_MODELS` the default is the only entry. The provider's `/models` is not consulted: listing it would let the token holder spend on anything the key reaches |
 | Set the session model | `POST /sessions/{id}/model` `{"model": "<id>"}` (#574) | `200 {"id", "model"}`: writes the `fact/model` register the TUI `/model` writes (through `session_settings`), so it survives `resume`. The request carries an id only, never a provider URL or key: the session keeps the server's provider configuration. `400` for a missing, blank or control-character id and for an id that is not in `GET /models` (exact match), `404` unknown session, `409` while a turn runs |
-| Set the thinking level | `POST /sessions/{id}/effort` `{"effort": "minimal" \| "low" \| "medium" \| "high" \| null}` (#574) | `200 {"id", "effort"}` (canonical level, or `null`): writes or clears `fact/reasoning_effort` as the TUI `/thinking` and `--effort` do; `null` (or `"unset"`) goes back to the default. An invalid level is a `400`, never coerced; `404` unknown session, `409` while a turn runs |
+| Set the thinking level | `POST /sessions/{id}/effort` `{"effort": "minimal" \| "low" \| "medium" \| "high" \| null}` (#574) | `200 {"id", "effort"}` (canonical level, or `null`): writes or clears `fact/reasoning_effort` as the TUI `/thinking` and `--effort` do; `null` (or `"unset"`) goes back to the default (CLI `tole mission` defaults to `low` when unset; set `--effort`, `TOLE_REASONING_EFFORT`, or `reasoning_effort` for higher effort on hard tasks). An invalid level is a `400`, never coerced; `404` unknown session, `409` while a turn runs |
 | Start a mission | `POST /missions` `{"goal", "max_steps"?, "max_minutes"?, "max_tokens"?}` (#947) | `202 {"id", "status": "running"}`. A mission is its own session (its own pinned mission prompt and writer lock, as `tole mission` makes one), so it is NOT under `/sessions/{id}`; it runs the CLI's own loop (`mission::run_mission_outcome`) on a background thread over the serve workspace root. The `fact/mission` summary and the session file are the ones the CLI writes; `POST /sessions {"resume": "<id>"}` opens the session after it ends. The owner's configuration, never the request, decides everything else: the **verify command** and its timeout (`[mission] verify`, `verify_timeout` of the user config, read at start-up like `tole mission`), the budget **ceilings** (the `tole mission` tier, trusted tier or config `max_*`; a request may ask for less, a value above is a `400`), the workspace, the allow list and the sandbox. A body with a `verify` key, or any key besides the four above, is a `400` and starts nothing. Write approvals queue in the same `GET /approvals` queue under the mission id (the mission stops at the first, as the CLI does). `409` while another mission runs (one at a time) and on a `--plan-mode` server, `400` for a bad body |
 | Read a mission | `GET /missions/{id}` (#947) | `200 {"id", "status", "running", ...}`: `status` is `running` or how it ended (the CLI's: `complete`, `exhausted_steps`, `exhausted_tokens`, `exhausted_time`, `exhausted_turn_cap` (3 turns in a row ended at the 32-step per-turn cap, #1239; one such turn alone does not end a mission), `verify_failed`, `verify_refused`, `stopped` for an approval stop, a cancel or a provider failure, `error`); once ended also `turns`, `steps`, `tokens`, `wallSeconds` and `summary` (the `fact/mission` register), and `error` when the run could not start. A mission of an earlier server process is read from its session file. `404` unknown |
 | Cancel a mission | `POST /missions/{id}/cancel` (#947) | `202 {"id", "cancelled": true}`; the running turn is cancelled and the mission ends `stopped` with its durable summary. `404` unknown, `409` when it has already ended |
@@ -187,14 +188,31 @@ answer (`end_turn`) and from a cancel or a detach.
 | `subject` | What it is about: the tool of a `loop`, `unknown_tool` or `approval`; `null` otherwise. Always present. Redacted and at most 256 bytes. |
 | `retryable` | `true` for a provider failure (the provider failed after its retries, so the same prompt MAY succeed again with nobody changing anything: a rate limit, an outage; a permanent refusal such as a 400 is also `true` in this first cut, a client must not retry in a loop); `false` when a decision, a fix or another prompt is needed first. |
 | `detail` | Optional. The technical text for a "show details" disclosure (a provider message, a gate's output). **Redacted with the session's secrets** (the process secret set: environment secrets, the provider key, webhook and serve credentials, `web_fetch` header values) and THEN cut to 4096 bytes, so a cut never leaves part of a secret behind. Data, not wording: never parse it. |
+| `failure_kind` | Optional, only on a `provider` problem (#1378): why the provider call failed, `network` (the connection failed: a failed connect or lookup, a refused, reset or dropped connection, a body or stream cut short), `timeout` (the transport's timeout, or HTTP 408), `auth_refused` (401, 403: the service refused the credential or the access, which is not proof that the key is wrong), `limit_reached` (429, or 402), `server_error` (any 5xx), `bad_request` (any other 4xx) or `unknown`. It is decided from **structured facts only**: the HTTP status code, the transport's error class, the `io::ErrorKind` of a cut stream. It is never read out of the provider's error text or reply body, so a body that says "401" or "rate limit" cannot change it; a status or failure the table does not settle is `unknown` (so is a TLS fault, a malformed reply and a request the client refused before sending it). An open vocabulary like `kind`: a client treats a name it does not know as `unknown`. It is the same value the log records (see [the error entry](#the-error-entry-of-a-failed-turn)); a log written before the key reads as `unknown`, and an older server sends none. ACP carries it in the same place (`_meta.tole.problem`). |
 
 There is no wording in the answer: a client words a problem from `kind` and `subject`. Not covered
 yet: a turn that fails with a storage error still answers `500 {"error": "<text>"}` without a
 `problem`, the answer of the approval-resume thread (`202`, no turn outcome is reported there) and
-the event stream (no frame carries the outcome of a turn). The ACP face carries the same object in
+the event stream (no frame carries the outcome of a turn; the `error` entry that the stream and
+the entries route carry does hold the cause of a provider failure, see below). The ACP face carries the same object in
 `result._meta.tole.problem`; `stopReason` there stays in the fixed ACP vocabulary
 (`end_turn`, `max_tokens`, `refusal`, `cancelled`), and the `_meta` key is the extension point the
 ACP schema reserves on every type.
+
+### The error entry of a failed turn
+
+A turn that ends on a provider failure leaves one durable `error` entry, a child of the turn's
+latest user message: `payload` is `{"error": "provider failed", "detail": "<text>", "failure_kind":
+"<kind>"}`. `GET /sessions/{id}/entries` and the `entry` frame of the event stream carry it as
+stored, so a client that reconnects late, or reads a task's history, can say why the turn failed
+without the prompt answer. `failure_kind` has the names of the `problem` table above and is
+**optional**: an entry written before the key existed has none, and a reader treats a missing key,
+a name it does not know and a value that is not a string as `unknown`. The log is append-only: an
+old entry is never rewritten to add the key. `detail` is the logged (redacted) provider text for a
+"technical details" disclosure and never decides the cause. (The entry for an automatic retry,
+`provider transient failure, retrying`, carries no kind.) A reader that wants the cause of the
+NEWEST turn takes the newest `error` entry only when no `message` entry follows it; the older
+failure of an earlier turn is not the cause of a later one.
 
 ## Status JSON fields
 
@@ -213,6 +231,7 @@ must ignore unknown fields (the original keys keep their meaning).
 | `name` | `fact/session_name` (`POST /sessions/{id}/name`), else the name the session was created with; `null` if none |
 | `snapshotAt` | epoch milliseconds when these values were read; `null` if there is no snapshot yet |
 | `stale` | `false`: read live from an idle session. `true`: a turn holds the session, so the values are the last-known snapshot, not a live read |
+| `care` | the session's care level: `configured`, `ask_first` or `look_only`, see [Care of an open session](#care-of-an-open-session). Absent from a serve that predates the route |
 
 These are the values `tole status` and the TUI footer show for the same
 session (the same snapshot code reads them), so the faces cannot disagree. An
@@ -614,6 +633,95 @@ curl -s -H "Authorization: Bearer $TOLE_SERVE_TOKEN" -d '{"text":"fix the parser
   retries a prompt by itself checks `features` first (`Info::has("prompt.request_id")`). `tole-client` sends the
   id with `PromptRequest::with_request_id`, and its reply carries `duplicate` and `entry`; the client still
   never retries a call on its own.
+
+## Care of an open session
+
+A client can make an open session stricter than the owner's config left it. It
+can never make one looser. This is the one rule of the route; the rest follows
+from it.
+
+**The order.** Three levels, from least to most strict:
+
+| Level | What the session does |
+|---|---|
+| `configured` | What the owner's config and profile give it: the allow list (`--allow`, `allow`, trust) applies, so a call it covers runs and any other call that changes something asks the owner |
+| `ask_first` | The allow list is not applied: every call that changes something asks the owner, whatever the owner pre-allowed. The helpers the session starts after this follow the level. Calls that only read never ask |
+| `look_only` | Plan mode: no tool that changes anything is registered. A starting level only: the registry is fixed when the session opens, so no request reaches it afterwards |
+
+That is all the levels promise. They are about when the owner is asked; they add
+nothing to what a tool is allowed to do at all (a destructive tool is still never
+offered to a session that has no interactive approver, at every level).
+
+The baseline is `configured` for a session opened in the normal way and
+`look_only` for one opened with `plan_mode`. A session that opens below
+`configured` records its level in its log, and a resumed session is never below
+`ask_first` when its log holds that entry (a resumed session builds its tools from
+the config, so a plan-mode session that is resumed has its write tools again, and
+every call that changes something asks the owner).
+
+**Total order, from the code.** `Configured < AskFirst < LookOnly`
+(`tole_cli::approvals::care::Care`, declaration order). The shared handle
+(`CareHandle`) moves only by an atomic maximum, so no sequence of calls, and no
+race between two requests, lowers it. Reads (`Risk::ReadOnly`) never reach the
+approver, so there is no level that asks about reads, and "just do it" cannot go
+beyond the baseline: the plain composer levels map to the order as "ask me for
+everything that changes" = `ask_first`, and the levels that let the owner's allow
+list decide = `configured`.
+
+**What the route does.** It answers `409` while a turn runs (the turn holds the
+session lock), then, under the session's storage lock, compares the request with
+the current level and refuses a looser one without writing. A stricter one is
+recorded first, as a `fact/care` register (`{"care", "atMs"}`, a plain register
+entry that an older reader skips), and only then moves the in-memory level, so a
+log that cannot take the entry leaves the level as it was. The next tool call of
+the session sees the new level. On resume the level read back from the log is a
+floor: no entry reads as the baseline, any entry reads as at least `ask_first`,
+so a damaged log can only make a session stricter. A fork of a session starts at
+the floor of its source (the fork's log holds the entry; a fork whose entry cannot be
+written is removed again and the route answers `500`, so no fork is left that could
+start looser).
+
+**Helpers.** A child agent (`delegate`, `agent_start`) and a cron job the session
+creates are given the owner's allow list only while the session is at
+`configured`. At `ask_first` they are given the deny entries and none of the
+owner's allow entries, whatever the request or the profile says, so what they do
+asks. A delegated child is still pre-allowed to report back to the session
+(`delegate_report`, which writes one capped report file; a child with a role also
+gets `handoff_submit`, one validated file), and nothing else; a cron job gets only
+the deny entries. The ceiling is
+read when the helper is started, and a helper that already runs cannot be
+tightened, so the route answers `409` and changes nothing while a helper is running
+or queued in the workspace's delegation log; ask again when it has finished. The log
+does not say which session started a helper, and a resumed session (after an eviction
+or a restart) has no memory of the helpers it started before, so a helper another
+session started counts too: the route may refuse for it, and never lets a session
+through for its own. A cron job
+made before the change keeps the list it was made with. Missions and cron runs
+build their own approver and keep the default level (`configured`); the route
+does not reach them.
+
+**Concurrent requests.** Two requests for the same session run one after the
+other (the second sees the level the first left), and the level is the stricter
+of the two.
+
+**What it never does.** It does not write the user config or a profile, does not
+add or remove an allow pattern, does not turn an approval off and is not a tool
+(a model cannot call it). Widening stays the owner's terminal and config
+(`docs/faces.md`: "Write the user config", "Change the allow list"); a token holder
+cannot widen. A read-only device token gets `403` like any other `POST`.
+
+**The way back down.** There is no request that lowers a session, and a fork
+does not do it either: a fork starts at the floor of its source. The only way back
+to the config's level is a new session, which starts from the owner's config. A
+token that may open sessions can always open one, so the level protects the
+session that is open; it is not a limit on what a token holder may start. What a
+session may do at all stays the owner's config at the terminal.
+
+**For embedders.** `tole_cli::approvals::care` (`Care`, `CareHandle`,
+`ChildProbe`, `recorded_floor`), `QueueApprover::with_care`, `SessionState.care`,
+`SessionOverrides.care`, the `care` field of the session status (`SessionStatus`)
+and `Route::Care` (`Route::ALL` goes from 40 to 41) are new. `look_only` is in
+the order but the route never moves a session to it.
 
 ## Auth model
 

@@ -91,6 +91,9 @@ pub fn note(words: impl Into<String>) -> El {
 pub enum Look {
     Plain,
     Primary,
+    /// The page's own go-ahead in the accent colour (a button that starts
+    /// something, as opposed to the amber answer of an approval).
+    Accent,
 }
 
 /// A button that is a Tab stop at `index`, named by `label`. `key` belongs to
@@ -105,6 +108,7 @@ pub fn button<S: Host>(
     let p = tokens::palette();
     let (fill, line, ink) = match look {
         Look::Primary => (tokens::color(p.amber), p.amber, p.background),
+        Look::Accent => (tokens::color(p.accent), p.accent, p.background),
         Look::Plain => (rune::Color::TRANSPARENT, p.line, p.text_primary),
     };
     el().key(key)
@@ -120,6 +124,7 @@ pub fn button<S: Host>(
         .border(size::HAIRLINE, tokens::color(line))
         .hover_fill(match look {
             Look::Primary => tokens::color(p.amber),
+            Look::Accent => tokens::color(p.accent),
             Look::Plain => tokens::color(p.raised),
         })
         .on_press(press)

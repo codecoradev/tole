@@ -1,5 +1,10 @@
 # tole-desktop: local and remote over the same serve API (design note, #949)
 
+**Status (2026-12-11): deferred.** The owner's current direction is non-UI and
+TUI-focused: the delegation-agent faces (CLI, TUI, ACP, serve, mission) come
+first, and the desktop track resumes from #1028-#1044. The text below is the
+record of the plan as it stood and is kept unchanged.
+
 **Status: DESIGN. The owner un-parked the desktop on 2026-11-20 and answered
 D1 to D4 and D6 (section 0); D5 and D7 to D11 are still open. On 2026-11-25
 the owner chose React on GPUIX as the renderer (section 0.1), and on
@@ -150,8 +155,12 @@ the npm supply-chain rows. Rune views are Rust calling the model directly.
 **The GPUI renderer is frozen, not deleted.** `crates/tole-desktop/src/ui` and
 the offscreen render harness stay behind the off-by-default `gpui` feature until
 the Rune parity gate passes and the owner says go. No new GPUI views: fixes
-only. The pages still to build (#1035 to #1037; the approvals, automations and
-skills/tools pages of #1032 to #1034 are in, as model and view) are written **model first**
+only. The pages still to build (the connection part of the first setup and the
+recovery moments of #1037 is in, as model and view; its key form and the four
+moments inside a task are not drawn; the approvals, automations,
+skills/tools, Settings and discussions pages of #1032 to #1036 are in, as model
+and view, and #1035 and #1036 keep parts open, see docs/epics.md) are written
+**model first**
 (toolkit-neutral, in `tole-desktop-model` and the drivers) and get their Rune
 view when the gates pass.
 

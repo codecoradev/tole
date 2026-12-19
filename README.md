@@ -1,78 +1,71 @@
 # tole
 
 [![CI](https://github.com/codecoradev/tole/actions/workflows/ci.yml/badge.svg)](https://github.com/codecoradev/tole/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/tole-core.svg)](https://crates.io/crates/tole-core)
-[![crates.io](https://img.shields.io/crates/v/tole-cli.svg)](https://crates.io/crates/tole-cli)
+[![crates.io](https://img.shields.io/crates/v/tole-core.svg)](https://github.com/codecoradev/tole)
+[![crates.io](https://img.shields.io/crates/v/tole-cli.svg)](https://github.com/codecoradev/tole)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
-Durable Rust agent harness: a conversational agent with risk-tiered approval
-gates, a write-once JSONL session log, and a register state machine — resumable
-after crashes, replayable forever.
+**A delegation-first coding agent in Rust** — you hand it a goal, it plans,
+works a durable task list, spawns budgeted child agents, and asks before
+anything destructive. One binary, five faces, one session store: everything
+a session does is a write-once JSONL log you can replay forever, so a crash
+costs you nothing.
 
-**Status:** v0.13.0 is the latest release (see [CHANGELOG.md](CHANGELOG.md); its
-BREAKING changes, each with how to opt out, are listed first under `[0.13.0]`; the
-0.11 changes, each with its migration step, are in [docs/migrating-0.11.md](docs/migrating-0.11.md)).
-0.10 shipped the inline terminal UI (`tole-tui`, bare `tole` on a TTY). 0.11 is the
-automation and secrets release:
+**Status:** v0.13.0 is the latest release ([CHANGELOG.md](CHANGELOG.md) lists
+the BREAKING changes with opt-outs first under `[0.13.0]`; migration guides:
+[docs/migrating-0.11.md](docs/migrating-0.11.md)).
 
-- **Automation:** `tole cron` (scheduled script and agent jobs, per-job time zones,
-  parked approvals resumed from `/approvals`), `tole hook` and `POST /hooks/<route>`
-  on `tole serve` (signed webhooks that fire a cron job), outbound signed webhooks
-  (`[webhook_out.<name>]` in the user config: a finished cron run, approval requests and (opt-in) a finished serve turn
-  are posted to a receiver such as a chat gateway; `tole webhook test`), `tole route`
-  (model routing by task weight), and `tole serve --cron` as the in-process ticker.
-- **Profiles and delegation:** `[profiles.<name>]` personas (`--profile`), the
-  `delegate` tools (budget carved from the parent, depth-limited, one completion
-  report per child), `tole audit [goal] [--json]` to read the tree, an opt-in approval queue for
-  delegated children (`tole delegation approvals`), the advisor tier
-  (`consult_advisor`) and `tole discuss` / the `discuss` tools for budgeted
-  multi-round discussions (`tole audit --discussions` reads them).
-- **Skills:** approval is required by default (`tole skills approve`), agents grow
-  skills only through drafts (`skill_propose`, `tole skills drafts`), and
-  `tole curator` keeps the library small.
-- **Plugins:** every MCP server needs the owner's approval, pinned in a plugin lock
-  (`tole plugin list|diff|audit|approve|revoke|add`); third-party skills are pinned by
-  approved hash with a stated source in an append-only ledger.
-- **Secrets:** scoped release with `[secrets]`, known-value redaction at every egress
-  sink and in the session log, sensitive files read redacted (`read_file_raw` for the
-  verbatim read), and owner-only subcommands that refuse under a session
-  ([docs/threat-model.md](docs/threat-model.md)).
-- **Sandbox:** third-party stdio MCP servers can run in bubblewrap (Linux, opt-in),
-  and `[sandbox.consumers]` does the same for model commands. Since 0.12 the mission
-  `--verify` command and the `--on-turnend` stop gates are sandboxed BY DEFAULT
-  (`optional`): sandboxed where bubblewrap works, run unsandboxed with a loud warning
-  only on a host with no sandbox at all. A `cargo`-based verify cannot see `~/.cargo`
-  inside it, so set `verify = "off"` / `turnend = "off"` under `[sandbox.consumers]`
-  in the user config to opt out (see [CHANGELOG.md](CHANGELOG.md) and
-  [docs/sandbox-design.md](docs/sandbox-design.md) §9.4).
-- **0.12 (face parity and the gateway events):** a `tole serve` session
-  now gets the default prompt, approved skills and model routing like `tole chat` does,
-  `serve` and `acp` sessions attach the owner's MCP client servers behind the plugin lock
-  (epic #941), and `serve` adds fork, compact, rename, missions and plan mode per session
-  ([docs/faces.md](docs/faces.md)); signed outbound webhooks gain the
-  opt-in `turn_finished` event. Breaking: `verify` and `turnend` are sandboxed by default
-  (`verify = "off"` under `[sandbox.consumers]` opts out), `POST /approvals/{id}/decision`
-  acts only on the first decision, and the uteke home moves under `CODECORA_HOME`.
-- **Web:** built-in `web_search` and `web_fetch`, with an optional nginjen backend.
+## Why tole
 
-The multi-client daemon stays design-only ([docs/daemon-design.md](docs/daemon-design.md));
-the UI-client seam of `tole serve` (transcript pages, SSE events, image upload) is in, with `tole serve --socket <path>` (a Unix socket in a private directory, a per-launch `--token-fd` credential, and `protocol`/`version` on `/health`; macOS, Linux and Windows (the Windows one is a named pipe behind the same seam, #1051)). `tole serve` (both transports) now stops gracefully on SIGTERM and SIGINT on Unix: new requests get 503, running turns are detached and stay resumable, and it exits 0 once drained or non-zero after `--shutdown-grace` (default 20 s) or a second signal, see [docs/mobile-control.md](docs/mobile-control.md) (#1014). The desktop client (a thin client of a local `tole serve`, a remote server later) is un-parked and planned in issues #1028 to #1044 (in so far: the `crates/tole-desktop-model` and `crates/tole-desktop` crates with the app shell window behind the off-by-default `gpui` feature, their guardrails, a `Desktop` CI workflow and an offscreen render harness for UI review (`scripts/desktop-render.sh`), and the typed `tole-client`, #1028 and #1040, the supervisor of the local serve and the connections model of #1029, and the approvals and task drivers that keep the approvals queue and one task true to a serve, the skills driver that keeps the Skills and Connected tools pages true to `GET /skills` and `GET /tools` (read-only), the Skills and Connected tools pages (#1034: read-only, each tab shows the model's states, not read yet, reading, failed, partial or the rows, and refreshes every 30 seconds and on a button; the owner approves a skill or trusts a tool at a terminal, never from the window), the automations driver that keeps the Automations page true to `GET /cron/jobs` and `GET /cron/runs` and pauses or resumes a job once per press, showing the new state only after the serve answered (the Automations page uses it, see below), and the backend that starts the approvals, skills and automations drivers, and one task driver for each task the window opens (at most three, the fourth is refused), when the supervisor's serve is ready and stops them when it is not or was replaced (the open tasks are kept and started again), and gives the window one plain-data view, with a pure function that applies it to the shell state (the sidebar counts and the connection dot; an unknown count is never written as zero), and the app module that starts the serve for the folder the app was started in, off the window's thread, keeps the backend following it and bounds every wait when the window closes, and the window that shows it: on macOS and Linux `cargo run -p tole-desktop --features gpui` in the folder to work in opens the window on the real local serve (the connection dot and the approvals and skills counts follow it, an unknown count shows `?` and never 0, and while the serve is not ready a line says why, with a Try again or Restart Tole button; closing the window leaves the serve running; the folder `/` and the home folder are refused, with a notice and no serve; the window shows the folder it was started in even when an already running serve of another folder is reused, because attaching does not compare workspaces, which is still the open owner decision D8; the ordered stop of the backend on close is skipped, silently, when the toolkit still holds its handle to the app, and the process then just ends); the task view of #1031 uses a driver for each task: the "New task" button of the home page makes a session in the selected folder (`Backend::new_task`, one call on a short-lived thread, refused at once, asking the serve nothing, when three tasks are open, when the serve is not ready or while the last one is still being started (one call at a time, so two clicks make one session), and each of those, and a serve that could not make the session, is told on the home page in its own words) and opens it as a task, up to three, as tabs; the main area of an open task shows the transcript from the driver's window of rows (the owner's words as a bubble, Tole's answer as Markdown that never opens a link, a "Working" group that folds with its technical details one click further, a plan, a thinking and a writing mark; a long task builds only the rows near the screen, the list reports the heights it measured back, keeps a running task at its end until the owner scrolls up and keeps the text being read in place, with "Jump to latest"), the status row (the sentence and its dot from the model, the "Look only" chip (always off for a task this window starts, which is created without plan mode; reading it from a session opened elsewhere is not built), Stop while a turn can be stopped) and the composer (a box that grows; Enter sends, Shift+Enter breaks the line and Enter while an input method composes is the input method's, by the model's rules; a note while a turn runs, shown as the owner's words without the wrapper core adds for the model; the words come back into the box when the driver refuses the command or fails the send, never after the transcript showed the message, and stay in the box with a note when no driver can take them; closing a tab drops its unsent words); a section of the sidebar takes the main area back and the tasks stay open as tabs; still open on the task view: the right panel (Files, Changes, History, Usage), image attachments, the approval card in the task, opening a past task from the sidebar (the sessions grouped by folder are #1030), the scroll rate of a 2,000-entry session on a real laptop (the render harness recorded a median of 11 ms and a 95th percentile of 23 ms per frame for 2,000 rows in a debug build with software rendering), and the hand check of an input method on macOS and Linux; the Skills and Connected tools pages use drivers too, and so does the Approvals page (#1032: the Waiting and Decided lists and the card, answered once with "Allow once" or "Don't allow" through the approvals driver; the card inside the task view and the link back to the task are not built yet), and so does the Automations page (#1033: the table of automations with its on/off switch, whose state moves only when the serve answers, the count at the right of the top bar only for a list that was read, is current and is all of the jobs, a list that was not read never drawn as an empty one, the notices and the note about where the scheduler runs; a press on a row, a switch or the dismiss button goes to the driver by the exact id of the row; the history of a run, the link from it to Approvals and the render scenes are not built yet), and the other pages are not built yet); the owner decided on 2026-11-27 that the desktop goes full native Rune and that the Rust core stays (this replaces the 2026-11-25 React on GPUIX decision of the closed epic #1241; the GPUI renderer is frozen, fixes only, until the Rune parity gate and the owner's go; Rune is a git dependency, allowed in `deny.toml` as the one named git source (owner decision 2026-12-02); the Rune gate harness and its CI are in, in a second workspace `desktop/` (F1.2, F2), and the F1 gates are recorded with a proposed go with conditions on 2026-12-03, pending the owner's confirmation, the owner having directed F3 to start (the R2 and R3 checks on the owner's Mac and the GPUI baseline are still open); the Rune shell (rail, header, sidebar, status line and notice, in `desktop/ui`, F3 step 1) is built from the model; the home page (board S2) is drawn in it, and the other five boards are not built yet); the design note with the owner's decisions and the screen drafts is [docs/desktop-design.md](docs/desktop-design.md). A container recipe for a remote `tole serve` (a `Dockerfile`, a compose file with a TLS proxy that keeps the event stream unbuffered, and the threat-model notes) is in [docs/container.md](docs/container.md); it was run end to end on one Docker host with a stand-in provider (the committed `Dockerfile` was built there on 2026-11-29 for amd64 with two sandbox-forced differences, no `apt-get` step and the proxy CA for cargo, and not for arm64, see its "What was and was not verified"; a recipe for the same server without Docker, as a systemd service whose unit was syntax-checked but not yet run under systemd, is [docs/vps-without-docker.md](docs/vps-without-docker.md)), and a workflow (`.github/workflows/container.yml`, #1015) builds it for linux/amd64 and linux/arm64 and publishes it to `ghcr.io/codecoradev/tole` in two channels: `nightly` from `develop` and, from a release tag, `X.Y.Z`, `X.Y` and `stable` (no `latest`; "Channels and tags" in the page). It has not run yet, and the package is made public by a one-time owner step (#1015; #1044).
-Five faces on one durable core: the CLI (run / chat /
-resume / sessions / jobs / **mission**), `tole mcp` (tool server),
-`tole acp` (editor agent), `tole serve` (REST + multi-session
-MCP-over-HTTP daemon), and the inline terminal UI (`tole-tui`, bare
-`tole` on a TTY; MVP stage, [docs/tui.md](docs/tui.md)); what the faces share and the
-few differences that are deliberate are in [docs/faces.md](docs/faces.md). Identity (owner-approved): a chat-first
-personal assistant WITH a mission mode for autonomous work —
-budgeted turn-chaining (`tole mission --max-steps/--max-minutes/
---max-tokens/--verify`), durable task-list tools (`todo_write`/
-`todo_read`), cost reports, and remote approvals via the serve face
-(the 0.9.0 mobile track consumes them from a phone). Shipped in
-0.7.0: ACP intra-turn visibility + true text streaming, ACP
-auto model picker, run ergonomics (`--prompt-file/--name/--timeout`),
-read-only `web_fetch`/`web_search` (SSRF-guarded), and startup
-update notification + `tole upgrade`. See
-[CHANGELOG.md](CHANGELOG.md) and [docs/epics.md](docs/epics.md).
+- **Measured token economy.** In a paired same-day benchmark against omp
+  (glm-5.3-flash, three coding tasks, [gate #1474](https://github.com/codecoradev/tole/issues/1474)):
+  **0.72× the prompt tokens** (86% cache hit rate), **0.57× the completion
+  tokens**, full-price prompt share **13.8% vs omp's 24.0%**, and equal or
+  better wall-clock on 2 of 3 tasks. Objective probe suites: 27/27 plus scope
+  checks.
+- **Light on the machine.** Same benchmark, peak resident memory of the
+  whole process tree: **58–63 MB vs omp's ~300 MB**; total CPU 1.3–1.4 s vs
+  4.1–5.2 s. A single static Rust binary — no runtime, no node_modules.
+- **Durable by design.** Write-once JSONL session log, register state
+  machine, crash-resume and full replay; forks and trees over sessions
+  (`/fork`, `/tree` in the TUI, the same machinery in `serve`/`acp`).
+- **Risk-tiered approvals.** ReadOnly / Write / Destructive tiers, a review
+  gate before commits (cora agent-as-reviewer), sandboxed verify gates, and
+  an approval queue a delegated child can park work into — from the terminal,
+  the editor, or your phone.
+- **Token-economical thinking by default where it pays.** Missions run at
+  `reasoning_effort: low` by default (−84% completion tokens measured, zero
+  probe loss); interactive surfaces let you choose per session.
+
+## Five faces, one core
+
+| Face | What it is | Model switch | Thinking knob |
+|---|---|---|---|
+| `tole` (TUI) | inline terminal UI, `@file`, `/` commands | `/model <id>` | `/thinking [level]` per session |
+| `tole mission` | autonomous goal→PR runs, `--verify`, `--max-steps/--max-minutes/--max-tokens` | config/env/flag | `low` by default (flag/env/config override) |
+| `tole acp` | editor agent (Zed et al.): durable sessions, permission requests, model picker | ACP config options, persists `fact/model` per session | ACP config option, persists `fact/reasoning_effort` per session (#1479) |
+| `tole serve` | token-authenticated REST + multi-session MCP-over-HTTP daemon | per session (`fact/model`) | process-level (env/config) |
+| `tole mcp` | hardened tool server for any MCP client | client's choice | process-level |
+
+Resolution order everywhere: session register > `--effort` flag >
+`TOLE_REASONING_EFFORT` > config `reasoning_effort` > provider default.
+What the faces share and the deliberate differences: [docs/faces.md](docs/faces.md).
+
+## Quickstart
+
+```bash
+cargo install tole-cli            # the `tole` binary from crates.io
+
+tole mission "fix the flaky test in crates/foo" --max-steps 40 --verify "cargo test"
+                                  # autonomous: plan → task list → work → verify
+tole                              # the TUI on a TTY: /model, /thinking, /fork, /tree
+tole acp                          # agent for your editor (Agent Client Protocol)
+tole serve                        # REST daemon (also --transport mcp)
+```
+
+Delegation is built in: `tole audit [goal]` reads the session tree, the
+`delegate` tools spawn children with a budget carved from the parent, and
+`tole delegation approvals` reviews what parked children left behind.
 
 ## Ecosystem position
 
@@ -154,9 +147,11 @@ tole is the agent harness of the CodeCora ecosystem — the hands:
 - **tole as an ACP agent**: `tole acp` speaks the Agent Client Protocol —
   editors (Zed et al.) drive durable tole sessions, and tool approvals
   surface as permission requests in the editor. Native pickers via ACP
-  config options (#176): `TOLE_MODELS` (comma-separated ids) advertises a
-  model switch that persists durably per session across resumes, and an
-  approval selector (`ask` / `auto`, session-scoped) plus an
+  config options (#176; guide: [docs/acp.md](docs/acp.md)): `TOLE_MODELS` (comma-separated ids) advertises a
+  model switch that persists durably per session across resumes, an
+  approval selector (`ask` / `auto`, session-scoped), and a reasoning-effort
+  selector (#1479: `unset` / `minimal` / `low` / `medium` / `high`, durable
+  like the model switch; `unset` sends no `reasoning_effort`) plus an
   `allow_always` option on Write permission requests let the human relax
   the gate from the editor without weakening the Destructive tier.
 - **tole as an HTTP daemon**: `tole serve` (issue #96) exposes the session
@@ -196,7 +191,7 @@ cargo build --release -p tole-cli && ./target/release/tole --help
 # feature since #168 — a plain build/install already includes it.
 ```
 
-## Quickstart
+## First run: provider and configuration
 
 ```bash
 # Any OpenAI-compatible endpoint works; TOLE_* is canonical,
@@ -221,6 +216,7 @@ tole cron create "@daily" --script "backup.sh"  # scheduled job; `tole cron tick
 tole cron create "0 9 * * 1-5" "Summarize open PRs" --allow write_file --model M  # agent job; `tole serve --cron` hosts the ticker
 tole cron create "@daily" "Triage new issues" --skill triage --profile ops  # agent job with a skill (name or SKILL.md, content pinned on save: a changed skill blocks the run until `cron edit --skill` re-pins) and a user-config profile; Writes need --allow AND the profile's allow
 tole cron edit NAME --deliver file:reports/prs.md   # also: run NAME (now), cancel NAME, status (ticker alive?)
+# an agent job may end its final message with one ```verification fenced JSON block (nothing but whitespace after it) (verified claims + sources, cut claims + reasons, score, threshold): a valid one rides along as `data.verification` of the `cron_run_finished` webhook event and as `TOLE_CRON_VERIFICATION` of a `command:` delivery, so an approver's gateway shows draft and card together (docs/automation-design.md, "The self-check card of a run")
 tole cron create "@every 15m" "Summarize what changed" --watch folder:inbox  # change watch: checks every 15m (5m to 1d) and runs the job only when `inbox/` (inside the workdir) changed; also `file:PATH` and `command:ARGV` (stdout hashed); the first look is a baseline, taken at the first due tick (a change inside the first interval is missed); --notify-on-no-change shows the quiet ticks
 tole hook add gh --key-env GH_HOOK_KEY --job triage --event push --template "commit: {head_commit.message}"  # webhook route in the USER config (never a project one); the key is named, never given or shown; allow_writes/filters are hand edits
 tole sandbox set github --profile strict  # bind an MCP server to a sandbox profile in the USER config (never a project one); also: list, show SERVER; profiles are defined by hand in [sandbox.profiles.NAME]
@@ -228,6 +224,7 @@ tole route "Summarize open PRs" --kind cron --risk read_only  # dry run of [rout
 tole pack apply --example daily-digest --workdir ~/notes  # template pack (#1394): shows the plan, asks, then creates what is missing: a profile (persona, no allow) in the USER config, its skills as unapproved text, and PAUSED cron jobs; run it again and it opens what exists, changes nothing; also: apply FILE [--dry-run] [--yes], list. Owner only (refuses under an agent session); enable with `tole cron resume ID`, approve a skill with `tole skills approve NAME --hash H`
 tole hook test gh --event push --payload push.json  # local dry run: sign, filter, print the fenced context; fires nothing (--fire --url http://127.0.0.1:PORT posts it to a loopback serve); also: list, remove ROUTE
 tole status [id]                            # pc / seq / turns / token + cache usage / request-size split; model, effort, context used/window, tokens, compactions (default: latest session)
+tole mission status <id>                    # steps / tokens / minutes used and left of a mission session, and why it stopped (read-only); resume with --max-steps +N / --max-tokens +N
 tole audit [goal] [--json]                  # this workspace's delegation tree, read-only, capped and redacted (default: list the goals)
 tole audit --discussions                    # the multi-round discussions in the data dir, read-only (also: --discussion <ID>)
 tole delegation approvals list [--all]      # owner-only (#714): the approval requests of delegated children, read-only
@@ -239,7 +236,7 @@ tole plugin audit [NAME] [--json]           # read-only report: tier, approved v
 tole plugin list                            # every MCP server with its lock state (approved, changed, unapproved, revoked); also: diff NAME, approve NAME [--hash H], revoke NAME
 tole skills list                            # discovered skills with approval status and hash; approve NAME [--hash H], revoke NAME, drafts list|show|reject|verdict|promote|revoke, index|retire|search
 tole curator status                         # the skill curator: run [--dry-run], restore, pin, lock, adopt, pause, schedule
-tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust
+tole config check                           # effective config values, where each came from, and the trust state; also: trust, untrust, onboard (first-run setup, #1490)
 tole setup cora                             # install or upgrade the cora binary (--check only reports, --yes skips the prompt)
 ```
 
@@ -286,7 +283,7 @@ over every allow and `--yes`, e.g. `--allow '!run_command:rm *'`; with a
 command deny set, only commands an explicit `run_command:` allow names run
 unattended — everything else asks),
 `--yes` (auto-allow every Write; Destructive still prompts), `--effort <minimal|low|medium|high>`
-(reasoning effort sent as `reasoning_effort`; session register beats it across resumes),
+(reasoning effort sent as `reasoning_effort`; missions default to `low` when unset; session register beats it across resumes),
 `--mcp-server`,
 `--no-auto-mcp` (skip the cora auto-preset), `--trust <preset>` (one-word
 trust: `internal` / `read_only` / `workspace` — `read_only` plus
@@ -299,6 +296,31 @@ refused, and the guard is also available as `--allow 'write_file@workspace'`.
 Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a SKILL.md),
 `--plan-mode` (read-only wire), `--on-turnend <cmd>` (final-message gate).
 
+**Built-in `routine` defaults (#1490).** When a human is at a terminal (the
+`tole` / `tui` face, and `run`, `chat`, `resume` with stdin AND stdout on a
+terminal) the preset `routine` is on without any config: no prompt for the
+`git` tool (no push, redacted output), `todo_write`, `write_file` / `edit_file`
+through the `@workspace` path guard (build files, CI, hooks, dot-paths and
+`target/` still ask), and ten EXACT `run_command` lines, no extra argument: `cargo build`,
+`cargo test`, `cargo check`, `cargo fmt`, `cargo build|test|check --workspace`,
+`cargo clippy`, `cargo clippy --workspace --all-targets` and `cargo fmt --all`.
+A run without a terminal (CI, `</dev/null`, a pipe, `--prompt-file -`) gets none
+of it. It does not cover `gh`, `job_*`, any `run_command:git ...` or `cora ...`,
+`delete_file` (Destructive: no pattern reaches it) or any shell or interpreter.
+Narrow it with `!pattern` in `allow`, turn it off with `trust = ["none"]` (or
+`--trust none`), add it to a headless face (`mission`, `serve`, `mcp`, cron)
+with `--trust routine`; your own `allow` is added to it, never replaced by it.
+`cargo build` / `test` run the repository's own code and tests, so review what
+the agent wrote (a test file is a program) the way you would a pull request. At
+a terminal prompt, `a` allows the call and saves its allow pattern (offered for
+a short positive list only, see docs/tui.md) to your user config.
+`tole config onboard` explains this and, after one `y`, writes a commented user
+config template that sets no key (a key there would reach `serve`, `mission`,
+`mcp` and cron too, which have no human to ask); it never overwrites a file,
+and with no terminal it only prints a hint unless `--yes` is given. While no
+user config exists, `run`, `chat`, `resume` and the TUI print one hint line on
+stderr and carry on.
+
 ## Configuration (environment)
 
 | Variable | Purpose |
@@ -307,7 +329,7 @@ Not a sandbox: review what it wrote before you run it), `--skill <path>` (load a
 | `TOLE_FALLBACK_BASE_URL`, `TOLE_FALLBACK_API_KEY`, `TOLE_FALLBACK_MODEL` | optional reserve provider (#209): a step that fails because the primary is unavailable (connection failure, timeout, 5xx, 429) is retried on the reserve, and the switch is recorded in the session log (`tole_route`). The reserve needs its own key (the primary's is never sent to another host); the model defaults to the primary's. Request errors (401/403/404/400) never fail over |
 | `TOLE_SYSTEM_PROMPT` | default persona when `--system` is absent |
 | `TOLE_CONTEXT_WINDOW` | the model's context window in tokens, for context compaction (#440). Without it, tole reads the window from the provider's `/models` (`context_length`, `max_model_len`, ...) once a prompt passes 8k tokens; with neither, compaction stays off. `chat`, `resume` and `mission` compact between turns once a prompt reaches `--compact-at` (default 0.8) of the window: the settled turns before the last one become one durable `compaction` entry (a fenced summary), the session file keeps everything, and `tole status` lists each compaction. `--no-compaction` (or config `no_compaction = true`) turns it off; config keys `context_window`, `compact_at`. **Gateways whose `/models` carries no window** (the fleet gateway lists only `id`, `created`, `owned_by`) never compact on their own: set `TOLE_CONTEXT_WINDOW` (e.g. `200000`); `tole doctor --tier catalog` warns when no window is known. **Overflow recovery:** if the provider rejects a request as larger than its context window (HTTP 400/413/422 `context_length_exceeded`, "maximum context length", ...) the turn ends with the provider's message and `(compaction will run on the next resume)`; the next `resume <id> "<prompt>"` (or the next `chat` message) first forces one compaction pass — whatever the window or threshold — then runs the prompt. Compaction stays between turns, never inside one; `--no-compaction` also disables the recovery pass. The turn that overflowed is kept verbatim, so if it alone exceeds the window, ask for less output per turn |
-| `TOLE_REASONING_EFFORT` | reasoning effort sent as `reasoning_effort` on chat completions (#457): `minimal`, `low`, `medium` or `high`; unset (default) sends nothing, so the request body is unchanged. Also `--effort <level>` (flag > env > config `reasoning_effort` > user config). A session's durable `fact/reasoning_effort` register overrides it, so a session keeps its level on resume. A provider that answers HTTP 400 naming `reasoning_effort` gets ONE retry without it (remembered for the rest of the turn and recorded under `tole_degraded` in the step's usage row); an invalid level is a startup error. `tole config check` shows the effective value and its source |
+| `TOLE_REASONING_EFFORT` | reasoning effort sent as `reasoning_effort` on chat completions (#457): `minimal`, `low`, `medium` or `high`; unset (default) sends nothing, so the request body is unchanged, except `tole mission`, which defaults to `low` when unset (set `--effort`, `TOLE_REASONING_EFFORT`, or `reasoning_effort` for higher effort on hard tasks). Also `--effort <level>` (flag > env > config `reasoning_effort` > user config). A session's durable `fact/reasoning_effort` register overrides it, so a session keeps its level on resume. A provider that answers HTTP 400 naming `reasoning_effort` gets ONE retry without it (remembered for the rest of the turn and recorded under `tole_degraded` in the step's usage row); an invalid level is a startup error. `tole config check` shows the effective value and its source |
 | `TOLE_VISION` | `0` declares the model non-vision: image input (`--image`) fails with a model-capability error before any request; `1` declares it vision-capable. Unset = the server decides (a 400/415/422 that names images becomes the same capability error) |
 | `TOLE_SKILL` | skill files to preload (`SKILL.md` paths, separated like `PATH`); same as repeated `--skill`, which replaces it; refused by `tole mcp` and `mission` like `--skill` (`serve` and `acp` load skills, #945) |
 | `TOLE_SKILL_APPROVAL` | `required` (default since 2026-11-11, #591) or `off` (every discovered skill loads, the old behaviour; environment only, no config file can set it): a discovered skill loads only when its whole directory hashes to the owner's approval; a session with unapproved skills prints one startup note with the count and the fix, and `tole doctor` shows the same. `--skill <file>` and a profile's `skills` are not gated (you named the file). Approve with `tole skills approve <name>` (`--hash <sha256:…>` to pin the hash you reviewed), check with `tole skills list` (status, hash, approval time), undo with `tole skills revoke <name>`; `tole skills fetch <registry-id> --pinned-sha <sha256>` approves a skill you placed yourself after checking its hash against your pin and uteke's record (terminal only, downloads nothing, #878); `tole skills adopt <name>|--all` records in the skill ledger approvals it does not name, and `tole skills recheckpoint` accepts the ledger after the checkpoint in the approvals file caught it deleted, truncated or rewritten (every approval is refused until then). Approvals live in `$CODECORA_HOME/tole/skill-approvals.json`; any change to any file of a skill needs a new approval. An unapproved skill is listed by name only, as unavailable, and `load_skill` refuses it. Anything else fails startup, and so does a malformed approvals file |
@@ -466,6 +488,8 @@ is an error). An empty env variable counts as unset.
 persona file, an allow list, skills, a memory room and model tiers. Nothing
 runs for it and nothing is read for it until a command selects it with the
 global `--profile <name>`; then only its persona file is read.
+Approval tiers, the one-time allowlist setup and what still asks are covered
+in [docs/approval-setup.md](docs/approval-setup.md).
 
 ```toml
 [profiles.coder]
@@ -482,6 +506,8 @@ heavy = "big-model"
 advisor = "big-model"                  # consulted, never executes (#587)
 default = "standard"                   # light | standard | heavy
 ```
+
+→ Why it asks and how to make it stop (one page): [docs/approval-setup.md](docs/approval-setup.md)
 
 `[secrets]` (#598) binds each secret NAME to the tools whose child processes
 may receive it; every other secret-shaped variable is scrubbed from them.
@@ -586,6 +612,7 @@ hard error.
 | `gh` | Write | read-only ops, argv-validated per op; `repo` defaults to the checkout's GitHub remote, optional per-call override (validated) |
 | `run_command` | Write | argv-split (no shell), cwd-jailed, timeout + output cap |
 | `verify_package` | RO | crates.io / npm registry check before any install — hallucinated names get NOT FOUND + candidates, edit-distance-1 candidates get a typo-squat warning |
+| `verify_quote` | RO | a receipt for a quote (#1046): `verify_quote(quote, url)` fetches the page through the session's own `web_fetch` lane (same SSRF guard, robots.txt and caps, no fetch path of its own) and matches the quote against the page text with no model involved: `supported` `full` (verbatim after normalising case, punctuation, quote glyphs and hyphenation), `partial` (a close, non-verbatim passage) or `none`, with `matched_quote` (the page's own words), `url` and `fetched_at`; a failed fetch is a `none` with its reason. See [docs/receipts.md](docs/receipts.md) |
 | `load_skill` | RO | loads a discovered SKILL.md on demand (`--skill` pins one upfront; `--no-skills` disables) |
 | `skill_search` | RO | with `TOLE_SKILL_INDEX=uteke` (#590): finds skills by meaning in the uteke index; returns names and descriptions from the local skill files, bodies still come through `load_skill` |
 | `gitea` | Write | Gitea counterpart of `gh` over the instance REST API — registers when `origin` is a Gitea remote AND `TOLE_GITEA_TOKEN`/`GITEA_TOKEN` is set; same six ops |
@@ -719,6 +746,11 @@ injecting fewer items, and the turn proceeds without memory.
   OpenAI-compatible provider (crates.io; embedders build with
   `--no-default-features` — CI keeps the mobile targets compile-checked).
 - `crates/tole-cli` — headless CLI host (the `tole` binary).
+- `crates/tole-desktop`, `crates/tole-desktop-model`, `desktop/` — the native
+  desktop client (a thin client of `tole serve`). **Deferred** (2026-12-11):
+  the current focus is the delegation-agent faces (CLI, TUI, ACP, serve,
+  mission); the desktop track resumes from #1028-#1044. See
+  [docs/desktop-design.md](docs/desktop-design.md).
 - `evals/` — agentic eval harness: Tier 1 CI contracts, Tier 2 live
   missions, Tier 3 release baselines (see [`evals/README.md`](evals/README.md)).
 
@@ -735,7 +767,7 @@ injecting fewer items, and the turn proceeds without memory.
   [Skills registry](docs/skills-registry-design.md) ·
   [Third-party plugins](docs/third-party-plugins-design.md) ·
   [Daemon](docs/daemon-design.md) · [Mobile control](docs/mobile-control.md) ·
-  [TUI](docs/tui.md)
+  [TUI](docs/tui.md) · [ACP editor agent](docs/acp.md)
 - [CONTRIBUTING.md](CONTRIBUTING.md) — workflow, issue/PR rules, merge gate,
   cora review gate, live-mission binary hygiene
 - [AGENTS.md](AGENTS.md) — the same rules for AI coding agents

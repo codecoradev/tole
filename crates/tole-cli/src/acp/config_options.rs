@@ -1,4 +1,5 @@
-//! The session config options (issue #176): the model picker and the approval selector.
+//! The session config options (issue #176): the model picker, the approval
+//! selector and the effort selector (#1479, in [`super::effort`]).
 
 use serde_json::{json, Value};
 use std::collections::HashMap;
@@ -149,11 +150,13 @@ fn approval_config_option(auto_write: bool) -> Value {
 }
 
 /// The full `configOptions` response array for a session: the approval
-/// selector always, the model picker when configured.
+/// selector always, the model picker when configured, the effort selector
+/// always (its current value, `unset` included, is the 4th argument).
 pub(super) fn config_options_for(
     current_model: &str,
     models: &[String],
     auto_write: bool,
+    current_effort: &str,
 ) -> Option<Vec<Value>> {
     // The approval selector is unconditional; an early `?` on the model
     // fallback must not swallow it (found by the no-env E2E).
@@ -168,6 +171,7 @@ pub(super) fn config_options_for(
             opts.push(model);
         }
     }
+    opts.push(super::effort::effort_config_option(current_effort));
     Some(opts)
 }
 
@@ -194,10 +198,15 @@ pub(super) fn session_model_override(
 pub(super) struct SessionApprovalState {
     pub(super) auto_write: Arc<Mutex<bool>>,
     pub(super) current_model: Arc<Mutex<String>>,
+    /// The effort selector's rendered current value (`unset` = nothing
+    /// sent), mirroring `current_model` so a config-state reply shows the
+    /// CURRENT effort without touching the storage mutex. Written by
+    /// `set_effort_option` ([`super::effort`]).
+    pub(super) current_effort: Arc<Mutex<String>>,
 }
 
 /// `session/set_config_option` (issue #176): the client picked a new value
-/// for `model` or `approval`.
+/// for `model`, `approval` or `effort` (#1479, in [`super::effort`]).
 ///
 /// Asymmetry is deliberate. `model` needs the session's storage mutex, so a
 /// running turn refuses it (the reader loop would block on the lock the turn
@@ -239,6 +248,15 @@ pub(super) fn set_config_option(
             env_model,
         ),
         "approval" => set_approval_option(conn, id, approval_states, session_id, value, models),
+        "effort" => super::effort::set_effort_option(
+            conn,
+            id,
+            sessions,
+            approval_states,
+            session_id,
+            value,
+            models,
+        ),
         other => reply_error(
             conn,
             id,
@@ -288,8 +306,13 @@ fn set_approval_option(
         .lock()
         .unwrap_or_else(|p| p.into_inner())
         .clone();
+    let effort = state
+        .current_effort
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     let mut result = json!({});
-    if let Some(opts) = config_options_for(&current, models, auto) {
+    if let Some(opts) = config_options_for(&current, models, auto, &effort) {
         result["configOptions"] = Value::Array(opts);
     }
     reply(conn, id, result);
@@ -362,8 +385,13 @@ fn set_model_option(
         .lock()
         .unwrap_or_else(|p| p.into_inner()) = value.to_string();
     let auto = *state.auto_write.lock().unwrap_or_else(|p| p.into_inner());
+    let effort = state
+        .current_effort
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .clone();
     let mut result = json!({});
-    if let Some(opts) = config_options_for(value, models, auto) {
+    if let Some(opts) = config_options_for(value, models, auto, &effort) {
         result["configOptions"] = Value::Array(opts);
     }
     reply(conn, id, result);

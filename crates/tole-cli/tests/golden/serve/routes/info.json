@@ -1,6 +1,7 @@
 {
   "features": [
     "approvals",
+    "care",
     "compact",
     "cron",
     "delegation.approvals",

@@ -194,7 +194,7 @@ pub fn cron_run_finished(
     let redacted = redact(run.output);
     let (summary, truncated) = cut_bytes(&redacted, MAX_CRON_SUMMARY);
     let field = |s: &str| cut_chars(&redact(s), MAX_FIELD_CHARS);
-    let data = json!({
+    let mut data = json!({
         "job": field(run.job_id),
         "job_name": run.job_name.map(field),
         "fire_id": field(run.fire_id),
@@ -205,6 +205,10 @@ pub fn cron_run_finished(
         "truncated": truncated,
         "session_id": run.session_id.map(field),
     });
+    // Additive: absent unless the run ended with a valid `verification` block (#990).
+    if let Some(card) = super::verification::extract(run.output, redact) {
+        data["verification"] = card;
+    }
     let body = fit(envelope(&id, Event::CronRunFinished, destination, at, data))?;
     Ok(Built { id, body })
 }
@@ -370,5 +374,5 @@ pub fn turn_finished(
 }
 
 #[cfg(test)]
-#[path = "event_tests.rs"]
+#[path = "../../tests/unit/webhook_out_event_tests.rs"]
 mod tests;

@@ -7,7 +7,7 @@ use rune::{col, el, El};
 
 use crate::build::Build;
 use crate::model::{Host, ShellModel};
-use crate::{header, keys, notice, pages, status, tokens};
+use crate::{header, keys, moment, notice, pages, status, tokens};
 
 /// The header and the body of the page, as the model's section picks it.
 pub fn page<S: Host>(m: &ShellModel) -> El {
@@ -27,6 +27,7 @@ pub fn page_with<S: Host>(m: &Build, body: El) -> El {
         .fill(tokens::color(p.panel))
         .child(header::header::<S>(m))
         .children(notice::line::<S>(m))
+        .children(moment::card::card::<S>(m))
         .child(
             el().key(keys::MAIN)
                 .role("main")

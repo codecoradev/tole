@@ -2,7 +2,10 @@
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
+
+use super::provider::ProviderEnv;
 
 /// File name of the socket in the runtime directory.
 pub const SOCKET_NAME: &str = "serve.sock";
@@ -97,6 +100,9 @@ pub struct Config {
     /// `PATH` and the desktop's directory are read from the process unless
     /// these are set (tests, and an embedder with its own rules).
     pub path_override: Option<OsString>,
+    /// The owner's AI service for the serve this desktop starts: set on that
+    /// child's environment only (see `provider`). `Debug` shows no key.
+    pub provider: Option<Arc<ProviderEnv>>,
 }
 
 impl Config {
@@ -113,6 +119,7 @@ impl Config {
             stop_timeout: Duration::from_secs(5),
             poll_interval: Duration::from_secs(2),
             path_override: None,
+            provider: None,
         }
     }
 

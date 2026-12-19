@@ -73,8 +73,9 @@ counts only, no content is printed):
 - `edit` (#1356): grouped by the session's model override (`fact/model`; a
   session that never set one is `default (no override)`, because the ledger does
   not record the default model), how many `edit_file` calls failed (stale anchor,
-  `old_text` not found, ambiguous, other), how many were retried on the same
-  path, and how much of the edit text is the old text the model had to retype
+  `old_text` not found, ambiguous, missing arguments, refused path, unusable file, other; calls that never ran are counted apart), how
+  many were retried on the same path or landed after an earlier failure on it,
+  and how much of the edit text is the old text the model had to retype
   (an estimate, characters / 4).
 - `compaction` (#1357): how many sessions reach a compaction, the gap in front
   of the compaction entry (an upper bound of the summary call) and its share of
@@ -84,9 +85,12 @@ counts only, no content is printed):
   heuristic; `--build-re` overrides it).
 
 ```
-python3 evals/ledger_stats.py ~/.local/share/tole/sessions [--only edit|compaction|cycles] [--build-re RE] [--json]
+python3 evals/ledger_stats.py [DIR_OR_FILE...] [--only edit|compaction|cycles] [--build-re RE] [--json]   # no path: .tole/sessions under the cwd
 python3 evals/test_ledger_stats.py
 ```
+
+Edit failure report (#1356, 2026-12-18): [docs/perf/edit-file-failures.md](../docs/perf/edit-file-failures.md).
+Self-tests are not in a CI job; run `python3 -m unittest discover -s evals -p 'test_*.py'`.
 
 First run (2026-11-30) over `evals/traces`: 8 session files, 217 records, 19
 tool calls (9 `read_file`, 9 `run_command`, 1 `write_file`), 0 `edit_file`

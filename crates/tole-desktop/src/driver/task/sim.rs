@@ -36,9 +36,22 @@ pub(super) struct Sim {
 impl Sim {
     /// A driver for session `s1`; its first step has been taken.
     pub(super) fn new(fresh: bool) -> Sim {
+        Sim::with(fresh, false)
+    }
+
+    /// [`Sim::live`] for a task opened in plan mode.
+    pub(super) fn live_look_only() -> Sim {
+        let mut sim = Sim::with(true, true);
+        sim.up(false);
+        sim.answer_approvals(vec![]);
+        sim
+    }
+
+    fn with(fresh: bool, look_only: bool) -> Sim {
         let mut cfg = Config::new(S);
         cfg.fresh = fresh;
-        let store = Arc::new(Store::new(false));
+        cfg.look_only = look_only;
+        let store = Arc::new(Store::new(look_only));
         let now = Now { wall: T0, mono: 0 };
         let mut sim = Sim {
             engine: Engine::new(Arc::clone(&store), &cfg),

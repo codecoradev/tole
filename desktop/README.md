@@ -122,6 +122,18 @@
 # `tools-tab-reading`, `tools-tab-refreshing`, `skills-count-shown`,
 # `skills-count-zero` and the hostile corpus `skills-tab-hostile`,
 # `tools-tab-hostile`.
+# The Discussions page and the "Get opinions" report (boards S15 and S14, #1036;
+# `ui/src/discussions/`): the list (needs you, running, open, finished), the new
+# discussion form (question, criteria, helpers, rounds, budget, the cost check)
+# and the report of one discussion (state, rounds, criteria, the digest). Every
+# rule is `tole_desktop_model::discussions`; the page draws it and records the
+# owner's presses (`ShellModel::discussions_*`), which the host takes one at a time
+# with `ShellModel::take_discussions_call`. Scenes (`--scene NAME`): the form
+# `discussions-new`, `-new-unchecked`, `-new-empty`, `-new-not-sent`,
+# `-new-helpers-failed`; the list `discussions-list`, `-unknown`, `-empty`,
+# `-failed`, `-stale`; the report `discussions-report`, `-report-running`,
+# `-report-done`, `-report-reading`, `-report-failed`; and `discussions-hostile`
+# (every word from outside). Tests: `ui/tests/discussions*.rs`.
 # The Settings pages (F3, issue #1035; boards S9 Safety, S10 General and S16
 # Helpers; `ui/src/settings/`): five groups (General, Safety, Helpers, Usage,
 # Advanced) opened by the rail's Settings tile (#1442), the last tile of the
@@ -199,11 +211,16 @@
 # The composer's extras (board S3; `ui/src/task/attach.rs`, model in
 # `task/care.rs` and `task/tray.rs`):
 #
-# - Care ("Care: ask me first" / "Care: look only") is drawn as a STATEMENT with
-#   its reason, never as a menu: the serve has no route that changes the care of
-#   an open task (plan mode is chosen when a session is made, every tool that is
-#   not read-only asks first). It is not a Tab stop. The day the serve has such
-#   a route, `TaskCare::changeable` is the place to give it choices.
+# - Care ("Care: as configured" / "Care: ask me first" / "Care: look only" /
+#   "Care: not known") is drawn as a STATEMENT with its reason, not yet as a
+#   menu. The word comes from the serve's own report (`care` of
+#   `GET /sessions/{id}/status`, read with every status), never from what the
+#   window last asked for; a serve that says nothing, or a word the window does
+#   not know, reads "not known", never "as configured". A task made in plan
+#   mode starts as "look only". The serve's care route only makes a task
+#   stricter, never looser, and plan mode is chosen when a session is made.
+#   It is not a Tab stop. `TaskCare::choices` lists what a menu could offer
+#   (never a looser level); the control is not drawn yet.
 # - The image button is drawn DISABLED with its reason ("its connection to Tole
 #   carries words only"). The serve takes images (`POST /sessions/{id}/images`,
 #   then `images` on the prompt, and `tole-client` has `upload_image`), but the
@@ -216,8 +233,10 @@
 #   holds an image the message is NOT sent (the words stay in the box and a line
 #   says so) rather than going without it. Nothing reads a file, and a chip's
 #   key holds the task and a counter, never a name or a path.
-# - The S12 "moments" (what a task did, offered again) need serve and tool work
-#   that does not exist; they are not drawn.
+# - Of the four S12 "moments" inside a task (question, problem, done, welcome
+#   back) only "All done" is drawn; the other three need serve and tool work
+#   that does not exist. The connection part of S12 is drawn, see "First
+#   moments".
 #
 # R3 for this page, not for a stand-in view (a debug build's numbers are not
 # gate numbers; the gate is the owner's, on the real Mac):
@@ -230,12 +249,13 @@
 # model's words), stale and "partial" (still being read, or cut). Its scenes,
 # all `task-panel-NAME`: changes, changes-programs-only, changes-empty, changes-partial,
 # changes-reading, changes-stale, files, files-by-path, files-cut,
-# files-no-match, files-searched, files-unavailable, hidden, history,
+# files-no-match, files-searched, files-unavailable, files-empty, files-folder,
+# files-folder-empty, files-folder-missing, hidden, history,
 # history-cut, history-empty, usage, usage-failed, usage-partly-reported,
 # usage-unknown, hostile-changes, hostile-files, hostile-history, unnamed-changes,
 # unnamed-history.
 #
-# Not drawn yet: sending images (see above), the S12 moments, a jump from a History row to its place in the
+# Not drawn yet: sending images (see above), the question, problem and welcome-back moments of S12 inside a task (the "All done" card is drawn, scenes `task-done-*`), a jump from a History row to its place in the
 # transcript (a History row is drawn as a line, not a button: the model has the jump,
 # nothing is wired to it), and the file list of a task (no serve route).
 
@@ -336,7 +356,7 @@ What works with a live serve:
 - closing the window ends the app in order (backend, link, serve let go of and
   left running) and prints one line on stderr with what did not finish in time.
 
-The five pages are connected (`app/src/pages/`, one module each, installed by
+The six pages are connected (`app/src/pages/`, one module each, installed by
 `run_shell`; `PageHooks` in `app/src/hooks.rs` is the seam and `NoPages` stays
 for a test that wants none). Each hook takes the owner's presses out on every
 pump and reads the app in only when the app said something changed and its page
@@ -377,6 +397,14 @@ is opened, before it is drawn):
   (`Source::close_task`) out, a refused prompt or note giving its words back to
   the box (`call_refused`); a task row pressed on the sidebar is opened by the
   host. A task whose driver is being made again keeps its last view.
+- Discussions (`pages/discussions.rs`): `Source::discussions` in (the driver's
+  view, mirrored into the model's `DiscussionsView`) and the page's presses out
+  through `Source::discussions_call`, once each and oldest first; a press the app
+  cannot take (no serve, inbox full) goes back as `call_refused`, which words it
+  on the page, and nothing is retried. The host tells the driver which report is
+  open (`Select(Some(id))`) and `Select(None)` when the owner leaves the page, so
+  an open discussion is read only while its report is on screen. See "The
+  Discussions page" below.
 - Sidebar list (`pages/groups.rs`, the `groups` hook): `Source::session_index`
   (the index driver's list, `tole_desktop_model::SessionIndex`: unknown, ready,
   partial or unreachable) and the open tasks go to `SessionIndex::groups`, the
@@ -391,15 +419,18 @@ is opened, before it is drawn):
 
 Boards drawn in Rune so far: the home page (S2), the task page (S3) with its
 approval card (S4), Approvals (S5), Automations (S6), Skills and Connected tools
-(S7, S8) and the Settings pages (S9, S10, S16; read-only, see the Settings
-paragraph above). Not built yet: Discussions (S14, S15), the first setup (S1)
-and the recovery moments (S11, S12), and the accessibility checklist.
+(S7, S8), the Settings pages (S9, S10, S16; read-only, opened by the rail's
+Settings tile, see the Settings paragraph above) and Discussions with its report
+(S14, S15), and the connection part of the first setup (S1) and of the recovery
+moments (S11, S12), see "First moments" below. Not drawn: the key form of S1 and
+three of the four moments inside a task of S12 (All done is drawn).
 
 What is still a placeholder: a task row has no preview and no reply
 counter (`GET /sessions/index` carries neither; a task open here and not yet
 listed has no time either). Images cannot be sent from the composer yet (the tray
 is drawn, Send stays text-only) and Care is a statement, not a choice (the
-serve has no route for it). Nothing
+serve's route can only make a task stricter, and the control that would ask for
+it is not drawn yet). Nothing
 here has been run in a window in the container that wrote it (no display): see
 "Hand-check on a Mac" below.
 
@@ -451,6 +482,75 @@ shared `--sessions-dir` answers 404 and reads "no longer in this folder's
 list"); and no scene of the harness draws the two new states (the window test
 reads their words from the accessibility tree).
 
+### The Discussions page
+
+Routes of the local serve that the page uses (all through `tole-client`, in
+`crates/tole-desktop/src/adapter/discussions/` and `driver/discussions/`):
+
+| Use | Route |
+|-----|-------|
+| the list, read at open and again every 15 s | `GET /discussions` |
+| one discussion (state `running`, `closed` or `interrupted`), every 5 s while open and 30 s once closed, only while its report is shown | `GET /discussions/{id}` |
+| the cost check, a dry run, never starts anything | `POST /discussions/estimate` |
+| Start, the one costly and outward call | `POST /discussions` (202) |
+| Stop, Resume | `POST /discussions/{id}/stop`, `POST /discussions/{id}/resume` |
+| the helpers the owner can pick, every 120 s | `GET /profiles` |
+
+Rules:
+
+- The owner chooses the helpers, or Tole proposes them and the owner confirms
+  before anything runs (docs/design/desktop/README.md, "Intended differences").
+  The serve has no proposal route, so "Let Tole choose" is a quiet card that says
+  it is not available yet; the owner's own pick is the only way to start. A
+  discussion that a model started is an approval (the Approvals page's job; this page starts none on its own).
+- Start is a real button only when the cost was checked for exactly this form
+  (`StartGate::Ready`); an edit makes the estimate stale and the button a label
+  with a hint until the check is run again. One press sends once: the page holds
+  `sending` until an answer for that attempt or 90 s (`SEND_TIMEOUT_MS`), a second
+  Start, Stop or Resume of the same discussion meanwhile is dropped (the answer of
+  an earlier attempt that still stands in the view does not unlock a retry), and
+  the driver sends no twin either, an id-less Start included. The notes under
+  Start (a failed cost check, a failed start, "pressing Start again is safe") are
+  said only while the form is the one they were made for, and the reassurance
+  only while the same id would be sent. A start names its own id (`d-<base36 ms>-<base36
+  counter>`), so a reply that was lost is repaired by the serve's 409 "already has
+  a contract" for that id, which counts as started. Plan mode also answers 409 and
+  is worded as such. There is no retry; a failure is worded on the page.
+- Limits are the serve's, checked by the model before anything is sent: a question
+  of at most 12,000 characters, 1 to 12 criteria of at most 400 characters, 1 to
+  16 helpers, 1 to 10 rounds, ids of `[a-z0-9-]` up to 48 bytes. The form asks for
+  criteria because the serve requires them.
+- The rail's "needs you" count is the open discussions that are interrupted. It is
+  "?" until the list was read, is current and complete (the serve cuts its list at
+  200 discussions without saying so, so a list of 200 rows is never counted) and the liveness of every
+  open row is known (the driver probes every open row, one at a time, one a second, and starts
+  a new round 60 s after the last began, so a reading is about a minute old; a round of more
+  than 60 open rows takes longer than that, so with more than 60 open rows the count is "?"
+  too; a probe that fails, names another discussion or gives a state the
+  page does not know leaves the row unread, so the count is "?" again); it is
+  never zero by default. A probe that was out when a stop or a resume was
+  answered is dropped, and the stopped discussion is read first.
+- A start answered with success but with another discussion than the one it named (the
+  serve echoes the id it was given, so an honest serve never does) is "unclear", not a failure
+  and not a start: the page says the answer named a different discussion, asks for the list,
+  and keeps Start locked until the list has been read again or the form has changed, so a
+  blind second start cannot happen. A start answered after the form changed is said once ("a
+  discussion you started earlier is running") and the list is asked for; the same id answering
+  again later (the form put back, or a 409 "already has a contract") still closes the form.
+- The pump clock: the shell's `now_ms` moves once a minute, so the host sets
+  `ShellModel::discussions_clock` on every pump and presses and `adopt` use it.
+- Every word from the serve or a model (question, criteria, helper names, the
+  digest, ids in messages) goes through the model's `printable` and a length cut
+  and is never an element key (keys are positions).
+
+Not available, and not drawn rather than faked: a helper's own words (the report
+carries the digest and the rounds only), a Tole proposal of helpers, "use option
+B" and "save to memory", money and time (the report counts tokens and rounds),
+the `tools` and `tool_approvals` fields of a discussion (#1039), and the event
+stream `GET /discussions/{id}/events`, which the driver does not use (it polls,
+so a discussion on screen is up to 5 s old, and says "may be out of date" after a
+missed read).
+
 ### The task side panel and the rail's gauge
 
 Data comes only from what the serve gives, and no route is added for it:
@@ -471,9 +571,15 @@ Data comes only from what the serve gives, and no route is added for it:
   window or a used count of 0, or no turn with a cost is "Not reported", never a
   zero; a usage never read is "not read yet".
 - **Files** has no serve route (the serve cannot list a task's files), so the tab
-  says "Tole cannot list the files of a task yet." and has no search box; it is
-  never an empty folder. The search and sort are built and tested (scene
-  `task-panel-files`) for when a route exists.
+  lists the files the history says Tole saved or edited (never a folder, none
+  that were deleted), each with what was done to it, and says that is what it
+  lists; a task that wrote nothing says so. "Open the folder" at the top asks the
+  desktop host (not the serve) to show the task's folder in the file manager; it
+  is drawn only for a task whose folder is known, and a failed open is told in the
+  model's words under it. A serve that could list the files would give the same
+  rows (scene `task-panel-files`); the state "Tole cannot list the files of a task
+  yet." is kept for a host that says a tab has nothing (scene
+  `task-panel-files-unavailable`).
 - **The rail's gauge** (`PageHooks::usage`, `pages/usage.rs`) is the context
   fullness of the task in the main area, from the same status read; nothing is
   drawn when no task is shown, the task has no view yet, or the serve gave no
@@ -524,6 +630,17 @@ button is greyed out with its reason (no menu opens, nothing happens on a
 press). Hover the two for the tooltips (Rune's `help`) and check them with
 VoiceOver.
 
+Discussions: the rail shows "?" and then the number of interrupted discussions
+(compare with `tole audit --discussions`); the list groups needs you, running,
+open and finished, and the open report follows a running one within a few
+seconds; the new form needs its cost check before Start is a button, an edit puts
+the check back, and one press of Start (try a double click) makes exactly one
+discussion (`tole audit --discussions`); Stop and Resume send once; with the
+serve stopped the page says nothing was sent; "Let Tole choose" is a quiet card
+with no Tab stop; Tab walks the form in reading order, a helper is a checkbox,
+rounds and budget are a radio group (VoiceOver reads them as such), and the text
+boxes take IME input.
+
 Settings (the rail's last tile): it opens on General with the
 serve's version and the models it lists, "Read again" reads again (the button
 says "Reading..." meanwhile); Safety shows the fixed "Tole always asks you
@@ -563,17 +680,91 @@ By hand on the Mac: Tab through each page against section 2 of the document,
 read the rows of section 7 with VoiceOver, look at the focus ring on every
 surface, and check Increase Contrast and Reduce Motion.
 
-The first-setup and recovery moments (boards S1, S11, S12, #1037) are in the
-model only so far: `tole_desktop_model::moment` turns the shell's connection,
-the supervisor's `ServeState` and how each list was last read (`Reads`) into a
-title, lines, the board's setup steps (each with its state in words), a glyph
-and one next step (the owner action the notice already offers, words for a step
-only the owner can take, or nothing); where the window cannot know (an AI key,
-how a list looked before the connection went) it says "Unknown". The Rune
-window does not draw them yet: the notice line is still what says a serve is
-gone, and the page that would carry a moment is a follow-up. The words a serve
-gives in its state lines (a start failure's last words, a folder path, a
-version) are now cleaned and cut by the model before any window draws them.
+The first-setup and recovery moments (boards S1, S11, S12, #1037): the model,
+`tole_desktop_model::moment`, turns the shell's connection, the supervisor's
+`ServeState` and how each list was last read (`Reads`) into a title, lines, the
+board's setup steps (each with its state in words), a glyph and one next step
+(the owner action the notice already offers, words for a step only the owner can
+take, or nothing); where the window cannot know (an AI key, how a list looked
+before the connection went) it says "Unknown". Where a moment is drawn is the
+model's rule too, `Moment::placement`: the whole page for Starting, Connecting,
+Stopping, Stopped, NotSignedIn, Failed, Unreachable and NothingConfigured; a card
+above the page that is open for Reconnecting and Stale; nothing new for a preview
+and for a ready window. `desktop/ui/src/moment` draws them: the page follows
+board S1 (a centred title, a mark that is never the only sign, the model's lines,
+the checklist with each step's state as a word, and the one next step). A
+`Next::Press` is one button that sends the same owner action as the notice's
+button (`ShellModel::press_owner_action`), and while it is drawn the notice does
+not draw a second one, so there is one button, one Tab stop and one send. The
+same goes for the words: a moment's title and first line are the serve's own
+sentence, which the notice also says, so while a moment says the notice's
+sentence and the notice has no button left, the notice is not drawn
+(`Notice::unless_said_by`): a reader hears it once. A page moment is drawn
+instead of every page, so it says nothing about "the other pages" (only the
+Reconnecting card, above a page that stays, says they may not be current). A
+`Next::Words` is plain text and `Next::Nothing` shows nothing. The key step follows
+`MomentInput::ai` and says "Unknown" while the host reports none; there is no key
+form, no "Check my key" button and no AI-service chooser drawn yet (the host side
+of the key is described below). The host (`desktop/app`, `LiveHost::run_hooks`) builds the
+`Reads` from the pages' own state (`pages::reads`: approvals, automations, skills
+and tools, the sessions index), only while the serve is ready and only when
+something changed in the pump, and it leaves a source it cannot report out of
+`Reads` instead of guessing; a quiet pump asks no driver and rebuilds no view.
+Only a read that failed raises the stale card (it names those lists and says
+that those pages may show old information, or nothing, because a failed Tasks
+read with no task open draws nothing in the sidebar); a list read in part, such as an index
+cut after many sessions, stays a fact the model knows (`Read::Partial`) and the
+page that shows it says so (`ListNote::Partial`), but it raises no card. Scenes: `moment-page-*` and
+`moment-card-*` (twelve, hostile text included). The words a serve gives in its
+state lines (a start failure's last words, a folder path, a version) are cleaned
+and cut by the model before any window draws them.
+The AI service key (board S1 step 1, "Connect your AI", #1037) has its model and
+its host side, and no form yet. Owner decision of 2026-12-07: the desktop keeps the
+owner's key in the OS keychain and starts the serve it supervises with the key in
+the CHILD's environment (`TOLE_API_KEY`, `TOLE_BASE_URL`, `TOLE_MODEL`); the key
+never goes over HTTP (the serve has no route for it), into a file, a log, an error
+or a screen. `tole_desktop_model::ai` holds `AiService` (OpenAI, OpenRouter, or
+another service by an `https://` address, `http://` only for this computer; the
+README's URLs and model), `clean_key` (a pasted key as a `Secret`) and `AiSetup`
+(not set, saved, checking, works, refused, unreachable, not known yet) with a
+reducer (a host passes on only what `AiSetup::apply` gave it; a test fails when
+host code names `Works`) in which only a provider fact (an HTTP 401 or 403 from the service, a
+failed connection, a success) says more than "not known yet". In
+`tole-desktop`, `ai_key::AiKey` reads and writes the keychain (macOS login
+keychain through `security-framework`; every other system has no store yet and
+saves nothing), `ai_key::flow` saves, checks and removes, and
+`Supervisor::set_provider` restarts the serve with or without the key. A check
+restarts the serve and reads `GET /models` once: for a serve this supervisor just
+started with the key that is evidence the serve took it (a read that says nothing
+of the key itself), not that the service accepts it, so the step stays "Not known yet" until the
+serve reports a structured fact about a call to the service (one small function,
+`ai_key::flow::provider_fact`, is where that will be read). The setup moment's key
+step follows `MomentInput::ai` (`App::ai_setup()`), and says "Unknown" while the
+host reports none. Not built: the S1 form itself, the App commands that call
+`ai_key::flow` (the next change), a Secret Service store for Linux and the
+Credential Manager for Windows, and a model-name field for "Another service" (the
+board has none; without one that service is asked for `gpt-4o-mini`). The saved
+choice of service is kept in the SAME keychain entry as the key (`bind_key`; the
+repository has no preferences file for the desktop), so a failed write or a crash
+cannot leave a new key beside an old address. What the serve says on its standard
+error is cleaned of the key as each line arrives, before it is cut or kept (an
+exact copy only: a masked or encoded form a provider echoes is shown as said).
+The key stays in the window process for as long as it runs, in the same address
+space as Rune, and that process is not non-dumpable (threat-model.md, the row
+"The per-launch credential in a Rune process"). Removing the key when the serve
+cannot be stopped says so (the key may still be in use); the supervisor then
+stops that serve first and does not attach to it as the serve in use, FOR THE LIFE
+OF THAT DESKTOP PROCESS: the mark is memory only, so after the desktop is started
+again, or when the keychain entry is removed outside the desktop, it attaches to a
+serve that answers as it would to any other, and that serve keeps the environment it
+was started with (possibly the removed key) until it is stopped ("Quit completely"
+or a restart; the words say so). Nor is the keychain read again after launch: a
+second desktop process keeps the pair it read at its own launch and, if it has to
+start a serve (the serve is gone, for a crash or a restart by the first window), gives
+it that pair even when the first window removed it meanwhile. Reading it before each
+start was left out because on macOS it can put a prompt in front of the owner from a
+background restart, with the launch lock held. The keychain
+code adds no `unsafe` (the desktop's one opt-in module is `supervisor/sys.rs`).
 What these moments are not: board S11 (three kinds of request) is the approval
 card, already drawn, and board S12's four moments inside a task are separate
 work: its own build-status lines say the question needs a question tool in Tole

@@ -8,5 +8,6 @@ mod config_discussion_roles;
 mod config_routing;
 mod delegation_audit;
 mod provider_chain;
+mod session_failure_kind;
 mod session_problem;
 mod sibling;

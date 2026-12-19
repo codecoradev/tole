@@ -76,10 +76,22 @@ fn serve(mut s: std::net::TcpStream, bodies: Bodies) {
         .cloned()
         .unwrap_or(Value::Null);
     let said = last["content"].as_str().unwrap_or("").to_string();
+    // #1524: a provider failure mid-turn, for the stopped-turn hint.
+    if said.contains("fail") {
+        reply(
+            "application/json",
+            json!({"error": {"message": "mock provider down"}}).to_string(),
+        );
+        return;
+    }
     let call = json!({"index": 0, "id": "c1", "function": {"name": "write_file",
-        "arguments": json!({"path": "out.txt", "content": "x"}).to_string()}});
+        "arguments": json!({"path": "Makefile", "content": "x"}).to_string()}});
+    let src = json!({"index": 0, "id": "c1", "function": {"name": "write_file",
+        "arguments": json!({"path": "src/a.rs", "content": "x"}).to_string()}});
     let deltas: Vec<Value> = if last["role"] == "tool" {
         vec![json!({"content": "WROTE-OK"})]
+    } else if said.contains("srcwrite") {
+        vec![json!({"tool_calls": [src]})]
     } else if said.contains("write") {
         vec![json!({"tool_calls": [call]})]
     } else if said.contains("evil") {

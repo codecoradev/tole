@@ -9,5 +9,6 @@ pub mod decide;
 pub mod delegate;
 pub mod ledger_file;
 pub mod machine_guard;
+pub mod measured;
 pub mod serve_delegation;
 pub mod spawned;

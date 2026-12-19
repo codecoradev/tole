@@ -24,10 +24,12 @@
 use std::time::Duration;
 
 use tole_client::{
-    Approval, ApprovalList, CancelReply, Client, CronJobState, CronJobs, CronRuns, Decision,
-    DecisionReply, EntriesPage, Error, IndexQuery, Info, InterruptReply, InterruptRequest, Models,
-    NewSession, Profiles, PromptReply, PromptRequest, ReconnectPolicy, ResumingStream,
-    SessionIndex, SessionOpened, SessionStatus, SkillsState, StreamItem, ToolsState,
+    Approval, ApprovalList, CancelReply, CareReply, CareRequest, Client, CronJobState, CronJobs,
+    CronRuns, Decision, DecisionReply, Discussion, DiscussionEstimate, DiscussionList,
+    DiscussionRequest, DiscussionResumed, DiscussionStarted, DiscussionStopped, EntriesPage, Error,
+    IndexQuery, Info, InterruptReply, InterruptRequest, Models, NewSession, Profiles, PromptReply,
+    PromptRequest, ReconnectPolicy, ResumingStream, SessionIndex, SessionOpened, SessionStatus,
+    SkillsState, StreamItem, ToolsState,
 };
 
 /// One session's event stream, as a source of items. It reconnects by itself
@@ -48,6 +50,11 @@ impl EventSource for ResumingStream {
 /// the approval frames only, and a server that replays every entry of a long
 /// session on each (re)connect would be a cost for nothing.
 pub const NO_REPLAY: u64 = u64::MAX;
+
+/// The answer of an `Api` that cannot make a call: `what` it does not do.
+fn unsupported(what: &str) -> Error {
+    Error::InvalidConfig(format!("this api does not {what}"))
+}
 
 pub trait Api: Send + Sync + 'static {
     // ---- approvals ----
@@ -85,6 +92,10 @@ pub trait Api: Send + Sync + 'static {
 
     /// `POST /sessions/{id}/interrupt`: a note to the running turn.
     fn interrupt(&self, session: &str, req: &InterruptRequest) -> Result<InterruptReply, Error>;
+
+    /// `POST /sessions/{id}/care`: make the task stricter. The serve
+    /// refuses a looser level with a `409` and changes nothing.
+    fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply, Error>;
 
     /// `POST /approvals/{id}/decision` of a serve row (no fingerprint; a
     /// delegated child's row goes through [`Api::decide_row`]).
@@ -148,31 +159,67 @@ pub trait Api: Send + Sync + 'static {
     /// not reviewed (done at a terminal), a `409` a server in plan mode.
     fn resume_cron_job(&self, id: &str) -> Result<CronJobState, Error>;
 
-    // ---- the settings driver: the Settings pages (read-only) ----
+    // ---- the discussions driver: the Discussions page ----
     //
-    // The three reads have a default that fails, like `create_session`, so a
-    // test double only writes what it uses.
+    // Provided, like the session calls above: an `Api` that cannot says so,
+    // and a test double only writes what it uses.
+
+    /// `GET /discussions`: the discussions the owner has, sorted by id and cut at
+    /// 200 by the serve with no marker (so 200 rows may be a part of them).
+    fn discussions(&self) -> Result<DiscussionList, Error> {
+        Err(unsupported("list discussions"))
+    }
+
+    /// `GET /discussions/{id}`: rounds, the gate's report and whether the
+    /// serve is running it.
+    fn discussion(&self, id: &str) -> Result<Discussion, Error> {
+        let _ = id;
+        Err(unsupported("read a discussion"))
+    }
+
+    /// `POST /discussions/estimate`: the dry run. Writes nothing.
+    fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
+        let _ = req;
+        Err(unsupported("estimate discussions"))
+    }
+
+    /// `POST /discussions`: start one. It spends the owner's budget; the
+    /// driver makes it once per press, with the request's own id.
+    fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted, Error> {
+        let _ = req;
+        Err(unsupported("start discussions"))
+    }
+
+    /// `POST /discussions/{id}/stop`: it closes with the report so far.
+    fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped, Error> {
+        let _ = id;
+        Err(unsupported("stop discussions"))
+    }
+
+    /// `POST /discussions/{id}/resume`: continue one nobody drives.
+    fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
+        let _ = id;
+        Err(unsupported("resume discussions"))
+    }
+
+    // ---- the Settings pages (read-only) and the helpers both pages show ----
 
     /// `GET /info`: the version, the wire contract, the features and what the
     /// token may do.
     fn info(&self) -> Result<Info, Error> {
-        Err(not_here("info"))
+        Err(unsupported("read info"))
     }
 
     /// `GET /models`: the models a task may use and the default.
     fn models(&self) -> Result<Models, Error> {
-        Err(not_here("models"))
+        Err(unsupported("read models"))
     }
 
     /// `GET /profiles`: the helpers (profiles of the user config), as display
-    /// rows.
+    /// rows: the Settings pages show them and a discussion can name them.
     fn profiles(&self) -> Result<Profiles, Error> {
-        Err(not_here("profiles"))
+        Err(unsupported("list profiles"))
     }
-}
-
-fn not_here(call: &str) -> Error {
-    Error::InvalidConfig(format!("this api does not read {call}"))
 }
 
 /// The longest one blocking read of a call, and one answer's body, may take.
@@ -245,6 +292,10 @@ impl Api for ClientApi {
         self.short.interrupt(session, req)
     }
 
+    fn set_care(&self, session: &str, req: &CareRequest) -> Result<CareReply, Error> {
+        self.short.set_care(session, req)
+    }
+
     fn decide(&self, approval_id: &str, decision: Decision) -> Result<DecisionReply, Error> {
         self.short.decide(approval_id, decision)
     }
@@ -285,6 +336,14 @@ impl Api for ClientApi {
         self.short.resume_cron_job(id)
     }
 
+    fn discussions(&self) -> Result<DiscussionList, Error> {
+        self.short.discussions()
+    }
+
+    fn discussion(&self, id: &str) -> Result<Discussion, Error> {
+        self.short.discussion(id)
+    }
+
     fn info(&self) -> Result<Info, Error> {
         self.short.info()
     }
@@ -295,5 +354,21 @@ impl Api for ClientApi {
 
     fn profiles(&self) -> Result<Profiles, Error> {
         self.short.profiles()
+    }
+
+    fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate, Error> {
+        self.short.estimate_discussion(req)
+    }
+
+    fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted, Error> {
+        self.short.start_discussion(req)
+    }
+
+    fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped, Error> {
+        self.short.stop_discussion(id)
+    }
+
+    fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed, Error> {
+        self.short.resume_discussion(id)
     }
 }

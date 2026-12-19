@@ -19,6 +19,14 @@ impl App {
         Action::Host(HostCmd::SetModel(self.recent[0].clone()))
     }
 
+    /// `/help` (#1524): the whole command table, one note per command, in
+    /// menu order — the table the `/` menu only filters one name at a time.
+    pub(crate) fn help(&mut self) {
+        for (name, help) in menu::COMMANDS {
+            self.note(&format!("{name} — {help}"));
+        }
+    }
+
     pub(crate) fn picker_key(&mut self, key: Key) -> Action {
         let Some(p) = self.picker.as_mut() else {
             return Action::None;
@@ -96,6 +104,10 @@ impl App {
                 Action::Redraw
             }
             "/export" => host(HostCmd::Export(arg_opt)),
+            "/help" => {
+                self.help();
+                Action::Redraw
+            }
             "/name" => match arg_opt {
                 Some(n) => host(HostCmd::Name(n)),
                 None => {

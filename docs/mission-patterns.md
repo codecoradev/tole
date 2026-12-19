@@ -19,7 +19,7 @@ A mission asks for a Write the way `tole run` does: the allow list first, then
 a `[y/N]` prompt on stdout with the answer read from stdin
 (`InteractiveApprover::stdio` in `crates/tole-cli/src/approver.rs`; the prompt
 and the read are `ask` in `crates/tole-cli/src/stdio_prompt.rs`, which denies on
-end of file, on a read error and on any answer but `y` or `yes`). Two ways it
+end of file, on a read error and on any answer but `y` or `yes`, or `a` / `always` where the prompt offers "always allow", #1490). Two ways it
 goes wrong headless:
 
 - **stdin stays open and nobody types**: the mission waits at the prompt. It
@@ -265,10 +265,62 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
 - **Approvals are not stored in the session.** Repeat `--trust` and `--allow`.
   If the mission stopped on a denied call, add the pattern it names.
 - **Steps and tokens count the whole session**, from its durable usage
-  ledger. Resuming an `exhausted_steps` or `exhausted_tokens` mission with the
-  same ceilings stops again before the first turn: pass larger
-  `--max-steps` / `--max-tokens`. `--max-minutes` restarts with each
-  invocation, and so does the count of verify failures.
+  ledger. A resume whose `--max-steps` or `--max-tokens` is at or under what
+  the session already used is refused before the first turn (#1494), with the
+  counter and the smallest value that leaves room: `mission: cannot resume
+  <id>: 186/160 steps used; pass --max-steps >= 187`. Nothing is written to
+  the session and the exit is nonzero. `--max-minutes` is the wall clock of
+  one invocation, not of the session (it restarts with each resume), and so
+  does the count of verify failures.
+- **Extend instead of calculating** (#1494): `--max-steps +100` and
+  `--max-tokens +2000000` mean 100 steps / 2,000,000 tokens MORE than the
+  session already used, so a resume never needs the arithmetic against the
+  hidden cumulative counters. On a fresh mission `+N` is just N. A plain
+  number stays the ceiling of the whole session, the two forms mix freely
+  (`--max-steps +100 --max-tokens 8000000`), and `+N` is only for these two
+  flags (not for config keys). A malformed value (`++5`, `-5`, `5k`) is a
+  usage error, exit 2.
+- **`tole mission status <session-id> [-s DIR]`** (#1494) prints, read-only (the
+  session file is replayed without the writer lock and nothing is written, so
+  it is safe next to a running mission), `status:`, `steps:` and `tokens:`
+  as used/ceiling/left with the flag value that resumes, `minutes:` of the
+  last run, and `stalled:` with the last error of the session when it ended
+  on one (for example the poll limit). The ceilings are those of the last
+  run, from its summary; a session that never settled prints the used counts
+  only. It needs no provider key. A goal that is literally the word `status`
+  must be passed with `--goal-file`. Give `-s` after the id (or before
+  `mission`), not between `mission` and `status`.
+- **What `--max-tokens` counts** (#1494): for every provider step recorded in
+  the session ledger, the `prompt_tokens` the provider reports plus its
+  `completion_tokens`, summed over the whole session (every resume, and the
+  advisor's and the compaction's own calls, which are steps too). The prompt
+  is the WHOLE request, sent again at every step, so the sum grows by about
+  the context size per step; a prompt cache makes those tokens cheaper, not
+  fewer, and cached tokens are a subset of `prompt_tokens` (OpenAI contract,
+  and the `cached/prompt` ratio of the end-of-mission summary), never added on
+  top. The same number feeds the `token budget at N%` warning, the
+  `exhausted_tokens` check, the `tokens_in_out` field of `fact/mission` and
+  the resume refusal. It is checked between turns, so the last turn may go
+  past the ceiling. Two limits: a gateway that reports `prompt_tokens`
+  without its cached part makes the count smaller than the request really was;
+  and the first request of a retried full prompt-cache miss is billed by the
+  provider but its usage is dropped from the ledger. A figure from a provider's
+  invoice (cached and uncached added up, or counted per request) can therefore
+  differ from this one; the ledger in the session file is the reference.
+  `--max-steps` counts provider steps (rows of that ledger that carry provider
+  usage); the 120 polls of a model waiting on a job are steps here too.
+- **`turn settled: BudgetExhausted` is not a mission budget.** The mission's
+  own budgets settle as `exhausted_steps`, `exhausted_tokens` or
+  `exhausted_time`, with their own stderr line. A mission that stops with
+  `stopped` and `turn settled: BudgetExhausted (the poll limit: 120 polls in
+  one turn ...)` polled a job or a child 120 times within one turn: raising
+  `--max-*` does not change that, resume it (the model restarts the wait in a
+  new turn) or give it a longer-running way to wait.
+- **Every run says what is left.** The start of a run (fresh or resumed)
+  prints `mission: budget steps 26/160 (134 left); tokens 1.2M/4.0M (2.8M
+  left); time 0/60 min (60 left, this run)`, and every line that ends or
+  stalls the mission (a budget exhausted, the per-turn cap, `verify failed`,
+  `verify refused`, `turn settled`) ends with the same figures.
 - Defaults are 160 steps, 60 minutes and 4,000,000 tokens
   (README, "Mission mode").
 
@@ -281,6 +333,22 @@ transcript. tole compacts between turns once a prompt reaches `--compact-at`
 reports no window never compacts on its own: set `TOLE_CONTEXT_WINDOW`
 (README, `TOLE_CONTEXT_WINDOW`). Compaction follows the context window, not the
 budget; nothing compacts because a ceiling is near.
+Missions (`tole mission`) default to `low` reasoning effort when `--effort`,
+`TOLE_REASONING_EFFORT`, and config `reasoning_effort` are unset; set any of
+them for higher effort on hard tasks.
+
+### Passing the effort down to children
+
+A mission that delegates (`delegate` / `delegate_poll`) passes its reasoning
+effort to its children (#1481). A child runs at the spawn call's `effort`
+parameter when it has one, and otherwise inherits the parent's effective
+effort — so a `tole mission` at the `low` default (#1474) runs its whole
+tree at `low`, and `--effort high` runs it at `high`. Because the inherited
+effort reaches the child as a flag, it beats the child's own
+`TOLE_REASONING_EFFORT` and config `reasoning_effort`; set `effort` on the
+spawn call to give one child a different level. A parent with no effort
+configured (a chat session that delegates, say) launches children with no
+flag: they keep their own chain, exactly as before.
 
 ## 4. Plan first, then run
 
@@ -335,6 +403,49 @@ A single-command variant (a plan-only mission run that a later `--resume`
 executes) was considered and is not built: it needs a plan-aware `todo_write`,
 a new status and an answer for serve, which has no route that continues a
 mission. See the design note, section 3.
+
+## 5. Temporary files: use the session scratch directory
+
+A mission that stages a helper script, a scan result or a download outside the
+workspace has nowhere safe to put it: `/tmp` is not cleaned, and the agent cannot
+clean it itself, because a recursive `rm` rooted outside the workspace is refused
+(threat model, RC-1). Since #1491 every session has a scratch directory the
+harness owns:
+
+- **Where.** `<tole data dir>/scratch/<session id>/` (`$CODECORA_HOME/tole/` when
+  that is set), outside every workspace, created on first use with mode 0700.
+- **How the agent finds it.** `run_command` sets `TOLE_SCRATCH` to it for the
+  command it runs, and the tool's description tells the model to use it instead
+  of `/tmp`. There is no shell, so `$TOLE_SCRATCH` in an argument is not
+  expanded: a command reads the variable itself (`python3 -c ...`,
+  `sh -c 'cp x "$TOLE_SCRATCH"'`), or the agent learns the path once with
+  `printenv TOLE_SCRATCH`.
+- **Who removes it.** The harness, never an agent tool call: when the session's
+  registry goes (the mission ends, a `tole serve` session is closed or the server
+  stops, a `tole run` ends) and, for a session whose process was killed, the next
+  session that uses a scratch directory removes the directories idle for more than
+  7 days. After a clean end the directory is gone, so a resumed session starts
+  with a new empty one; after a crash it was never removed, and the resumed session
+  (same id) reuses it, old contents included (the sweep skips the current id).
+  Every removal is confined to the scratch root: a link or an odd name there is
+  refused, never followed.
+- **Where it is not set.** Not when the `run_command` sandbox consumer is on (the
+  sandbox hides the data directory; its own `/tmp` is private and goes with the
+  command), not for `job_start`, and not on `tole mcp` / the MCP-over-HTTP file
+  tools, which run no session. Without it the agent keeps temporary files inside
+  the workspace, where `rm -rf` of a relative path is an ordinary `Write` call;
+  a scan script has no business being committed, so ignore or delete it before
+  the mission's verify gate and its worktree-hygiene checks run.
+
+The guard itself is unchanged, with one narrow exception (RC-1 row of the
+[threat model](threat-model.md)): a recursive `rm` is let through to the normal
+approval gate when every target is a file or directory the session itself created
+with `write_file`. Those files are inside the workspace (the file tools are
+jailed to it), so this covers, for example, `rm -rf /abs/path/to/ws/scan.sh`,
+which RC-1 would refuse for being absolute. A file made through `run_command`,
+a pre-existing file, another session's file and a directory that holds anything
+else stay refused. On a file system that reports no
+birth time the exception never applies.
 
 ## See also
 
