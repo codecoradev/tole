@@ -180,15 +180,15 @@ impl TuiSession {
         self.inner.lock().unwrap_or_else(|p| p.into_inner())
     }
 
-    /// Swap the session in place. The new handle is opened BEFORE the old
-    /// one is dropped, and never for the id already open (that would
-    /// self-lock, #475): one open handle per session at all times.
-    fn swap(&self, storage: JsonlStorage) -> String {
+    /// Swap the session in place and answer `Session` with the new id plus
+    /// the log tail the UI replays (#1524); the new handle is opened BEFORE
+    /// the old one is dropped, and never for the already-open id (#475).
+    fn swap(&self, storage: JsonlStorage) -> HostReply {
         let id = storage.session_id().to_string();
         let mut g = self.lock();
         g.storage = storage;
         g.window = None;
-        id
+        HostReply::session(id, g.storage.entries())
     }
 }
 
@@ -343,10 +343,10 @@ impl TuiHost for TuiSession {
             }
             // `/compact` instructions are not supported yet (the UI says so).
             HostCmd::Compact(_) => self.request_compaction().map(|()| HostReply::Done),
-            HostCmd::New => self.new_session().map(HostReply::Session),
+            HostCmd::New => self.new_session(),
             HostCmd::PickSession => self.sessions().map(HostReply::Sessions),
-            HostCmd::Switch(id) => self.switch_session(&id).map(HostReply::Session),
-            HostCmd::Fork(at) => self.fork_session(at.as_deref()).map(HostReply::Session),
+            HostCmd::Switch(id) => self.switch_session(&id),
+            HostCmd::Fork(at) => self.fork_session(at.as_deref()),
             HostCmd::PickTree => self.tree().map(HostReply::Sessions),
             HostCmd::Status => Ok(HostReply::Lines(self.status_lines())),
             HostCmd::Name(n) => self.set_name(&n).map(|()| HostReply::Done),

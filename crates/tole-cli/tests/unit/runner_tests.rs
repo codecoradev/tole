@@ -35,6 +35,9 @@ fn missing_config_message_is_one_clean_line() {
         "{MISSING_PROVIDER_CONFIG}"
     );
     assert!(MISSING_PROVIDER_CONFIG.contains("TOLE_BASE_URL / TOLE_MODEL / TOLE_API_KEY"));
+    // The remedy pointer (#1524).
+    assert!(MISSING_PROVIDER_CONFIG.contains("tole config check"));
+    assert!(MISSING_PROVIDER_CONFIG.contains("tole doctor"));
 }
 /// A fake `uteke` that prints `body` and logs its argv.
 #[cfg(unix)]

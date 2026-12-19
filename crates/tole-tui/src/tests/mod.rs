@@ -25,6 +25,7 @@ mod input;
 mod output;
 mod paste;
 mod queue;
+mod replay;
 
 fn key(c: KeyCode) -> KeyEvent {
     KeyEvent::new(c, KeyModifiers::NONE)

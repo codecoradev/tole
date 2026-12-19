@@ -4,9 +4,11 @@
 use crate::{clip, files, one_line, App, LIVE_ROWS};
 
 impl App {
-    /// Replace the `@` file list (tests; the loop lists the cwd lazily).
-    pub fn set_files(&mut self, files: Vec<String>) {
-        self.files = Some(files);
+    /// Point the `@` walk at `root` instead of the cwd (tests: the #1524
+    /// rebuild runs on every `@`, and only an explicit root is
+    /// deterministic in a test).
+    pub fn set_files_root(&mut self, root: std::path::PathBuf) {
+        self.files_root = Some(root);
     }
 
     /// The `@word` being typed (last whitespace-separated word), minus `@`.

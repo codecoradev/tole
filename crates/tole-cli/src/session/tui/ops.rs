@@ -25,7 +25,7 @@ impl TuiSession {
         crate::session_settings::request_compaction(&mut self.lock().storage)
     }
 
-    pub fn new_session(&self) -> Result<String, String> {
+    pub fn new_session(&self) -> Result<HostReply, String> {
         std::fs::create_dir_all(&self.sessions_dir).map_err(|e| e.to_string())?;
         let id = crate::session_host::new_session_id("s");
         let s = crate::session_host::create_session(
@@ -44,12 +44,12 @@ impl TuiSession {
         Ok(sessions_from(index, &self.session_id()))
     }
 
-    pub fn switch_session(&self, id: &str) -> Result<String, String> {
+    pub fn switch_session(&self, id: &str) -> Result<HostReply, String> {
         if !tole_core::storage::is_valid_session_id(id) {
             return Err(format!("invalid session id {id:?}"));
         }
         if self.session_id() == id {
-            return Ok(id.to_string());
+            return Ok(HostReply::session(id.to_string(), &[]));
         }
         let file = self.session_file(id);
         if !file.is_file() {
@@ -80,7 +80,7 @@ impl TuiSession {
     /// the source while it is read. An unknown or unsettled entry, or a
     /// source with nothing settled yet, is refused with the core's error and
     /// the session stays as it was (a failed fork leaves no file behind).
-    pub fn fork_session(&self, at: Option<&str>) -> Result<String, String> {
+    pub fn fork_session(&self, at: Option<&str>) -> Result<HostReply, String> {
         let g = self.lock();
         let src_id = g.storage.session_id().to_string();
         let src = self.session_file(&src_id);

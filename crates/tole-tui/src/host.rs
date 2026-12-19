@@ -52,6 +52,20 @@ pub enum TurnEnd {
     Stopped(String),
 }
 
+/// One settled line of a session replay (#1524): what the log shows happened,
+/// as data. The UI renders it in the live view's compact style; nothing is
+/// re-run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ReplayLine {
+    /// A user prompt, echoed like the live view echoes one.
+    User(String),
+    /// Assistant answer text (may be multi-line).
+    Text(String),
+    /// One-line tool summary: [`crate::observer::tool_line`]'s `▸ tool arg`;
+    /// `ok == false` marks the call as failed (`✗` replaces the arrow).
+    Tool { ok: bool, summary: String },
+}
+
 /// What the CLI supplies. `Sync`: turns run on a worker thread.
 pub trait TuiHost: Sync {
     /// Current footer fields (called at start and after every turn).
@@ -143,8 +157,9 @@ pub enum HostCmd {
 pub enum HostReply {
     /// The change was applied (`SetModel`, `SetEffort`, `Compact`, `Name`).
     Done,
-    /// The session turns now run against (`New`, `Switch`, `Fork`).
-    Session(String),
+    /// The session turns now run against (`New`, `Switch`, `Fork`), with the
+    /// bounded tail of its log as replay lines (#1524; empty for `/new`).
+    Session { id: String, replay: Vec<ReplayLine> },
     /// Model ids for the picker (`PickModel`).
     Models(Vec<String>),
     /// Sessions for the picker (`PickSession`, `PickTree`).
@@ -192,4 +207,17 @@ pub struct SessionItem {
 
 pub(crate) fn unsupported<T>() -> Result<T, String> {
     Err("not supported by this host".into())
+}
+
+impl HostReply {
+    /// `Session` for a switch (#1524): the id plus the tail of the session
+    /// log the UI replays into the transcript — `entries` of the freshly
+    /// opened handle. An empty slice answers a switch with nothing new to
+    /// replay (`/new`, the id already open).
+    pub fn session(id: String, entries: &[tole_core::entry::Entry]) -> Self {
+        Self::Session {
+            id,
+            replay: crate::replay_tail(entries),
+        }
+    }
 }

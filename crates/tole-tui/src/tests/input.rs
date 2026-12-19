@@ -99,6 +99,48 @@ fn enter_is_ignored_while_a_turn_runs_and_blank_does_not_submit() {
     assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
 }
 
+/// #1524: the slash draft mid-turn still does nothing, but says why.
+#[test]
+fn a_slash_draft_mid_turn_gets_one_note_and_runs_nothing() {
+    let mut app = App::default();
+    type_str(&mut app, "go");
+    app.on_key(key(KeyCode::Enter));
+    let _ = texts(&mut app); // drain the submit echo
+    type_str(&mut app, "/help");
+    assert_eq!(app.on_key(key(KeyCode::Enter)), Action::None);
+    let out = texts(&mut app);
+    assert_eq!(out.len(), 1, "{out:?}");
+    assert!(out[0].contains("commands are ignored mid-turn"), "{out:?}");
+    // No command table, no host call: the note is the whole effect.
+    assert!(out[0].contains("Enter again when the turn ends"), "{out:?}");
+}
+
+/// #1524: every `@` re-lists the directory, so files that appeared after
+/// the first open are found too.
+#[test]
+fn typing_at_rebuilds_the_listing_instead_of_keeping_the_cache() {
+    let dir = std::env::temp_dir().join(format!("tole-tui-at-refresh-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("early.txt"), "x").unwrap();
+    let mut app = App::default();
+    app.set_files_root(dir.clone());
+    typed_input(&mut app, "@");
+    assert_eq!(app.files.as_ref().unwrap(), &["early.txt".to_string()]);
+    // The panel closes with the @ gone; a file appears; the next @ finds it.
+    app.on_input(Input::new(Key::Backspace));
+    std::fs::write(dir.join("late.txt"), "x").unwrap();
+    typed_input(&mut app, "@");
+    let mut files = app.files.as_ref().unwrap().clone();
+    files.sort();
+    assert_eq!(files, ["early.txt", "late.txt"].map(String::from).to_vec());
+    // And typing more of the word does not re-list (the panel filters).
+    app.files = Some(vec!["frozen".into()]);
+    typed_input(&mut app, "x");
+    assert_eq!(app.files.as_ref().unwrap(), &["frozen".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn esc_and_ctrl_c_cancel_only_a_running_turn() {
     let mut app = App::default();

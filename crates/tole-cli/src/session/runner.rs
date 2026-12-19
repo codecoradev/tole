@@ -17,9 +17,9 @@ use tole_core::turn::{self, TurnObserver, TurnOutcome};
 
 use crate::compaction_host::CompactionSettings;
 
-/// The one wording of a missing provider configuration.
+/// The one wording of a missing provider configuration, with the remedy pointers of #1524.
 pub const MISSING_PROVIDER_CONFIG: &str = "missing provider config: set TOLE_BASE_URL / \
-     TOLE_MODEL / TOLE_API_KEY (or the OPENAI_* equivalents)";
+     TOLE_MODEL / TOLE_API_KEY (or the OPENAI_* equivalents); `tole config check` validates what is set, `tole doctor` probes the environment";
 
 /// The env provider configuration, or [`MISSING_PROVIDER_CONFIG`]. Hosts
 /// call this before creating a session file, so a misconfigured start
