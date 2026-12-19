@@ -1,6 +1,6 @@
 //! The ACP reasoning-effort selector (#1479): the per-session knob over the
 //! process-wide effort (flag > env > config, unchanged). It writes the same
-//! durable `fact/reasoning_effort` register as the TUI `/effort`, which
+//! durable `fact/reasoning_effort` register as the TUI `/thinking`, which
 //! `session_effort` already honors when every face builds its provider — so
 //! the selector changes what the NEXT turn sends and survives
 //! `session/load` in a fresh process.

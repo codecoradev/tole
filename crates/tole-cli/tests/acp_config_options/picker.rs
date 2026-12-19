@@ -308,7 +308,7 @@ fn set_config_option_effort_persists_and_clears() {
     );
 
     // Fresh process, session/load: the override is still high (the same
-    // durable `fact/reasoning_effort` register the TUI /effort writes).
+    // durable `fact/reasoning_effort` register the TUI /thinking writes).
     drop(acp);
     let mut acp2 = AcpProcess::spawn_with(&env);
     acp2.initialize(1);
@@ -392,7 +392,7 @@ fn prompt_sends_selected_effort_and_unset_falls_back_to_process_default() {
     );
 
     // `unset` clears the register: the session falls back to the process
-    // effort (the same precedence the TUI /effort writes go through).
+    // effort (the same precedence the TUI /thinking writes go through).
     acp.send(&json!({
         "jsonrpc": "2.0", "id": 6, "method": "session/set_config_option",
         "params": {"sessionId": session_id, "configId": "effort", "value": "unset"}
