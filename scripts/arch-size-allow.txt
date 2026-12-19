@@ -89,11 +89,7 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-# 2026-12-19: raised for the release v0.14.0: the deltas are from the
-# gated squash merges that landed on develop between v0.13.0 and this
-# tag (#1476 companion batching among them) whose arch growth never
-# reached the entry — carried here so the release tree passes.
-crate tole-cli 81146
+crate tole-cli 79848
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -101,7 +97,7 @@ crate tole-cli 81146
 # sign/percent decision path and its tests live in tole-core (+50 over
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
-crate tole-core 62490
+crate tole-core 62387
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
