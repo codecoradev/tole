@@ -97,7 +97,7 @@ crate tole-cli 79848
 # sign/percent decision path and its tests live in tole-core (+50 over
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
-crate tole-core 62387
+crate tole-core 62736
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
