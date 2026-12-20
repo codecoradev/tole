@@ -39,7 +39,7 @@ const ENGINE_MODULES: &[&str] = &[
     "delegation", "discussion",
     "plugin_scan",
     "router", "advisor", "skills", "web", "mcp", "plugin_lock", "session_guard", "program_path", "run_command", "jobs", "ccimport",
-    "plugin_launcher", "receipts",
+    "plugin_launcher", "receipts", "tools_def_index",
 ];
 #[rustfmt::skip]
 const FACE_MODULES: &[&str] = &["mcp_server", "update_check"];
