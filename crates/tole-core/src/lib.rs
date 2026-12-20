@@ -181,6 +181,7 @@ pub use skills::index as skill_index;
 #[cfg(feature = "shell-tools")]
 pub mod subprocess;
 pub mod tool;
+pub mod tools_def_index;
 pub mod turn;
 // `turn/` holds the modules below; these re-exports keep the old top-level paths working.
 #[doc(inline)]
