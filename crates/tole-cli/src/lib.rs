@@ -135,6 +135,7 @@ pub mod provider_chain;
 #[cfg(feature = "shell-tools")]
 pub mod review_gate;
 pub mod sibling;
+pub mod tool_def_recall;
 pub mod tool_roster;
 pub mod tools;
 #[cfg(feature = "web-builtin")]

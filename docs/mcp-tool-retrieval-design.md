@@ -325,3 +325,26 @@ implementer): `crates/tole-core/src/skills/index.rs` (seam shape),
 `snapshot`, `LockEntry`), `crates/tole-core/src/mcp.rs`
 (`register_tools`, `McpTool::risk`, `action_summary`),
 `crates/tole-core/src/mcp/lazy.rs` (`lazy_tools`, `LazyServer::ensure`).
+
+## Implementation status (phase 1)
+
+Shipped (develop, #875 phase 1):
+
+- The shared `ToolDefIndex` seam and the `LocalToolDefIndex` lexical
+  adapter in tole-core (candidates are `(server, tool, manifest_hash,
+  score)` only — the index is never a load path).
+- CLI wiring in `crates/tole-cli/src/tool_def_recall.rs`: the lock and
+  lazy snapshot populate the index, server revoke clears it, and the
+  ReadOnly `search_tools` tool exposes candidates (default k=5, max
+  10) behind `TOLE_TOOL_DEF_INDEX` (`local` to enable; default off, in
+  which case the roster behaves exactly as before). Discovered
+  definitions join as conversation-level entries; the base prefix
+  stays stable (prompt-cache preservation).
+- Unit tests for the flag-off zero-change, ids-only output, k clamps,
+  empty-result-as-empty-set, and server-scoped removal.
+
+Still open: the uteke/remote adapter, third-party server indexing,
+and the K + floor calibration on a real roster. This phase helps
+once a roster reaches roughly ten tools or ten thousand tokens of
+definitions; below that, plain loading wins (Anthropic Tool Search
+evidence, §2).

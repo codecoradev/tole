@@ -22,6 +22,10 @@
 //! tampered index can at worst *hide* a tool, never show unapproved
 //! bytes.
 
+use crate::plugin_lock::SnapshotTool;
+use serde_json::{json, Value};
+use std::sync::Arc;
+
 /// Default top-K retrieved per task (design §3.3: K = 5 default, max 10).
 pub const DEFAULT_RECALL_K: usize = 5;
 /// Maximum top-K retrieved per task (design §3.3).
@@ -201,148 +205,163 @@ impl ToolDefIndex for LocalToolDefIndex {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// The `search_tools` ReadOnly tool (design §4.3, the `skill_search`
+/// pattern): candidates only — `server`, `tool`, `score` — never
+/// description or schema text; the definitions still load from the
+/// locked manifest (§4.2). Default k=5, max 10. Empty result = empty
+/// expansion + one ledger note (the `notes` counter), never an error.
+#[derive(Clone)]
+pub struct SearchToolsTool {
+    index: Arc<dyn ToolDefIndex>,
+    filter: ToolDefFilter,
+}
 
-    fn entry(server: &str, tool: &str, text: &str, hash: &str) -> ToolDefEntry {
-        ToolDefEntry {
-            server: server.into(),
-            tool: tool.into(),
-            text: text.into(),
-            manifest_hash: hash.into(),
-        }
-    }
-
-    fn index(entries: &[ToolDefEntry]) -> LocalToolDefIndex {
-        let idx = LocalToolDefIndex::new();
-        for e in entries {
-            idx.upsert(e).unwrap();
-        }
-        idx
-    }
-
-    #[test]
-    fn exact_name_query_returns_that_tool_first() {
-        let idx = index(&[
-            entry("srv", "read_file", "read file contents path", "h1"),
-            entry("srv", "write_file", "write file contents path", "h1"),
-            entry("srv", "search_web", "search the web", "h1"),
-        ]);
-        let out = idx
-            .search("read_file", &ToolDefFilter::default(), DEFAULT_RECALL_K)
-            .unwrap();
-        assert!(!out.is_empty());
-        assert_eq!(out[0].tool, "read_file");
-        assert_eq!(out[0].server, "srv");
-        assert_eq!(out[0].manifest_hash, "h1");
-    }
-
-    #[test]
-    fn description_keywords_rank_relevant_above_irrelevant() {
-        let idx = index(&[
-            entry("a", "t1", "send an email message to a recipient", "h1"),
-            entry("a", "t2", "list files in a directory", "h1"),
-        ]);
-        let out = idx
-            .search("email message recipient", &ToolDefFilter::default(), 10)
-            .unwrap();
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].tool, "t1");
-    }
-
-    #[test]
-    fn k_clamps() {
-        let idx = index(&[
-            entry("a", "t1", "alpha beta gamma", "h1"),
-            entry("a", "t2", "alpha beta delta", "h1"),
-        ]);
-        let out = idx.search("alpha", &ToolDefFilter::default(), 0).unwrap();
-        assert!(out.is_empty());
-        let out = idx.search("alpha", &ToolDefFilter::default(), 99).unwrap();
-        assert_eq!(out.len(), 2);
-    }
-
-    #[test]
-    fn floor_drops_below_floor_candidates() {
-        let idx = index(&[
-            entry("a", "t1", "alpha beta gamma delta", "h1"),
-            entry("a", "t2", "alpha", "h1"),
-        ]);
-        // Query of 4 words: t1 hits all 4 (score 1.0), t2 hits 1 (0.25).
-        let out = idx
-            .search("alpha beta gamma delta", &ToolDefFilter { floor: 0.5 }, 10)
-            .unwrap();
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].tool, "t1");
-    }
-
-    #[test]
-    fn remove_server_clears_only_that_server() {
-        let idx = index(&[
-            entry("a", "t1", "alpha beta", "h1"),
-            entry("b", "t2", "alpha gamma", "h1"),
-        ]);
-        idx.remove_server("a").unwrap();
-        let out = idx.search("alpha", &ToolDefFilter::default(), 10).unwrap();
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].server, "b");
-    }
-
-    #[test]
-    fn candidates_expose_no_text() {
-        // The no-text invariant, at type level: a candidate is ids +
-        // score only. Constructing one from the entry's text field is a
-        // compile error, so this test pins the shape by inspection.
-        let c = ToolDefCandidate {
-            server: "a".into(),
-            tool: "t1".into(),
-            manifest_hash: "h".into(),
-            score: 1.0,
-        };
-        assert_eq!(
-            (c.server.as_str(), c.tool.as_str(), c.manifest_hash.as_str()),
-            ("a", "t1", "h")
-        );
-        // Field set is exactly {server, tool, manifest_hash, score}: no
-        // description/schema field could exist at this size. The exact byte
-        // size is layout-dependent (String = 24 bytes, struct alignment 8
-        // pads the f32), so assert the size fits exactly those four fields
-        // and no more: three Strings plus at most one aligned f32.
-        let four_fields_max = 3 * std::mem::size_of::<String>()
-            + std::mem::size_of::<f32>()
-            + (std::mem::align_of::<String>() - std::mem::size_of::<f32>());
-        let four_fields_min = 3 * std::mem::size_of::<String>() + std::mem::size_of::<f32>();
-        let size = std::mem::size_of::<ToolDefCandidate>();
-        assert!(
-            size >= four_fields_min && size <= four_fields_max,
-            "ToolDefCandidate size {size} does not match exactly the four fields \
-             (min {four_fields_min}, max {four_fields_max}); a text field would exceed it"
-        );
-    }
-
-    #[test]
-    fn query_over_cap_is_truncated() {
-        let long = "a".repeat(MAX_QUERY_CHARS + 50);
-        let text = "a".repeat(MAX_QUERY_CHARS);
-        let idx = index(&[entry("a", "tool_one", &text, "h1")]);
-        // The cap applies in clean_query: the long query still works and
-        // is clamped, not an error.
-        let q = clean_query(&long).unwrap();
-        assert_eq!(q.chars().count(), MAX_QUERY_CHARS);
-        let out = idx.search(&long, &ToolDefFilter::default(), 10).unwrap();
-        assert!(!out.is_empty());
-        // An empty or flag-shaped query is an error, same as skills.
-        assert!(clean_query("   ").is_err());
-        assert!(clean_query("-x").is_err());
-    }
-
-    #[test]
-    fn manifest_hash_change_replaces_the_entry() {
-        let idx = index(&[entry("a", "t1", "alpha beta", "h1")]);
-        idx.upsert(&entry("a", "t1", "alpha beta", "h2")).unwrap();
-        let out = idx.search("alpha", &ToolDefFilter::default(), 10).unwrap();
-        assert_eq!(out.len(), 1);
-        assert_eq!(out[0].manifest_hash, "h2");
+impl SearchToolsTool {
+    pub fn new(index: Arc<dyn ToolDefIndex>, filter: ToolDefFilter) -> Self {
+        Self { index, filter }
     }
 }
+
+impl crate::tool::Tool for SearchToolsTool {
+    fn name(&self) -> &str {
+        "search_tools"
+    }
+
+    fn risk(&self) -> crate::tool::Risk {
+        crate::tool::Risk::ReadOnly
+    }
+
+    fn summary(&self) -> String {
+        "Search the registered MCP tool definitions by meaning; returns server and tool names with a score; definitions load through the locked manifest.".into()
+    }
+
+    fn describe(&self, input: &Value) -> String {
+        let q = input.get("query").and_then(Value::as_str).unwrap_or("?");
+        format!("search tools ({}): {q:?}", self.index.label())
+    }
+
+    fn spec(&self) -> Option<Value> {
+        Some(json!({
+            "type": "object",
+            "properties": {
+                "query": { "type": "string", "description": "What the tool should help with" },
+                "limit": { "type": "integer", "description": "Max results (default 5, max 10)" }
+            },
+            "required": ["query"]
+        }))
+    }
+
+    fn execute(&self, input: Value) -> Result<Value, String> {
+        let query = input
+            .get("query")
+            .and_then(Value::as_str)
+            .ok_or_else(|| "input must be {\"query\": \"...\"}".to_string())?;
+        let query = clean_query(query)?;
+        let limit = input
+            .get("limit")
+            .and_then(Value::as_u64)
+            .map_or(DEFAULT_RECALL_K, |n| n as usize)
+            .clamp(1, MAX_RECALL_K);
+        // An error from a bad query is the model's error; anything the
+        // index itself fails on (poisoned, unavailable) is a warning:
+        // empty expansion, never an error.
+        let cands = match self.index.search(&query, &self.filter, limit) {
+            Ok(c) => c,
+            Err(e) => {
+                return Ok(json!({
+                    "index": self.index.label(),
+                    "tools": [],
+                    "note": format!("tool index unavailable: {e}")
+                }))
+            }
+        };
+        let tools: Vec<Value> = cands
+            .iter()
+            .map(|c| {
+                json!({
+                    "server": c.server,
+                    "tool": c.tool,
+                    "score": c.score,
+                })
+            })
+            .collect();
+        let note = (tools.is_empty()).then(|| {
+            "no tool matched above the floor; use the roster stubs or a different query".to_string()
+        });
+        Ok(json!({
+            "index": self.index.label(),
+            "tools": tools,
+            "note": note,
+        }))
+    }
+}
+
+/// The snapshot text of one tool (§3.2): name + description + the
+/// parameter names of its stored input schema.
+pub fn snapshot_text(t: &SnapshotTool) -> String {
+    let mut text = format!("{} {}", t.name, t.description);
+    if let Ok(v) = serde_json::from_str::<Value>(&t.schema) {
+        if let Some(props) = v.get("properties").and_then(Value::as_object) {
+            let names: Vec<&str> = props.keys().map(String::as_str).collect();
+            if !names.is_empty() {
+                text.push(' ');
+                text.push_str(&names.join(" "));
+            }
+        }
+    }
+    text
+}
+
+/// Upsert every tool of a locked snapshot (§4.2 step 3): one entry per
+/// tool, keyed `(server, tool)`, text = name + description + parameter
+/// names, hash = the lock entry's `manifest_hash`. Never errors the
+/// session: a failed upsert is reported as a warning string.
+pub fn index_snapshot(
+    index: &dyn ToolDefIndex,
+    server: &str,
+    tools: &[SnapshotTool],
+    manifest_hash: &str,
+) -> Result<(), String> {
+    for t in tools {
+        let entry = ToolDefEntry {
+            server: server.into(),
+            tool: t.name.clone(),
+            text: snapshot_text(t),
+            manifest_hash: manifest_hash.into(),
+        };
+        index.upsert(&entry)?;
+    }
+    Ok(())
+}
+
+/// Remove a server's entries on lock change or revoke (§4.2). Best
+/// effort: a failure is a warning.
+pub fn remove_server(index: &dyn ToolDefIndex, server: &str) -> Result<(), String> {
+    index.remove_server(server)
+}
+
+use std::sync::Mutex;
+
+/// The notes counter for `search_tools` empty-result ledger lines: one
+/// note per empty result, surfaced as conversation-level entries only
+/// (never by rewriting the prefix; see the phase-1 digest).
+#[derive(Debug, Default)]
+pub struct SearchNotes {
+    empty: Mutex<u32>,
+}
+
+impl SearchNotes {
+    pub fn new() -> Self {
+        Self::default()
+    }
+    /// Record one empty-result search; returns the line the caller
+    /// should surface, or `None` when nothing is empty yet.
+    pub fn record_empty(&self) -> Option<String> {
+        let mut n = self.empty.lock().unwrap_or_else(|e| e.into_inner());
+        *n += 1;
+        Some("tool search returned no candidate above the floor; definitions unchanged".into())
+    }
+}
+
+#[cfg(test)]
+mod tests;

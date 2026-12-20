@@ -640,6 +640,14 @@ fn build_with_data_dir(
         tole_core::plugin_lock::Lockfile::user_path(),
         &roster.workspace,
     ));
+    // Tool-def index (#875 phase 1 slice 2, the skills seam's wiring
+    // #590): `TOLE_TOOL_DEF_INDEX=local` populates the index from the
+    // FIRST-PARTY lock manifest at registration and registers the
+    // ReadOnly `search_tools` tool. Off (default): zero behaviour
+    // change. Third-party servers are not indexed in phase 1 (design
+    // §5). Startup-degrading: an index failure is a warning.
+    #[cfg(feature = "mcp")]
+    let tool_def_index = tool_def_index_setup(&mut reg);
     #[cfg(feature = "mcp")]
     if !roster.mcp_servers.is_empty() {
         for n in &plugin_gate.notes {
@@ -667,6 +675,13 @@ fn build_with_data_dir(
             eprintln!("tole: mcp[{}]: {note}", cfg.name);
             eprintln!("tole: mcp[{}]: no tools registered", cfg.name);
             notice(note);
+            // #875: an unapproved, revoked or moved server clears its
+            // index entries.
+            if let Some(idx) = tool_def_index.as_ref() {
+                if let Err(e) = crate::tool_def_recall::remove_server(idx.as_ref(), &cfg.name) {
+                    eprintln!("tole: tool index: {e}");
+                }
+            }
             continue;
         }
         // The refusal of the connect-time check, kept for the notice.
@@ -699,9 +714,22 @@ fn build_with_data_dir(
                     }),
                     admit: Box::new(move |s, v, t| post.check(s, &source, v, t)),
                 };
-                tole_core::mcp::register_server_tools_lazy(&mut reg, cfg, &secrets, tools, guard)
+                let names = tole_core::mcp::register_server_tools_lazy(
+                    &mut reg, cfg, &secrets, tools, guard,
+                );
+                // #875: the lazy snapshot IS the locked manifest — index
+                // it (first-party only, phase 1).
+                index_locked_server(&tool_def_index, &plugin_gate, cfg);
+                names
             }
-            None => tole_core::mcp::register_server_tools(&mut reg, cfg, &secrets, &admit),
+            None => {
+                let names = tole_core::mcp::register_server_tools(&mut reg, cfg, &secrets, &admit);
+                // #875: the eager path has no live snapshot in hand; the
+                // lock entry's stored snapshot is the index source
+                // (first-party only, phase 1).
+                index_locked_server(&tool_def_index, &plugin_gate, cfg);
+                names
+            }
         };
         if cfg.name == "cora" && !names.is_empty() {
             cora_mcp_ok = true;
@@ -763,6 +791,74 @@ fn build_with_data_dir(
         keep_read_only(&mut reg, env)?;
     }
     Ok(reg)
+}
+
+/// #875 phase 1 slice 2: build the tool-def index from the environment
+/// (`TOLE_TOOL_DEF_INDEX`, the `TOLE_SKILL_INDEX` precedent) and
+/// register the ReadOnly `search_tools` tool when it is on. Off (the
+/// default): `None`, zero behaviour change. A bad value is a startup
+/// error; an index failure never is (startup-degrading).
+#[cfg(feature = "mcp")]
+fn tool_def_index_setup(
+    reg: &mut ToolRegistry,
+) -> Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>> {
+    let settings = crate::tool_def_recall::ToolDefSettings::real()
+        .map_err(|e| {
+            // A bad value is a startup error, like the skills flag.
+            panic!("tole: {e}");
+        })
+        .unwrap_or_else(|_| unreachable!());
+    let index = settings.index()?;
+    match crate::tool_def_recall::register_search_tools(index.clone(), reg) {
+        Ok(()) => Some(index),
+        Err(e) => {
+            eprintln!("tole: tool index: {e}");
+            None
+        }
+    }
+}
+
+/// #875: index one server from its LOCKED manifest (§4.2 step 3),
+/// first-party only in phase 1 (design §5: third-party entries are
+/// simply not indexed). The lock entry's stored snapshot is the source;
+/// the entry's `manifest_hash` is recorded with every tool. A revoked
+/// entry or a lock change clears first (the caller removes on refusal;
+/// a changed hash replaces the entries through upsert). Startup-
+/// degrading: any failure is a warning.
+#[cfg(feature = "mcp")]
+fn index_locked_server(
+    index: &Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>>,
+    gate: &crate::plugin_gate::Gate,
+    cfg: &tole_core::mcp::McpServerConfig,
+) {
+    let Some(index) = index else {
+        return;
+    };
+    let first_party = crate::plugin_gate::first_party_names();
+    if !first_party.iter().any(|f| f == &cfg.name) {
+        return; // phase 1: first-party servers only
+    }
+    let Some(entry) = gate.entries().get(&cfg.name) else {
+        return; // nothing locked: nothing to index
+    };
+    if entry.revoked {
+        // A revoked entry is never connected again: clear its entries.
+        if let Err(e) = crate::tool_def_recall::remove_server(index.as_ref(), &cfg.name) {
+            eprintln!("tole: tool index: {e}");
+        }
+        return;
+    }
+    if entry.manifest.is_empty() {
+        return; // a version-1 entry: only the hash is known
+    }
+    if let Err(e) = crate::tool_def_recall::index_server(
+        index.as_ref(),
+        &cfg.name,
+        &entry.manifest,
+        &entry.manifest_hash,
+    ) {
+        eprintln!("tole: tool index: {e}");
+    }
 }
 
 /// The snapshot a server registers from when lazy start applies (#750):
