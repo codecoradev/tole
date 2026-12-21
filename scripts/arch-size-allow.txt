@@ -89,7 +89,8 @@
 # MAX_DEPTH, MAX_TARGETS) and one cfg'd test block — 10 net lines of
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
-crate tole-cli 79848
+# 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
+crate tole-cli 80071
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -97,7 +98,8 @@ crate tole-cli 79848
 # sign/percent decision path and its tests live in tole-core (+50 over
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
-crate tole-core 62736
+# 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
+crate tole-core 62897
 file crates/tole-cli/src/approvals.rs 1247
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -133,7 +135,8 @@ file crates/tole-cli/src/skill/approve.rs 1274
 file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
-file crates/tole-cli/src/tool_roster.rs 1356
+# 2026-12-20: raise, the #875 phase-1 slice-2: `search_tools` registration and the recall plumbing in tool_roster.rs (+96 measured).
+file crates/tole-cli/src/tool_roster.rs 1451
 file crates/tole-cli/src/webhook_out/approval_sender_tests.rs 859
 file crates/tole-cli/src/webhook_out/send_tests.rs 667
 file crates/tole-cli/src/webhook_out/volatile_tests.rs 537

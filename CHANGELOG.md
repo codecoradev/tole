@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- First-party tool-definition recall (#875 phase 1): a shared `ToolDefIndex` seam in tole-core with a local lexical adapter, wired into the CLI as the ReadOnly `search_tools` tool behind `TOLE_TOOL_DEF_INDEX=local` (default off — the tool roster behaves exactly as before); candidates carry ids, tool and manifest hash only, never description or schema text, and the base context prefix stays stable with discovered definitions joining as conversation-level entries.
+
 ### Changed
 
 ## [0.14.0] — 2026-12-19

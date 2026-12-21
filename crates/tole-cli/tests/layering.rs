@@ -41,7 +41,7 @@ const ENGINE_MODULES: &[&str] = &[
     "skill",
     "delegation",
     "plugin",
-    "discuss", "cron", "tool_roster", "provider_chain",
+    "discuss", "cron", "tool_roster", "tool_def_recall", "provider_chain",
 ];
 #[rustfmt::skip]
 const FACE_MODULES: &[&str] = &["acp_title", "doctor", "ecosystem", "hook_cli", "sandbox_cmd", "sandbox_flags", "no_config_guard", "narrow_guard", "pack", "webhook_cmd", "approval_grant", "onboarding"];
