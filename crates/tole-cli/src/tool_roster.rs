@@ -647,7 +647,8 @@ fn build_with_data_dir(
     // change. Third-party servers are not indexed in phase 1 (design
     // §5). Startup-degrading: an index failure is a warning.
     #[cfg(feature = "mcp")]
-    let tool_def_index = tool_def_index_setup(&mut reg);
+    let tool_def_index =
+        tool_def_index_setup(&mut reg).map_err(|e| anyhow::anyhow!("tole: {e}"))?;
     #[cfg(feature = "mcp")]
     if !roster.mcp_servers.is_empty() {
         for n in &plugin_gate.notes {
@@ -796,24 +797,22 @@ fn build_with_data_dir(
 /// #875 phase 1 slice 2: build the tool-def index from the environment
 /// (`TOLE_TOOL_DEF_INDEX`, the `TOLE_SKILL_INDEX` precedent) and
 /// register the ReadOnly `search_tools` tool when it is on. Off (the
-/// default): `None`, zero behaviour change. A bad value is a startup
-/// error; an index failure never is (startup-degrading).
+/// default): `Ok(None)`, zero behaviour change. A bad value is a
+/// startup error (propagated, never a panic); an index failure is not
+/// (startup-degrading: logged, treated as off).
 #[cfg(feature = "mcp")]
 fn tool_def_index_setup(
     reg: &mut ToolRegistry,
-) -> Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>> {
-    let settings = crate::tool_def_recall::ToolDefSettings::real()
-        .map_err(|e| {
-            // A bad value is a startup error, like the skills flag.
-            panic!("tole: {e}");
-        })
-        .unwrap_or_else(|_| unreachable!());
-    let index = settings.index()?;
+) -> Result<Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>>, String> {
+    let settings = crate::tool_def_recall::ToolDefSettings::real()?;
+    let Some(index) = settings.index() else {
+        return Ok(None);
+    };
     match crate::tool_def_recall::register_search_tools(index.clone(), reg) {
-        Ok(()) => Some(index),
+        Ok(()) => Ok(Some(index)),
         Err(e) => {
             eprintln!("tole: tool index: {e}");
-            None
+            Ok(None)
         }
     }
 }
