@@ -1345,6 +1345,9 @@ pub fn unsupported_keys(cfg: &Config, mcp: bool, shell_tools: bool) -> Option<St
         if cfg.no_auto_mcp.is_some() {
             return need("no_auto_mcp", "mcp");
         }
+        if cfg.mcp_tools.is_some() {
+            return need("mcp_tools", "mcp");
+        }
     }
     if !shell_tools {
         for (key, set) in [
@@ -1451,41 +1454,29 @@ pub fn load_project_config(
     let outcome = config_trust::gate(&subject, origin, &store, io)?;
     let shown = subject.shown();
     let config = crate::config::parse(&outcome.content, &shown).map_err(|e| anyhow!("{e}"))?;
+    let clean = config_trust::sanitize(&shown.display().to_string());
     if config.tui.is_some() {
-        io.warn(&crate::config::tui_ignored_warning(
-            &config_trust::sanitize(&shown.display().to_string()),
-        ));
+        io.warn(&crate::config::tui_ignored_warning(&clean));
     }
     if config.profiles.is_some() {
-        io.warn(&crate::config::profiles_ignored_warning(
-            &config_trust::sanitize(&shown.display().to_string()),
-        ));
+        io.warn(&crate::config::profiles_ignored_warning(&clean));
     }
     if config.redaction_allowlist.is_some() {
-        io.warn(&crate::config::redaction_allowlist_ignored_warning(
-            &config_trust::sanitize(&shown.display().to_string()),
-        ));
+        io.warn(&crate::config::redaction_allowlist_ignored_warning(&clean));
+    }
+    if config.mcp_tools.is_some() {
+        io.warn(&crate::mcp_tools::ignored_warning(&clean));
     }
     if config.hooks.is_some() {
-        io.warn(&crate::config::hooks_ignored_warning(
-            &config_trust::sanitize(&shown.display().to_string()),
-        ));
+        io.warn(&crate::config::hooks_ignored_warning(&clean));
     }
     if config.webhook_out.is_some() {
-        io.warn(&crate::config::webhook_out_ignored_warning(
-            &config_trust::sanitize(&shown.display().to_string()),
-        ));
+        io.warn(&crate::config::webhook_out_ignored_warning(&clean));
     }
-    if let Some(w) = crate::routing::project_warning(
-        &config,
-        &config_trust::sanitize(&shown.display().to_string()),
-    ) {
+    if let Some(w) = crate::routing::project_warning(&config, &clean) {
         io.warn(&w);
     }
-    io.inform(&format!(
-        "tole: using config {}",
-        config_trust::sanitize(&shown.display().to_string())
-    ));
+    io.inform(&format!("tole: using config {clean}"));
     Ok(Some(Loaded { shown, config }))
 }
 
