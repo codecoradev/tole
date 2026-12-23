@@ -2,6 +2,7 @@
 //! filter-as-you-type list used by the model and session pickers.
 
 use crate::sanitize::one_line;
+use crate::width::clip;
 
 /// `(name, one-line help)`; the order is the menu order.
 pub const COMMANDS: [(&str, &str); 14] = [
@@ -164,14 +165,6 @@ impl Picker {
         }
         out
     }
-}
-
-fn clip(s: &str, max: usize) -> String {
-    if s.chars().count() <= max {
-        return s.to_string();
-    }
-    let cut: String = s.chars().take(max.saturating_sub(1)).collect();
-    format!("{cut}…")
 }
 
 /// Refusal text for an unknown command, with prefix matches as the hint.
