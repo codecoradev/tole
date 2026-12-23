@@ -27,6 +27,7 @@ mod output;
 mod paste;
 mod queue;
 mod replay;
+mod settle;
 mod wide;
 
 fn key(c: KeyCode) -> KeyEvent {

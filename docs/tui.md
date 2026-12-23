@@ -502,6 +502,13 @@ wrapped: a draft line wider than the window is cut on screen (the text is kept).
 - Terminal state (raw mode, keyboard enhancement, bracketed paste) is restored
   by a drop guard, so it is also restored on panic. SIGINT is just a `Ctrl+C` key event
   in raw mode.
+- However the event loop ends (a terminal I/O error, a panic of the UI thread),
+  it first settles the running turn (#1541): the turn is cancelled, the
+  approval on screen and every one that still arrives is denied (a dropped
+  `Pending` denies), and the loop waits for the turn's end before it returns
+  the error or resumes the panic. A turn waiting on an approval can therefore
+  never keep `run` from returning and the drop guard from restoring the
+  terminal.
 - `cargo build -p tole-cli --no-default-features` builds without the TUI.
 - Tests: unit tests for the editor, transcript, footer and approval state
   machines; `crates/tole-cli/tests/tui_e2e/` drives the real binary through
