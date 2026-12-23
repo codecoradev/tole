@@ -10,6 +10,9 @@ use std::path::PathBuf;
 /// signatures stop growing with every feature.
 pub(crate) struct HostConfig {
     pub(crate) workspace: Option<String>,
+    /// What the implicit terminal `routine` defaults added to an interactive
+    /// face's allow list (#1547); a child never inherits it.
+    pub(crate) implicit_trust: Vec<String>,
     /// Issue #161: explicit --skill files (loaded into the system prompt)
     pub(crate) skills: Vec<PathBuf>,
     /// Issue #161: --no-skills disables skills discovery + load_skill.

@@ -150,6 +150,19 @@ pub fn tty_trust_for(names: &[String], extra: &[String], terminal: bool) -> Vec<
     out
 }
 
+/// The list a child agent, a delegated child or an agent-made cron job inherits
+/// (#1547): `allow` without `implicit`, the tail [`tty_trust_for`] appended on
+/// its own (what follows the owner's `extra`). Those defaults are for a human
+/// watching the terminal, and a child runs detached. The owner's entries, every
+/// deny and an explicit `--trust routine` (then `implicit` is empty) stay. A
+/// list that does not end with `implicit` (a face that never added it) is kept.
+pub fn child_allows(allow: &[String], implicit: &[String]) -> Vec<String> {
+    match allow.len().checked_sub(implicit.len()) {
+        Some(keep) if allow.ends_with(implicit) => allow[..keep].to_vec(),
+        _ => allow.to_vec(),
+    }
+}
+
 /// The `workspace` preset (#437) needs an EXPLICIT workspace (`--workspace`
 /// or the config `workspace` key), never the implicit cwd, which is usually
 /// a whole repository; and it is refused when that root is the user's home
