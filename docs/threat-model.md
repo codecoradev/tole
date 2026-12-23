@@ -571,8 +571,11 @@ missions.
 
 The `/approvals` decision endpoint is the remote trust boundary: it is
 behind the same bearer-token auth + rate limiter as every serve route,
-and a decision is a one-shot for exactly one queued effect (fingerprint
-of tool + canonical input) — never a blanket allow. Decisions expire to
+and a decision is a one-shot for exactly one queued effect (keyed by the
+64-bit fingerprint of tool + canonical input, and spent only by a call whose
+SHA-256 digest of tool + canonical input equals the approved one, #1548, so a
+fingerprint collision cannot spend another call's grant) — never a blanket
+allow. Decisions expire to
 denied so a lost connection cannot strand a mission, and every decision
 writes a durable audit register naming the approval id, tool, and
 verdict. The phone/CLI holder is therefore a full approver: treat the
