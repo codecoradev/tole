@@ -158,15 +158,17 @@ pub struct ApprovalQueue {
     seq: std::sync::atomic::AtomicU64,
     /// Approved one-shots keyed by (SESSION, fingerprint) — a shared
     /// tool+input across sessions must never let one session's ALLOW
-    /// authorize another's replay (cora MAJOR). Value: tool, granted time
-    /// for the stale sweep, and the exact call digest a take must match.
-    one_shot: Mutex<HashMap<(String, u64), (String, u64, Option<String>)>>,
+    /// authorize another's replay (cora MAJOR). Value: [`OneShot`].
+    one_shot: Mutex<HashMap<(String, u64), OneShot>>,
 }
 
+/// A granted one-shot: tool, granted time (for the stale sweep), and the
+/// approved call's digest, which a take must match.
+type OneShot = (String, u64, Option<String>);
+
 /// The exact identity of a call (#1548): SHA-256 of the tool name and its
-/// canonical (sorted-keys) input. The 64-bit `call_fingerprint` keys the
-/// one-shot; this is compared in full before the one-shot is spent, so two
-/// calls whose fingerprints collide never consume each other's grant.
+/// canonical input. `call_fingerprint` keys the one-shot; this is compared in
+/// full before it is spent, so colliding fingerprints keep their own grants.
 pub fn call_digest(tool: &str, input: &Value) -> String {
     let canonical = tole_core::plugin_lock::canonical_json(input);
     tole_core::discussion::sha256_hex(format!("{tool}\0{canonical}").as_bytes())
@@ -311,16 +313,12 @@ impl ApprovalQueue {
         call: (u64, String),
         storage_path: std::path::PathBuf,
     ) -> String {
-        let (tool, summary) = (req.tool, Some(req.action_summary()));
-        let call = (call.0, Some(call.1));
-        self.push_entry(
-            session_id,
-            tool,
-            &req.description,
-            call,
-            storage_path,
-            summary,
-        )
+        let (t, d, s) = (
+            req.tool,
+            req.description.as_str(),
+            Some(req.action_summary()),
+        );
+        self.push_entry(session_id, t, d, (call.0, Some(call.1)), storage_path, s)
     }
 
     fn push_entry(
