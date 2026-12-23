@@ -402,6 +402,16 @@ The guard keeps `build.rs`, `Cargo.toml` and `.cargo/` prompting, not
 pull request, granted to a human who is watching the terminal; `trust =
 ["none"]` removes it.
 
+**Children do not inherit it (#1547).** A child the session starts
+(`delegate`, `agent_start`) and a cron job it creates run detached, with
+nobody watching. The allow list they inherit is the face's list without the
+tail the implicit terminal defaults appended (`trust::child_allows`, wired in
+the CLI registry): the owner's own `allow` entries, every `!` deny and an
+explicit `--trust routine` / `trust = ["routine"]` (the owner's choice for
+every run, headless faces included) are inherited; the implicit defaults are
+not, so a child prompts (or, with stdin closed, is refused) for a `cargo test`
+or a workspace write the parent ran unprompted.
+
 **"Always" answer.** At a prompt, `a` saves an allow pattern into the USER
 config (never the project file) and allows the call. The pattern is derived by
 code from the request, never from model text, and shown before the human

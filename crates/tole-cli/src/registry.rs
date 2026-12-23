@@ -104,7 +104,7 @@ pub(crate) fn build_registry(
         RosterInputs {
             workspace: resolve_workspace_root(host.workspace.as_ref())?,
             plan_mode: host.plan_mode,
-            allow_patterns,
+            allow_patterns: &tole_cli::trust::child_allows(allow_patterns, &host.implicit_trust),
             agents_worktree: host.agents_worktree,
             delegation: Some(&host.delegation),
             #[cfg(feature = "mcp")]

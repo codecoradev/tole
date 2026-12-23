@@ -1287,7 +1287,14 @@ fn dispatch(cli: Cli) -> Result<()> {
     // into the host, so `tole serve/acp/mcp` honor them as fallbacks when
     // the subcommand-level flags are absent (previously they were
     // silently ignored by those subcommands).
+    // Trust presets (#159), expanded once: --trust > TOLE_TRUST > config `trust`
+    // (the higher layer replaces the list). The interactive faces add the
+    // built-in `routine` unless it has `none` (#1490); a child never inherits it.
+    let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
+    let trust_names = config_apply::values(&settings.trust);
+    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
     let host = HostConfig {
+        implicit_trust: trust_tty[trust_extra.len()..].to_vec(),
         profile_name: profile.as_ref().map(|p| p.name.clone()),
         max_tokens: settings.max_tokens.as_ref().map(|t| t.value),
         workspace: settings.workspace.as_ref().map(|w| w.value.clone()),
@@ -1326,15 +1333,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     // #212: where attached images may be read from; best effort — a bad
     // --workspace is reported by the commands that need it.
     tole_cli::turn_runner::set_image_roots(resolve_workspace_root(host.workspace.as_ref()).ok());
-    // Trust presets (issue #159): expand once, before dispatch — every
-    // allow_patterns-consuming subcommand appends these. --trust >
-    // TOLE_TRUST > config `trust`, the higher layer replacing the whole
-    // list (the env splits on commas/whitespace). The interactive faces add
-    // the built-in `routine` preset unless the list has `none` (#1490).
-    let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
     // `--trust workspace` (#437): an explicit workspace, not a home or root.
-    let trust_names = config_apply::values(&settings.trust);
-    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
     if trust_names
         .iter()
         .any(|p| p.eq_ignore_ascii_case("workspace"))
