@@ -143,3 +143,53 @@ fn a_wide_pattern_that_does_not_fit_in_cells_disables_a() {
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.try_recv(), Ok(Answer::Once));
 }
+
+fn offer_to(app: &mut App, pattern: &str, target: &str) -> Receiver<Answer> {
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command echo", Risk::Write)
+            .with_always(pattern)
+            .saved_to(target),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    app.skip_arming();
+    rx
+}
+
+/// #1544: where "always" saves the pattern is on screen with it, before
+/// `a` answers, wrapped by cells like the pattern.
+#[test]
+fn the_always_line_names_where_the_pattern_is_saved() {
+    let mut app = App::default();
+    let rx = offer_to(
+        &mut app,
+        "run_command:echo",
+        "`allow` in /home/u/.tole/config.toml",
+    );
+    let screen = drawn(&app, 40);
+    assert!(screen.contains("[a] always"), "{screen}");
+    let line = "always: run_command:echo — saved to `allow` in /home/u/.tole/config.toml";
+    assert!(flat(&screen).contains(&want(line)), "{screen}");
+    app.on_key(key(KeyCode::Char('a')));
+    app.skip_arming();
+    app.on_key(key(KeyCode::Char('a')));
+    assert_eq!(rx.try_recv(), Ok(Answer::Always));
+}
+
+/// A target that does not fit with the pattern disables `a` like a pattern
+/// that does not fit: the human answers "always" only having seen both.
+#[test]
+fn a_saved_to_target_that_does_not_fit_disables_a() {
+    let mut app = App::default();
+    let target = format!("/{}", "日".repeat(60));
+    let rx = offer_to(&mut app, "run_command:echo", &target);
+    let screen = drawn(&app, 40);
+    assert!(screen.contains("no [a]"), "{screen}");
+    for _ in 0..2 {
+        app.skip_arming();
+        assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
+    }
+    assert!(rx.try_recv().is_err(), "a re-asks");
+}

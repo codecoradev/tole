@@ -37,8 +37,12 @@ session. Next: #464 (detach key).
   read through the event loop, so rendering stays live. Allowlist, `--yes` and
   the Destructive-always-asks rule are unchanged (they live in the approver).
   Below Destructive, `a` (#1490) allows the call AND saves its allow pattern
-  (shown in the prompt) into the user config: the selected profile's `allow`,
-  or the top-level `allow` without `--profile`. `a` is not offered where the
+  into the user config: the selected profile's `allow`, or the top-level
+  `allow` without `--profile`. The prompt shows the pattern and where it is
+  saved (`always: <pattern> — saved to <target>`, #1544) before `a` can
+  answer; when the two do not fit the prompt's rows, `a` is not offered.
+  One prompt at a time: a second request that arrives while one is open is
+  denied at once with a note, never put in place of the open one (#1544). `a` is not offered where the
   pattern cannot be bounded: it is a positive list (`todo_write`, `git`,
   `write_file` / `edit_file` outside guarded paths, and a `run_command` saved
   as exactly the argv shown, no wildcard, for a short list of dev programs);
@@ -96,8 +100,9 @@ the session lock). `Ctrl+O`, `Ctrl+T`, `@`, steering and queueing do not.
   denial) or is cancelled, the queue goes back into the editor (joined by
   newlines) instead of running. A turn that stops without an answer appends
   the way back to its note: `— Up, Enter resends the last prompt` (#1524);
-  the failed prompt is the newest entry of the input history, so Up recalls
-  it and Enter sends it again.
+  the failed prompt is made the newest entry of the input history again
+  (steering text and queued follow-ups sent while it ran enter the history
+  too, #1544), so Up recalls it and Enter sends it again.
 - Terminals that cannot report `Alt+Enter` / `Alt+Up` distinctly send them as
   `Esc` + key; on those the sequence is read as Alt only when it arrives as one
   burst.
@@ -145,9 +150,11 @@ the session lock). `Ctrl+O`, `Ctrl+T`, `@`, steering and queueing do not.
 
 Typing a word that starts with `@` opens a panel of files under the working
 directory (up to 50 shown, filtered as you type, case-insensitive substring).
-The listing is rebuilt every time a word starting with `@` is typed (#1524):
-files that appeared during the run (the agent's own writes) are found, at
-the cost of a walk per open — depth ≤ 3, at most 2000 files, hidden
+The listing is rebuilt each time the panel opens, that is when an `@` starts
+a word (#1524): files that appeared during the run (the agent's own writes)
+are found, at the cost of a walk per open; an `@` inside a word (`me@host`,
+a second `@` in the open word) neither opens the panel nor walks again, and
+typing filters the list in memory (#1544) — depth ≤ 3, at most 2000 files, hidden
 entries, `target/`, `node_modules/` and names with control characters
 skipped. `Tab` / `Enter` replace the `@word` with the path; with no match,
 `Enter` sends the text as typed.
@@ -385,7 +392,8 @@ then replay a bounded tail of the new session's log into the transcript —
 the last 20 settled lines as the live view would have shown them: user
 prompts echoed as `> text`, answers as text, one line per tool call
 (`▸ tool arg`, `✗` when it failed), opened with a note naming how many
-lines were replayed. Nothing is re-run: the lines are read from the log the
+lines were replayed. Each replayed answer is styled on its own: a code fence
+it leaves open does not turn the next one into code (#1544). Nothing is re-run: the lines are read from the log the
 handle had already loaded, and no message, tool or model call is made
 because of them. `/new` opens an empty session and replays nothing. A
 parked turn (an intent with no recorded result) is not settled and is not
@@ -502,6 +510,12 @@ wrapped: a draft line wider than the window is cut on screen (the text is kept).
 - Terminal state (raw mode, keyboard enhancement, bracketed paste) is restored
   by a drop guard, so it is also restored on panic. SIGINT is just a `Ctrl+C` key event
   in raw mode.
+- SIGTERM and SIGHUP (unix) end the TUI the same way (#1544): the first one
+  sets a flag (signal-hook's safe `flag` API) that the loop checks at its
+  next poll; it settles the turn as below, the drop guard restores the
+  terminal and `tole` exits with an error. A second signal while that runs
+  takes the default action, so a turn that does not wind down can still be
+  killed.
 - However the event loop ends (a terminal I/O error, a panic of the UI thread),
   it first settles the running turn (#1541): the turn is cancelled, the
   approval on screen and every one that still arrives is denied (a dropped

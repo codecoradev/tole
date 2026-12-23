@@ -31,6 +31,15 @@ impl App {
                     self.note(&format!("  {text}"));
                     return;
                 }
+                if self.approval.is_some() {
+                    // One prompt at a time (#1544): a second request while
+                    // one is open is denied (dropping it denies), never put
+                    // in place of the one the human is reading.
+                    let tool = p.request.text().to_string();
+                    drop(p);
+                    self.note(&format!("  denied (another approval is open): {tool}"));
+                    return;
+                }
                 let mut v = self.transcript.flush();
                 let tag = if p.request.is_destructive() {
                     "destructive"
@@ -48,6 +57,7 @@ impl App {
             }
             Msg::Done(end) => {
                 self.running = false;
+                let prompt = self.turn_prompt.take();
                 self.approval = None;
                 self.footer_stale = true;
                 self.images_stale = std::mem::take(&mut self.images_in_flight);
@@ -68,8 +78,13 @@ impl App {
                         v.extend(self.transcript.line(Kind::Note, "(turn cancelled)"))
                     }
                     TurnEnd::Stopped(m) => {
-                        // The failed prompt is the editor's newest history
-                        // entry: name the way back to it (#1524).
+                        // The failed prompt is made the editor's newest
+                        // history entry (a steer or a queued follow-up may
+                        // have entered history since, #1544): name the way
+                        // back to it (#1524).
+                        if let Some(p) = &prompt {
+                            self.editor.remember(p);
+                        }
                         v.extend(self.transcript.line(
                             Kind::Note,
                             &format!("({m}) — Up, Enter resends the last prompt"),

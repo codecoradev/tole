@@ -45,7 +45,8 @@ impl App {
         )];
         let arming = self.arming();
         self.drawn_arming.set(arming);
-        let always = p.request.always();
+        let shown = p.request.always_shown();
+        let always = shown.as_deref();
         let keys = match always {
             _ if arming => "(answer keys open in a moment: read the request)",
             Some(a) if self.always_visible(a) && self.confirm_always => {

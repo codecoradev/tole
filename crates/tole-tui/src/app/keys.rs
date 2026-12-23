@@ -235,6 +235,7 @@ impl App {
                 return match self.editor.submit() {
                     Some(text) => {
                         self.running = true;
+                        self.turn_prompt = Some(text.clone());
                         self.saw_text = false;
                         self.images_sent();
                         let echoed = self.transcript.line(Kind::User, &format!("> {text}"));
@@ -249,10 +250,19 @@ impl App {
             Key::Char(c) if !ctrl => {
                 self.menu_sel = 0;
                 self.at_sel = 0;
-                if c == '@' {
-                    // #1524: rebuilt on every open, so files created earlier
-                    // in the run (by the agent's own tools) are listed too.
-                    // The walk is capped (depth ≤ 3, 2000 files), cheap.
+                let word_start = self
+                    .editor
+                    .text()
+                    .chars()
+                    .last()
+                    .is_none_or(char::is_whitespace);
+                if c == '@' && word_start {
+                    // #1524: rebuilt each time the panel opens, so files
+                    // created earlier in the run (by the agent's own tools)
+                    // are listed too. Only an `@` that starts a word opens
+                    // it (#1544): one inside a word (`a@b`, `@x@`) keeps
+                    // the list, so the capped walk (depth ≤ 3, 2000 files)
+                    // runs once per panel, never per keystroke.
                     let root = self
                         .files_root
                         .clone()
@@ -279,7 +289,10 @@ impl App {
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
         // Only when the request offered it, and never for a Destructive one.
-        let always_ok = p.request.always().is_some_and(|a| self.always_visible(a));
+        let always_ok = p
+            .request
+            .always_shown()
+            .is_some_and(|a| self.always_visible(&a));
         let (verdict, note) = match key.key {
             Key::Esc => {
                 p.resolve(Verdict::Deny);

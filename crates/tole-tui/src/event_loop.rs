@@ -20,6 +20,7 @@ use tole_core::turn::TurnObserver;
 use crate::host_cmd::{attach_pasted, run_host_cmd};
 use crate::observer::ChanObserver;
 use crate::render::{styled, wrap};
+use crate::signals::Signals;
 use crate::{
     caps, clipboard, term_input, Action, App, HostCmd, HostReply, Msg, Pending, TerminalGuard,
     TuiHost, TurnEnd, VIEWPORT_HEIGHT,
@@ -47,7 +48,12 @@ pub fn run(host: &dyn TuiHost, approvals: Receiver<Pending>) -> io::Result<()> {
     if let Some(note) = caps::degraded_note(caps) {
         app.note(note);
     }
+    let signals = Signals::install();
     event_loop(&mut term, host, &mut app, &approvals, |d| {
+        if signals.received() {
+            // The loop settles the turn; the guard restores the terminal.
+            return Err(io::Error::other("terminated by a signal"));
+        }
         if event::poll(d)? {
             event::read().map(Some)
         } else {

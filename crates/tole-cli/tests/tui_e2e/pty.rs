@@ -139,6 +139,11 @@ impl Pty {
         }
     }
 
+    /// The process id of `tole` (to signal it).
+    pub fn pid(&self) -> u32 {
+        self.child.id()
+    }
+
     pub fn send(&mut self, s: &str) {
         self.master.write_all(s.as_bytes()).unwrap();
         self.master.flush().unwrap();

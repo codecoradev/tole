@@ -27,6 +27,7 @@ mod paste;
 mod render;
 mod replay;
 mod sanitize;
+mod signals;
 mod term_input;
 mod theme;
 mod transcript;
@@ -70,6 +71,9 @@ pub struct App {
     menu_sel: usize,
     /// Models used in this process, current first (Ctrl+P rotates it).
     recent: Vec<String>,
+    /// The prompt of the running turn: if the turn stops, it becomes the
+    /// newest history entry again (#1544), whatever was steered meanwhile.
+    turn_prompt: Option<String>,
     /// Follow-ups queued with Alt+Enter while a turn runs (#462).
     queue: Vec<String>,
     /// Steering the turn never picked up (set by the loop at settle).

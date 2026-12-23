@@ -324,3 +324,28 @@ fn a_pattern_that_does_not_fit_the_window_disables_a_instead_of_clipping() {
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Answer::Once);
 }
+
+/// #1544: a second request while one is open is denied at once and never
+/// replaces the prompt the human is reading; the first still takes its answer.
+#[test]
+fn a_second_approval_while_one_is_open_is_denied_and_the_first_stays() {
+    let mut app = App::default();
+    let first = pending(&mut app, false);
+    let (tx, second) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::new(
+        ApprovalRequest::new("delete_file other.txt", Risk::Write),
+        move |v| {
+            let _ = tx.send(v);
+        },
+    )));
+    assert_eq!(second.try_recv(), Ok(Verdict::Deny));
+    assert!(notes(&mut app).contains("denied (another approval is open): delete_file other.txt"));
+    assert_eq!(
+        app.approval.as_ref().map(|p| p.request().text()),
+        Some("write_file out.txt")
+    );
+    assert!(first.try_recv().is_err(), "the first is still open");
+    app.skip_arming();
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(first.recv().unwrap(), Verdict::Allow);
+}
