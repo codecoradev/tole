@@ -86,6 +86,12 @@ pub struct Discussion {
     /// `running` (a thread of this server drives it), `closed`, or
     /// `interrupted` (open and nobody drives it: resume it).
     pub state: String,
+    /// The parallel engine (#902); left out when sequential.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parallel: bool,
+    /// Web searches (#902); left out when the discussion has none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub web: Option<DiscussionWeb>,
     /// The closed discussion this one continues (#1078); left out when it
     /// continues none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -109,6 +115,13 @@ pub struct DiscussionStarted {
     pub status: String,
     pub plan: String,
     pub advice: Vec<String>,
+}
+
+/// The web searches of a discussion (#902): how many each participant may
+/// make, and how many all of them made.
+pub struct DiscussionWeb {
+    pub per_participant: u32,
+    pub used: u32,
 }
 
 /// The body of `POST /discussions/{id}/resume`, or no body for a plain
@@ -152,6 +165,10 @@ pub struct DiscussionRequest {
     pub files: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
+    /// The parallel engine (#902), for a server with the feature
+    /// `discussions.parallel`; an older one refuses the field.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parallel: bool,
 }
 
 /// The answer to the estimate: the cost plan as text and as numbers.

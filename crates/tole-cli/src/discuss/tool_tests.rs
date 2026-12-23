@@ -376,8 +376,7 @@ fn a_session_manages_only_the_discussions_it_started() {
             participants: vec!["coder".into()],
             budget_tokens: 50_000,
             max_rounds: Some(2),
-            files: vec![],
-            tools: vec![],
+            ..crate::discuss::StartArgs::default()
         },
         &crate::discuss::Env {
             dir: &r.dir,
@@ -387,6 +386,7 @@ fn a_session_manages_only_the_discussions_it_started() {
             make,
             workdir: &r.dir,
             delegator: None,
+            web: None,
         },
     )
     .unwrap();

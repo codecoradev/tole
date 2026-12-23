@@ -66,6 +66,15 @@ fn contract_block(c: &Contract) -> String {
     )
 }
 
+/// The results of a web search a participant asked for (#902), fenced as
+/// data. Both texts must have been through the sanitizer.
+pub fn web_results_block(query: &str, results: &str) -> String {
+    fence(
+        "WEB SEARCH RESULTS",
+        &format!("QUERY: {query}\n\n{results}"),
+    )
+}
+
 /// The owner's notes, oldest first, fenced as data like the question.
 fn notes_block(notes: &[OwnerNote]) -> Option<String> {
     let body: Vec<String> = notes

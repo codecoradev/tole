@@ -97,20 +97,33 @@ pub(crate) fn discuss_command(
             // `tole discuss` in.
             let workdir = std::env::current_dir()?;
             // A dry run calls no model, so it needs no provider config.
-            let make = if dry {
-                tole_cli::discussion_host::factory(
-                    tole_core::openai::OpenAiConfig::new("http://127.0.0.1:1/v1", "dry", "dry"),
-                    secrets.clone(),
-                    tole_cli::config_apply::discussion_timeout(),
-                )
+            let pc = if dry {
+                tole_core::openai::OpenAiConfig::new("http://127.0.0.1:1/v1", "dry", "dry")
             } else {
-                let pc = tole_cli::turn_runner::provider_config().map_err(anyhow::Error::msg)?;
-                tole_cli::discussion_host::factory(
-                    pc,
-                    secrets.clone(),
-                    tole_cli::config_apply::discussion_timeout(),
-                )
+                tole_cli::turn_runner::provider_config().map_err(anyhow::Error::msg)?
             };
+            let timeout = tole_cli::config_apply::discussion_timeout();
+            // The owner's own search backend, for a discussion that allows web
+            let real_env = &tole_cli::config_apply::real_env;
+            // searches (#902). A malformed one turns only those off.
+            let web = discuss::web::backend(real_env, &secrets)
+                .unwrap_or_else(|e| {
+                    eprintln!(
+                        "tole: no web searches for discussions: {}",
+                        secrets.redact(&e)
+                    );
+                    None
+                })
+                .map(|search| discuss::web::Web {
+                    search,
+                    make: tole_cli::discussion_host::factory_with(
+                        pc.clone(),
+                        secrets.clone(),
+                        timeout,
+                        discuss::web::specs(),
+                    ),
+                });
+            let make = tole_cli::discussion_host::factory(pc, secrets.clone(), timeout);
             // The host that starts helper children, for a discussion that
             // allows tools (#1039): one root goal in this folder, no allow
             // patterns of its own (a helper's authority is nothing but the
@@ -133,6 +146,7 @@ pub(crate) fn discuss_command(
                 make,
                 workdir: &workdir,
                 delegator: delegator.map(std::sync::Arc::new),
+                web,
             };
             match action {
                 DiscussAction::Start {
@@ -144,6 +158,9 @@ pub(crate) fn discuss_command(
                     id,
                     files,
                     tools,
+                    parallel,
+                    allow_web,
+                    web_budget,
                     dry_run,
                 } => {
                     let args = discuss::StartArgs {
@@ -163,6 +180,14 @@ pub(crate) fn discuss_command(
                             }
                             names
                         },
+                        parallel: discuss::web::switch(
+                            "TOLE_DISCUSSION_PARALLEL",
+                            parallel,
+                            real_env,
+                        )
+                        .map_err(anyhow::Error::msg)?,
+                        web_searches: discuss::web::searches(allow_web, web_budget, real_env)
+                            .map_err(anyhow::Error::msg)?,
                     };
                     for line in discuss::advice_for(&args, env.workdir, &env.secrets) {
                         eprintln!("tole: advice: {line}");

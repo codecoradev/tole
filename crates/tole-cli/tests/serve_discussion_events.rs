@@ -203,6 +203,7 @@ fn a_running_discussion_is_followed_to_its_close_across_a_dropped_connection() {
         max_rounds: None,
         files: Vec::new(),
         id: Some("live-one".into()),
+        parallel: false,
     };
     c.start_discussion(&req).unwrap();
 
@@ -333,5 +334,49 @@ fn a_closed_connection_frees_its_stream_slot_at_once() {
             s.until(WITHIN, |f| f.event == "ready");
             s.close();
         }
+    }
+}
+
+/// `"parallel": true` over serve (#902): recorded, shown, followed like any
+/// other; web searches are not a field here.
+#[test]
+fn a_parallel_discussion_starts_over_serve_and_web_searches_do_not() {
+    let (dir, ledger) = workspace();
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    let c = client(&serve);
+    let req = tole_client::DiscussionRequest {
+        question: "Which tool?".into(),
+        criteria: names(&["one tool is named"]),
+        participants: names(&["coder", "ops"]),
+        budget_tokens: 100_000,
+        max_rounds: None,
+        files: Vec::new(),
+        id: Some("both-at-once".into()),
+        parallel: true,
+    };
+    assert!(c
+        .estimate_discussion(&req)
+        .unwrap()
+        .plan
+        .contains("Engine: parallel"));
+    c.start_discussion(&req).unwrap();
+    open(&serve, "both-at-once", None).until(WITHIN, |f| f.event == "closed");
+    let shown = c.discussion("both-at-once").unwrap();
+    assert!(shown.parallel && shown.web.is_none());
+    assert_eq!(shown.rounds[0].speakers, ["coder", "ops"]);
+    let first = std::fs::read_to_string(ledger.join("both-at-once.jsonl")).unwrap();
+    assert!(first.lines().next().unwrap().contains(r#""parallel":true"#));
+
+    let mut body = serde_json::to_value(&req).unwrap();
+    body["id"] = "another".into();
+    for (key, v) in [
+        ("web_searches", serde_json::json!(3)),
+        ("allow_web", serde_json::json!(true)),
+        ("parallel", serde_json::json!("yes")),
+    ] {
+        let mut b = body.clone();
+        b[key] = v;
+        let (code, _) = serve.http("POST", "/discussions", Some(&b.to_string()));
+        assert_eq!(code, 400, "{key}");
     }
 }

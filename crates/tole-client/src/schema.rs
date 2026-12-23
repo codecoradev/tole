@@ -144,6 +144,7 @@ pub(crate) fn generate() -> Value {
         ("PromptRequest", g.subschema_for::<PromptRequest>()),
         ("DecisionRequest", g.subschema_for::<DecisionRequest>()),
         ("DiscussionRequest", g.subschema_for::<DiscussionRequest>()),
+        ("DiscussionWeb", g.subschema_for::<DiscussionWeb>()),
         ("DiscussionResume", g.subschema_for::<DiscussionResume>()),
         ("InterruptRequest", g.subschema_for::<InterruptRequest>()),
         ("ForkRequest", g.subschema_for::<ForkRequest>()),

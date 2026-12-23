@@ -18,7 +18,7 @@
 //!
 //! The request carries what the owner types at the terminal and nothing else:
 //! `question`, `criteria`, `participants`, `budget_tokens`, `max_rounds`,
-//! `files` and `id`. Participants are the profiles of the OWNER's user config
+//! `files`, `id` and `parallel`. Participants are the profiles of the OWNER's user config
 //! (re-read per request); background files are named inside the serve
 //! workspace root, confined and read by the library like `--file`.
 
@@ -28,7 +28,7 @@ use super::State;
 use tole_cli::discuss::{self, Env, StartArgs};
 
 /// The only keys a discussion request may carry.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "question",
     "criteria",
     "participants",
@@ -36,6 +36,7 @@ const KEYS: [&str; 7] = [
     "max_rounds",
     "files",
     "id",
+    "parallel",
 ];
 
 /// A library error as an answer: an unknown discussion is a 404, anything else
@@ -107,6 +108,12 @@ pub(super) fn parse(body: &str) -> Result<StartArgs, (u16, Value)> {
                 .to_string(),
         ),
     };
+    let parallel = match req.get("parallel") {
+        None | Some(Value::Null) => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| bad("parallel must be true or false".into()))?,
+    };
     Ok(StartArgs {
         id,
         question,
@@ -119,6 +126,10 @@ pub(super) fn parse(body: &str) -> Result<StartArgs, (u16, Value)> {
         // A `tools` field is refused as unknown by the KEYS check above; this
         // stays empty.
         tools: Vec::new(),
+        parallel,
+        // Web searches are the owner's `--allow-web` on the command line
+        // (#902); a field for them is refused as unknown.
+        web_searches: 0,
     })
 }
 
@@ -162,6 +173,8 @@ pub(super) fn with_env<T>(
         // No host to start helper children here: a discussion that allows
         // tools is refused over serve, never run without them (#1039).
         delegator: None,
+        // Nor a search backend for web searches (#902).
+        web: None,
     };
     f(&env).map_err(|e| refused(&env.secrets.redact(&e)))
 }

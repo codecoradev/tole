@@ -74,6 +74,7 @@ fn request() -> DiscussionRequest {
         max_rounds: None,
         files: Vec::new(),
         id: None,
+        parallel: false,
     }
 }
 

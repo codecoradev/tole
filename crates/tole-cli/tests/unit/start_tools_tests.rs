@@ -3,6 +3,8 @@
 
 use super::*;
 
+#[path = "start_engine_tests.rs"]
+mod engine;
 #[path = "note_tests.rs"]
 mod note;
 

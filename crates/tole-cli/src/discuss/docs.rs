@@ -1,8 +1,69 @@
 //! The uteke documents of a discussion (#588): the goal document and one per
-//! round. Built from the ledger's state; never a raw contribution.
+//! round, and where they go. Built from the ledger's state; never a raw
+//! contribution.
 
+#[cfg(feature = "shell-tools")]
+use serde_json::json;
 use tole_core::discussion::{self, RoundSummary};
 use tole_core::discussion_log::{describe, State};
+use tole_core::secrets::SecretSet;
+
+/// Where round documents go (uteke in production).
+pub trait RoundDocs: Send + Sync {
+    fn put(&self, slug: &str, parent: Option<&str>, markdown: &str) -> Result<(), String>;
+}
+
+/// The uteke seam: `uteke_document`, which redacts again before the
+/// document leaves the process.
+#[cfg(feature = "shell-tools")]
+pub struct UtekeDocs(pub tole_core::uteke::UtekeDocumentTool);
+
+#[cfg(feature = "shell-tools")]
+impl RoundDocs for UtekeDocs {
+    fn put(&self, slug: &str, parent: Option<&str>, markdown: &str) -> Result<(), String> {
+        use tole_core::tool::Tool as _;
+        let mut input = json!({"slug": slug, "markdown": markdown});
+        if let Some(p) = parent {
+            input["parent"] = json!(p);
+        }
+        self.0.execute(input).map(|_| ())
+    }
+}
+
+/// The note an owner reads, once per discussion, when no document sink is
+/// wired: documents are off, never silently dropped (#717).
+pub const DOCS_OFF_NOTE: &str = "round documents are off: uteke is not available (no `uteke` \
+binary on PATH, or tole is built without shell-tools), so no goal or round document is written";
+
+/// Whether the uteke integration can take documents here.
+#[cfg(feature = "shell-tools")]
+pub(super) fn uteke_available() -> bool {
+    crate::tool_roster::binary_available("uteke")
+}
+
+#[cfg(not(feature = "shell-tools"))]
+pub(super) fn uteke_available() -> bool {
+    false
+}
+
+/// The production document sink: uteke (secret-redacted, host-built slug,
+/// no room, parent from the host only) when `available`, otherwise none.
+#[cfg(feature = "shell-tools")]
+pub(super) fn uteke_docs(available: bool, secrets: &SecretSet) -> Option<Box<dyn RoundDocs>> {
+    available.then(|| {
+        Box::new(UtekeDocs(
+            tole_core::uteke::UtekeDocumentTool::new(None).with_secrets(secrets),
+        )) as Box<dyn RoundDocs>
+    })
+}
+
+#[cfg(not(feature = "shell-tools"))]
+pub(super) fn uteke_docs(_available: bool, _secrets: &SecretSet) -> Option<Box<dyn RoundDocs>> {
+    None
+}
+
+/// Longest round or goal document, in characters (after redaction).
+pub const MAX_DOC_CHARS: usize = 16_000;
 
 /// The goal document `goal-<id>`: the contract, the status and, once
 /// closed, the outcome and the checklist. Never a raw contribution.

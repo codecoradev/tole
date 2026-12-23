@@ -222,6 +222,7 @@
         "open_calls": {"format":"uint64","minimum":0,"type":"integer"},
         "outcome": {"anyOf":[{"$ref":"#/$defs/DiscussionOutcome"},{"type":"null"}]},
         "owner_notes": {"description":"The owner's notes, oldest first; left out when there are none.","items":{"$ref":"#/$defs/DiscussionNote"},"type":"array"},
+        "parallel": {"description":"The parallel engine (#902); left out when sequential.","type":"boolean"},
         "participants": {"items":{"type":"string"},"type":"array"},
         "question": {"type":"string"},
         "rounds": {"items":{"$ref":"#/$defs/DiscussionRound"},"type":"array"},
@@ -229,7 +230,8 @@
         "status": {"type":"string"},
         "tokens_used": {"format":"uint64","minimum":0,"type":"integer"},
         "tool_approvals": {"description":"The owner's decisions about those tools, in ledger order; left out\nwhen none.","items":{"$ref":"#/$defs/DiscussionToolApproval"},"type":"array"},
-        "tools": {"description":"The connected tools the owner allowed the helpers (#1039); left\nout when none.","items":{"type":"string"},"type":"array"}
+        "tools": {"description":"The connected tools the owner allowed the helpers (#1039); left\nout when none.","items":{"type":"string"},"type":"array"},
+        "web": {"anyOf":[{"$ref":"#/$defs/DiscussionWeb"},{"type":"null"}],"description":"Web searches (#902); left out when the discussion has none."}
       },
       "required": ["id","status","question","criteria","participants","budget","max_rounds","tokens_used","open_calls","rounds","state"],
       "type": "object"
@@ -284,6 +286,7 @@
         "files": {"items":{"type":"string"},"type":"array"},
         "id": {"type":["string","null"]},
         "max_rounds": {"format":"uint32","minimum":0,"type":["integer","null"]},
+        "parallel": {"description":"The parallel engine (#902), for a server with the feature\n`discussions.parallel`; an older one refuses the field.","type":"boolean"},
         "participants": {"items":{"type":"string"},"type":"array"},
         "question": {"type":"string"}
       },
@@ -366,6 +369,15 @@
         "verdict": {"type":"string"}
       },
       "required": ["request","tool","verdict"],
+      "type": "object"
+    },
+    "DiscussionWeb": {
+      "description": "The web searches of a discussion (#902): how many each participant may\nmake, and how many all of them made.",
+      "properties": {
+        "per_participant": {"format":"uint32","minimum":0,"type":"integer"},
+        "used": {"format":"uint32","minimum":0,"type":"integer"}
+      },
+      "required": ["per_participant","used"],
       "type": "object"
     },
     "EffortReply": {
@@ -898,6 +910,7 @@
         "DecisionRequest": {"$ref":"#/$defs/DecisionRequest"},
         "DiscussionRequest": {"$ref":"#/$defs/DiscussionRequest"},
         "DiscussionResume": {"$ref":"#/$defs/DiscussionResume"},
+        "DiscussionWeb": {"$ref":"#/$defs/DiscussionWeb"},
         "EffortRequest": {"$ref":"#/$defs/EffortRequest"},
         "ForkRequest": {"$ref":"#/$defs/ForkRequest"},
         "InterruptRequest": {"$ref":"#/$defs/InterruptRequest"},
@@ -907,7 +920,7 @@
         "NewSession": {"$ref":"#/$defs/NewSession"},
         "PromptRequest": {"$ref":"#/$defs/PromptRequest"}
       },
-      "required": ["CareRequest","DecisionRequest","DiscussionRequest","DiscussionResume","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
+      "required": ["CareRequest","DecisionRequest","DiscussionRequest","DiscussionResume","DiscussionWeb","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
       "type": "object"
     },
     "responses": {

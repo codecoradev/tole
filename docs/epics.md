@@ -437,7 +437,7 @@ states re-checked one by one.
 | One assembly for every face (epic #941, closed 2026-12-02) | Steps 1 to 6 done (#942 to #948, #994, #945/#971, #946); step 7 #949 (desktop over the same serve API) closed 2026-11 — its remaining substance lives in the desktop track above |
 | Perf budget gate (#921) | open: the release perf budget job exists; the install and first-run timing (bench deliverable B) is not recorded |
 | Sandbox (#748) | the command sandbox ships; cgroup limits stay evaluated-and-deferred (2026-11-19: not cheap) |
-| Plans awaiting an owner decision | #1353 (RFC: concepts from the pi/omp ecosystem), #902 (discussion engines plan), #741 (import-hermes; open question: redact or verbatim), #742 (serve auth: OIDC and scopes beyond the shipped Basic) |
+| Plans awaiting an owner decision | #1353 (RFC: concepts from the pi/omp ecosystem), #741 (import-hermes; open question: redact or verbatim), #742 (serve auth: OIDC and scopes beyond the shipped Basic) |
 
 ## Layering and published crates
 
@@ -473,7 +473,7 @@ Owner decisions still open (as of 2026-12-02; decided items moved to their issue
 - #748, second open question: whether a later release moves the sandbox default from `optional` to `required` where a backend exists (the `optional` default itself landed and shipped in 0.12.0).
 - #741 (import-hermes): the open question in the table above (redact or keep text verbatim).
 - #742 (serve auth): Basic is built and shipped (decided 2026-11-17: Basic first, single user with many devices, sessions not bound to an identity, TLS stays at a reverse proxy); OIDC and the read-only / full scopes remain, parked until the owner picks the next slice.
-- #1353 (concept-adoption RFC) and #902 (discussion engines plan) wait for the owner's read.
+- #1353 (concept-adoption RFC) waits for the owner's read. #902 (discussion engines) is built: parallel engine, staged sanitizer, web searches through a configured backend; off by default.
 - F1 gates (#1380): the written go or no-go on Rune for the transcript and the composer needs the owner's numbers and signature.
 
 Decided earlier, for the record: #813 (2026-11-15), #748 first question (2026-11-16/17), #806 (develop ruleset requires up-to-date branches, closed 2026-11-25), #705 (chunked Cora Review, closed 2026-11-17), #740 (2026-11-16, fully built).

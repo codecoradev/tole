@@ -127,7 +127,9 @@ fn checked_driver(c: &Contract, log: DiscussionLog, env: &Env<'_>) -> Result<Dri
         Arc::clone(&env.make),
         Arc::new(Budget::new(c.budget_tokens)),
     )?
-    .with_workdir(env.workdir);
+    .with_workdir(env.workdir)
+    .with_web(env.web.clone());
+    super::web::need(c, env.web.as_ref())?;
     let driver = helper_tools::seat(driver, c, env.cfg, env.delegator.as_ref())?;
     driver.check_files(c)?;
     Ok(driver)
@@ -191,6 +193,10 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
     let mut contract = c.clone();
     contract.id = new_id.clone();
     contract.budget_tokens = left;
+    // The searches the participant who searched most has left, for everyone:
+    // the new ledger counts from zero, so nobody gets more than the owner gave.
+    let used = c.participants.iter().map(|p| st.searches(p)).max();
+    contract.web_searches = c.web_searches.saturating_sub(used.unwrap_or(0));
     let summary = match st.summaries.values().next_back() {
         // Stopped before its first round ended: what it was itself told.
         None => st.continues.as_ref().map(|k| k.summary.clone()),
