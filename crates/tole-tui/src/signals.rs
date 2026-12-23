@@ -30,8 +30,9 @@ impl Signals {
             let mut ids = Vec::new();
             for sig in [signal::SIGTERM, signal::SIGHUP] {
                 // The default action must be registered first: it looks at
-                // the flag before this signal sets it.
-                ids.extend(flag::register_conditional_default(sig, Arc::clone(&flag)).ok());
+                // the flag before this signal sets it. It stays registered
+                // for good (see `Drop`).
+                let _ = flag::register_conditional_default(sig, Arc::clone(&flag));
                 ids.extend(flag::register(sig, Arc::clone(&flag)).ok());
             }
             Self { flag, ids }
@@ -47,11 +48,16 @@ impl Signals {
 }
 
 impl Drop for Signals {
+    /// The UI is gone: the signals take their default action again. Removing
+    /// the handlers would not do that (signal-hook keeps its own handler
+    /// installed, which would then swallow the signal), so the flag-setting
+    /// actions go and the flag is set, which arms the default action.
     fn drop(&mut self) {
         #[cfg(unix)]
         for id in self.ids.drain(..) {
             low_level::unregister(id);
         }
+        self.flag.store(true, Ordering::SeqCst);
     }
 }
 
