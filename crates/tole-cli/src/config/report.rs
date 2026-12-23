@@ -32,6 +32,10 @@ pub const DELEGATION_IGNORED_NOTE: &str =
 pub const PROFILES_IGNORED_NOTE: &str =
     "  IGNORED: a project config cannot define profiles (user config only)";
 
+/// Suffix of a project config's `mcp_tools` lines in `config check` (#1552).
+pub const MCP_TOOLS_IGNORED_NOTE: &str =
+    "  IGNORED: a project config cannot limit MCP tools (user config only)";
+
 /// Suffix of a project config's `secrets` lines in `config check` (#598).
 pub const SECRETS_PROJECT_NOTE: &str =
     "  a project config can only narrow a secret's tools (widening is ignored)";

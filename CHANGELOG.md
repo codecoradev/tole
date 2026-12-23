@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First-party tool-definition recall (#875 phase 1): a shared `ToolDefIndex` seam in tole-core with a local lexical adapter, wired into the CLI as the ReadOnly `search_tools` tool behind `TOLE_TOOL_DEF_INDEX=local` (default off — the tool roster behaves exactly as before); candidates carry ids, tool and manifest hash only, never description or schema text, and the base context prefix stays stable with discovered definitions joining as conversation-level entries.
 
+- `[mcp_tools]` in the user config limits which tools of a connected MCP server are offered to the model (#1552), e.g. `uteke = ["uteke_room_recall"]`. Unlisted tools do not register, so their definitions are no longer sent with every request; a server without a list keeps all its tools, and the plugin lock still checks the whole manifest. At start-up tole reports a server whose definitions add 2,000 tokens or more (approximate), and each tool's share with `TOLE_VERBOSE=1`. A project config cannot set it. Embedders: `McpServerConfig` has a new field `tools`.
+
 ### Changed
 
 - Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
