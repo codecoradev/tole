@@ -33,7 +33,8 @@ What the numbers are, and are not:
     provider that does not say) falls back to the session's `fact/model` register
     at the time of the call (an override, see config/session_settings.rs), and
     without one the call reports `default (no override)`: which model that was
-    is not known.
+    is not known. File order is what counts, so a ledger that an embedder
+    rewrote with `Storage::compact()` (usage rows last) falls back too.
   * A file counts as a session only when its first record is a `header`.
   * A fork (`forkedFrom` in its header) holds a copy of its parent's entries up
     to the fork point; those copied entries are skipped, so a parent's edits and
