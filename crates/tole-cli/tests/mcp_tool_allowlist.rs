@@ -78,4 +78,10 @@ fn the_roster_registers_only_the_listed_tools() {
     let ask = |s: &str| tole_cli::discuss::helper_tools::resolve(&[s.to_string()], &servers);
     assert!(ask("listed.t2").is_ok() && ask("free.t1").is_ok());
     assert!(ask("listed.t1").unwrap_err().contains("[mcp_tools]"));
+    // A resumed one whose list was narrowed since is refused too.
+    let reach = |t: &str| {
+        tole_cli::discuss::helper_tools::tools_reach(&[], &[t.to_string()], &Default::default())
+    };
+    assert!(reach("mcp_listed_t2").is_ok() && reach("mcp_free_t1").is_ok());
+    assert!(reach("mcp_listed_t1").unwrap_err().contains("[mcp_tools]"));
 }

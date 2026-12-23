@@ -185,10 +185,23 @@ pub fn needs_helpers(next: &Next) -> bool {
     !matches!(next, Next::Done | Next::Finish { .. })
 }
 
-/// Refuses a participant whose profile leaves out (`mcp_servers`, #1555) the
-/// server of an allowed tool: its helper runs as that profile and would
-/// silently lack the tool.
-pub fn profiles_keep(who: &[String], tools: &[String], cfg: &Config) -> Result<(), String> {
+/// Refuses a discussion whose helpers would silently lack an allowed tool:
+/// `[mcp_tools]` hides it (#1552), or the profile a helper runs as leaves its
+/// server out (`mcp_servers`, #1555). Checked at every start and resume.
+pub fn tools_reach(who: &[String], tools: &[String], cfg: &Config) -> Result<(), String> {
+    // `mcp_<server>_<tool>`: a server name holds no `_`.
+    let split = |t: &str| {
+        t.strip_prefix("mcp_")?
+            .split_once('_')
+            .map(|(s, n)| (s.to_string(), n.to_string()))
+    };
+    let hidden = |t: &&String| split(t).is_some_and(|(s, n)| !crate::mcp_tools::offers(&s, &n));
+    if let Some(t) = tools.iter().find(hidden) {
+        return Err(format!(
+            "`[mcp_tools]` in your config does not list `{t}`, which this discussion allows its \
+             helpers"
+        ));
+    }
     for w in who {
         let p = cfg.profiles.as_ref().and_then(|p| p.get(w));
         let Some(keep) = p.and_then(|p| p.mcp_servers.as_ref()) else {
@@ -219,7 +232,7 @@ pub fn seat(
         return Ok(driver);
     }
     need_approvals(cfg)?;
-    profiles_keep(&c.participants, &c.tools, cfg)?;
+    tools_reach(&c.participants, &c.tools, cfg)?;
     let d = delegator.ok_or("this host cannot start helper children (no delegation host)")?;
     driver.with_independent(
         &c.participants,

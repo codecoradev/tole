@@ -78,7 +78,7 @@ fn a_profile_keeps_some_of_the_configured_servers_and_adds_none() {
     assert!(parse("[profiles.scribe]\nmcp_servers = []\n").is_err());
 
     // A discussion helper runs as its profile: it must have the tool.
-    let keep = crate::discuss::helper_tools::profiles_keep;
+    let keep = crate::discuss::helper_tools::tools_reach;
     let who = names(&["ops", "coder"]);
     assert!(keep(&who, &names(&["mcp_uteke_recall"]), &cfg).is_ok());
     let e = keep(&who, &names(&["mcp_cora_scan"]), &cfg).unwrap_err();
