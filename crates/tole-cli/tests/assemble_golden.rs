@@ -293,12 +293,12 @@ fn no_skills_leaves_the_skill_section_out() {
 
 /// Ceiling on the native tool definitions a default session sends with every
 /// request (#1555): compact-JSON bytes, summed over the real roster. Measured
-/// 15,765 for 25 tools (17,179 before #1555). A raise needs a written reason in
+/// 15,811 for 25 tools (17,179 before #1555). A raise needs a written reason in
 /// the PR: what grew, and why it is worth sending on every request.
 const NATIVE_DEFINITIONS_CEILING: usize = 16_000;
 
-/// The tools that need an outside binary (`gh`, `uteke`, `cora`) are left
-/// out, so the sum is the same on every machine; `tests/tool_specs.rs` bounds
+/// The tools that depend on the machine are left out (`uteke` and `cora` need
+/// their binary, `gh` a GitHub origin), so the sum is the same on every machine; `tests/tool_specs.rs` bounds
 /// those.
 #[test]
 fn native_definitions_stay_under_the_ceiling() {

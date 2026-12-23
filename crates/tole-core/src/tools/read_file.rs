@@ -117,7 +117,7 @@ impl Tool for ReadFileTool {
                 "offset": { "type": "integer", "minimum": 0, "description": "Character offset (NOT a line number). offset: 1086 starts at the 1086th character. To read by lines use start_line/end_line. Default 0" },
                 "limit": { "type": "integer", "minimum": 1, "description": "Max characters, not lines (default/max 20000)" },
                 "start_line": { "type": "integer", "minimum": 1, "description": "First line to return (1-based line number). Exclusive with offset/limit" },
-                "end_line": { "type": "integer", "minimum": 1, "description": "Last line to return (inclusive; default end of file)" }
+                "end_line": { "type": "integer", "minimum": 1, "description": "Last line to return (inclusive; default end of file). Not with offset/limit" }
             },
             "required": ["path"]
         }))
