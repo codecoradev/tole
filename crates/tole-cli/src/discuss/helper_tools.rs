@@ -83,6 +83,12 @@ pub fn resolve(specs: &[String], servers: &[String]) -> Result<Vec<String>, Stri
                      needs no change"
                 ));
             }
+            if !crate::mcp_tools::offers(server, tool) {
+                return Err(format!(
+                    "--tool {spec:?}: `[mcp_tools]` in your config does not list this tool of \
+                     `{server}`, so a helper would not have it"
+                ));
+            }
             // Server names cannot hold `_` (`McpServerConfig::parse`), so two servers cannot
             // share a registry name today; refuse it anyway if a configured name ever could.
             if let Some(other) = servers

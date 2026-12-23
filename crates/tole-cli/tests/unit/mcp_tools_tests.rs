@@ -1,0 +1,56 @@
+use super::*;
+use serde_json::json;
+
+fn spec(name: &str, pad: usize) -> Value {
+    json!({"type": "function", "function": {"name": name, "description": "x".repeat(pad)}})
+}
+
+#[test]
+fn an_empty_list_or_a_blank_name_is_refused() {
+    let one = |v: &[&str]| Exposed::from([("u".into(), v.iter().map(|s| s.to_string()).collect())]);
+    assert!(check(&one(&["a"])).is_ok());
+    assert!(check(&one(&[])).unwrap_err().contains("mcp_tools.u"));
+    assert!(check(&one(&["a", " "])).is_err());
+}
+
+#[test]
+fn the_cost_counts_only_this_servers_tools_and_lists_them_largest_first() {
+    let specs = [
+        spec("mcp_u_small", 40),
+        spec("mcp_u_big", 9_000),
+        spec("read_file", 50_000),
+    ];
+    let names = ["mcp_u_small".to_string(), "mcp_u_big".to_string()];
+    let lines = cost_lines("u", &names, &specs, true);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+    let want = tokens(&specs[0]) + tokens(&specs[1]);
+    assert!(lines[0].contains(&format!("2 tool definitions add about {want} tokens")));
+    assert!(lines[1].ends_with("mcp_u_big") && lines[2].ends_with("mcp_u_small"));
+    assert_eq!(cost_lines("u", &names, &specs, false).len(), 1);
+}
+
+#[test]
+fn a_small_server_is_reported_only_when_verbose() {
+    let (specs, names) = ([spec("mcp_u_a", 40)], ["mcp_u_a".to_string()]);
+    assert!(cost_lines("u", &names, &specs, false).is_empty());
+    assert_eq!(cost_lines("u", &names, &specs, true).len(), 2);
+    assert!(cost_lines("u", &[], &specs, true).is_empty());
+}
+
+#[test]
+fn only_the_user_config_limits_tools() {
+    let p = std::path::PathBuf::from("c.toml");
+    let parse = |s: &str| crate::config::parse(s, &p);
+    let user = parse("[mcp_tools]\nuteke = [\"recall\"]\n").unwrap();
+    let project = parse("[mcp_tools]\ncora = [\"x\"]\n").unwrap();
+    let merged = crate::config::layered(&project, &user);
+    assert_eq!(merged.mcp_tools, user.mcp_tools);
+    let merged = crate::config::layered(&project, &parse("").unwrap());
+    assert_eq!(merged.mcp_tools, None);
+    assert!(parse("[mcp_tools]\nuteke = []\n").is_err());
+    let shown =
+        crate::config::render_with(&project, crate::config::PROJECT_TAG, &Default::default());
+    assert!(shown
+        .iter()
+        .any(|l| l.contains("mcp_tools.cora") && l.contains("IGNORED")));
+}
