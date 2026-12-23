@@ -342,6 +342,16 @@ loads (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`) and for scripts (`.sh`, `.ps1`,
 symlink already in the workspace (`docs -> .git/hooks`) cannot launder a
 hook write — with Windows trailing dots/spaces normalized and 8.3 short
 names refused; a tool that reports no target fails the guard (prompts).
+Residual (#1548, accepted): the guard's decision and `execute` resolve the
+path separately (`approval_target`, then `jailed()` again in `execute`), so a
+concurrent process of the session (a detached `job_start` job) that swaps a
+parent directory for a link to `.git/hooks` between the two can make an
+auto-allowed write land on a guarded path inside the workspace (the jail still
+holds: the second resolution is checked against the root). Handing the
+approved target to `execute` needs a change of the `Tool` trait across every
+tool, and only a per-component `openat` descent would also close the open
+itself (the parent-component swap above); the session already has that reach
+through `run_command` / `job_start`, which the job needed in the first place.
 The preset needs an explicit workspace (never the implicit cwd, which
 is usually a whole repository) and is refused on a home or filesystem-root
 workspace. Residual risk, accepted and documented: an
