@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Native tool definitions are shorter (#1555): a default session sends 15,765 bytes of them with every request instead of 17,179 (1,414 fewer, about 350 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds the total under 16,000 bytes.
+
 ## [0.14.0] — 2026-12-19
 
 ### Added

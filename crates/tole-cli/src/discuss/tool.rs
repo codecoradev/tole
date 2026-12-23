@@ -539,13 +539,11 @@ impl Tool for DiscussTool {
         Some(json!({
             "type": "object",
             "properties": {
-                "question": {"type": "string", "description": "The question to settle"},
-                "criteria": {"type": "array", "items": {"type": "string"},
-                    "description": "1 to 12 acceptance criteria a claim-checker verifies"},
+                "question": {"type": "string"},
+                "criteria": {"type": "array", "items": {"type": "string"}, "description": "1 to 12 acceptance criteria a claim-checker verifies"},
                 "participants": {"type": "array", "items": {"type": "string"},
-                    "description": "Configured profile names you may delegate to; they speak read-only, with no tools unless `modes` makes one a reviewer. Any number is accepted, but 3 to 8 is the sweet spot: more voices mostly add cost and dilute the debate, and a budget too small for one round of them ends in a budget escalation (the result carries an `advice` line then)"},
-                "budget_tokens": {"type": "integer",
-                    "description": "Carved from your remaining budget (default half of it), never more"},
+                    "description": "Configured profile names you may delegate to; they speak read-only, with no tools unless `modes` makes one a reviewer. 3 to 8 is the sweet spot: more voices mostly add cost, and a budget too small for one round of them ends in an escalation"},
+                "budget_tokens": {"type": "integer", "description": "Carved from your remaining budget (default half of it), never more"},
                 "modes": {"type": "array", "items": {"type": "string", "enum": MODES},
                     "description": "Optional, one per participant, in order: inline (default) or reviewer. A reviewer runs as its own read-only process (no tools but its report, no Write: a Write it wants is denied, never approved), costs at least 20000 tokens a turn and cannot start a discussion"},
                 "max_rounds": {"type": "integer", "description": "Default 4, at most 10"}

@@ -73,7 +73,7 @@ impl Tool for CoraSearchTool {
         Some(json!({
             "type": "object",
             "properties": {
-                "query": { "type": "string", "description": "Search query for the cora code index" }
+                "query": { "type": "string", "description": "Search query" }
             },
             "required": ["query"]
         }))

@@ -92,8 +92,8 @@ impl Tool for ReadFileTool {
                 .into();
         }
         "Read a text file inside the workspace. Returns at most 20000 chars; if `truncated`, \
-         continue with offset=`next_offset` (a character offset, not a line number; offset/limit \
-         are in characters). To read by lines use start_line/end_line (1-based, inclusive). \
+         continue with offset=`next_offset` (a character offset, not a line number). To read \
+         by lines use start_line/end_line (1-based, inclusive). \
          Sensitive files (.env*, keys) come back as KEY=«redacted»."
             .into()
     }
@@ -117,7 +117,7 @@ impl Tool for ReadFileTool {
                 "offset": { "type": "integer", "minimum": 0, "description": "Character offset (NOT a line number). offset: 1086 starts at the 1086th character. To read by lines use start_line/end_line. Default 0" },
                 "limit": { "type": "integer", "minimum": 1, "description": "Max characters, not lines (default/max 20000)" },
                 "start_line": { "type": "integer", "minimum": 1, "description": "First line to return (1-based line number). Exclusive with offset/limit" },
-                "end_line": { "type": "integer", "minimum": 1, "description": "Last line to return (1-based, inclusive; default end of file). Exclusive with offset/limit" }
+                "end_line": { "type": "integer", "minimum": 1, "description": "Last line to return (inclusive; default end of file)" }
             },
             "required": ["path"]
         }))

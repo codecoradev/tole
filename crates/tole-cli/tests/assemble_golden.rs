@@ -70,6 +70,8 @@ fn mock_provider() -> (String, Seen) {
 struct Observed {
     system: String,
     tools: Vec<String>,
+    /// The tool definitions of that request, as sent.
+    defs: Vec<serde_json::Value>,
 }
 
 /// Run `tole run <args> "go"` in a fresh workdir and return what the
@@ -120,6 +122,7 @@ fn observe(tag: &str, env: &[(&str, &str)], prep: impl Fn(&TestDir) -> Vec<Strin
         msg["role"], "system",
         "first message is not the system prompt"
     );
+    let defs = first["tools"].as_array().cloned().unwrap_or_default();
     let mut tools: Vec<String> = first["tools"]
         .as_array()
         .map(|a| {
@@ -136,6 +139,7 @@ fn observe(tag: &str, env: &[(&str, &str)], prep: impl Fn(&TestDir) -> Vec<Strin
     Observed {
         system: normalize(msg["content"].as_str().expect("system content")),
         tools,
+        defs,
     }
 }
 
@@ -285,4 +289,54 @@ fn no_skills_leaves_the_skill_section_out() {
         a
     });
     assert_case(&o, &format!("{BASE}{CONTEXT}"), ALL_TOOLS);
+}
+
+/// Ceiling on the native tool definitions a default session sends with every
+/// request (#1555): compact-JSON bytes, summed over the real roster. Measured
+/// 15,765 for 25 tools (17,179 before #1555). A raise needs a written reason in
+/// the PR: what grew, and why it is worth sending on every request.
+const NATIVE_DEFINITIONS_CEILING: usize = 16_000;
+
+/// The tools that need an outside binary (`gh`, `uteke`, `cora`) are left
+/// out, so the sum is the same on every machine; `tests/tool_specs.rs` bounds
+/// those.
+#[test]
+fn native_definitions_stay_under_the_ceiling() {
+    let mut sizes: Vec<(usize, String)> = observe("sizes", &[], |_| vec![])
+        .defs
+        .iter()
+        .map(|t| (t.to_string().len(), tool_name(t).to_string()))
+        .collect();
+    sizes.retain(|(_, n)| n != "gh" && n != "cora_search" && !n.starts_with("uteke_"));
+    sizes.sort_by(|a, b| b.cmp(a));
+    let total: usize = sizes.iter().map(|(n, _)| n).sum();
+    println!("MEASURED native definitions: {total} bytes, {sizes:?}");
+    assert!(sizes.len() >= 24, "the full roster was measured: {sizes:?}");
+    assert!(
+        total <= NATIVE_DEFINITIONS_CEILING,
+        "native tool definitions are {total} bytes, ceiling \
+         {NATIVE_DEFINITIONS_CEILING}; shorten the text, or raise the ceiling \
+         with a reason. Largest first: {sizes:?}"
+    );
+}
+
+fn tool_name(def: &serde_json::Value) -> &str {
+    def["function"]["name"].as_str().expect("tool name")
+}
+
+/// The deprecated `agent_start` sends no field prose (#1555), and still takes
+/// exactly what `delegate` takes: same names, types and enums.
+#[test]
+fn the_agent_start_alias_has_the_parameters_of_delegate_without_the_prose() {
+    let defs = observe("alias", &[], |_| vec![]).defs;
+    let params = |name: &str| {
+        let def = defs.iter().find(|t| tool_name(t) == name).expect("tool");
+        def["function"]["parameters"].clone()
+    };
+    let (mut want, alias) = (params("delegate"), params("agent_start"));
+    assert!(want.to_string().contains("description"), "{want}");
+    for (_, field) in want["properties"].as_object_mut().unwrap() {
+        field.as_object_mut().unwrap().remove("description");
+    }
+    assert_eq!(alias, want);
 }
