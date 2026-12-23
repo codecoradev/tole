@@ -105,7 +105,12 @@ pub struct App {
     /// depends on the offered pattern being fully visible at this width.
     view_width: std::cell::Cell<u16>,
     /// When the open approval prompt starts to take answers (#1542).
-    answers_from: Option<std::time::Instant>,
+    answers_from: std::cell::Cell<Option<std::time::Instant>>,
+    /// A finished frame has shown the open prompt: its wait runs from there
+    /// (#1542 review), never from its arrival.
+    prompt_shown: std::cell::Cell<bool>,
+    /// Rows the live area had in the last frame (the "always" rows must fit).
+    view_live_rows: std::cell::Cell<u16>,
     /// The first `a` was pressed: a second one saves the pattern (#1542).
     confirm_always: bool,
     /// The last frame showed the prompt still arming (the loop redraws once

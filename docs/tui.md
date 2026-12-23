@@ -73,7 +73,7 @@ Keys marked *(action)* can be rebound with `[tui.keys]` (see
 | `Ctrl+L` | *(`model_picker`)* model picker (`/models`); type to filter, `Enter` picks, `Esc` closes |
 | `Ctrl+P` | *(`cycle_model`)* cycle the models used in this run |
 | `Shift+Tab` | *(`cycle_thinking`)* cycle thinking: `minimal → low → medium → high → unset` |
-| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored). A prompt takes answers only after 400 ms without a key (#1542): a key typed ahead of it (a steer draft, a paste that arrives as keys) is dropped, never typed into the editor, and starts the wait again, and so does any key that is not an answer; the key line shows `[y] allow ...` once the prompt has armed. `a` asks to be confirmed: the first `a` shows `press [a] again`, a second `a` after the same wait saves the pattern, any other key withdraws it (`y` and `n` still answer). A held key never answers (#1542): where the terminal reports auto-repeats (the kitty keyboard protocol; the TUI asks for its event types), a repeat at a prompt is dropped and restarts the wait; everywhere else the same key pressed again within 1 s counts as held and restarts the wait, so the second `a` (or a `y` right after answering the previous prompt) needs a pause of a second. A request is drawn over an open picker, and `a` answers only a pattern the last frame showed whole |
+| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored). A prompt takes answers only after 400 ms without a key, counted from the first finished frame that showed it, not from its arrival (#1542): a key typed ahead of it (a steer draft, a paste that arrives as keys) is dropped, never typed into the editor, and starts the wait again, and so does any key that is not an answer; the key line shows `[y] allow ...` once the prompt has armed. `a` asks to be confirmed: the first `a` shows `press [a] again`, a second `a` after the same wait saves the pattern, any other key withdraws it (`y` and `n` still answer). A held key never answers (#1542): where the terminal reports auto-repeats (the kitty keyboard protocol; the TUI asks for its event types), a repeat at a prompt is dropped and restarts the wait; everywhere else the same key pressed again within 1 s counts as held and restarts the wait, so the second `a` (or a `y` right after answering the previous prompt) needs a pause of a second. A request is drawn over an open picker, and `a` answers only a pattern the last frame showed whole (on a terminal too short for its rows, `a` is not offered) |
 | `Esc` | cancel the running turn **and return the queue to the editor**; at an approval prompt: deny and cancel, at once (never delayed) |
 | `Ctrl+C` | cancel the running turn (queue returned); when idle, twice to quit |
 
@@ -515,7 +515,12 @@ wrapped: a draft line wider than the window is cut on screen (the text is kept).
   next poll; it settles the turn as below, the drop guard restores the
   terminal and `tole` exits with an error. A second signal while that runs
   takes the default action, so a turn that does not wind down can still be
-  killed.
+  killed. The loop may never see the flag: on a terminal that hung up (its
+  window closed) crossterm's reader keeps reading the dead tty. A watcher
+  thread therefore gives the loop 2 s after the signal; if the UI is still
+  up then, it restores what it can and exits with status 128 + the signal.
+  The handlers are installed before the terminal goes raw and removed only
+  after it is restored.
 - However the event loop ends (a terminal I/O error, a panic of the UI thread),
   it first settles the running turn (#1541): the turn is cancelled, the
   approval on screen and every one that still arrives is denied (a dropped

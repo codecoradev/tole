@@ -54,7 +54,7 @@ impl App {
                 // Only a frame that shows this request lets `a` answer it.
                 self.drawn_always.borrow_mut().take();
                 self.confirm_always = false;
-                self.arm_approval();
+                self.await_first_frame();
                 v
             }
             Msg::Done(end) => {

@@ -6,16 +6,31 @@
 //! settles the running turn (#1541) and lets the terminal guard restore the
 //! terminal. A second signal while that runs takes the default action, so a
 //! turn that does not wind down can still be killed.
+//!
+//! The loop may never get to look: on a terminal that hung up (its window
+//! closed, the real SIGHUP) crossterm's reader keeps reading the dead tty and
+//! never returns. A watcher thread therefore gives the loop [`GRACE`] after
+//! the signal; if the UI is still up then, it restores what it can of the
+//! terminal and exits with the signal's status (128 + its number), as the
+//! default action would have.
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 #[cfg(unix)]
 use signal_hook::{consts::signal, flag, low_level, SigId};
 
+/// How long the loop has to wind down after a signal before the watcher ends
+/// the process.
+const GRACE: Duration = Duration::from_secs(2);
+
 /// The handlers for the UI's lifetime; dropping it removes them.
 pub(crate) struct Signals {
     flag: Arc<AtomicBool>,
+    /// The UI has ended: the watcher stops.
+    done: Arc<AtomicBool>,
+    watcher: Option<std::thread::JoinHandle<()>>,
     #[cfg(unix)]
     ids: Vec<SigId>,
 }
@@ -25,25 +40,57 @@ impl Signals {
     /// keeps its default action).
     pub(crate) fn install() -> Self {
         let flag = Arc::new(AtomicBool::new(false));
+        let done = Arc::new(AtomicBool::new(false));
+        let which = Arc::new(AtomicUsize::new(0));
         #[cfg(unix)]
-        {
+        let ids = {
             let mut ids = Vec::new();
             for sig in [signal::SIGTERM, signal::SIGHUP] {
                 // The default action must be registered first: it looks at
                 // the flag before this signal sets it. It stays registered
                 // for good (see `Drop`).
                 let _ = flag::register_conditional_default(sig, Arc::clone(&flag));
+                ids.extend(flag::register_usize(sig, Arc::clone(&which), sig as usize).ok());
                 ids.extend(flag::register(sig, Arc::clone(&flag)).ok());
             }
-            Self { flag, ids }
+            ids
+        };
+        let watcher = {
+            let (flag, done) = (Arc::clone(&flag), Arc::clone(&done));
+            std::thread::Builder::new()
+                .name("tole-tui-signals".into())
+                .spawn(move || watch(&flag, &done, &which))
+                .ok()
+        };
+        Self {
+            flag,
+            done,
+            watcher,
+            #[cfg(unix)]
+            ids,
         }
-        #[cfg(not(unix))]
-        Self { flag }
     }
 
     /// A terminating signal has arrived.
     pub(crate) fn received(&self) -> bool {
         self.flag.load(Ordering::SeqCst)
+    }
+}
+
+/// Wait for a signal; if the UI is still up [`GRACE`] after it, restore the
+/// terminal and exit.
+fn watch(flag: &AtomicBool, done: &AtomicBool, which: &AtomicUsize) {
+    let mut since: Option<Instant> = None;
+    while !done.load(Ordering::SeqCst) {
+        if flag.load(Ordering::SeqCst) {
+            let t = *since.get_or_insert_with(Instant::now);
+            if t.elapsed() >= GRACE {
+                crate::guard::restore();
+                let sig = which.load(Ordering::SeqCst) as i32;
+                std::process::exit(128 + sig);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
     }
 }
 
@@ -53,6 +100,10 @@ impl Drop for Signals {
     /// installed, which would then swallow the signal), so the flag-setting
     /// actions go and the flag is set, which arms the default action.
     fn drop(&mut self) {
+        self.done.store(true, Ordering::SeqCst);
+        if let Some(w) = self.watcher.take() {
+            let _ = w.join();
+        }
         #[cfg(unix)]
         for id in self.ids.drain(..) {
             low_level::unregister(id);

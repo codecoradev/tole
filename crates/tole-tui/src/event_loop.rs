@@ -28,6 +28,9 @@ use crate::{
 
 /// Run the TUI until quit. SIGINT is a plain `Ctrl+C` key event in raw mode.
 pub fn run(host: &dyn TuiHost, approvals: Receiver<Pending>) -> io::Result<()> {
+    // Watched before the terminal goes raw and until after it is restored
+    // (declared first, dropped last): no window leaves it raw.
+    let signals = Signals::install();
     let _guard = TerminalGuard::enter()?;
     // The capability probe (#1524) runs before the loop starts: it queries
     // through the same crossterm reader the loop polls, so it must not
@@ -48,7 +51,6 @@ pub fn run(host: &dyn TuiHost, approvals: Receiver<Pending>) -> io::Result<()> {
     if let Some(note) = caps::degraded_note(caps) {
         app.note(note);
     }
-    let signals = Signals::install();
     event_loop(&mut term, host, &mut app, &approvals, |d| {
         if signals.received() {
             // The loop settles the turn; the guard restores the terminal.
@@ -118,7 +120,6 @@ where
         let start = |prompt: String| -> CancelToken {
             let cancel = CancelToken::default();
             let (c, tx) = (cancel.clone(), tx.clone());
-            live.set(live.get() + 1);
             scope.spawn(move || {
                 let obs: Arc<dyn TurnObserver> = Arc::new(ChanObserver(Mutex::new(tx.clone())));
                 let end =
@@ -126,6 +127,10 @@ where
                         .unwrap_or_else(|_| TurnEnd::Stopped("turn thread panicked".into()));
                 let _ = tx.send(Msg::Done(end));
             });
+            // Counted once the thread exists: a spawn that panics leaves no
+            // turn for `settle` to wait for. (A same-thread `Cell`: the turn's
+            // `Done` is read on this thread too, never before this line.)
+            live.set(live.get() + 1);
             cancel
         };
         // Every way out of the loop below, an error or a panic of the UI
@@ -179,6 +184,7 @@ where
                 if dirty {
                     commit(term, app)?;
                     term.draw(|f| app.draw(f)).map_err(io_err::<B>)?;
+                    app.frame_shown();
                 }
                 let Some(ev) = next(Duration::from_millis(30))? else {
                     // An approval prompt that has armed shows its keys (#1542).

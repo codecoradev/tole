@@ -32,7 +32,11 @@ fn strip_csi(text: &str) -> (String, Vec<usize>) {
 /// `tole` on a fresh pty; everything it prints lands in `out`.
 pub struct Pty {
     child: Child,
-    master: std::fs::File,
+    /// `None` once [`Pty::hang_up`] closed it.
+    master: Option<std::fs::File>,
+    /// Tells the reader thread to let go of its copies of the master.
+    stop: Arc<AtomicBool>,
+    reader: Option<std::thread::JoinHandle<()>>,
     pub out: Arc<Mutex<Vec<u8>>>,
     /// Set by the reader thread once the pty reports end of output (every
     /// slave end closed and the buffer drained).
@@ -70,6 +74,14 @@ impl Pty {
             )
         };
         assert_eq!(rc, 0, "openpty");
+        // openpty's descriptors are inherited across exec: `tole` (and any
+        // other test's child) would keep the master open, and a closed
+        // terminal could never hang up (`hang_up`). The child gets the
+        // slave as its stdio, which dup2 makes inheritable again.
+        for fd in [m, sl] {
+            // SAFETY: fcntl on a descriptor openpty just returned.
+            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+        }
         let (master, slave) = unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(sl)) };
         let mut cmd =
             common::hermetic_command(env!("CARGO_BIN_EXE_tole"), &cwd.with_extension("home"), &[]);
@@ -112,9 +124,29 @@ impl Pty {
         let sink = out.clone();
         let eof = Arc::new(AtomicBool::new(false));
         let done = eof.clone();
-        std::thread::spawn(move || {
+        let stop = Arc::new(AtomicBool::new(false));
+        let halt = stop.clone();
+        let reader_thread = std::thread::spawn(move || {
             let mut b = [0u8; 4096];
-            while let Ok(n) = reader.read(&mut b) {
+            let fd = std::os::fd::AsRawFd::as_raw_fd(&reader);
+            loop {
+                // Wait for output in short slices, so `hang_up` can make this
+                // thread drop its copies of the master (the pty hangs up only
+                // when every one is closed).
+                let mut pfd = libc::pollfd {
+                    fd,
+                    events: libc::POLLIN,
+                    revents: 0,
+                };
+                // SAFETY: one valid pollfd for a descriptor this thread owns.
+                let ready = unsafe { libc::poll(&mut pfd, 1, 50) };
+                if halt.load(Ordering::SeqCst) {
+                    break;
+                }
+                if ready <= 0 {
+                    continue;
+                }
+                let Ok(n) = reader.read(&mut b) else { break };
                 if n == 0 {
                     break;
                 }
@@ -132,11 +164,37 @@ impl Pty {
         });
         Pty {
             child,
-            master,
+            master: Some(master),
+            stop,
+            reader: Some(reader_thread),
             out,
             eof,
             seen: 0,
         }
+    }
+
+    /// Close the terminal as a closed window does: every copy of the master
+    /// goes, the kernel hangs the pty up and sends `tole` (its session
+    /// leader) SIGHUP; reads of the dead tty then fail.
+    pub fn hang_up(&mut self) {
+        self.stop.store(true, Ordering::SeqCst);
+        if let Some(r) = self.reader.take() {
+            r.join().unwrap();
+        }
+        self.master = None;
+    }
+
+    /// Wait up to `limit` for `tole` to exit; its status code, if it did.
+    pub fn exit_within(&mut self, limit: std::time::Duration) -> Option<Option<i32>> {
+        let end = std::time::Instant::now() + limit;
+        while std::time::Instant::now() < end {
+            if let Some(st) = self.child.try_wait().unwrap() {
+                return Some(st.code());
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        let _ = self.child.kill();
+        None
     }
 
     /// The process id of `tole` (to signal it).
@@ -145,8 +203,9 @@ impl Pty {
     }
 
     pub fn send(&mut self, s: &str) {
-        self.master.write_all(s.as_bytes()).unwrap();
-        self.master.flush().unwrap();
+        let master = self.master.as_mut().expect("the pty was hung up");
+        master.write_all(s.as_bytes()).unwrap();
+        master.flush().unwrap();
     }
 
     /// Answer the open approval prompt with `key`. The prompt takes an answer

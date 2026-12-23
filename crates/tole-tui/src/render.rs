@@ -24,14 +24,17 @@ fn always_rows(label: &str, w: usize) -> Vec<String> {
 
 impl App {
     /// Does the whole pattern fit the rows the last frame had for it, every
-    /// row within the width in cells? (An undrawn app counts as wide enough.)
+    /// row within the width in cells, under the question and the key line,
+    /// in the live area as tall as the terminal let it be? (An undrawn app
+    /// counts as large enough.)
     fn always_fits(&self, label: &str) -> bool {
         let w = self.view_width.get() as usize;
         if w == 0 {
             return true;
         }
+        let room = (self.view_live_rows.get() as usize).saturating_sub(2);
         let rows = always_rows(label, w);
-        rows.len() <= ALWAYS_ROWS && width::rows_fit(&rows, w)
+        rows.len() <= ALWAYS_ROWS.min(room) && width::rows_fit(&rows, w)
     }
 
     /// May `a` answer now? Only when the last frame actually drew this
@@ -70,7 +73,7 @@ impl App {
                 lines.extend(always_rows(a, w).into_iter().map(Line::from));
             }
             Some(_) => lines.push(Line::from(clip(
-                "no [a]: widen the window to show the whole pattern",
+                "no [a]: enlarge the window to show the whole pattern",
                 w,
             ))),
             None => {}
@@ -97,6 +100,7 @@ impl App {
         f.render_widget(block, edit_box);
         let w = area.width as usize;
         self.view_width.set(area.width);
+        self.view_live_rows.set(live.height);
         self.drawn_arming.set(false);
         self.drawn_always.borrow_mut().take();
 

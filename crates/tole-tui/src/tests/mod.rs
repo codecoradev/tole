@@ -173,6 +173,7 @@ fn drawn(app: &App, width: u16) -> String {
     )
     .unwrap();
     term.draw(|f| app.draw(f)).unwrap();
+    app.frame_shown();
     format!("{}", term.backend())
 }
 

@@ -58,8 +58,26 @@ impl Clock {
 
 impl App {
     /// (Re)start the wait: answers count from [`ARM_DELAY`] after now.
-    pub(crate) fn arm_approval(&mut self) {
-        self.answers_from = Some(self.clock.now() + ARM_DELAY);
+    pub(crate) fn arm_approval(&self) {
+        self.answers_from.set(Some(self.clock.now() + ARM_DELAY));
+    }
+
+    /// A new prompt: nothing answers it until a finished frame has shown it
+    /// and the wait after that frame is over.
+    pub(crate) fn await_first_frame(&self) {
+        self.prompt_shown.set(false);
+        self.answers_from.set(None);
+    }
+
+    /// A frame has finished drawing (the loop calls this after the terminal
+    /// write returned): the open prompt's wait starts with the first frame
+    /// that showed it, so a stalled write cannot let a key typed during it
+    /// answer a request nobody saw.
+    pub(crate) fn frame_shown(&self) {
+        if self.approval.is_some() && !self.prompt_shown.get() {
+            self.prompt_shown.set(true);
+            self.arm_approval();
+        }
     }
 
     /// Record a key press; whether it repeats the previous key within
@@ -81,7 +99,11 @@ impl App {
     /// Whether an answer now would come before the wait is over (the prompt
     /// itself is out of `self.approval` while a key is being handled).
     pub(crate) fn too_early(&self) -> bool {
-        self.answers_from.is_some_and(|t| self.clock.now() < t)
+        !self.prompt_shown.get()
+            || self
+                .answers_from
+                .get()
+                .is_some_and(|t| self.clock.now() < t)
     }
 
     /// The last frame showed a prompt that was still arming and it has armed
@@ -94,7 +116,8 @@ impl App {
     /// key counts.
     #[cfg(test)]
     pub(crate) fn skip_arming(&mut self) {
-        self.answers_from = None;
+        self.answers_from.set(None);
+        self.prompt_shown.set(true);
         self.last_key = None;
     }
 

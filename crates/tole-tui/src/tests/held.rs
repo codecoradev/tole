@@ -131,3 +131,62 @@ fn a_answers_only_a_pattern_that_was_drawn() {
     }
     assert_eq!(rx.try_recv(), Ok(Answer::Always));
 }
+
+/// #1542 review: the wait starts with the first finished frame that shows
+/// the request, not with its arrival: a stalled draw lets no key answer.
+#[test]
+fn no_key_answers_a_request_before_a_frame_has_shown_it() {
+    let mut app = App::default();
+    let clock = stepped(&mut app);
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command echo hi", Risk::Write),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    step(&clock, 5000);
+    assert_eq!(press(&mut app, 'y'), Action::None, "never drawn");
+    assert!(rx.try_recv().is_err());
+    step(&clock, 2000);
+    drawn(&app, 80);
+    step(&clock, 399);
+    assert_eq!(
+        press(&mut app, 'n'),
+        Action::None,
+        "the wait runs from the frame"
+    );
+    assert!(rx.try_recv().is_err());
+    step(&clock, 400);
+    press(&mut app, 'y');
+    assert_eq!(rx.try_recv(), Ok(Answer::Once));
+}
+
+/// #1542 review: on a terminal too short for the pattern's rows, `a` is not
+/// offered, whatever the width.
+#[test]
+fn a_terminal_too_short_for_the_pattern_offers_no_a() {
+    let mut app = App::default();
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command echo", Risk::Write).with_always("run_command:echo"),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let mut term = Terminal::with_options(
+        TestBackend::new(80, 4),
+        TerminalOptions {
+            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
+        },
+    )
+    .unwrap();
+    term.draw(|f| app.draw(f)).unwrap();
+    app.frame_shown();
+    assert!(!app.always_visible("run_command:echo"));
+    for _ in 0..2 {
+        app.skip_arming();
+        assert_eq!(press(&mut app, 'a'), Action::None);
+    }
+    assert!(rx.try_recv().is_err(), "a answered a cut-off pattern");
+}

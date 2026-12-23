@@ -39,11 +39,17 @@ impl TerminalGuard {
 
 impl Drop for TerminalGuard {
     fn drop(&mut self) {
-        let _ = execute!(
-            io::stdout(),
-            DisableBracketedPaste,
-            PopKeyboardEnhancementFlags
-        );
-        let _ = disable_raw_mode();
+        restore();
     }
+}
+
+/// Undo what [`TerminalGuard::enter`] did (best effort: a terminal that is
+/// gone ignores it). Also used by the signal watcher before it exits.
+pub(crate) fn restore() {
+    let _ = execute!(
+        io::stdout(),
+        DisableBracketedPaste,
+        PopKeyboardEnhancementFlags
+    );
+    let _ = disable_raw_mode();
 }

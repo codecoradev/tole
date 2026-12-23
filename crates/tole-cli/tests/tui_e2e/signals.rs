@@ -41,3 +41,24 @@ fn sigterm_mid_approval_restores_the_terminal_and_denies() {
 fn sighup_mid_approval_restores_the_terminal_and_denies() {
     signalled_mid_approval("-HUP");
 }
+
+/// A closed window (#1544 review): the master goes, the kernel hangs the pty
+/// up. crossterm's reader then spins on the dead tty and never returns to
+/// the loop, so the signal watcher ends the process after its grace time,
+/// status 128 + SIGHUP, instead of leaving it running forever. The approval
+/// it was waiting on is never granted.
+#[test]
+fn a_closed_terminal_mid_approval_ends_tole_within_a_bounded_time() {
+    let (url, dir) = (spawn_mock(), workdir());
+    let mut t = Pty::spawn(&dir, &url);
+    t.expect("effort:");
+    t.send("write it\r");
+    t.expect("create the file Makefile");
+    t.hang_up();
+    let code = t.exit_within(std::time::Duration::from_secs(15));
+    assert_eq!(code, Some(Some(128 + libc::SIGHUP)), "tole kept running");
+    assert!(
+        !dir.path().join("Makefile").exists(),
+        "the write was denied"
+    );
+}
