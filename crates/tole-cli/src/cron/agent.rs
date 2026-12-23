@@ -27,21 +27,19 @@
 //! cover it.
 
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use std::time::Duration;
 
 use tole_core::entry::Entry;
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
 
-use tole_core::approval::{AllowlistApprover, Approver, ToolRequest, Verdict};
 use tole_core::cancel::CancelToken;
 use tole_core::ledger::{Job, RunStatus};
-use tole_core::tool::Risk;
 use tole_core::turn::{TurnObserver, TurnOutcome};
 
 use super::field;
-use crate::approvals::{ApprovalQueue, QueueApprover};
+use crate::approvals::ApprovalQueue;
 
 /// Default wall-clock budget of an agent run (minutes).
 pub const DEFAULT_MAX_MINUTES: u64 = 15;
@@ -69,90 +67,9 @@ fn trip(tripped: &Tripped, why: &'static str, cancel: &CancelToken) {
     cancel.cancel();
 }
 
-enum Inner {
-    Allow(AllowlistApprover),
-    Queue(QueueApprover),
-}
-
-/// The unattended approver: the job's allowlist, else park (serve) or
-/// refuse (standalone). With a profile, a Write is auto-approved only when
-/// the job's AND the profile's allow lists both cover it. Remembers whether
-/// anything was refused.
-pub struct CronApprover {
-    inner: Inner,
-    /// `[job, profile]` allowlists, both required (profiled jobs only).
-    both: Option<[AllowlistApprover; 2]>,
-    refused: Arc<AtomicBool>,
-}
-
-impl CronApprover {
-    pub fn refused(&self) -> Arc<AtomicBool> {
-        Arc::clone(&self.refused)
-    }
-}
-
-impl Approver for CronApprover {
-    fn decide(&self, req: &ToolRequest<'_>) -> Verdict {
-        if req.risk == Risk::ReadOnly {
-            return Verdict::Allow;
-        }
-        if let Some(lists) = &self.both {
-            if lists.iter().all(|a| a.decide(req) == Verdict::Allow) {
-                return Verdict::Allow;
-            }
-        }
-        let v = match &self.inner {
-            Inner::Allow(a) => a.decide(req),
-            Inner::Queue(q) => q.decide(req),
-        };
-        if v == Verdict::Deny {
-            self.refused.store(true, Ordering::SeqCst);
-        }
-        v
-    }
-
-    fn interactive(&self) -> bool {
-        false
-    }
-}
-
-/// Builds the approver for one run of `job` in session `session_id`;
-/// `profile_allow` is the job's profile's allow list, if it has a profile.
-pub fn approver(
-    job: &Job,
-    profile_allow: Option<&[String]>,
-    queue: Option<&Arc<ApprovalQueue>>,
-    session_id: &str,
-    session_path: &Path,
-) -> CronApprover {
-    let job_allow = super::setup::list(job, "allow");
-    // With a profile the allowlists are checked together in `decide`; the
-    // inner approver then allows nothing on its own (park or refuse).
-    let (allow, both) = match profile_allow {
-        Some(p) => (
-            Vec::new(),
-            Some([
-                AllowlistApprover::allow_only(job_allow),
-                AllowlistApprover::allow_only(p.to_vec()),
-            ]),
-        ),
-        None => (job_allow, None),
-    };
-    let inner = match queue {
-        Some(q) => Inner::Queue(QueueApprover::new(
-            allow,
-            Arc::clone(q),
-            session_id,
-            session_path.to_path_buf(),
-        )),
-        None => Inner::Allow(AllowlistApprover::allow_only(allow)),
-    };
-    CronApprover {
-        inner,
-        both,
-        refused: Arc::new(AtomicBool::new(false)),
-    }
-}
+#[path = "approver.rs"]
+mod approver;
+pub use approver::{approver, CronApprover};
 
 /// Counts tool calls and cancels the turn past the step budget.
 struct StepBudget {

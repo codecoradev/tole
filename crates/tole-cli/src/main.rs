@@ -166,7 +166,7 @@ struct Cli {
 
     /// Trust preset: auto-allow the fleet's own ecosystem tools without
     /// per-call approval. `internal` = uteke_*/cora_search/mcp_cora_*/
-    /// verify_package/job_*/tole_session_*; `read_only` = every safe
+    /// verify_package/agent_poll/tole_session_*; `read_only` = every safe
     /// read; `workspace` = `read_only` plus write_file/edit_file, which
     /// are jailed to the workspace (#437). Repeatable; flag wins over the TOLE_TRUST env; `none`
     /// (default) = today's behavior. Pure sugar over --allow patterns —

@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+### Security
+
+- The `internal` trust preset no longer allows `job_*`: its only Write tool, `job_start`, runs any command, so it prompts again like the other write-capable native tools (#1545). Pass `--allow job_start` to keep the old behaviour.
+- A deny pattern (`!pattern`) is final on `tole serve` and cron agent runs too: the call is refused instead of parked in `/approvals` for a remote allow, as on every other face (#1546).
+
 ## [0.14.0] — 2026-12-19
 
 ### Added

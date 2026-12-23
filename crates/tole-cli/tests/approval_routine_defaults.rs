@@ -248,7 +248,7 @@ fn none_turns_the_defaults_off_and_other_presets_keep_them() {
     assert!(tty_trust_for(&["NONE".into()], &[], true).is_empty());
     let internal = expand_trust(&["internal".into()]).unwrap();
     let both = tty_trust_for(&["internal".into()], &internal, true);
-    assert!(both.contains(&"job_*".to_string()) && both.contains(&"git".to_string()));
+    assert!(both.contains(&"verify_package".to_string()) && both.contains(&"git".to_string()));
     // without a terminal nothing is added (CI, a pipe, `</dev/null`)
     assert!(tty_trust_for(&[], &[], false).is_empty());
     let internal2 = tty_trust_for(&["internal".into()], &internal, false);
