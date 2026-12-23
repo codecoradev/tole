@@ -79,7 +79,12 @@ pub(crate) fn discuss_command(
             // discussion ledger: owner-only like `cron create`, `plugin
             // approve` and `config trust` (#684, #813). A dry run calls no
             // model and writes nothing, so it stays available.
-            if !matches!(action, DiscussAction::Start { dry_run: true, .. }) {
+            let dry = matches!(
+                action,
+                DiscussAction::Start { dry_run: true, .. }
+                    | DiscussAction::Resume { dry_run: true, .. }
+            );
+            if !dry {
                 tole_cli::owner_only::refuse_under_session("tole discuss start|resume")
                     .map_err(anyhow::Error::msg)?;
             }
@@ -88,7 +93,6 @@ pub(crate) fn discuss_command(
             let base = tole_cli::config::user_config_path()
                 .and_then(|p| p.parent().map(Path::to_path_buf));
             let home = std::env::var_os("HOME").map(PathBuf::from);
-            let dry = matches!(action, DiscussAction::Start { dry_run: true, .. });
             // Background files are named against the folder the owner runs
             // `tole discuss` in.
             let workdir = std::env::current_dir()?;
@@ -169,7 +173,11 @@ pub(crate) fn discuss_command(
                         discuss::start(&args, &env)
                     }
                 }
-                DiscussAction::Resume { id } => discuss::resume(&id, &env),
+                DiscussAction::Resume { id, note, dry_run } => match note {
+                    None => discuss::resume(&id, &env),
+                    Some(n) if dry_run => discuss::note::plan(&id, &n, &env),
+                    Some(n) => discuss::note::resume(&id, &n, &env),
+                },
                 _ => unreachable!("list and show are handled above"),
             }
             .map_err(anyhow::Error::msg)?

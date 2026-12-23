@@ -155,6 +155,25 @@ impl Owner {
         Ok(json!({"id": id, "status": "running"}))
     }
 
+    /// Continues discussion `id` with an owner note (#1078), like `tole
+    /// discuss resume --note`: an open one takes the note and goes on, a closed
+    /// one stays closed and a new discussion starts, whose id is the answer's
+    /// `id` with `continues` naming the old one. One that is running here is
+    /// refused and takes no note.
+    pub fn resume_with_note(&self, id: &str, note: &str, env: &Env<'_>) -> Result<Value, String> {
+        let mut live = self.lock();
+        if is_live(&live, id) {
+            return Err(format!("discussion `{id}` is already running"));
+        }
+        let ready = super::note::prepare(id, note, env)?;
+        let mut out = json!({"id": ready.id, "status": "running"});
+        if ready.id != id {
+            out["continues"] = json!(id);
+        }
+        spawn(&mut live, ready.id, ready.driver, env.dir)?;
+        Ok(out)
+    }
+
     /// Stops discussion `id`: the stop is recorded as the ledger's escalation
     /// and the discussion closes with the usual report. A running one closes
     /// on its thread at its next step; one nobody runs here is closed now (no

@@ -129,6 +129,18 @@ pub(crate) enum DiscussAction {
     Resume {
         /// The discussion id.
         id: String,
+        /// Add something for the participants (at most 12000 characters),
+        /// handled like the question: sanitized, fenced as data, read by every
+        /// later call. It changes no participant, tool, file, budget or round
+        /// limit. An open discussion goes on with it; a closed one stays
+        /// closed and a new discussion (`<id>-n2`) continues it, once, with
+        /// what the original budget has left.
+        #[arg(long)]
+        note: Option<String>,
+        /// With --note: show what it would start and what it may cost; call
+        /// no model and write nothing.
+        #[arg(long, requires = "note")]
+        dry_run: bool,
     },
     /// List the discussions.
     List {

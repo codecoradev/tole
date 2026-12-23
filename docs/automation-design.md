@@ -1241,6 +1241,39 @@ Decision table (round 1):
 Not in this change: mission summaries (a mission has no digest to read) and the
 `serve` routes, which keep returning the structured digest.
 
+### Owner notes and continuing a discussion (#1078)
+
+`tole discuss resume <id> --note TEXT` (and `{"note": "..."}` on `POST
+/discussions/{id}/resume`) lets the owner say "continue, but consider X". Every
+answer below is the conservative one: **chosen, the owner may change it**.
+
+| Question | Answer |
+|---|---|
+| Which ledger event is it, how long, how is it cleaned? | `owner_note` (`round`, `text`), appended. At most 12,000 characters (`MAX_NOTE_CHARS`, the question's limit), refused when longer and never cut. Same sanitizer as the question (controls and invisible characters, known secret values, fence marks); the ledger refuses a text that skipped it. At most 6 notes per discussion, the carried ones included |
+| Is it data or steering text? | Data. Participants, scribe and claim-checker get it in an `OWNER NOTES` fence next to the contract, never in a system prompt. Participants also get one fixed host line asking them to answer the notes. The gate stays code and reads no note |
+| Which rounds read it? | Every call reserved after it. A round in which somebody spoke, or was asked, before the note cannot end in a report and does not count towards the stall limit: one more round follows. The round limit and the budget still end it |
+| Reopen a closed discussion or start a new one? | A new one. `closed` stays the last line of a ledger. The first record of the new ledger is `continuation`: the contract, the old id with its outcome and last round (at most 16,000 characters, no entry ids, dissent first), and the notes. One record, so a crash leaves all of it or none |
+| Which contract and budget? | The old contract: question, criteria, participants, background files (same digests), helper tools, round limit. The budget is what the ORIGINAL budget has left, so a chain never spends more than the owner first allowed. When that cannot pay one round the note is refused |
+| How often can a closed one be continued? | Once. The id follows from the old one (`<id>-n2`, then `-n3`; an unrelated discussion with that id is stepped over) and a ledger takes one contract, so two notes at once start one discussion and the other is told its id. A further note goes to the new one |
+| Does a note grant anything? | No. No field besides `note` exists on either face. An allowance of helper tools goes along with the contract, its approvals do not: each tool is asked again in the new discussion |
+| What does the dry run say? | `--note TEXT --dry-run` prints what the note would start and the least a round reserves with the note in every call. It writes nothing and calls no model. Terminal only |
+| Can an agent add one? | No. The model-facing `discuss` tools have no such field |
+
+A discussion that is finishing (the gate decided, the closing text not written)
+takes no note: a plain resume closes it first. One that this server drives
+answers `409` and records nothing. The note is written before the first call, so
+after a crash a plain `resume` goes on with it, and typing the same note again
+adds no second line.
+
+**Old and new logs.** An old ledger replays unchanged (a test replays one that
+0.14.0 wrote, at every line). An older binary refuses a ledger that holds either
+new record, naming the line, rather than running it without the note.
+
+Residuals: two processes can drive the same open discussion, as before this
+change (the ledger keeps the budget and the order right, calls may be spent
+twice); the summary of the earlier discussion is shown to the voices of round 1
+only, so later rounds know it through the digest.
+
 ### Template packs (#1394)
 
 A pack is one TOML file that bundles a profile, skills (text) and agent cron

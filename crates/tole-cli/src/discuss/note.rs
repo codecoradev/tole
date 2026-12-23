@@ -1,0 +1,296 @@
+//! `tole discuss resume --note` (#1078): the owner continues a discussion with
+//! something to add.
+//!
+//! - **Open** (interrupted): the note is one ledger record, and every call
+//!   after it reads it, fenced as data like the question.
+//! - **Closed**: a closed ledger is never written again. The note starts a new
+//!   discussion with the old one's contract (question, criteria, participants,
+//!   files, tools, round limit) that names the old one and carries its last
+//!   round. Its budget is what the ORIGINAL budget has left, so a chain of
+//!   continuations never spends more than the owner first allowed, and a
+//!   closed discussion is continued once: the new id follows from the old one
+//!   and the ledger takes one contract per id, so two notes at once cannot
+//!   both spend what is left.
+//!
+//! A note changes nothing else: no tool, participant, file, budget or limit.
+
+use std::sync::Arc;
+
+use tole_core::advisor::Budget;
+use tole_core::discussion::{
+    clean_note, earlier_summary, sha256_hex, Context, Continues, Contract, OwnerNote,
+};
+use tole_core::discussion_log::{DiscussionLog, Next, State};
+
+use super::host::{self, Driver};
+use super::{helper_tools, table, Env, Ready};
+
+/// Most ids tried for a continuation: the first free or already continuing
+/// one is taken, and only an id the owner typed can stand in the way.
+const MAX_ID_TRIES: u32 = 100;
+
+/// The first record of a discussion that continues a closed one.
+struct Continuation {
+    contract: Contract,
+    continues: Continues,
+    notes: Vec<String>,
+}
+
+struct Planned {
+    driver: Driver,
+    id: String,
+    /// `None`: the note goes on the open discussion `id`.
+    new: Option<Continuation>,
+    note: String,
+    plan: String,
+}
+
+/// The id of a discussion that continues `parent`: `<base>-n2`, then `-n3`
+/// for the one after. A base too long for an id is cut and told apart by a
+/// digest of the whole.
+fn next_id(parent: &str, continued: bool, n: u32) -> String {
+    let (base, first) = match parent.rsplit_once("-n") {
+        Some((b, k)) if continued => match k.parse::<u32>() {
+            Ok(k) => (b, k.saturating_add(1)),
+            Err(_) => (parent, 2),
+        },
+        _ => (parent, 2),
+    };
+    let tail = format!("-n{}", first.saturating_add(n));
+    if base.len() + tail.len() <= 48 {
+        return format!("{base}{tail}");
+    }
+    let sum = &sha256_hex(base.as_bytes())[..8];
+    let keep = 48 - tail.len() - sum.len() - 1;
+    format!("{}-{sum}{tail}", &base[..keep.min(base.len())])
+}
+
+/// The ledger a continuation of `parent` is written to. Refused when `parent`
+/// was already continued: the budget it left is that discussion's.
+fn free_log(parent: &str, st: &State, env: &Env<'_>) -> Result<(String, DiscussionLog), String> {
+    for n in 0..MAX_ID_TRIES {
+        let id = next_id(parent, st.continues.is_some(), n);
+        let log = DiscussionLog::at(env.dir, &id)?;
+        let there = log.state()?;
+        if there.contract.is_none() {
+            return Ok((id, log));
+        }
+        if there.continues.is_some_and(|k| k.id == parent) {
+            return Err(already(parent, &id));
+        }
+    }
+    Err(format!(
+        "no free id to continue `{parent}`: start a new discussion"
+    ))
+}
+
+fn already(parent: &str, child: &str) -> String {
+    format!(
+        "discussion `{parent}` is closed and was already continued as `{child}`: add the note \
+         there (`tole discuss resume {child} --note ...`)"
+    )
+}
+
+/// Least tokens one round reserves with `cx`: the calls of inline voices, or
+/// the carve of independent helpers (#1039).
+fn floor(c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
+    let calls = host::round_floor_in(c, round, cx);
+    if c.tools.is_empty() {
+        return calls;
+    }
+    calls.max(c.participants.len() as u64 * host::INDEPENDENT_MIN_TOKENS)
+}
+
+fn plan_text(head: &str, note: &str, floor: u64, left: u64, budget: u64, rounds: u32) -> String {
+    let fit = match left / floor.max(1) {
+        0 => "not enough for one round at that floor".to_string(),
+        k => format!("about {} round(s) at that floor", k.min(u64::from(rounds))),
+    };
+    format!(
+        "{head}\nNote: {} characters (about {} tokens), sent with every later call and counted in \
+         the estimate below.\n\
+         Estimate: a round reserves at least {floor} tokens; {left} of the original budget of \
+         {budget} tokens are left, {fit}.\n\
+         Budget: a hard cap: a call that does not fit stops the discussion with an escalation.",
+        note.chars().count(),
+        note.len() / 4,
+    )
+}
+
+fn checked_driver(c: &Contract, log: DiscussionLog, env: &Env<'_>) -> Result<Driver, String> {
+    let driver = Driver::from_config(
+        env.cfg,
+        env.paths,
+        &c.participants,
+        log,
+        env.secrets.clone(),
+        Arc::clone(&env.make),
+        Arc::new(Budget::new(c.budget_tokens)),
+    )?
+    .with_workdir(env.workdir);
+    let driver = helper_tools::seat(driver, c, env.cfg, env.delegator.as_ref())?;
+    driver.check_files(c)?;
+    Ok(driver)
+}
+
+/// Checks everything a note on `id` needs and says what it would do. Writes
+/// nothing and calls no provider.
+fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
+    let note = clean_note(note, &env.secrets)?;
+    let log = DiscussionLog::at(env.dir, id)?;
+    let st = log.state()?;
+    let c = st
+        .contract
+        .clone()
+        .ok_or_else(|| format!("no discussion `{id}` in {}", env.dir.display()))?;
+    let left = c.budget_tokens.saturating_sub(st.tokens_used);
+    let open = match st.next() {
+        Next::Contribute { round, .. }
+        | Next::Summarize { round, .. }
+        | Next::Check { round }
+        | Next::Decide { round } => Some(round),
+        Next::NeedContract | Next::Finish { .. } | Next::Done => None,
+    };
+    if matches!(st.next(), Next::Finish { .. }) {
+        return Err(format!(
+            "discussion `{id}` is finishing and its outcome is decided: close it with `tole \
+             discuss resume {id}`, then add the note"
+        ));
+    }
+    if let Some(round) = open {
+        let driver = checked_driver(&c, log, env)?;
+        let mut notes = st.notes.clone();
+        notes.push(OwnerNote {
+            seq: 0,
+            round,
+            text: note.clone(),
+        });
+        let background = driver.background(&c)?;
+        let cx = Context {
+            background: &background,
+            notes: &notes,
+            continues: st.continues.as_ref(),
+        };
+        let head = format!(
+            "Discussion `{id}` goes on with your note in round {round} of at most {}.",
+            c.max_rounds
+        );
+        let rounds = c.max_rounds.saturating_sub(round) + 1;
+        let floor = floor(&c, round, &cx);
+        let plan = plan_text(&head, &note, floor, left, c.budget_tokens, rounds);
+        return Ok(Planned {
+            driver,
+            id: id.to_string(),
+            new: None,
+            note,
+            plan,
+        });
+    }
+    let (new_id, new_log) = free_log(id, &st, env)?;
+    let outcome = st.closed.as_ref().map(|(g, _)| *g).ok_or("not closed")?;
+    let mut contract = c.clone();
+    contract.id = new_id.clone();
+    contract.budget_tokens = left;
+    let summary = match st.summaries.values().next_back() {
+        // Stopped before its first round ended: what it was itself told.
+        None => st.continues.as_ref().map(|k| k.summary.clone()),
+        last => Some(earlier_summary(last, &env.secrets)),
+    };
+    let continues = Continues {
+        id: id.to_string(),
+        outcome,
+        summary: summary.unwrap_or_default(),
+    };
+    let mut notes: Vec<String> = st.notes.iter().map(|n| n.text.clone()).collect();
+    notes.push(note.clone());
+    let driver = checked_driver(&contract, new_log, env)?;
+    let shown: Vec<OwnerNote> = notes
+        .iter()
+        .map(|t| OwnerNote {
+            seq: 1,
+            round: 1,
+            text: t.clone(),
+        })
+        .collect();
+    let background = driver.background(&contract)?;
+    let cx = Context {
+        background: &background,
+        notes: &shown,
+        continues: Some(&continues),
+    };
+    let floor = floor(&contract, 1, &cx);
+    if left < floor {
+        // A closed discussion is continued once, so a continuation that could
+        // not run a round would only use that up.
+        return Err(format!(
+            "discussion `{id}` is closed and its budget of {} tokens has {left} left, less than \
+             the {floor} one round reserves: a note does not raise it, start a new discussion",
+            c.budget_tokens
+        ));
+    }
+    let head = format!(
+        "Discussion `{id}` is closed and stays closed; your note starts `{new_id}`, which \
+         continues it with the same question, criteria and participants, up to {} rounds.",
+        contract.max_rounds
+    );
+    let plan = plan_text(&head, &note, floor, left, c.budget_tokens, c.max_rounds);
+    Ok(Planned {
+        driver,
+        id: new_id,
+        new: Some(Continuation {
+            contract,
+            continues,
+            notes,
+        }),
+        note,
+        plan,
+    })
+}
+
+/// The dry run of [`resume`]: what the note would start and what it may cost,
+/// the note counted. Writes nothing and calls no provider.
+pub fn plan(id: &str, note: &str, env: &Env<'_>) -> Result<String, String> {
+    planned(id, note, env).map(|p| format!("{}\n", p.plan))
+}
+
+/// Records the note, on `id` or as a new discussion, ready to run. Everything
+/// that can be refused is refused before the one ledger write.
+pub fn prepare(id: &str, note: &str, env: &Env<'_>) -> Result<Ready, String> {
+    let p = planned(id, note, env)?;
+    match p.new {
+        None => {
+            p.driver.note_from_owner(&p.note)?;
+        }
+        Some(n) => p
+            .driver
+            .start_continuation(n.contract, n.continues, n.notes)
+            .map_err(|e| {
+                // Another note won the new id between the look and the write.
+                if e.contains("already has a contract") {
+                    already(id, &p.id)
+                } else {
+                    e
+                }
+            })?,
+    }
+    Ok(Ready {
+        driver: p.driver,
+        id: p.id,
+        plan: p.plan,
+        advice: Vec::new(),
+    })
+}
+
+/// Continues discussion `id` with an owner note and runs it to its end.
+pub fn resume(id: &str, note: &str, env: &Env<'_>) -> Result<String, String> {
+    let ready = prepare(id, note, env)?;
+    let out = ready
+        .driver
+        .run()
+        .map_err(|e| super::resumable(&ready.id, &env.secrets, &e))?;
+    Ok(format!(
+        "{}\n\n{}",
+        ready.plan,
+        table::finish_in(&out, &ready.id, env)
+    ))
+}
