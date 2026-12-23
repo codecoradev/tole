@@ -31,7 +31,8 @@ const MAX_CONFIG: u64 = 1024 * 1024;
 const LOCK_WAIT: Duration = Duration::from_secs(5);
 const LOCK_STEP: Duration = Duration::from_millis(10);
 
-/// The exclusive lock on the user config at a path, released on drop.
+/// The exclusive lock on the user config at a path, released on drop. The
+/// trust store (`config::project_trust`) takes the same kind on its own path.
 #[derive(Debug)]
 pub struct UserConfigLock(File);
 
