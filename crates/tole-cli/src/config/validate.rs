@@ -195,6 +195,9 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
         tole_core::secrets::shape::check_allowlist(a)
             .map_err(|e| range(format!("redaction_allowlist: {e}")))?;
     }
+    if let Some(t) = &cfg.mcp_tools {
+        crate::mcp_tools::check(t).map_err(range)?;
+    }
     if let Some(r) = &cfg.router {
         crate::routing::compile(r).map_err(range)?;
     }
