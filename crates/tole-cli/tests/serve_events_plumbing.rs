@@ -191,6 +191,7 @@ fn pa(id: &str, status: ApprovalStatus) -> PendingApproval {
         tool: "write_file".into(),
         description: "d".into(),
         fingerprint: 1,
+        call_digest: None,
         created_at_ms: 0,
         status,
         storage_path: PathBuf::new(),

@@ -323,7 +323,13 @@ they widen nothing structurally: Destructive is never auto-allowed,
 write-capable native tools keep prompting under `internal` (`job_start`
 included: until #1545 its `job_*` glob allowed it), a deny pattern is final
 on every face (serve and cron refuse it rather than queue it, #1546), and unknown
-preset names (flag or env) fail loudly. A typo'd env value breaks every
+preset names (flag or env) fail loudly. The `internal` glob `mcp_cora_*` reaches
+the server `cora` only (#1548): a server name is ASCII letters, digits and `-`,
+at most 58 characters (`McpServerConfig::parse`, checked again when tools are
+registered), so the first `_` after `mcp_` always ends the server part of a
+registry name and no other server's tool can match it or take its name. Two
+tools of one server whose names share their first 64 bytes still collide; the
+first registered wins and the second is skipped with a warning. A typo'd env value breaks every
 invocation with a clear error — deliberately, per the
 typo-silently-narrowing-trust rule.
 
@@ -342,6 +348,16 @@ loads (`SKILL.md`, `AGENTS.md`, `CLAUDE.md`) and for scripts (`.sh`, `.ps1`,
 symlink already in the workspace (`docs -> .git/hooks`) cannot launder a
 hook write — with Windows trailing dots/spaces normalized and 8.3 short
 names refused; a tool that reports no target fails the guard (prompts).
+Residual (#1548, accepted): the guard's decision and `execute` resolve the
+path separately (`approval_target`, then `jailed()` again in `execute`), so a
+concurrent process of the session (a detached `job_start` job) that swaps a
+parent directory for a link to `.git/hooks` between the two can make an
+auto-allowed write land on a guarded path inside the workspace (the jail still
+holds: the second resolution is checked against the root). Handing the
+approved target to `execute` needs a change of the `Tool` trait across every
+tool, and only a per-component `openat` descent would also close the open
+itself (the parent-component swap above); the session already has that reach
+through `run_command` / `job_start`, which the job needed in the first place.
 The preset needs an explicit workspace (never the implicit cwd, which
 is usually a whole repository) and is refused on a home or filesystem-root
 workspace. Residual risk, accepted and documented: an
@@ -401,6 +417,16 @@ The guard keeps `build.rs`, `Cargo.toml` and `.cargo/` prompting, not
 `src/` or `tests/`. This is the code-execution reach of an unreviewed
 pull request, granted to a human who is watching the terminal; `trust =
 ["none"]` removes it.
+
+**Children do not inherit it (#1547).** A child the session starts
+(`delegate`, `agent_start`) and a cron job it creates run detached, with
+nobody watching. The allow list they inherit is the face's list without the
+tail the implicit terminal defaults appended (`trust::child_allows`, wired in
+the CLI registry): the owner's own `allow` entries, every `!` deny and an
+explicit `--trust routine` / `trust = ["routine"]` (the owner's choice for
+every run, headless faces included) are inherited; the implicit defaults are
+not, so a child prompts (or, with stdin closed, is refused) for a `cargo test`
+or a workspace write the parent ran unprompted.
 
 **"Always" answer.** At a prompt, `a` saves an allow pattern into the USER
 config (never the project file) and allows the call. The pattern is derived by
@@ -561,8 +587,11 @@ missions.
 
 The `/approvals` decision endpoint is the remote trust boundary: it is
 behind the same bearer-token auth + rate limiter as every serve route,
-and a decision is a one-shot for exactly one queued effect (fingerprint
-of tool + canonical input) — never a blanket allow. Decisions expire to
+and a decision is a one-shot for exactly one queued effect (keyed by the
+64-bit fingerprint of tool + canonical input, and spent only by a call whose
+SHA-256 digest of tool + canonical input equals the approved one, #1548, so a
+fingerprint collision cannot spend another call's grant) — never a blanket
+allow. Decisions expire to
 denied so a lost connection cannot strand a mission, and every decision
 writes a durable audit register naming the approval id, tool, and
 verdict. The phone/CLI holder is therefore a full approver: treat the

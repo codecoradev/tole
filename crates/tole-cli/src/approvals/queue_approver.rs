@@ -1,6 +1,6 @@
 //! The serve-face approver (moved out of `approvals.rs`, #1251 size ratchet).
 
-use super::{call_fingerprint, ApprovalQueue};
+use super::{call_digest, call_fingerprint, ApprovalQueue};
 use crate::approvals::care::CareHandle;
 use std::sync::Arc;
 use tole_core::approval::{
@@ -65,17 +65,16 @@ impl Approver for QueueApprover {
             return Verdict::Allow;
         }
         let fp = call_fingerprint(req.tool, req.input);
-        if self.queue.take_one_shot(&self.session_id, fp) {
+        let digest = call_digest(req.tool, req.input);
+        if self
+            .queue
+            .take_one_shot(&self.session_id, fp, Some(&digest))
+        {
             return Verdict::Allow;
         }
-        self.queue.queue_entry_with_summary(
-            &self.session_id,
-            req.tool,
-            &req.description,
-            fp,
-            self.storage_path.clone(),
-            Some(req.action_summary()),
-        );
+        let path = self.storage_path.clone();
+        self.queue
+            .queue_call(&self.session_id, req, (fp, digest), path);
         // Fail closed (#84): the turn settles ApprovalRequired — the
         // remote decision resumes it.
         Verdict::Deny
