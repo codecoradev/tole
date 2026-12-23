@@ -33,6 +33,7 @@ import json
 import os
 import platform
 import secrets
+import signal
 import subprocess
 import sys
 import tempfile
@@ -47,9 +48,10 @@ ANSWER = "done"  # the final message of bench.MockProvider
 # What the child may see of this shell: how to reach the network and the
 # toolchain. Everything else (provider keys, tole settings) stays out, so the
 # run shows the defaults and no secret can reach it.
+PROXY = ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy")
 KEEP = (
     "PATH", "LANG", "LC_ALL", "RUSTUP_HOME", "RUSTUP_TOOLCHAIN", "CARGO_BUILD_JOBS",
-    "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy",
+    *PROXY, "NO_PROXY", "no_proxy",
     "SSL_CERT_FILE", "CURL_CA_BUNDLE", "CARGO_HTTP_CAINFO",
 )
 
@@ -92,18 +94,25 @@ def timed(argv: list[str], cwd: Path, env: dict[str, str], timeout: float) -> tu
     """Run to a successful exit; return (seconds, stdout)."""
     t0 = time.perf_counter()
     try:
-        p = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                           errors="replace", timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
+        p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, text=True, errors="replace", start_new_session=True)
+    except OSError as e:
         raise TimingError(f"{argv[0]} {argv[1]}: {type(e).__name__}") from e
+    try:
+        out, err = p.communicate(timeout=timeout)
+    except BaseException as e:  # a timeout or Ctrl-C: cargo's own children must go too,
+        os.killpg(p.pid, signal.SIGKILL)  # or they keep writing into the directory being removed
+        p.communicate()
+        if isinstance(e, subprocess.TimeoutExpired):
+            raise TimingError(f"{argv[0]} {argv[1]}: no exit in {timeout:g} s") from e
+        raise
     wall = time.perf_counter() - t0
     if p.returncode != 0:
-        tail = p.stderr[-1500:]
-        for name in ("TOLE_API_KEY", "HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy"):
+        for name in ("TOLE_API_KEY", *PROXY):  # before the cut, which could split a value
             if env.get(name):  # a proxy URL can hold a password
-                tail = tail.replace(env[name], f"<{name}>")
-        raise TimingError(f"{argv[0]} {argv[1]} exited {p.returncode}: {tail}")
-    return wall, p.stdout
+                err = err.replace(env[name], f"<{name}>")
+        raise TimingError(f"{argv[0]} {argv[1]} exited {p.returncode}: {err[-1500:]}")
+    return wall, out
 
 
 def first_turn(tole: Path, work: Path, env: dict[str, str], timeout: float = 120.0) -> float:
@@ -111,6 +120,8 @@ def first_turn(tole: Path, work: Path, env: dict[str, str], timeout: float = 120
     (work / "README.txt").write_text("first run fixture\n" * 20)
     mock = bench.MockProvider(1)
     try:
+        # tole sends every request through a proxy it is given, loopback too.
+        env = {k: v for k, v in env.items() if k not in PROXY}
         env = {**env, "TOLE_BASE_URL": mock.url, "TOLE_MODEL": "bench", "TOLE_API_KEY": secrets.token_urlsafe(24),
                "TOLE_STREAM": "0"}  # the mock answers in one piece, not as an event stream
         wall, out = timed([str(tole), "run", "read README.txt"], work, env, timeout)

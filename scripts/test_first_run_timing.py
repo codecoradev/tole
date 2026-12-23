@@ -7,6 +7,7 @@
 import json
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -70,10 +71,13 @@ class Turn(unittest.TestCase):
     def turn(self, **env):
         work = self.root / "work"
         work.mkdir()
-        return frt.first_turn(self.tole, work, {"PATH": "/usr/bin:/bin", "no_proxy": "*", **env}, 20)
+        return frt.first_turn(self.tole, work, {"PATH": "/usr/bin:/bin", **env}, 20)
 
     def test_a_successful_turn_is_timed(self):
         self.assertGreater(self.turn(), 0.0)
+
+    def test_a_proxy_in_the_environment_does_not_get_the_mock_request(self):
+        self.assertGreater(self.turn(http_proxy="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1"), 0.0)
 
     def test_a_turn_that_did_not_succeed_has_no_number(self):
         for flag in ("FAIL", "STOP_EARLY", "NO_ANSWER", "NO_SESSION"):
@@ -103,6 +107,24 @@ class Errors(unittest.TestCase):
             frt.timed(["sh", "-c", 'echo "$HTTPS_PROXY $TOLE_API_KEY" >&2; exit 1'], Path("/"), env, 5)
         self.assertNotIn("hunter2", str(e.exception))
         self.assertNotIn("sekret", str(e.exception))
+
+    def test_a_value_is_redacted_before_the_output_is_cut(self):
+        env = {"PATH": "/usr/bin:/bin", "HTTPS_PROXY": "http://user:hunter2pass@p"}
+        # 1500 characters from the end is inside the password.
+        script = 'echo "$HTTPS_PROXY" >&2; head -c 1492 /dev/zero | tr "\\0" x >&2; exit 1'
+        with self.assertRaises(frt.TimingError) as e:
+            frt.timed(["sh", "-c", script], Path("/"), env, 5)
+        self.assertNotIn("pass@", str(e.exception))
+
+    def test_a_timeout_stops_the_children_of_the_command_too(self):
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "f"
+            script = '(while :; do echo x >> f; sleep 0.02; done) & wait'
+            with self.assertRaisesRegex(frt.TimingError, "no exit in"):
+                frt.timed(["sh", "-c", script], Path(d), {"PATH": "/usr/bin:/bin"}, 0.5)
+            size = f.stat().st_size
+            time.sleep(0.3)
+            self.assertEqual(f.stat().st_size, size)
 
 
 if __name__ == "__main__":
