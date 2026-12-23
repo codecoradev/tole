@@ -185,6 +185,26 @@ pub fn needs_helpers(next: &Next) -> bool {
     !matches!(next, Next::Done | Next::Finish { .. })
 }
 
+/// Refuses a participant whose profile leaves out (`mcp_servers`, #1555) the
+/// server of an allowed tool: its helper runs as that profile and would
+/// silently lack the tool.
+pub fn profiles_keep(who: &[String], tools: &[String], cfg: &Config) -> Result<(), String> {
+    for w in who {
+        let p = cfg.profiles.as_ref().and_then(|p| p.get(w));
+        let Some(keep) = p.and_then(|p| p.mcp_servers.as_ref()) else {
+            continue;
+        };
+        let has = |t: &&String| keep.iter().any(|s| t.starts_with(&format!("mcp_{s}_")));
+        if let Some(t) = tools.iter().find(|t| !has(t)) {
+            return Err(format!(
+                "profile `{w}` leaves out the server of `{t}` (its `mcp_servers`), so its helper \
+                 would not have a tool this discussion allows"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Seats every participant of `c` as an independent helper when it allows
 /// tools (nothing changes otherwise): they run as read-only children of
 /// `runner`, which asks the owner. Refused when the approvals queue is off or
@@ -199,6 +219,7 @@ pub fn seat(
         return Ok(driver);
     }
     need_approvals(cfg)?;
+    profiles_keep(&c.participants, &c.tools, cfg)?;
     let d = delegator.ok_or("this host cannot start helper children (no delegation host)")?;
     driver.with_independent(
         &c.participants,
