@@ -1287,13 +1287,12 @@ fn dispatch(cli: Cli) -> Result<()> {
     // into the host, so `tole serve/acp/mcp` honor them as fallbacks when
     // the subcommand-level flags are absent (previously they were
     // silently ignored by those subcommands).
-    // Trust presets (#159), expanded once: --trust > TOLE_TRUST > config `trust`
-    // (the higher layer replaces the list). The interactive faces add the
-    // built-in `routine` unless it has `none` (#1490); a child never inherits it.
+    // Trust presets (#159), expanded once: --trust > TOLE_TRUST > config `trust`; the interactive
+    // faces add the built-in `routine` unless it has `none` (#1490); a child never inherits it.
     let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
     let trust_names = config_apply::values(&settings.trust);
     let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
-    let host = HostConfig {
+    let mut host = HostConfig {
         implicit_trust: trust_tty[trust_extra.len()..].to_vec(),
         profile_name: profile.as_ref().map(|p| p.name.clone()),
         max_tokens: settings.max_tokens.as_ref().map(|t| t.value),
@@ -1687,6 +1686,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     timing: Default::default(),
                 },
             );
+            host.implicit_trust.clear(); // a mission never added the terminal defaults (#1547)
             let registry = match parked {
                 Some(a) => build_registry(a, &host, &allow_patterns)?,
                 None => {
