@@ -1282,7 +1282,8 @@ only, so later rounds know it through the digest.
 
 The sequential engine is the default and its ledger is byte for byte what it was
 (`tests/golden/discuss/sequential.jsonl`, written by the code before this
-change). Both engines run the same function over one turn or over all of a
+change), except that a call which was never sent settles with `unsent: true`
+(#1078). Both engines run the same function over one turn or over all of a
 round's turns (`discuss::voices`), so budget, retry, web and sanitizer are not
 two implementations. Answers to the open questions are the conservative ones:
 **chosen, the owner may change them**.
