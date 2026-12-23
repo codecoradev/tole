@@ -107,8 +107,8 @@ pub fn ask_offer(
     }
 }
 
-/// Drops the complete lines waiting at the terminal; `false` when it reported
-/// end of file (Ctrl+D), which is a denial as at the prompt itself. The
+/// Drops the complete lines waiting at the terminal; `false`, a denial, when it
+/// reported end of file (Ctrl+D, as at the prompt itself) or never ran dry. The
 /// controlling terminal is opened a second time, non-blocking, so stdin's own
 /// flags do not change. Best effort: nothing is dropped when there is no
 /// controlling terminal, and text typed without Enter stays in the line the
@@ -130,7 +130,9 @@ fn discard_typed_ahead() -> bool {
 }
 
 /// Reads until nothing is waiting (an error, `WouldBlock` included, ends it);
-/// `false` at end of file. Bounded, so a flood cannot hold the prompt back.
+/// `false` at end of file. Bounded, so a flood cannot hold the prompt back; a
+/// read returns one line, and with more than the bound still waiting it is
+/// `false` too, so that no line of a long paste answers the prompt.
 #[cfg(unix)]
 fn drain(mut from: impl io::Read) -> bool {
     let mut buf = [0u8; 4096];
@@ -138,11 +140,16 @@ fn drain(mut from: impl io::Read) -> bool {
         match from.read(&mut buf) {
             Ok(0) => return false,
             Ok(_) => {}
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(_) => return true,
         }
     }
-    true
+    false
 }
+
+#[cfg(all(test, unix))]
+#[path = "../tests/unit/stdio_prompt_drain_tests.rs"]
+mod drain_tests;
 
 /// Production prompt: prints the request to stdout, reads y/N from stdin.
 pub struct StdioPrompt;

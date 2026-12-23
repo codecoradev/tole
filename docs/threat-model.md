@@ -1498,9 +1498,10 @@ the design does about it:
   the intended table only, and the result must stay within the 64 KiB `tole`
   loads. All of this is checked before the first file is written. The write goes
   through a uniquely named temporary file in the same directory (the old file's
-  mode, 0600 for a new one), a sync and a rename. A second writer between the
-  read and the rename can still lose its edit (the file has no lock), as with
-  the other config commands. A rename replaces the directory entry: a config
+  mode, 0600 for a new one), a sync and a rename. The read
+  and the rename happen under `config.toml.lock`, as with the other config
+  commands, so only a writer that does not take that lock (a text editor) can
+  still lose a save. A rename replaces the directory entry: a config
   with more than one hard link diverges from its other names, and ACLs and
   extended attributes of the old file are not carried over.
 - **Files and races.** The persona and skill files are created with mode 0600
