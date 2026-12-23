@@ -467,6 +467,7 @@ type or a secret-like key is an error with `file:line`; the file is capped at
 | `trust` (list of presets) | `--trust` | flag > `TOLE_TRUST` env > config |
 | `allow` (list of globs) | the subcommand's own `--allow` | flag > config |
 | `mcp_server` (list) | `--mcp-server` | flag > config |
+| `[mcp_tools]` `<server>` (list of tool names) | (none: all tools) | **user config only** (a project's is ignored with a warning): the tools of a connected MCP server that are offered to the model (#1552), by the server's own tool names, e.g. `uteke = ["uteke_room_recall", "uteke_remember"]`. Every offered definition is sent with each request, so a short list saves tokens; tole reports a server whose definitions add 2,000 tokens or more, and with `TOLE_VERBOSE=1` the cost of each tool. The plugin lock still checks the whole tool list. A `.` in a name may be written `_`. Keep `cora.review_prepare` and `cora.review_finalize` in a `cora` list, or the review gate stays off |
 | `on_pretool`, `on_posttool`, `on_turnend` (lists) | `--on-pretool` / `--on-posttool` / `--on-turnend` | flag > config |
 | `skill` (list of paths) | `--skill` | flag > config (paths resolve against the cwd) |
 | `plan_mode`, `no_auto_mcp`, `no_skills` (booleans) | `--plan-mode`, `--no-auto-mcp`, `--no-skills` | `flag \|\| config` |
