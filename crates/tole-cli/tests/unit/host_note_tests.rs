@@ -78,3 +78,46 @@ fn a_request_built_before_a_note_is_given_back_and_not_sent() {
     };
     assert_eq!(coder.iter().filter(back).count(), 1, "given back");
 }
+
+/// A helper call reserved before the note, by a host that died before it was
+/// bound, in the only round there is. Without a helper behind it, the one
+/// started now reads the note, so the round reports. With one, that helper has
+/// the old text: it is polled, and the round cannot report.
+#[test]
+fn an_unbound_helper_call_older_than_the_note_is_asked_anew() {
+    for started in [false, true] {
+        let (_, make) = script(&[("checker", vec![checker_met(1)])]);
+        let (lg, _d) = log("note-unbound");
+        let child = Arc::new(Child::default());
+        let d = driver(lg.clone(), make, 1_000_000)
+            .with_independent(&["coder".to_string()], child.clone())
+            .unwrap()
+            .with_poll_every(std::time::Duration::ZERO);
+        d.start(contract(100_000, Some(1))).unwrap();
+        let what = "participant-coder";
+        let tole_core::discussion_log::Reserve::Go(call) = lg.reserve(1, what, 20_000, 2).unwrap()
+        else {
+            panic!("it fits")
+        };
+        if started {
+            let key = format!("pick-db-{call}");
+            child.start("coder", "old text", 20_000, &key).unwrap();
+        }
+        lg.note(NOTE, 3).unwrap();
+        assert!(d.run().is_err(), "the fake's first poll fails");
+        let out = d.run().unwrap();
+        let tasks = child.started.lock().unwrap().clone();
+        assert_eq!(tasks.len(), 1, "one helper, never two");
+        assert_eq!(tasks[0].1.contains(NOTE), !started);
+        let gate = if started {
+            Gate::Escalate(Reason::MaxRounds)
+        } else {
+            Gate::Report
+        };
+        assert_eq!(out.gate, gate, "started: {started}");
+        let st = d.log.state().unwrap();
+        let calls = st.reservations.values().filter(|r| r.what == what);
+        assert_eq!(calls.count(), if started { 1 } else { 2 });
+        assert_eq!(out.tokens_used, 1_234 + 100 + 50, "given back at no cost");
+    }
+}

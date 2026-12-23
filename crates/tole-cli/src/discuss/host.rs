@@ -732,7 +732,7 @@ impl Driver {
     /// intent), the child is tagged with that call, and its handle is bound
     /// after. A resumed driver polls a bound child; for an unbound intent it
     /// first looks for a child tagged with the call and starts one only when
-    /// there is none, under the same reservation.
+    /// there is none, under the same reservation ([`Driver::usable`]).
     fn independent_turn(
         &self,
         st: &State,
@@ -750,7 +750,7 @@ impl Driver {
             .as_ref()
             .filter(|c| !c.tools.is_empty())
             .map(|c| helper_tools::scope(st, c));
-        let (call, handle) = match st.open_call(round, &what) {
+        let (call, handle) = match self.usable(st, st.open_call(round, &what), runner)? {
             Some((call, Some(handle))) => (call, handle),
             open => {
                 let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);

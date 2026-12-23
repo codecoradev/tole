@@ -23,7 +23,7 @@ use tole_core::discussion::{
 };
 use tole_core::discussion_log::{DiscussionLog, Next, State};
 
-use super::host::{self, Driver};
+use super::host::{self, Driver, Independent};
 use super::{helper_tools, table, Env, Ready};
 
 /// Most ids tried for a continuation: the first free or already continuing
@@ -327,6 +327,27 @@ impl Driver {
     /// Records an owner note on this driver's open discussion (#1078).
     pub fn note_from_owner(&self, text: &str) -> Result<bool, String> {
         self.log.note(text, (self.now)())
+    }
+
+    /// The open helper call a resume goes on with. One that no helper was
+    /// started for and that is older than the newest note is given back: the
+    /// helper started now reads the note, and only a new call says so. A
+    /// helper that was started has the old text and keeps its call.
+    pub(super) fn usable(
+        &self,
+        st: &State,
+        open: Option<(String, Option<String>)>,
+        runner: &dyn Independent,
+    ) -> Result<Option<(String, Option<String>)>, String> {
+        let Some((call, None)) = &open else {
+            return Ok(open);
+        };
+        let id = st.contract.as_ref().map_or("", |c| c.id.as_str());
+        if !st.before_note(call) || runner.find(&format!("{id}-{call}"))?.is_some() {
+            return Ok(open);
+        }
+        self.log.settle_unsent(call, (self.now)())?;
+        Ok(None)
     }
 
     /// Whether another process added an owner note after a request was built
