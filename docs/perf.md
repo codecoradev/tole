@@ -268,6 +268,49 @@ release build, 4-core Intel Xeon @ 2.1 GHz container, load average 2.2 to 2.6
 from other work): 4.10, 4.14 and 4.10 ms. In the second run one burst read
 6.94 ms between two of 4.09 and 4.14 ms and did not move the result.
 
+## Install and first run (#921 B, 2026-12-23)
+
+`scripts/first_run_timing.py` times two phases apart: `install` (first install
+command to `tole --version` answering) and `first turn` (from there to the end
+of one successful `tole run` with the three README variables, no config file,
+one `read_file` call, against the local mock provider of `bench/run.py`; it also
+sets `TOLE_STREAM=0`, because the mock does not stream).
+
+| Channel | Runs | Install | First turn | Total |
+|---|---:|---:|---:|---:|
+| `cargo install tole-cli --locked` (crates.io) | 1 | 585.0 s | 0.09 s | 585.1 s |
+| GitHub release archive, checksum verified | 3 | 1.6 to 1.9 s | 0.05 to 0.09 s | 1.7 to 2.0 s |
+
+Conditions: tole 0.14.0; a new Ubuntu 24.04 container per run (x86_64, 4 vCPU
+Intel Xeon @ 2.1 GHz, 16 GB RAM) with an empty `HOME` and `CARGO_HOME`. The
+machine was shared: load average about 3 at the start of every run and about 5
+at the end of the cargo run, which was also held to two build jobs
+(`CARGO_BUILD_JOBS=2`). Read 585 s as a slow case; an idle machine with
+four jobs was not measured. The network is a data-centre link behind a proxy.
+
+Not in these numbers: installing the prerequisites (curl, tar and CA
+certificates; for `cargo` a Rust 1.97.0 toolchain and a C linker, already in the
+image), a person reading and typing, getting a provider key, and a real model's
+latency. The target of #921 is 10 minutes including provider setup: the archive
+leaves almost all of it to the person, the cargo run above leaves 15 seconds, so
+on a machine like this one that channel does not meet it once a person sets up
+the provider.
+
+Acceptance criteria of #921:
+
+| Criterion | State |
+|---|---|
+| AC1 budget file, AC2 harness on both architectures, AC3 gate, AC6 report template | in place (`bench/`, `perf-budget.yml`); attaching the table to a release is still a manual step |
+| AC4 single-command install on a clean environment | met on x86_64 Linux for `cargo install` (README, "Install") and for the archive (several commands, `docs/vps-without-docker.md`); not run on aarch64 |
+| AC5 time to first success recorded | partly: x86_64 with a mock provider, above. Not run: aarch64, a real provider, and the provider setup by a person |
+
+Repeat it in a fresh container (Python 3.11+, curl, tar; it runs in no CI job):
+
+```bash
+python3 scripts/first_run_timing.py --channel release --version 0.14.0
+python3 scripts/first_run_timing.py --channel cargo
+```
+
 ## Method
 
 - `crates/tole-core/tests/perf_threshold.rs` — deterministic, no timing

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - First-party tool-definition recall (#875 phase 1): a shared `ToolDefIndex` seam in tole-core with a local lexical adapter, wired into the CLI as the ReadOnly `search_tools` tool behind `TOLE_TOOL_DEF_INDEX=local` (default off — the tool roster behaves exactly as before); candidates carry ids, tool and manifest hash only, never description or schema text, and the base context prefix stays stable with discovered definitions joining as conversation-level entries.
 
+- `scripts/first_run_timing.py` times a fresh install (`cargo install` or the release archive) and the first successful turn against a local mock provider, as separate phases (#921). The first x86_64 numbers are in `docs/perf.md`, "Install and first run"; no CI job runs it.
+
 ### Changed
 
 - The Perf budget job's cold start is the median of three bursts of 15 spawns, taken before, between and after the other measurements, instead of one burst (#1515): a runner stall that covers one burst no longer fails the job, a slowdown in most bursts still does. No ceiling changed; the report keeps every sample and the job log shows the burst medians.
