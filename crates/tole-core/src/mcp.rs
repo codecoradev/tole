@@ -125,6 +125,21 @@ pub struct McpServerConfig {
     pub workspace: Option<std::path::PathBuf>,
 }
 
+/// The longest server name: `mcp_<name>_` plus one character of a tool still
+/// fits the 64-byte registry name, so the server part is never cut (#1548).
+pub const MAX_SERVER_NAME: usize = crate::discussion::MAX_TOOL_NAME_CHARS - 6;
+
+/// A server name is ASCII letters, digits and `-` only, at most
+/// [`MAX_SERVER_NAME`] bytes (#1548). With no `_` in it, the first `_` after
+/// `mcp_` ends the server part of every registry name, so `mcp_cora_*` (the
+/// `internal` preset) can only match the server `cora` and no two servers'
+/// tools can share a name. Checked at parse and again at registration, for a
+/// config an embedder built by hand.
+pub fn valid_server_name(name: &str) -> bool {
+    (1..=MAX_SERVER_NAME).contains(&name.len())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}
+
 /// Identity of a server's connection in the reactor. Plain `name` unless the
 /// sandbox wraps this stdio server (#601): then `name@<workspace>`, so two
 /// sessions of one process that register the same server name with
@@ -168,8 +183,11 @@ impl McpServerConfig {
         let (name, rest) = spec
             .split_once('=')
             .ok_or_else(|| format!("mcp server spec must be name=command args, got {spec:?}"))?;
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(format!("invalid mcp server name {name:?}"));
+        if !valid_server_name(name) {
+            return Err(format!(
+                "invalid mcp server name {name:?}: letters, digits and `-`, at most \
+                 {MAX_SERVER_NAME} characters"
+            ));
         }
         let mut parts = rest.split_whitespace();
         let command = parts
@@ -1411,6 +1429,13 @@ pub(crate) fn register_tools(
     lazy: Option<&std::sync::Arc<LazyServer>>,
 ) -> Vec<String> {
     let mut registered = Vec::new();
+    if !valid_server_name(&cfg.name) {
+        eprintln!(
+            "tole: mcp server {:?}: invalid name, no tool registered",
+            cfg.name
+        );
+        return registered;
+    }
     // Cap registered tools per server: a hostile/buggy server
     // must not flood the registry (and provider tool specs).
     const MAX_TOOLS_PER_SERVER: usize = 64;
@@ -1595,95 +1620,5 @@ mod cap_tests {
 }
 
 #[cfg(test)]
-mod scrub_tests {
-    use super::*;
-
-    fn http(name: &str, url: &str) -> McpServerConfig {
-        McpServerConfig::parse(&format!("{name}={url}")).unwrap()
-    }
-
-    /// What reqwest/url echo for a spec: the URL NORMALIZED (scheme and host
-    /// lowercased, default port elided), not the string the operator typed.
-    #[test]
-    fn scrubs_the_normalized_form_of_the_url_too() {
-        let cfg = http(
-            "scrub-a",
-            "https://Example.COM:443/Cap/Path?Key=Sekret#frag",
-        );
-        let leaked = "error sending request for url (https://example.com/Cap/Path?Key=Sekret)";
-        let out = scrub_err(&cfg, leaked.to_string());
-        for secret in ["example.com", "Example", "Sekret", "Cap/Path"] {
-            assert!(
-                !out.to_ascii_lowercase()
-                    .contains(&secret.to_ascii_lowercase()),
-                "{secret:?} leaked: {out}"
-            );
-        }
-        assert!(out.contains("error sending request"), "context kept: {out}");
-    }
-
-    #[test]
-    fn scrubs_host_only_mentions_ports_and_ipv6() {
-        let cfg = http("scrub-b", "https://MCP.Internal.Example:8443/mcp");
-        let out = scrub_err(
-            &cfg,
-            "dns error: failed to lookup mcp.internal.example".into(),
-        );
-        assert!(
-            !out.to_ascii_lowercase().contains("internal.example"),
-            "{out}"
-        );
-
-        let cfg = http("scrub-c", "http://[::1]:7801/mcp");
-        let out = scrub_err(&cfg, "connect error to [::1]:7801 refused".into());
-        assert!(!out.contains("::1"), "{out}");
-    }
-
-    #[test]
-    fn scrubs_the_token_and_leaves_stdio_messages_alone() {
-        std::env::set_var("TOLE_MCP_SCRUB_D_TOKEN", "tok-abcdef-123");
-        let cfg = http("scrub-d", "https://example.com/mcp");
-        let out = scrub_err(&cfg, "401: bad bearer tok-abcdef-123".into());
-        assert!(!out.contains("tok-abcdef-123"), "{out}");
-
-        let stdio = McpServerConfig::parse("fs=npx x").unwrap();
-        let msg = "mcp \"fs\": handshake failed: example.com".to_string();
-        assert_eq!(scrub_err(&stdio, msg.clone()), msg);
-    }
-
-    /// The parser rewrites more than case and ports: an IDNA host becomes
-    /// punycode, a dotted-decimal-with-leading-zeros host an address. The echo
-    /// carries the rewritten form, which only the parsed url knows.
-    #[test]
-    fn scrubs_hosts_the_parser_rewrites() {
-        let cfg = http("scrub-e", "https://M\u{fc}nchen.example/mcp");
-        let out = scrub_err(&cfg, "failed to lookup xn--mnchen-3ya.example".into());
-        assert!(!out.contains("xn--mnchen-3ya"), "{out}");
-
-        let cfg = http(
-            "scrub-f",
-            "https://a.example/mcp?q=a b".replace(' ', "%20").as_str(),
-        );
-        let out = scrub_err(&cfg, "error for url (https://a.example/mcp?q=a%20b)".into());
-        assert!(!out.contains("a%20b"), "{out}");
-    }
-
-    #[test]
-    fn percent_encoded_hosts_are_refused() {
-        assert!(McpServerConfig::parse("a=https://ex%41mple.com/mcp").is_err());
-        assert!(McpServerConfig::parse("a=http://%6c%6f%63alhost/mcp").is_err());
-    }
-
-    #[test]
-    fn urls_with_backslashes_are_refused() {
-        // Parsers treat `\` as `/` in http urls, so the host that was
-        // validated could differ from the host that is contacted.
-        for bad in [
-            "a=https://example.com\\@evil.com/mcp",
-            "a=http://localhost\\.evil.com/mcp",
-            "a=https://example.com/mcp\\x",
-        ] {
-            assert!(McpServerConfig::parse(bad).is_err(), "{bad}");
-        }
-    }
-}
+#[path = "../tests/unit/mcp_scrub_tests.rs"]
+mod scrub_tests;
