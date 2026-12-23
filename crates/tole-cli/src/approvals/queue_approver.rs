@@ -3,7 +3,9 @@
 use super::{call_fingerprint, ApprovalQueue};
 use crate::approvals::care::CareHandle;
 use std::sync::Arc;
-use tole_core::approval::{AllowlistApprover, Approver, ToolRequest, Verdict};
+use tole_core::approval::{
+    pattern_verdict, AllowlistApprover, Approver, PatternVerdict, ToolRequest, Verdict,
+};
 use tole_core::tool::Risk;
 
 /// The serve-face approver (issue #200): pre-authorized patterns behave
@@ -14,6 +16,8 @@ use tole_core::tool::Risk;
 /// registry skips Destructive tools for non-interactive approvers).
 pub struct QueueApprover {
     allow_only: AllowlistApprover,
+    /// The same list, for its deny patterns: a deny refuses, never queues (#1546).
+    patterns: Vec<String>,
     queue: Arc<ApprovalQueue>,
     session_id: String,
     storage_path: std::path::PathBuf,
@@ -30,6 +34,7 @@ impl QueueApprover {
         storage_path: std::path::PathBuf,
     ) -> Self {
         Self {
+            patterns: allow_patterns.clone(),
             allow_only: AllowlistApprover::allow_only(allow_patterns),
             queue,
             session_id: session_id.into(),
@@ -48,6 +53,11 @@ impl QueueApprover {
 
 impl Approver for QueueApprover {
     fn decide(&self, req: &ToolRequest<'_>) -> Verdict {
+        // A deny wins at every care level and is final, as on every other
+        // face: never parked for a remote allow (#1546).
+        if pattern_verdict(&self.patterns, req) == PatternVerdict::Deny {
+            return Verdict::Deny;
+        }
         if self.care.allow_list_applies() && self.allow_only.decide(req) == Verdict::Allow {
             return Verdict::Allow;
         }

@@ -15,6 +15,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
 
+### Security
+
+- The `internal` trust preset no longer allows `job_*`: its only Write tool, `job_start`, runs any command, so it prompts again like the other write-capable native tools (#1545). Pass `--allow job_start` to keep the old behaviour.
+- A deny pattern (`!pattern`) is final on `tole serve` and cron agent runs too: the call is refused instead of parked in `/approvals` for a remote allow, as on every other face (#1546).
+
 ## [0.14.0] — 2026-12-19
 
 ### Added

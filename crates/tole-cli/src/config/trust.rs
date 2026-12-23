@@ -9,11 +9,11 @@ use anyhow::Result;
 /// AllowlistApprover machinery as `--allow`, so enforcement (and the
 /// Destructive-never-allowed invariant) is unchanged. `internal` covers
 /// the probe-gated native integrations (uteke_*, cora_search) plus the
-/// cora MCP auto-preset surface (mcp_cora_*) and the always-safe
-/// verify_package/job tools plus `agent_poll` (Write since #300; exact name,
-/// so `agent_start` still prompts); it deliberately excludes the write-capable
-/// native tools (write_file/edit_file/run_command/git/gh), which keep
-/// prompting.
+/// cora MCP auto-preset surface (mcp_cora_*), `verify_package` and
+/// `agent_poll` (Write since #300; exact name, so `agent_start` still
+/// prompts); it deliberately excludes the write-capable native tools
+/// (write_file/edit_file/run_command/git/gh/job_start), which keep prompting
+/// (#1545: `job_*` allowed `job_start`, which runs any command).
 ///
 /// `workspace` (#437) is `read_only` plus `write_file` / `edit_file`
 /// through the path guard ([`tole_core::approval::WORKSPACE_GUARD`]). The
@@ -66,7 +66,6 @@ pub const TRUST_PRESETS: &[(&str, &[&str])] = &[
             "cora_search",
             "mcp_cora_*",
             "verify_package",
-            "job_*",
             "agent_poll",
             "tole_session_*",
             "todo_write",
