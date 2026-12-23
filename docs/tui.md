@@ -69,8 +69,8 @@ Keys marked *(action)* can be rebound with `[tui.keys]` (see
 | `Ctrl+L` | *(`model_picker`)* model picker (`/models`); type to filter, `Enter` picks, `Esc` closes |
 | `Ctrl+P` | *(`cycle_model`)* cycle the models used in this run |
 | `Shift+Tab` | *(`cycle_thinking`)* cycle thinking: `minimal → low → medium → high → unset` |
-| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored) |
-| `Esc` | cancel the running turn **and return the queue to the editor**; at an approval prompt: deny and cancel |
+| `y` / `n` / `a` | answer an approval prompt (`a` = allow and always, only when the prompt offers it): the plain keys only (`Alt+Y`, `Ctrl+N` and every other key are ignored). A prompt takes answers only after 400 ms without a key (#1542): a key typed ahead of it (a steer draft, a paste that arrives as keys) is dropped, never typed into the editor, and starts the wait again, and so does any key that is not an answer; the key line shows `[y] allow ...` once the prompt has armed. `a` asks to be confirmed: the first `a` shows `press [a] again`, a second `a` after the same wait saves the pattern, any other key withdraws it (`y` and `n` still answer) |
+| `Esc` | cancel the running turn **and return the queue to the editor**; at an approval prompt: deny and cancel, at once (never delayed) |
 | `Ctrl+C` | cancel the running turn (queue returned); when idle, twice to quit |
 
 Model/thinking hotkeys and slash commands wait while a turn runs (they take
@@ -439,7 +439,11 @@ always browse history); no memory loop, MCP prompt commands or sibling
 notices; no `/resume` paging; no in-file branching. Markdown is inline styling only: no tables, nested lists, links,
 italics; a `**` or `` ` `` pair split by line wrapping is not styled.
 `@` inserts a path at the end of the draft (there is no in-buffer cursor).
-Wide characters wrap by character count, not cell width.
+Text is measured in terminal cells, char by char (#1540): a wide character
+(CJK, most emoji) counts two cells and moves whole to the next row, so nothing
+is cut; there is no grapheme segmentation, so an emoji sequence may wrap a
+little early (over-counted, never under-counted). The editor's own rows are not
+wrapped: a draft line wider than the window is cut on screen (the text is kept).
 
 ## Architecture
 
