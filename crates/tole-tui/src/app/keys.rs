@@ -90,8 +90,9 @@ impl App {
             return Action::Redraw;
         }
         self.armed = false;
+        let held = self.note_key(key);
         if let Some(p) = self.approval.take() {
-            return self.answer(p, key);
+            return self.answer(p, key, held);
         }
         if self.picker.is_some() {
             return self.picker_key(key.key);
@@ -284,7 +285,7 @@ impl App {
     /// y/n/a answer (plain keys only); Esc denies AND cancels the turn;
     /// anything else re-asks. An answer key counts only once the prompt has
     /// armed (#1542, see `arm`), and `a` only when pressed a second time.
-    fn answer(&mut self, p: Pending, key: KeyPress) -> Action {
+    fn answer(&mut self, p: Pending, key: KeyPress, held: bool) -> Action {
         // y / n are the plain keys: Alt+Y or Ctrl+N (a user may bind those to
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
@@ -303,7 +304,9 @@ impl App {
             }
             // Typed ahead of the prompt (or a paste arriving as keys): the key
             // is dropped and the wait starts again.
-            _ if self.too_early() => return self.keep_asking(p, Action::None),
+            // A held key (an auto-repeat) never answers: it, too, restarts
+            // the wait.
+            _ if self.too_early() || held => return self.keep_asking(p, Action::None),
             Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
             Key::Char('a' | 'A') if plain && always_ok && self.confirm_always => {
                 (Answer::Always, "allowed, and always (saving...)")

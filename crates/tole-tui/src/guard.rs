@@ -23,7 +23,13 @@ impl TerminalGuard {
         let mut out = io::stdout();
         let _ = queue!(
             out,
-            PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES),
+            // Event types (#1542 review): an auto-repeat is reported as
+            // one, so it cannot answer an approval prompt; key releases
+            // then arrive too and are ignored (`term_input`).
+            PushKeyboardEnhancementFlags(
+                KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES
+                    | KeyboardEnhancementFlags::REPORT_EVENT_TYPES
+            ),
             EnableBracketedPaste
         );
         let _ = io::Write::flush(&mut out);

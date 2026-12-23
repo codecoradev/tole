@@ -51,6 +51,8 @@ impl App {
                         .line(Kind::Note, &format!("? {tag}: {}", p.request.text())),
                 );
                 self.approval = Some(p);
+                // Only a frame that shows this request lets `a` answer it.
+                self.drawn_always.borrow_mut().take();
                 self.confirm_always = false;
                 self.arm_approval();
                 v

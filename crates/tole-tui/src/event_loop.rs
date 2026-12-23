@@ -22,8 +22,8 @@ use crate::observer::ChanObserver;
 use crate::render::{styled, wrap};
 use crate::signals::Signals;
 use crate::{
-    caps, clipboard, term_input, Action, App, HostCmd, HostReply, Msg, Pending, TerminalGuard,
-    TuiHost, TurnEnd, VIEWPORT_HEIGHT,
+    caps, clipboard, Action, App, HostCmd, HostReply, Msg, Pending, TerminalGuard, TuiHost,
+    TurnEnd, VIEWPORT_HEIGHT,
 };
 
 /// Run the TUI until quit. SIGINT is a plain `Ctrl+C` key event in raw mode.
@@ -190,8 +190,8 @@ where
                     term.autoresize().map_err(io_err::<B>)?;
                     continue;
                 }
-                if let Some(input) = term_input::input_from_event(ev) {
-                    match app.on_input(input) {
+                if let Some(action) = app.on_event(ev) {
+                    match action {
                         Action::Quit if app.running() => {
                             // Unreachable via keys today (quit needs idle), kept safe.
                             cancel.cancel();

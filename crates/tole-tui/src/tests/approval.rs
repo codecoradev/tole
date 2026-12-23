@@ -215,6 +215,8 @@ fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
     app.on_msg(Msg::Approval(Pending::with_answer(request, move |a| {
         let _ = tx.send(a);
     })));
+    // On screen: `a` answers only a pattern the last frame drew.
+    drawn(app, 80);
     rx
 }
 

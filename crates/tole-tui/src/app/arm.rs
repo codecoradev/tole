@@ -12,15 +12,28 @@
 //! `a` (allow and always) also asks to be confirmed: the first `a` only
 //! arms the confirmation, a second `a` after the delay saves the pattern.
 //!
+//! A held key cannot answer either (#1542 review): the OS's first auto-repeat
+//! comes after about 250-660 ms, later than the quiet time, and on most
+//! terminals a repeat looks like a press. Where the terminal reports repeats
+//! (the kitty keyboard protocol, whose event types the guard asks for), a
+//! repeat at a prompt is dropped and restarts the wait. Everywhere else the
+//! same key pressed again within [`REPEAT_GUARD`] counts as held: it restarts
+//! the wait instead of answering. So holding `y` after one prompt does not
+//! answer the next, and holding `a` does not confirm "always".
+//!
 //! Time comes from an injected [`Clock`], so tests step it instead of sleeping.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::App;
+use crate::{App, KeyPress};
 
 /// Quiet time before a prompt takes an answer.
 pub(crate) const ARM_DELAY: Duration = Duration::from_millis(400);
+
+/// The same key again within this time is taken for an auto-repeat, not a
+/// new press (it covers the default repeat delays of the common desktops).
+pub(crate) const REPEAT_GUARD: Duration = Duration::from_secs(1);
 
 /// Where the app reads the time (the real clock outside tests).
 #[derive(Clone)]
@@ -49,6 +62,17 @@ impl App {
         self.answers_from = Some(self.clock.now() + ARM_DELAY);
     }
 
+    /// Record a key press; whether it repeats the previous key within
+    /// [`REPEAT_GUARD`] (a held key, as far as the UI can tell).
+    pub(crate) fn note_key(&mut self, key: KeyPress) -> bool {
+        let now = self.clock.now();
+        let held = self
+            .last_key
+            .is_some_and(|(k, t)| k == key && now.saturating_duration_since(t) < REPEAT_GUARD);
+        self.last_key = Some((key, now));
+        held
+    }
+
     /// Whether the open prompt is still waiting out its delay.
     pub(crate) fn arming(&self) -> bool {
         self.approval.is_some() && self.too_early()
@@ -66,10 +90,12 @@ impl App {
         self.drawn_arming.get() && !self.arming()
     }
 
-    /// Tests: the wait is over, the next key counts.
+    /// Tests: the wait is over and the last key long released, the next
+    /// key counts.
     #[cfg(test)]
     pub(crate) fn skip_arming(&mut self) {
         self.answers_from = None;
+        self.last_key = None;
     }
 
     #[cfg(test)]

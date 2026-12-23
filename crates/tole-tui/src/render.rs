@@ -23,16 +23,22 @@ fn always_rows(label: &str, w: usize) -> Vec<String> {
 }
 
 impl App {
-    /// May `a` answer now? Only when the whole pattern fits the rows the last
-    /// frame had for it, every row within the width in cells (an undrawn app
-    /// counts as wide enough).
-    pub(crate) fn always_visible(&self, label: &str) -> bool {
+    /// Does the whole pattern fit the rows the last frame had for it, every
+    /// row within the width in cells? (An undrawn app counts as wide enough.)
+    fn always_fits(&self, label: &str) -> bool {
         let w = self.view_width.get() as usize;
         if w == 0 {
             return true;
         }
         let rows = always_rows(label, w);
         rows.len() <= ALWAYS_ROWS && width::rows_fit(&rows, w)
+    }
+
+    /// May `a` answer now? Only when the last frame actually drew this
+    /// pattern, whole (#1542 review): a request that arrived after the last
+    /// frame, or one hidden behind something else, cannot be allowed always.
+    pub(crate) fn always_visible(&self, label: &str) -> bool {
+        self.drawn_always.borrow().as_deref() == Some(label) && self.always_fits(label)
     }
 
     /// The approval prompt's rows: the question, the key line (what the keys
@@ -49,17 +55,18 @@ impl App {
         let always = shown.as_deref();
         let keys = match always {
             _ if arming => "(answer keys open in a moment: read the request)",
-            Some(a) if self.always_visible(a) && self.confirm_always => {
+            Some(a) if self.always_fits(a) && self.confirm_always => {
                 "press [a] again to save it always  [y] allow once  [n] deny  [Esc] deny + cancel"
             }
-            Some(a) if self.always_visible(a) => {
+            Some(a) if self.always_fits(a) => {
                 "[y] allow  [a] always  [n] deny  [Esc] deny + cancel"
             }
             _ => "[y] allow  [n] deny  [Esc] deny + cancel",
         };
         lines.push(Line::from(clip(keys, w)));
         match always {
-            Some(a) if self.always_visible(a) => {
+            Some(a) if self.always_fits(a) => {
+                *self.drawn_always.borrow_mut() = Some(a.to_string());
                 lines.extend(always_rows(a, w).into_iter().map(Line::from));
             }
             Some(_) => lines.push(Line::from(clip(
@@ -91,18 +98,21 @@ impl App {
         let w = area.width as usize;
         self.view_width.set(area.width);
         self.drawn_arming.set(false);
+        self.drawn_always.borrow_mut().take();
 
         let mut live_lines = Vec::new();
         let menu = self.menu();
         let at = self.at_lines(w);
-        if let Some(p) = &self.picker {
+        // An open request is drawn over a picker: keys go to the request
+        // first, so it must be what the screen shows (#1542 review).
+        if let Some(p) = &self.approval {
+            live_lines.extend(self.approval_lines(p, w));
+        } else if let Some(p) = &self.picker {
             live_lines.extend(
                 p.lines(w)
                     .into_iter()
                     .map(|l| Line::styled(l, th.get(Role::Picker))),
             );
-        } else if let Some(p) = &self.approval {
-            live_lines.extend(self.approval_lines(p, w));
         } else if !at.is_empty() {
             live_lines.extend(at.into_iter().map(|l| Line::styled(l, th.get(Role::Menu))));
             live_lines.push(Line::styled(

@@ -111,6 +111,10 @@ pub struct App {
     /// The last frame showed the prompt still arming (the loop redraws once
     /// it has armed).
     drawn_arming: std::cell::Cell<bool>,
+    /// The "always" text the last frame drew whole (`a` answers only then).
+    drawn_always: std::cell::RefCell<Option<String>>,
+    /// The last key pressed and when: a held key cannot answer (#1542).
+    last_key: Option<(KeyPress, std::time::Instant)>,
     /// The time source of the arm delay (injected by tests).
     clock: app::Clock,
 }
