@@ -42,6 +42,7 @@ fn a_paste_never_answers_an_approval_and_disarms_ctrl_c() {
     assert_eq!(app.on_input(Input::Paste("y".into())), Action::None);
     assert!(rx.try_recv().is_err(), "a pasted `y` is not an answer");
     assert_eq!(app.editor.text(), "", "nor typed into the draft");
+    app.skip_arming();
     app.on_input(Input::new(Key::Char('n')));
     assert_eq!(rx.try_recv(), Ok(Verdict::Deny));
 

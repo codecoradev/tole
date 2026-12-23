@@ -13,6 +13,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+### Security
+
+- **TUI: wide characters can no longer hide part of an approval prompt** (#1540). The TUI measured text in chars, not terminal cells, so a request full of wide characters (CJK, most emoji) had the tail of each wrapped row cut by the terminal (`echo 日日… ; rm -rf ~` showed without `; rm`), and an "always" pattern that did not fit on screen still let `a` answer. Wrapping, clipping and the live stream's tail now count cells (a wide char that does not fit moves whole to the next row), and `a` is offered only when every row of the pattern fits. `tole-tui` uses `unicode-width` directly (already in the lockfile through ratatui, same version).
+- **TUI: a key typed ahead of an approval prompt no longer answers it** (#1542). A prompt takes `y` / `n` / `a` only after 400 ms without a key; an earlier key (a steer draft being typed, a paste that arrives as keys) is dropped, never typed into the editor, and starts the wait again, as does any key that is not an answer. `a` (allow and always, which writes the user config) now needs a second `a` after the same wait; any other key withdraws it. `Esc` and `Ctrl+C` still deny at once. The prompt's key line appears once it has armed.
+
 ## [0.14.0] — 2026-12-19
 
 ### Added
