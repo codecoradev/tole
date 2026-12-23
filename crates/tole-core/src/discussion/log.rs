@@ -21,6 +21,7 @@
 //! discussion.
 
 mod notes;
+mod settle;
 mod state;
 
 use crate::discussion::{
@@ -118,6 +119,10 @@ pub enum Event {
         /// ignore the field.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         charged: Option<String>,
+        /// Nothing was sent, so no contribution comes from this call: it
+        /// failed first, or an owner note overtook it (#1078).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unsent: bool,
     },
     /// The owner's decision about a helper's first call of an allowed tool
     /// (#1039): `req` is the approvals-queue request it answers, `tool` a
@@ -480,57 +485,6 @@ impl DiscussionLog {
             Event::Bind {
                 call: call.to_string(),
                 handle: handle.to_string(),
-            },
-            now,
-        )
-        .map(|_| ())
-    }
-
-    /// Record what a reserved call spent, once; it replaces the estimate.
-    pub fn settle(&self, call: &str, tokens: u64, now: u64) -> Result<(), String> {
-        self.settle_as(call, tokens, None, now)
-    }
-
-    /// [`DiscussionLog::settle`] for a call that reported no usage but may
-    /// have spent (a transport timeout, a failure after the request was
-    /// sent; #804): it is charged its reserved estimate, never more (the
-    /// estimate is the call's carve), and the record says why in `charged`.
-    /// Like any settle it is final: a resume cannot charge the call again.
-    /// Returns the tokens charged.
-    pub fn settle_charged(&self, call: &str, why: &str, now: u64) -> Result<u64, String> {
-        let tokens = self
-            .state()?
-            .reservations
-            .get(call)
-            .map(|r| r.tokens)
-            .ok_or_else(|| format!("no reserved call {call}"))?;
-        self.settle_as(call, tokens, Some(why.to_string()), now)?;
-        Ok(tokens)
-    }
-
-    fn settle_as(
-        &self,
-        call: &str,
-        tokens: u64,
-        charged: Option<String>,
-        now: u64,
-    ) -> Result<(), String> {
-        let _guard = self.lock()?;
-        let st = self.state()?;
-        if st.closed.is_some() {
-            return Err("the discussion is closed".into());
-        }
-        match st.reservations.get(call) {
-            Some(r) if r.settled.is_none() => {}
-            Some(_) => return Err(format!("call {call} is already settled")),
-            None => return Err(format!("no reserved call {call}")),
-        }
-        self.append(
-            &st,
-            Event::Settle {
-                call: call.to_string(),
-                tokens,
-                charged,
             },
             now,
         )

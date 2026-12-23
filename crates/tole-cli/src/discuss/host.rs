@@ -388,7 +388,7 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// A settled provider call: its ledger call id and the provider's answer.
+/// What the provider answered to one call.
 type Reply = Result<ProviderOutput, ProviderError>;
 
 /// What a call came back with.
@@ -976,7 +976,7 @@ impl Driver {
                 self.log.settle_charged(call, why, (self.now)())?
             }
             (None, Err(_)) => {
-                self.log.settle(call, 0, (self.now)())?;
+                self.log.settle_unsent(call, (self.now)())?;
                 0
             }
         };

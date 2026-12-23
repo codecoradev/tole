@@ -332,6 +332,28 @@ fn the_last_round_takes_no_note_once_somebody_spoke() {
         let next = note::prepare(id, "a", &e).unwrap().id;
         assert_eq!(next, format!("{id}-n2"));
     }
+    // Nobody spoke, but a helper started before the note is still bound: its
+    // turn will be the old one.
+    let (_, make) = factory(100, agreeable());
+    let e = env(&dir, &cfg, make);
+    let a = StartArgs {
+        id: Some("bound".into()),
+        ..one.clone()
+    };
+    drop(begin(&a, &e).unwrap());
+    let l = DiscussionLog::at(&dir, "bound").unwrap();
+    let what = "participant-ops";
+    let tole_core::discussion_log::Reserve::Go(call) = l.reserve(1, what, 9, 2).unwrap() else {
+        panic!("it fits")
+    };
+    // Not started yet: it would be started with the note.
+    note::plan("bound", "a", &e).unwrap();
+    l.bind(&call, "agent-1", 2).unwrap();
+    let before = bytes(&dir, "bound");
+    let err = note::prepare("bound", "a", &e).err().unwrap();
+    assert!(err.contains("is in its last round (1 of 1)"), "{err}");
+    assert_eq!(bytes(&dir, "bound"), before);
+
     // Nobody spoke yet: everybody reads it, so the round can still report.
     let (_, make) = factory(100, agreeable());
     let e = env(&dir, &cfg, make);

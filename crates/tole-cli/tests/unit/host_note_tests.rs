@@ -72,5 +72,9 @@ fn a_request_built_before_a_note_is_given_back_and_not_sent() {
     let coder = st.reservations.values();
     let coder: Vec<_> = coder.filter(|r| r.what == "participant-coder").collect();
     assert_eq!(coder.len(), 2);
-    assert!(coder.iter().any(|r| r.settled == Some(0)), "given back");
+    let back = |r: &&&_| {
+        let r: &tole_core::discussion_log::Reservation = r;
+        r.settled == Some(0) && r.charged.is_none()
+    };
+    assert_eq!(coder.iter().filter(back).count(), 1, "given back");
 }

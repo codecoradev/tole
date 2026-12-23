@@ -31,7 +31,7 @@ fn contract(id: &str, budget: u64, rounds: Option<u32>) -> Contract {
     .unwrap()
 }
 
-fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) {
+pub(crate) fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) {
     let d = TestDir::new(&format!("tole-discuss-notes-{tag}"));
     let l = DiscussionLog::at(&d, "pick-db").unwrap();
     l.start(contract("pick-db", budget, rounds), 1).unwrap();
@@ -39,7 +39,7 @@ fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) 
 }
 
 /// The rest of the round after its contributions, every criterion met.
-fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
+pub(crate) fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
     let contributions = l.state().unwrap().round_contributions(round);
     let evidence = vec![contributions[0].entry.clone()];
     let summary = RoundSummary::Verbatim {
@@ -55,7 +55,7 @@ fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
     l.decide(round, 7).unwrap()
 }
 
-fn go(r: Reserve) -> String {
+pub(crate) fn go(r: Reserve) -> String {
     match r {
         Reserve::Go(c) => c,
         Reserve::Stop(g) => panic!("stopped: {g:?}"),
@@ -242,61 +242,6 @@ fn a_round_that_did_not_hear_the_note_cannot_report() {
     }
     assert!(!l.state().unwrap().note_unheard(2));
     assert_eq!(finish_round(&l, 2), Gate::Report);
-}
-
-/// Which calls make a turn one that may not have heard the note. `who` is
-/// always coder; ops is asked after the note.
-#[test]
-fn a_turn_is_unheard_when_any_call_it_may_come_from_is_older_than_the_note() {
-    let what = "participant-coder";
-    let heard = |tag: &str, before: &dyn Fn(&DiscussionLog), after: &dyn Fn(&DiscussionLog)| {
-        let (l, _d) = log(tag, 100_000, Some(3));
-        before(&l);
-        l.note("consider the cost", 3).unwrap();
-        after(&l);
-        l.contribute(1, "coder", "sqlite", 5).unwrap();
-        l.contribute(1, "ops", "sqlite", 5).unwrap();
-        let unheard = l.state().unwrap().note_unheard(1);
-        let gate = finish_round(&l, 1);
-        assert_eq!(gate == Gate::Report, !unheard, "{tag}");
-        !unheard
-    };
-    let ask = |l: &DiscussionLog| go(l.reserve(1, what, 100, 4).unwrap());
-    let c2 = "c2"; // the first record after the contract
-
-    // Two terminals: the old call's reply lands after a newer call of the same
-    // participant was reserved.
-    let first = |l: &DiscussionLog| assert_eq!(ask(l), c2);
-    assert!(!heard("two", &first, &|l| {
-        ask(l);
-        l.settle(c2, 50, 4).unwrap();
-    }));
-    // The same with the reply already back when the note came.
-    let done = |l: &DiscussionLog| l.settle(&ask(l), 50, 2).unwrap();
-    assert!(!heard("back", &done, &|l| {
-        ask(l);
-    }));
-    // The retry of a timed-out call sends its old text.
-    let timed_out = |l: &DiscussionLog| {
-        l.settle_charged(&ask(l), "timeout", 2).unwrap();
-    };
-    let retry = |l: &DiscussionLog| {
-        let again = go(l.reserve_retry(1, what, 100, c2, 4).unwrap());
-        l.settle(&again, 50, 4).unwrap();
-    };
-    assert!(!heard("retry-after", &timed_out, &retry));
-    assert!(!heard("retry-across", &first, &|l| {
-        l.settle_charged(c2, "timeout", 4).unwrap();
-        retry(l);
-    }));
-
-    // An old call that gave no reply costs no round: it crashed, timed out or
-    // failed before anything was sent, and the turn was asked for anew.
-    let anew = |l: &DiscussionLog| l.settle(&ask(l), 50, 4).unwrap();
-    assert!(heard("crashed", &first, &anew));
-    assert!(heard("timed-out", &timed_out, &anew));
-    let failed = |l: &DiscussionLog| l.settle(&ask(l), 0, 2).unwrap();
-    assert!(heard("failed", &failed, &anew));
 }
 
 /// The limits do not move for a note: the round limit and the budget end the

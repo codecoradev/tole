@@ -19,8 +19,8 @@ pub struct State {
     /// Settled spend, plus every unsettled reservation at its estimate.
     pub tokens_used: u64,
     pub reservations: BTreeMap<String, Reservation>,
-    /// The ledger line each settled call ended at.
-    settles: BTreeMap<String, u64>,
+    /// The line a call that may have had a reply was settled at.
+    replies: BTreeMap<String, u64>,
     flags: BTreeMap<u32, (bool, bool)>,
     pub gates: BTreeMap<u32, Gate>,
     pub closed: Option<(Gate, String)>,
@@ -113,6 +113,7 @@ impl State {
                 call,
                 tokens,
                 charged,
+                unsent,
             } => {
                 if let Some(r) = self.reservations.get_mut(&call) {
                     if r.settled.is_none() {
@@ -122,7 +123,9 @@ impl State {
                             .saturating_sub(r.tokens)
                             .saturating_add(tokens);
                         r.settled = Some(tokens);
-                        self.settles.insert(call, self.last_seq);
+                        if !unsent && r.charged.is_none() {
+                            self.replies.insert(call, self.last_seq);
+                        }
                     }
                 }
             }
@@ -262,8 +265,9 @@ impl State {
     /// processes can drive one discussion, so every call of the participant
     /// that ended before the contribution is looked at: one reserved before
     /// the note may be its source. Not those that gave no reply: still open,
-    /// charged after a failure, or ended before the note at no cost. A retry
-    /// sends the text of the call it retries, so it is as old as that one.
+    /// or settled as `charged` or `unsent`, which only a failure is. What a call cost says nothing: a reply can
+    /// report 0 tokens. A retry sends the text of the call it retries, so it
+    /// is as old as that one.
     pub fn note_unheard(&self, round: u32) -> bool {
         let Some(note) = self.notes.last().map(|n| n.seq) else {
             return false;
@@ -278,13 +282,12 @@ impl State {
                 let mut calls = self
                     .reservations
                     .iter()
-                    .filter(|(_, r)| r.round == round && r.what == what && r.charged.is_none());
+                    .filter(|(_, r)| r.round == round && r.what == what);
                 landed < note
                     || calls.any(|(id, r)| {
                         let first = r.retry_of.as_deref().unwrap_or(id);
-                        let old = seq(first).is_some_and(|asked| asked < note);
-                        let ended = self.settles.get(id).filter(|end| **end < landed);
-                        old && ended.is_some_and(|end| *end > note || r.settled != Some(0))
+                        seq(first).is_some_and(|asked| asked < note)
+                            && self.replies.get(id).is_some_and(|end| *end < landed)
                     })
             })
     }

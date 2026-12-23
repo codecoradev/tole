@@ -160,14 +160,20 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
     }
     if let Some(round) = open {
         let new = st.takes_note(&note)?;
-        if new && round >= c.max_rounds && !st.round_contributions(round).is_empty() {
+        // A bound helper is polled, not asked anew: its turn is the old one.
+        let bound = st.roster(round).iter().any(|p| {
+            let call = st.open_call(round, &format!("participant-{p}"));
+            call.is_some_and(|(_, handle)| handle.is_some())
+        });
+        let asked = bound || !st.round_contributions(round).is_empty();
+        if new && round >= c.max_rounds && asked {
             // That voice did not read it, so the round cannot report, and
             // there is no other: tokens spent for a certain escalation.
             return Err(format!(
                 "discussion `{id}` is in its last round ({round} of {}) and somebody has already \
-                 spoken in it, so it cannot answer a note any more: let it end with `tole discuss \
-                 resume {id}`, then add the note, which starts a new discussion with what the \
-                 budget has left",
+                 spoken in it or is still working on it, so it cannot answer a note any more: let \
+                 it end with `tole discuss resume {id}`, then add the note, which starts a new \
+                 discussion with what the budget has left",
                 c.max_rounds
             ));
         }
@@ -335,7 +341,7 @@ impl Driver {
     pub(super) fn overtaken(&self, call: &str, held: usize) -> Result<bool, String> {
         let came = self.note_came(held)?;
         if came {
-            self.log.settle(call, 0, (self.now)())?;
+            self.log.settle_unsent(call, (self.now)())?;
         }
         Ok(came)
     }
