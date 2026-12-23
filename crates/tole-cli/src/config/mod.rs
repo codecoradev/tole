@@ -61,6 +61,9 @@ pub struct Config {
     pub allow: Option<Vec<String>>,
     pub mcp_server: Option<Vec<String>>,
     pub no_auto_mcp: Option<bool>,
+    /// Tools a connected MCP server may offer (#1552); user layer only, see
+    /// [`crate::mcp_tools`].
+    pub mcp_tools: Option<crate::mcp_tools::Exposed>,
     pub on_pretool: Option<Vec<String>>,
     pub on_posttool: Option<Vec<String>>,
     pub on_turnend: Option<Vec<String>>,

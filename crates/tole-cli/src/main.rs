@@ -1017,8 +1017,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             Some(tole_cli::config::layered(&p, &u))
         }
     };
-    // Scoped secret release (#598): which tools may hand which secret to
-    // the processes they start. Every launcher reads it from here.
+    // Scoped secret release (#598): which tools may hand which secret to their processes.
     tole_core::secret_release::set_release(cfg.as_ref().map(|c| c.release()).unwrap_or_default());
     // Sandbox of stdio MCP servers (#601): off unless the user config sets
     // `[sandbox] mode`; the config was validated at load.
@@ -1058,6 +1057,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     {
         eprintln!("tole: warning: {e}");
     }
+    tole_cli::mcp_tools::set_from(cfg.as_ref());
     // Sandbox of the commands a model makes the host run (#748): off unless
     // `[sandbox.consumers]` says so; validated at load, user layer only.
     if let Err(e) = tole_core::sandbox::command::set_consumers(

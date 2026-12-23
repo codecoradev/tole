@@ -29,6 +29,7 @@
 mod lazy;
 mod probe;
 mod stderr;
+mod url_check;
 use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
 use crate::subprocess::SUBPROCESS_TIMEOUT;
 use crate::tool::{Risk, Tool};
@@ -38,6 +39,7 @@ use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use url_check::{has_http_scheme, split_scheme, url_authority, validate_http_url};
 
 /// Error-class prefix: transport failures evict the connection, while
 /// tool-reported/argument errors keep it (see the module docs). Producer
@@ -124,11 +126,37 @@ pub struct McpServerConfig {
     /// The workspace of the session that owns this server: what a
     /// sandboxed stdio server binds (#601). `None`: the current directory.
     pub workspace: Option<std::path::PathBuf>,
+    /// The server-side tool names to register (#1552); `None`: all. It only
+    /// narrows: `admit` still decides on the whole manifest.
+    pub tools: Option<Vec<String>>,
 }
 
 /// The longest server name: `mcp_<name>_` plus one character of a tool still
 /// fits the 64-byte registry name, so the server part is never cut (#1548).
 pub const MAX_SERVER_NAME: usize = crate::discussion::MAX_TOOL_NAME_CHARS - 6;
+
+/// Keeps the `tools` of `server` that `keep` lists (#1552) and returns the
+/// names that match none. A name means the tool of exactly that name, else
+/// the one that registers under it: `cora_scan` is `cora.scan`.
+pub fn retain_listed<'k, T>(
+    server: &str,
+    keep: &'k [String],
+    tools: &mut Vec<T>,
+    name: impl Fn(&T) -> &str,
+) -> Vec<&'k String> {
+    let reg = |t: &str| crate::discussion::mcp_registry_name(server, t);
+    let (mut on, mut unknown) = (vec![false; tools.len()], Vec::new());
+    for k in keep {
+        let exact = tools.iter().position(|t| name(t) == k);
+        match exact.or_else(|| tools.iter().position(|t| reg(name(t)) == reg(k))) {
+            Some(i) => on[i] = true,
+            None => unknown.push(k),
+        }
+    }
+    let mut on = on.into_iter();
+    tools.retain(|_| on.next() == Some(true));
+    unknown
+}
 
 /// A server name is ASCII letters, digits and `-` only, at most
 /// [`MAX_SERVER_NAME`] bytes (#1548). With no `_` in it, the first `_` after
@@ -208,6 +236,7 @@ impl McpServerConfig {
                 transport: McpTransport::Http { url: command },
                 secret_grant: None,
                 workspace: None,
+                tools: None,
             });
         }
         Ok(Self {
@@ -218,6 +247,7 @@ impl McpServerConfig {
             },
             secret_grant: None,
             workspace: None,
+            tools: None,
         })
     }
 }
@@ -238,95 +268,6 @@ fn mcp_token(server: &str) -> Option<String> {
         .ok()
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
-}
-
-fn has_http_scheme(s: &str) -> bool {
-    split_scheme(s).is_some()
-}
-
-/// `(is_https, rest)` when `s` starts with `http://` or `https://`.
-fn split_scheme(s: &str) -> Option<(bool, &str)> {
-    let lower = |n: usize| s.get(..n).map(|p| p.to_ascii_lowercase());
-    if lower(8).as_deref() == Some("https://") {
-        Some((true, &s[8..]))
-    } else if lower(7).as_deref() == Some("http://") {
-        Some((false, &s[7..]))
-    } else {
-        None
-    }
-}
-
-/// The `host[:port]` part of an http(s) url.
-fn url_authority(url: &str) -> Option<&str> {
-    let (_, rest) = split_scheme(url)?;
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    Some(&rest[..end])
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-}
-
-/// Refuse what an HTTP MCP url must never be: a non-http(s) scheme,
-/// embedded credentials, an empty/odd host, or plain `http` to anything
-/// but loopback (the bearer token would cross the network in clear).
-fn validate_http_url(url: &str) -> Result<(), String> {
-    let (https, _) = split_scheme(url).ok_or("url must start with http:// or https://")?;
-    // `\` is read as `/` by URL parsers, so the host validated here could
-    // differ from the host that is contacted.
-    if url
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-    {
-        return Err("url must not contain whitespace, control characters or backslashes".into());
-    }
-    // The parser the HTTP client uses has the last word: a port above 65535,
-    // `1.2.3.4.5`, an encoded host and the like pass the checks below but
-    // would be refused (or worse) at connect time. Its error text never
-    // echoes the url.
-    url::Url::parse(url).map_err(|e| format!("not a valid url: {e}"))?;
-    let authority = url_authority(url).unwrap_or_default();
-    if authority.is_empty() {
-        return Err("url has no host".into());
-    }
-    if authority.contains('%') {
-        // The parser decodes an encoded host, so the host contacted would not
-        // be the one that was written (and validated) here.
-        return Err("percent-encoded hosts are refused".into());
-    }
-    if authority.contains('@') {
-        return Err(
-            "credentials in the url are refused (put the token in TOLE_MCP_<NAME>_TOKEN)".into(),
-        );
-    }
-    let host = if let Some(inner) = authority.strip_prefix('[') {
-        let (host, tail) = inner
-            .split_once(']')
-            .ok_or("unterminated IPv6 host in url")?;
-        if !(tail.is_empty() || tail.strip_prefix(':').is_some_and(is_port)) {
-            return Err("invalid port in url".into());
-        }
-        host
-    } else {
-        match authority.rsplit_once(':') {
-            Some((host, port)) if is_port(port) => host,
-            Some(_) => return Err("invalid port in url".into()),
-            None => authority,
-        }
-    };
-    if host.is_empty() {
-        return Err("url has no host".into());
-    }
-    if !https && !is_loopback_host(host) {
-        return Err(
-            "plain http is only allowed for a loopback host (localhost, 127.0.0.0/8, ::1); use https"
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 fn is_port(s: &str) -> bool {
@@ -1445,6 +1386,12 @@ pub(crate) fn register_tools(
     // Cap registered tools per server: a hostile/buggy server
     // must not flood the registry (and provider tool specs).
     const MAX_TOOLS_PER_SERVER: usize = 64;
+    let mut tools: Vec<_> = tools.into_iter().collect();
+    if let Some(keep) = &cfg.tools {
+        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.0) {
+            eprintln!("tole: mcp[{}]: no tool named {k:?} to expose", cfg.name);
+        }
+    }
     for (server_tool, description) in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
         // Sanitize the registry-facing name (CodeCora): provider
         // APIs enforce ^[a-zA-Z0-9_-]{1,64}$ on function names —
