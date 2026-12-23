@@ -320,7 +320,9 @@ approval gate (`run_command` Write tier).
 
 `--trust` / `TOLE_TRUST` presets are pure sugar over `--allow` globs —
 they widen nothing structurally: Destructive is never auto-allowed,
-write-capable native tools keep prompting under `internal`, and unknown
+write-capable native tools keep prompting under `internal` (`job_start`
+included: until #1545 its `job_*` glob allowed it), a deny pattern is final
+on every face (serve and cron refuse it rather than queue it, #1546), and unknown
 preset names (flag or env) fail loudly. A typo'd env value breaks every
 invocation with a clear error — deliberately, per the
 typo-silently-narrowing-trust rule.

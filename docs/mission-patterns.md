@@ -58,9 +58,11 @@ normally does still asks:
 
 `todo_write` matters most: the mission prompt tells the model to keep its plan
 with it, so a mission without that allow stops at its first step.
-`--trust internal` covers `todo_write` and `job_*` too, but also `uteke_*`,
-`mcp_cora_*`, `agent_poll` and `tole_session_*`, and none of the file writers;
-presets add up (`--trust internal --trust workspace`).
+`--trust internal` covers `todo_write` too, but also `uteke_*`,
+`mcp_cora_*`, `agent_poll` and `tole_session_*`, and none of the file writers
+and not `job_start` (it runs any command, #1545: pass `--allow job_start` to
+let a mission start background jobs unasked); presets add up
+(`--trust internal --trust workspace`).
 
 The tool is called `git`. `--allow 'git_*'` is a glob over tool names and
 matches no tool of this tree. Patterns are globs over tool names, with two
