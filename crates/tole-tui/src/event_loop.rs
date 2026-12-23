@@ -163,9 +163,10 @@ where
             if dirty {
                 commit(term, app)?;
                 term.draw(|f| app.draw(f)).map_err(io_err::<B>)?;
-                dirty = false;
             }
             let Some(ev) = next(Duration::from_millis(30))? else {
+                // An approval prompt that has armed shows its keys (#1542).
+                dirty = app.arm_redraw_due();
                 continue;
             };
             dirty = true;

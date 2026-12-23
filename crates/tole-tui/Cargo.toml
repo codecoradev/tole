@@ -21,3 +21,6 @@ ratatui = { version = "0.30", default-features = false, features = ["crossterm"]
 # `bracketed-paste`: a pasted block arrives as one `Event::Paste` (#560).
 crossterm = { version = "0.29", default-features = false, features = ["events", "bracketed-paste"] }
 serde_json = { workspace = true }
+# Display width of a char in terminal cells (#1540); the version ratatui
+# already uses, so the lockfile gains no new package.
+unicode-width = "0.2"

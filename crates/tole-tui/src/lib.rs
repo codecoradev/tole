@@ -30,6 +30,7 @@ mod sanitize;
 mod term_input;
 mod theme;
 mod transcript;
+mod width;
 
 pub use app::{Action, Msg};
 pub use approval::{approval_channel, Answer, ApprovalRequest, Pending, Prompter};
@@ -42,9 +43,10 @@ pub use keymap::{KeyAction, KeySpec, Keymap};
 pub use menu::{Item, PickKind};
 pub use observer::tool_line;
 pub use replay::replay_tail;
-pub(crate) use sanitize::{clip, one_line, sanitize};
+pub(crate) use sanitize::{one_line, sanitize};
 pub use theme::{parse_color, parse_spec, Role, Theme, BUILTIN as BUILTIN_THEMES};
 pub use transcript::{Kind, Out, Transcript};
+pub(crate) use width::clip;
 
 /// live area (5: stream + hint, or a picker/menu) + editor (top border + 4) + footer (1).
 const LIVE_ROWS: u16 = 5;
@@ -98,6 +100,15 @@ pub struct App {
     /// Width of the last drawn frame (0 = never drawn): whether `a` may answer
     /// depends on the offered pattern being fully visible at this width.
     view_width: std::cell::Cell<u16>,
+    /// When the open approval prompt starts to take answers (#1542).
+    answers_from: Option<std::time::Instant>,
+    /// The first `a` was pressed: a second one saves the pattern (#1542).
+    confirm_always: bool,
+    /// The last frame showed the prompt still arming (the loop redraws once
+    /// it has armed).
+    drawn_arming: std::cell::Cell<bool>,
+    /// The time source of the arm delay (injected by tests).
+    clock: app::Clock,
 }
 
 /// Follow-ups that may wait, and queue rows shown above the editor.

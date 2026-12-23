@@ -10,25 +10,64 @@ use ratatui::widgets::{Block, Borders, Paragraph};
 use ratatui::Frame;
 
 use crate::theme::{Role, Theme};
-use crate::{clip, menu, one_line, App, KeyAction, Kind, EDITOR_ROWS, LIVE_ROWS};
+use crate::{clip, menu, one_line, width, App, KeyAction, Kind, Pending, EDITOR_ROWS, LIVE_ROWS};
 
 /// Rows the live area leaves for the "always" pattern: the question and the
 /// key line take two of [`LIVE_ROWS`].
 const ALWAYS_ROWS: usize = LIVE_ROWS as usize - 2;
 
-/// The offered "always" pattern, hard-wrapped to `w` columns, never cut: the
-/// whole pattern is on screen before `a` can be pressed.
+/// The offered "always" pattern, hard-wrapped to `w` terminal cells (#1540),
+/// never cut: the whole pattern is on screen before `a` can be pressed.
 fn always_rows(label: &str, w: usize) -> Vec<String> {
-    let chars: Vec<char> = format!("always: {label}").chars().collect();
-    chars.chunks(w.max(1)).map(|c| c.iter().collect()).collect()
+    width::rows(&format!("always: {label}"), w)
 }
 
 impl App {
     /// May `a` answer now? Only when the whole pattern fits the rows the last
-    /// frame had for it (an undrawn app counts as wide enough).
+    /// frame had for it, every row within the width in cells (an undrawn app
+    /// counts as wide enough).
     pub(crate) fn always_visible(&self, label: &str) -> bool {
         let w = self.view_width.get() as usize;
-        w == 0 || always_rows(label, w).len() <= ALWAYS_ROWS
+        if w == 0 {
+            return true;
+        }
+        let rows = always_rows(label, w);
+        rows.len() <= ALWAYS_ROWS && width::rows_fit(&rows, w)
+    }
+
+    /// The approval prompt's rows: the question, the key line (what the keys
+    /// do now: nothing yet while the prompt arms, #1542) and the pattern.
+    fn approval_lines(&self, p: &Pending, w: usize) -> Vec<Line<'static>> {
+        let th = &self.theme;
+        let mut lines = vec![Line::styled(
+            format!("? {}", clip(p.request.text(), w.saturating_sub(2))),
+            th.get(Role::Approval),
+        )];
+        let arming = self.arming();
+        self.drawn_arming.set(arming);
+        let always = p.request.always();
+        let keys = match always {
+            _ if arming => "(answer keys open in a moment: read the request)",
+            Some(a) if self.always_visible(a) && self.confirm_always => {
+                "press [a] again to save it always  [y] allow once  [n] deny  [Esc] deny + cancel"
+            }
+            Some(a) if self.always_visible(a) => {
+                "[y] allow  [a] always  [n] deny  [Esc] deny + cancel"
+            }
+            _ => "[y] allow  [n] deny  [Esc] deny + cancel",
+        };
+        lines.push(Line::from(clip(keys, w)));
+        match always {
+            Some(a) if self.always_visible(a) => {
+                lines.extend(always_rows(a, w).into_iter().map(Line::from));
+            }
+            Some(_) => lines.push(Line::from(clip(
+                "no [a]: widen the window to show the whole pattern",
+                w,
+            ))),
+            None => {}
+        }
+        lines
     }
 
     pub fn draw(&self, f: &mut Frame) {
@@ -50,6 +89,7 @@ impl App {
         f.render_widget(block, edit_box);
         let w = area.width as usize;
         self.view_width.set(area.width);
+        self.drawn_arming.set(false);
 
         let mut live_lines = Vec::new();
         let menu = self.menu();
@@ -61,26 +101,7 @@ impl App {
                     .map(|l| Line::styled(l, th.get(Role::Picker))),
             );
         } else if let Some(p) = &self.approval {
-            live_lines.push(Line::styled(
-                format!("? {}", clip(p.request.text(), w.saturating_sub(2))),
-                th.get(Role::Approval),
-            ));
-            match p.request.always() {
-                Some(a) if self.always_visible(a) => {
-                    live_lines.push(Line::from(
-                        "[y] allow  [a] always  [n] deny  [Esc] deny + cancel",
-                    ));
-                    live_lines.extend(always_rows(a, w).into_iter().map(Line::from));
-                }
-                Some(_) => {
-                    live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel"));
-                    live_lines.push(Line::from(clip(
-                        "no [a]: widen the window to show the whole pattern",
-                        w,
-                    )));
-                }
-                None => live_lines.push(Line::from("[y] allow  [n] deny  [Esc] deny + cancel")),
-            }
+            live_lines.extend(self.approval_lines(p, w));
         } else if !at.is_empty() {
             live_lines.extend(at.into_iter().map(|l| Line::styled(l, th.get(Role::Menu))));
             live_lines.push(Line::styled(
@@ -161,7 +182,7 @@ impl App {
             .map(|(i, l)| Line::from(format!("{}{l}", if first + i == 0 { "> " } else { "  " })))
             .collect();
         f.render_widget(Paragraph::new(rows), edit);
-        let last = shown.last().map_or(0, |l| l.chars().count()) + 2;
+        let last = shown.last().map_or(0, |l| width::str_width(l)) + 2;
         f.set_cursor_position(Position::new(
             edit.x + (last as u16).min(edit.width.saturating_sub(1)),
             edit.y + shown.len().saturating_sub(1) as u16,
@@ -174,10 +195,10 @@ impl App {
     }
 }
 
-/// The last `width` chars: the live line shows the newest part of the stream.
+/// The last `width` cells (#1540): the live line shows the newest part of
+/// the stream.
 pub(crate) fn tail(s: &str, width: usize) -> String {
-    let n = s.chars().count();
-    s.chars().skip(n.saturating_sub(width)).collect()
+    width::tail(s, width)
 }
 
 pub(crate) fn styled(kind: Kind, text: &str, th: &Theme) -> Line<'static> {
@@ -248,12 +269,8 @@ pub(crate) fn inline_spans(text: &str, th: &Theme) -> Vec<Span<'static>> {
     out
 }
 
-/// Wrap a committed line to `width` chars per row (char count, not cell width).
+/// Wrap a committed line to `width` terminal cells per row (#1540): a wide
+/// char that does not fit moves to the next row, so no part is cut.
 pub(crate) fn wrap(text: &str, width: usize) -> Vec<String> {
-    let width = width.max(1);
-    let chars: Vec<char> = text.chars().collect();
-    if chars.is_empty() {
-        return vec![String::new()];
-    }
-    chars.chunks(width).map(|c| c.iter().collect()).collect()
+    width::rows(text, width)
 }

@@ -42,6 +42,8 @@ impl App {
                         .line(Kind::Note, &format!("? {tag}: {}", p.request.text())),
                 );
                 self.approval = Some(p);
+                self.confirm_always = false;
+                self.arm_approval();
                 v
             }
             Msg::Done(end) => {
