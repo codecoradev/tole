@@ -229,7 +229,7 @@ fn a_session_with_a_pending_approval_survives_admission_at_the_cap() {
         "an approved, not yet resumed session stays"
     );
     // The resume replays the call (consuming the grant): ordinary again.
-    assert!(queue.take_one_shot("s0", 1));
+    assert!(queue.take_one_shot("s0", 1, None));
     let evicted = s
         .admit_capped("newer".into(), state(dir.path(), "newer", false), cap)
         .unwrap();
