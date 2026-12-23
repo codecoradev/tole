@@ -7,6 +7,8 @@ use super::*;
 
 #[path = "host_ledger_tests.rs"]
 mod ledger;
+#[path = "host_note_tests.rs"]
+mod note;
 
 use tole_core::discussion::ToolVerdict;
 

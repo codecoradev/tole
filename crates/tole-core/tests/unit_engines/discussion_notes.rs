@@ -244,6 +244,61 @@ fn a_round_that_did_not_hear_the_note_cannot_report() {
     assert_eq!(finish_round(&l, 2), Gate::Report);
 }
 
+/// Which calls make a turn one that may not have heard the note. `who` is
+/// always coder; ops is asked after the note.
+#[test]
+fn a_turn_is_unheard_when_any_call_it_may_come_from_is_older_than_the_note() {
+    let what = "participant-coder";
+    let heard = |tag: &str, before: &dyn Fn(&DiscussionLog), after: &dyn Fn(&DiscussionLog)| {
+        let (l, _d) = log(tag, 100_000, Some(3));
+        before(&l);
+        l.note("consider the cost", 3).unwrap();
+        after(&l);
+        l.contribute(1, "coder", "sqlite", 5).unwrap();
+        l.contribute(1, "ops", "sqlite", 5).unwrap();
+        let unheard = l.state().unwrap().note_unheard(1);
+        let gate = finish_round(&l, 1);
+        assert_eq!(gate == Gate::Report, !unheard, "{tag}");
+        !unheard
+    };
+    let ask = |l: &DiscussionLog| go(l.reserve(1, what, 100, 4).unwrap());
+    let c2 = "c2"; // the first record after the contract
+
+    // Two terminals: the old call's reply lands after a newer call of the same
+    // participant was reserved.
+    let first = |l: &DiscussionLog| assert_eq!(ask(l), c2);
+    assert!(!heard("two", &first, &|l| {
+        ask(l);
+        l.settle(c2, 50, 4).unwrap();
+    }));
+    // The same with the reply already back when the note came.
+    let done = |l: &DiscussionLog| l.settle(&ask(l), 50, 2).unwrap();
+    assert!(!heard("back", &done, &|l| {
+        ask(l);
+    }));
+    // The retry of a timed-out call sends its old text.
+    let timed_out = |l: &DiscussionLog| {
+        l.settle_charged(&ask(l), "timeout", 2).unwrap();
+    };
+    let retry = |l: &DiscussionLog| {
+        let again = go(l.reserve_retry(1, what, 100, c2, 4).unwrap());
+        l.settle(&again, 50, 4).unwrap();
+    };
+    assert!(!heard("retry-after", &timed_out, &retry));
+    assert!(!heard("retry-across", &first, &|l| {
+        l.settle_charged(c2, "timeout", 4).unwrap();
+        retry(l);
+    }));
+
+    // An old call that gave no reply costs no round: it crashed, timed out or
+    // failed before anything was sent, and the turn was asked for anew.
+    let anew = |l: &DiscussionLog| l.settle(&ask(l), 50, 4).unwrap();
+    assert!(heard("crashed", &first, &anew));
+    assert!(heard("timed-out", &timed_out, &anew));
+    let failed = |l: &DiscussionLog| l.settle(&ask(l), 0, 2).unwrap();
+    assert!(heard("failed", &failed, &anew));
+}
+
 /// The limits do not move for a note: the round limit and the budget end the
 /// discussion exactly where they would have.
 #[test]
@@ -310,6 +365,11 @@ fn notes_written_at_once_are_ordered_and_a_repeat_is_one_line() {
         hands.into_iter().map(|h| h.join().unwrap()).sum()
     });
     assert_eq!(wrote, 0, "the newest note already says it");
+    // Also when calls came after it: each of them read it.
+    let c = go(l.reserve(1, "participant-coder", 10, 4).unwrap());
+    assert!(!l.note(&last, 4).unwrap());
+    l.settle(&c, 5, 4).unwrap();
+    assert!(!l.note(&last, 4).unwrap());
     for i in 2..MAX_OWNER_NOTES {
         assert!(l.note(&format!("note {i}"), 4).unwrap());
     }

@@ -7,8 +7,8 @@ use crate::discussion::{note_ok, Continues, Contract, MAX_OWNER_NOTES};
 
 impl DiscussionLog {
     /// Record an owner note (already through `clean_note`) on an open
-    /// discussion. `Ok(false)` when the newest note says the same and nobody
-    /// has been asked anything since: a repeat after a crash writes nothing.
+    /// discussion. `Ok(false)` when the newest note says the same: every call
+    /// after it already reads it, so a repeat after a crash writes nothing.
     ///
     /// A discussion that is finishing or closed takes none: its outcome is
     /// decided, and a note cannot take it back.
@@ -24,17 +24,8 @@ impl DiscussionLog {
             }
             _ => st.open_round().ok_or("no round is open")?,
         };
-        if let Some(last) = st.notes.last() {
-            // Nothing but the note itself is on the ledger's end.
-            if last.text == text && last.seq == st.last_seq {
-                return Ok(false);
-            }
-        }
-        if st.notes.len() >= MAX_OWNER_NOTES {
-            return Err(format!(
-                "this discussion already has {MAX_OWNER_NOTES} owner notes, the most it takes: \
-                 start a new one"
-            ));
+        if !st.takes_note(text)? {
+            return Ok(false);
         }
         let text = text.to_string();
         self.append(&st, Event::OwnerNote { round, text }, now)

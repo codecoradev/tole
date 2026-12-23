@@ -52,6 +52,7 @@ fn refused(e: &str) -> (u16, Value) {
         || e.contains("already running")
         || e.contains("is closed")
         || e.contains("is finishing")
+        || e.contains("is in its last round")
     {
         return (409, json!({"error": e}));
     }

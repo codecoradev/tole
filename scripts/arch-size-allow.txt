@@ -90,7 +90,7 @@
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
 # 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
-crate tole-cli 79085
+crate tole-cli 78936
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -99,7 +99,7 @@ crate tole-cli 79085
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
-crate tole-core 62442
+crate tole-core 62314
 file crates/tole-cli/src/approvals.rs 732
 file crates/tole-cli/src/config/apply.rs 1542
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -109,7 +109,7 @@ file crates/tole-cli/src/cron/webhook.rs 780
 file crates/tole-cli/src/delegation/approver_tests.rs 570
 file crates/tole-cli/src/delegation/delegate.rs 948
 file crates/tole-cli/src/delegation/delegate_tests.rs 1752
-file crates/tole-cli/src/discuss/host.rs 1257
+file crates/tole-cli/src/discuss/host.rs 1254
 file crates/tole-cli/src/discuss/host_tests.rs 1308
 file crates/tole-cli/src/discuss/tests.rs 1056
 file crates/tole-cli/src/discuss/tool.rs 636
