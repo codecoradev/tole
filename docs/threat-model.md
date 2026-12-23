@@ -455,10 +455,16 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
 - The saved pattern reaches every face that reads the user config,
   `mission`, `serve`, `mcp` and cron included, not only the terminal where
   it was answered.
-- The config edit re-reads the file right before the atomic rename and gives
-  up if it changed, but there is no lock: an edit by another process in the
-  short window between that re-read and the rename is lost. The edit is the
-  owner's own interactive answer, so this was accepted rather than locked.
+- The config edit runs under an exclusive advisory lock on the sidecar
+  `config.toml.lock` (mode 0600, a symlink is refused, a 5 second bound),
+  which every `tole` command that edits the user config takes, so two `tole`
+  processes cannot lose each other's edit (#1516). A program that does not
+  take the lock (a text editor) can still lose a save made between the last
+  re-read and the rename; a change before that re-read makes the edit give up.
+- Complete lines typed before the plain prompt is shown are dropped when it
+  offers `a` (#1516), so they cannot accept it. Not covered: text typed without
+  Enter (it is in the line the human then submits), a prompt without an offer,
+  a terminal that is not the controlling one, and Windows.
 
 **`tole config onboard`.** Writes a comments-only template (no key, so it
 switches nothing on for any face), create-only (exclusive create, mode 0600;

@@ -107,6 +107,43 @@ pub fn ask_offer(
     }
 }
 
+/// Drops the complete lines waiting at the terminal; `false` when it reported
+/// end of file (Ctrl+D), which is a denial as at the prompt itself. The
+/// controlling terminal is opened a second time, non-blocking, so stdin's own
+/// flags do not change. Best effort: nothing is dropped when there is no
+/// controlling terminal, and text typed without Enter stays in the line the
+/// human still has to submit.
+#[cfg(unix)]
+fn discard_typed_ahead() -> bool {
+    use std::os::unix::fs::OpenOptionsExt;
+    let tty = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
+        .open("/dev/tty");
+    tty.map_or(true, drain)
+}
+
+/// No non-blocking terminal read in std here: typed-ahead input stays.
+#[cfg(not(unix))]
+fn discard_typed_ahead() -> bool {
+    true
+}
+
+/// Reads until nothing is waiting (an error, `WouldBlock` included, ends it);
+/// `false` at end of file. Bounded, so a flood cannot hold the prompt back.
+#[cfg(unix)]
+fn drain(mut from: impl io::Read) -> bool {
+    let mut buf = [0u8; 4096];
+    for _ in 0..256 {
+        match from.read(&mut buf) {
+            Ok(0) => return false,
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+    }
+    true
+}
+
 /// Production prompt: prints the request to stdout, reads y/N from stdin.
 pub struct StdioPrompt;
 
@@ -122,6 +159,10 @@ impl PromptFn for StdioPrompt {
         let offer = offer.filter(|_| {
             io::IsTerminal::is_terminal(&io::stdin()) && io::IsTerminal::is_terminal(&io::stdout())
         });
+        // A line typed before the prompt was shown must not accept "always".
+        if offer.is_some() && !discard_typed_ahead() {
+            return PromptAnswer::Deny;
+        }
         ask_offer(req, offer, &mut io::stdin().lock(), &mut io::stdout())
     }
 
