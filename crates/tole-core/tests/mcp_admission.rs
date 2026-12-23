@@ -52,3 +52,38 @@ fn admission_is_per_registry_and_a_refusal_withdraws_it() {
     register_server_tools(&mut a, &cfg, &SecretSet::default(), &refuse);
     assert!(!a.mcp_admitted("shared"), "a later refusal withdraws it");
 }
+
+/// #1548: a server name holds no `_` and is short enough that the server part
+/// of a registry name is never cut, so `mcp_cora_*` (the `internal` preset)
+/// matches the server `cora` only, and a config built by hand with a bad name
+/// registers nothing.
+#[test]
+fn a_server_name_cannot_make_another_servers_prefix() {
+    use tole_core::approval::glob_match;
+    use tole_core::discussion::mcp_registry_name;
+    use tole_core::mcp::{valid_server_name, MAX_SERVER_NAME};
+    for bad in [
+        "cora_x",
+        "cora_",
+        "a b",
+        "",
+        &"a".repeat(MAX_SERVER_NAME + 1),
+    ] {
+        let parsed = McpServerConfig::parse(&format!("{bad}=true"));
+        assert!(parsed.is_err() && !valid_server_name(bad), "{bad:?}");
+    }
+    let longest = "a".repeat(MAX_SERVER_NAME);
+    assert!(mcp_registry_name(&longest, "t").ends_with(&format!("{longest}_t")));
+    for other in ["cora-x", "coraX", "xcora", "cor", "cora2"] {
+        assert!(valid_server_name(other));
+        let name = mcp_registry_name(other, "search");
+        assert!(!glob_match("mcp_cora_*", &name), "{name}");
+    }
+    assert!(glob_match("mcp_cora_*", &mcp_registry_name("cora", "x_y")));
+    // a hand-built config with an invalid name registers no tool
+    let mut cfg = server("valid");
+    cfg.name = "cora_x".into();
+    let mut reg = ToolRegistry::new();
+    let names = register_server_tools(&mut reg, &cfg, &SecretSet::default(), &accept);
+    assert!(names.is_empty() && reg.specs().is_empty(), "{names:?}");
+}

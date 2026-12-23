@@ -323,7 +323,13 @@ they widen nothing structurally: Destructive is never auto-allowed,
 write-capable native tools keep prompting under `internal` (`job_start`
 included: until #1545 its `job_*` glob allowed it), a deny pattern is final
 on every face (serve and cron refuse it rather than queue it, #1546), and unknown
-preset names (flag or env) fail loudly. A typo'd env value breaks every
+preset names (flag or env) fail loudly. The `internal` glob `mcp_cora_*` reaches
+the server `cora` only (#1548): a server name is ASCII letters, digits and `-`,
+at most 58 characters (`McpServerConfig::parse`, checked again when tools are
+registered), so the first `_` after `mcp_` always ends the server part of a
+registry name and no other server's tool can match it or take its name. Two
+tools of one server whose names share their first 64 bytes still collide; the
+first registered wins and the second is skipped with a warning. A typo'd env value breaks every
 invocation with a clear error — deliberately, per the
 typo-silently-narrowing-trust rule.
 
