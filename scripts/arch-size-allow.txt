@@ -99,7 +99,7 @@ crate tole-cli 79503
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
-crate tole-core 62804
+crate tole-core 62800
 file crates/tole-cli/src/approvals.rs 732
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587

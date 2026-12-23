@@ -49,5 +49,49 @@ fn lines_and_their_number_are_capped() {
 
 #[test]
 fn a_server_name_with_control_characters_is_escaped_too() {
-    assert_eq!(shown("a\x1bb", b"hi\n"), "mcp a\\u{1b}b: hi");
+    assert_eq!(shown("a\x1bb", b"hi\n", false), "mcp a\\u{1b}b: hi");
+}
+
+/// A reader that yields `left` bytes with no newline, then ends.
+struct Endless {
+    left: usize,
+}
+
+impl tokio::io::AsyncRead for Endless {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        out: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let n = out.remaining().min(self.left);
+        out.put_slice(&vec![b'x'; n]);
+        self.left -= n;
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[test]
+fn a_line_without_a_newline_is_held_only_up_to_the_byte_cap() {
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .build()
+        .unwrap();
+    let mut out = Vec::new();
+    // 64 MiB with no newline: the whole stream is read, one capped line shown.
+    rt.block_on(drain("srv", Endless { left: 64 << 20 }, true, |l| {
+        out.push(l)
+    }));
+    assert_eq!(out.len(), 1);
+    assert!(out[0].ends_with('…'));
+    assert_eq!(out[0].chars().count(), "mcp srv: ".len() + MAX_LINE + 1);
+}
+
+#[test]
+fn a_cut_line_still_ends_at_its_newline() {
+    let mut raw = "y".repeat(MAX_LINE_BYTES + 10).into_bytes();
+    raw.extend_from_slice(b"\nnext\n");
+    let raw: &'static [u8] = Box::leak(raw.into_boxed_slice());
+    let lines = run(raw, true);
+    assert_eq!(lines.len(), 2, "{lines:?}");
+    assert!(lines[0].ends_with('…'));
+    assert_eq!(lines[1], "mcp srv: next");
 }
