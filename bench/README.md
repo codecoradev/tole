@@ -21,7 +21,7 @@ random throwaway values generated per run). Every run uses a fresh `HOME`, works
 
 | Metric | How |
 |---|---|
-| `cold_start_ms` | wall time of `tole --version`, median of 15 spawns, page cache warm |
+| `cold_start_ms` | wall time of `tole --version`, page cache warm: three bursts of 15 spawns, taken before, between and after the idle and session measurements; the value is the median of the three burst medians (see "Cold start: three bursts") |
 | `idle_rss_mb` | `VmRSS` of `tole serve` once `/health` answers and 1 s has passed, median of 3 |
 | `active_rss_mb` | peak RSS of one `tole run` doing 30 provider round-trips, each a `read_file` call (a turn is capped at 32 steps); the child's own `/proc/<pid>/status` `VmHWM`, sampled about every millisecond |
 | `per_turn_ms` | `(wall(30 round-trips) - wall(2 round-trips)) / 28`, medians of 11 runs; the slope cancels process start-up |
@@ -44,6 +44,32 @@ measured value that is NaN, infinite or negative is rejected by the comparator
 response parse, one tool call, one durable JSONL commit). The mock answers at
 once, so provider latency is excluded; the mock's small constant cost is
 included.
+
+### Cold start: three bursts (#1515)
+
+One run failed at 11.00 ms against the 11 ms aarch64 ceiling (run 50183707605,
+2026-12-17). The value was already the median of 15 spawns, but they ran back
+to back in well under a second, so a stall as long as the burst moved the median
+too. The last 200 runs show neither drift nor a regression (values per run, up
+to 2026-12-23, first run 2026-12-09):
+
+| Platform | Runs | Min | Median | p90 | Second highest | Highest |
+|---|---:|---:|---:|---:|---:|---:|
+| x86_64 | 200 | 2.29 ms | 2.38 ms | 3.54 ms | 3.70 ms | 3.70 ms |
+| aarch64 | 200 | 2.27 ms | 2.49 ms | 3.63 ms | 3.70 ms | 11.00 ms |
+
+What the data says about the cause: a re-run of the same commit measured
+3.64 ms 34 minutes later, and in the failed job itself the per-turn overhead
+(4.55 ms, 4.42 ms in the re-run) and both RSS figures were normal. So it was a
+short slowdown of that runner while the burst ran, not the binary. What slowed
+it is not known: the job log holds only the median, not the 15 samples.
+
+The harness now takes the median of three burst medians. One stalled burst is
+outvoted wherever it falls; a slowdown in two or three bursts still fails. The
+number of bursts is fixed, nothing is retried, and no ceiling moved. The report
+keeps all 45 samples (`samples.cold_start_ms`, in burst order) and the three
+medians, and the medians are printed under the table, so the job log shows the
+next outlier. A stall that covers the whole job still fails it.
 
 ## Run it locally
 
@@ -116,20 +142,16 @@ each `ceiling` with the same headroom, and drop `--report-only`. Locally, a
 platform with no budget measures and warns. On a CI runner (`CI=true`) it FAILS
 the job: a gate that skips is no gate.
 
-## Out of scope here: deliverable B (install and first-run timing)
+## Install and first-run timing (deliverable B)
 
-Issue #921 part B is not built here. A follow-up needs:
-
-- a clean environment per run (a fresh container or VM, empty `HOME`, no
-  cargo cache) and the install channel to time: `cargo install tole-cli` (the
-  canonical one, `tole upgrade` tracks it) and the release archive plus
-  checksum from `release.yml`, each as its own number;
-- a timer from "install command starts" to "first successful session turn"
-  through the default first-run flow, with a mock provider (or a scoped throwaway account) for the
-  provider step, recorded to the same report schema;
-- a decision on the runner: install time depends on network and compile time,
-  so it is a scheduled or release-time job, not a PR gate, and its number is
-  tracked rather than budgeted at first.
+Not part of this gate: `scripts/first_run_timing.py` times an install
+(`cargo install tole-cli --locked`, or the release archive with its checksum)
+and the first successful turn against this directory's mock provider, as two
+separate phases. Run it by hand in a fresh container; no CI job runs it, because
+the number depends on the network and on compile time. It is tracked, not
+budgeted: the recorded numbers and what is still open are in
+[docs/perf.md](../docs/perf.md), "Install and first run". It writes its own
+report shape (`kind: first-run`), not the one of `run.py`.
 
 ## Attaching the report to a release
 

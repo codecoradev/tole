@@ -246,6 +246,28 @@ cold start, idle RSS, active-session RSS, per-turn overhead and binary size
 the real `tole` and a mock provider, against the ceilings in
 `bench/budget.toml` (ratchet-only-downward). See `bench/README.md`.
 
+### Cold start distribution (#1515, 2026-12-23)
+
+Read from the job logs of the last 200 Perf budget runs (2026-12-09 to
+2026-12-23); each value is one run's median of 15 spawns:
+
+| Platform | Runs | Min | Median | p90 | Second highest | Highest | Ceiling |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| x86_64 | 200 | 2.29 ms | 2.38 ms | 3.54 ms | 3.70 ms | 3.70 ms | 14 ms |
+| aarch64 | 200 | 2.27 ms | 2.49 ms | 3.63 ms | 3.70 ms | 11.00 ms | 11 ms |
+
+The 11.00 ms run (50183707605) is the only outlier: a re-run of the same commit
+gave 3.64 ms, and the per-turn and RSS figures of the failed job were normal. It
+was a short slowdown of the runner during the one burst of spawns, not a
+regression; its origin on the runner is not known. Since #1515 the metric is
+the median of three burst medians spread over the job; the ceilings are
+unchanged. Details in `bench/README.md`, "Cold start: three bursts".
+
+First local runs of the new harness (`develop` at 6be7544e, tole 0.14.0
+release build, 4-core Intel Xeon @ 2.1 GHz container, load average 2.2 to 2.6
+from other work): 4.10, 4.14 and 4.10 ms. In the second run one burst read
+6.94 ms between two of 4.09 and 4.14 ms and did not move the result.
+
 ## Method
 
 - `crates/tole-core/tests/perf_threshold.rs` — deterministic, no timing
