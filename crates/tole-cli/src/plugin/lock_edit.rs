@@ -11,19 +11,38 @@ use tole_core::plugin_lock::{LockEntry, Lockfile};
 use crate::config::user_edit::UserConfigLock;
 
 /// Loads the lock at `path`, applies `change` and saves it. `change` failing
-/// writes nothing.
+/// writes nothing. Returns the held lock: `approve` keeps it until its ledger
+/// lines are written, so a revoke cannot land between the two.
+///
+/// A project lock only narrows what the user lock allows, so it is changed
+/// without the lock, with a warning, when the user's data directory cannot be
+/// written. A lock another process holds is always an error.
 pub fn edit(
     user: Option<&Path>,
     path: &Path,
     change: impl FnOnce(&mut Lockfile) -> Result<(), String>,
-) -> Result<(), String> {
-    let _held = user
-        .map(UserConfigLock::acquire)
-        .transpose()
-        .map_err(|e| format!("{e:#}"))?;
+) -> Result<Option<UserConfigLock>, String> {
+    let held = match user.map(UserConfigLock::acquire) {
+        None => None,
+        Some(Ok(l)) => Some(l),
+        Some(Err(e)) if user != Some(path) && not_writable(&e) => {
+            eprintln!("tole: changing the project lock without the plugin lock: {e:#}");
+            None
+        }
+        Some(Err(e)) => return Err(format!("{e:#}")),
+    };
     let mut lock = Lockfile::load(path)?;
     change(&mut lock)?;
-    lock.save(path)
+    lock.save(path)?;
+    Ok(held)
+}
+
+/// The sidecar cannot be created because of where it is, not because it is held.
+pub fn not_writable(e: &anyhow::Error) -> bool {
+    use std::io::ErrorKind::{PermissionDenied, ReadOnlyFilesystem};
+    e.chain()
+        .filter_map(|c| c.downcast_ref::<std::io::Error>())
+        .any(|e| matches!(e.kind(), PermissionDenied | ReadOnlyFilesystem))
 }
 
 /// The entry of `name`, still exactly the one the owner was asked about.

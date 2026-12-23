@@ -389,7 +389,7 @@ impl Gate {
             tier: with.tier,
             bundle: with.bundle,
         };
-        super::lock_edit::edit(Some(&path), &path, |lock| {
+        let _held = super::lock_edit::edit(Some(&path), &path, |lock| {
             lock.servers.insert(server.to_string(), entry.clone());
             Ok(())
         })?;

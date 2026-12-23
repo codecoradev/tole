@@ -7,6 +7,8 @@ mod common;
 use std::path::{Path, PathBuf};
 
 use common::TestDir;
+use tole_cli::config::user_edit::UserConfigLock;
+use tole_cli::plugin::lock_edit::{edit, not_writable};
 use tole_cli::plugin_cmd::{run, Ctx, PluginAction};
 use tole_core::mcp::{Listed, McpServerConfig};
 use tole_core::plugin_lock::{LockEntry, Lockfile};
@@ -110,4 +112,36 @@ fn an_entry_that_changed_during_the_question_is_not_written() {
     assert!(e.contains("changed while it was being reviewed"), "{e}");
     assert_eq!(std::fs::read(&user).unwrap(), *changed.borrow());
     assert!(!ledger.exists(), "nothing is recorded either");
+}
+
+#[test]
+fn the_lock_is_held_until_the_caller_drops_it() {
+    let (_d, user, _) = setup("plugin-lock-held");
+    let wait = std::time::Duration::from_millis(50);
+    let held = edit(Some(&user), &user, |_| Ok(())).unwrap();
+    let busy = UserConfigLock::acquire_within(&user, wait).unwrap_err();
+    assert!(!not_writable(&busy), "a held lock is never waved through");
+    drop(held);
+    UserConfigLock::acquire_within(&user, wait).unwrap();
+}
+
+/// A data directory that cannot be written does not stop a project revoke,
+/// which only narrows; the user lock is never changed without the lock.
+#[test]
+#[cfg(target_os = "linux")]
+fn only_a_project_lock_is_changed_without_a_writable_data_dir() {
+    let (_d, user, ws) = setup("plugin-lock-ro");
+    // Nobody, root included, can create a file here.
+    let ro = Path::new("/sys/kernel/plugins.lock");
+    let e = UserConfigLock::acquire(ro).unwrap_err();
+    assert!(not_writable(&e), "{e:#}");
+    let project = Lockfile::project_path(&ws);
+    let drop_a = |l: &mut Lockfile| {
+        l.servers.remove("a");
+        Ok(())
+    };
+    assert!(edit(Some(ro), &project, drop_a).unwrap().is_none());
+    assert!(!Lockfile::load(&project).unwrap().servers.contains_key("a"));
+    assert!(edit(Some(ro), ro, drop_a).is_err());
+    assert!(Lockfile::load(&user).unwrap().servers.contains_key("a"));
 }

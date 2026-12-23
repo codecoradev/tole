@@ -898,7 +898,8 @@ applies the security-sensitive ones (`trust`, `allow`, `mcp_server`,
   stays taken for 5 seconds the command fails and changes nothing. A change
   of `plugins.lock`, the user's or a project's, holds `plugins.lock.lock` next
   to the user lock, and a revoke that was confirmed on an entry that changed
-  meanwhile writes nothing. Skill approvals take no such lock: a skill revoke
+  meanwhile writes nothing. (A project lock, which only narrows, is changed with
+  a warning instead when the data directory cannot be written.) Skill approvals take no such lock: a skill revoke
   is also a line in the append-only skill ledger, written first, which blocks an
   approval that comes back.
 - **Terminal-safe prompt.** The path, the full content and the diff against the
