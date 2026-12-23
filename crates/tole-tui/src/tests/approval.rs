@@ -20,11 +20,14 @@ fn pending(app: &mut App, destructive: bool) -> Receiver<Verdict> {
 fn approval_y_allows_n_denies_other_keys_keep_asking() {
     let mut app = App::default();
     let rx = pending(&mut app, false);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Verdict::Allow);
     let rx = pending(&mut app, true);
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('n')));
     assert_eq!(rx.recv().unwrap(), Verdict::Deny);
 }
@@ -131,9 +134,11 @@ fn a_remote_source_gets_the_users_verdict_exactly_once() {
             verdicts.lock().unwrap().is_empty(),
             "nothing before the user answers"
         );
+        app.skip_arming();
         app.on_key(key(KeyCode::Char(k)));
         assert_eq!(*verdicts.lock().unwrap(), [want], "{k}");
         // keys after the answer change nothing
+        app.skip_arming();
         app.on_key(key(KeyCode::Char('y')));
         assert_eq!(verdicts.lock().unwrap().len(), 1);
     }
@@ -217,12 +222,18 @@ fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
 fn a_answers_always_only_when_the_request_offered_it() {
     let mut app = App::default();
     let rx = offering(&mut app, Risk::Write, true);
+    app.skip_arming();
+    app.on_key(key(KeyCode::Char('a')));
+    assert!(rx.try_recv().is_err(), "the first `a` only asks to confirm");
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('a')));
     assert_eq!(rx.recv().unwrap(), Answer::Always);
     // not offered: `a` is not an answer, the prompt keeps asking
     let rx = offering(&mut app, Risk::Write, false);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Answer::Once);
 }
@@ -231,8 +242,10 @@ fn a_answers_always_only_when_the_request_offered_it() {
 fn a_destructive_request_never_carries_an_offer() {
     let mut app = App::default();
     let rx = offering(&mut app, Risk::Destructive, true);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('n')));
     assert_eq!(rx.recv().unwrap(), Answer::Deny);
     assert!(ApprovalRequest::new("x", Risk::Destructive)
@@ -265,19 +278,6 @@ fn a_note_reaches_the_transcript_without_asking_anything() {
     assert!(text.contains("saved `todo_write`"), "{text}");
 }
 
-/// The screen text of `app` drawn at `width` columns.
-fn drawn(app: &App, width: u16) -> String {
-    let mut term = Terminal::with_options(
-        TestBackend::new(width, 12),
-        TerminalOptions {
-            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
-        },
-    )
-    .unwrap();
-    term.draw(|f| app.draw(f)).unwrap();
-    format!("{}", term.backend())
-}
-
 #[test]
 fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
     let pattern = "run_command:cargo test --workspace --no-fail-fast --features tui,shell-tools,mcp -p tole-cli -p tole-core";
@@ -289,6 +289,7 @@ fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
             let _ = tx.send(a);
         },
     )));
+    app.skip_arming();
     let text = drawn(&app, 50);
     // every character of the pattern is on screen before `a` can be pressed
     let flat: String = text
@@ -316,8 +317,10 @@ fn a_pattern_that_does_not_fit_the_window_disables_a_instead_of_clipping() {
     )));
     let text = drawn(&app, 40); // 3 rows of 40 hold 120 < 148 chars
     assert!(text.contains("no [a]"), "{text}");
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err(), "a was ignored, still asking");
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Answer::Once);
 }

@@ -94,7 +94,7 @@ fn the_at_panel_lists_files_created_mid_run() {
 
     t.send("write it\r");
     t.expect("create the file Makefile");
-    t.send("y");
+    t.answer("y");
     t.expect("WROTE-OK");
     t.idle();
 
