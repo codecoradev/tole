@@ -44,8 +44,9 @@ fn sighup_mid_approval_restores_the_terminal_and_denies() {
 
 /// A closed window (#1544 review): the master goes, the kernel hangs the pty
 /// up. crossterm's reader then spins on the dead tty and never returns to
-/// the loop, so the signal watcher ends the process after its grace time,
-/// status 128 + SIGHUP, instead of leaving it running forever. The approval
+/// the loop, so the signal watcher ends the process after its grace time
+/// instead of leaving it running forever. (Status 128 + SIGHUP then; when the
+/// signal lands between two polls the loop sees it and exits with an error.) The approval
 /// it was waiting on is never granted.
 #[test]
 fn a_closed_terminal_mid_approval_ends_tole_within_a_bounded_time() {
@@ -56,9 +57,37 @@ fn a_closed_terminal_mid_approval_ends_tole_within_a_bounded_time() {
     t.expect("create the file Makefile");
     t.hang_up();
     let code = t.exit_within(std::time::Duration::from_secs(15));
-    assert_eq!(code, Some(Some(128 + libc::SIGHUP)), "tole kept running");
+    assert!(
+        code.flatten().is_some_and(|c| c != 0),
+        "tole kept running: {code:?}"
+    );
     assert!(
         !dir.path().join("Makefile").exists(),
         "the write was denied"
     );
+}
+
+/// A command that runs when the signal comes is waited for, past the watcher's
+/// grace time: ending tole under it would orphan it (#1544 review).
+#[test]
+fn a_sigterm_waits_for_the_running_command() {
+    let (url, dir) = (spawn_mock(), workdir());
+    let mut t = Pty::spawn(&dir, &url);
+    t.expect("effort:");
+    t.send("longrun\r");
+    t.expect("sleep");
+    t.answer("y");
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let sent = std::time::Instant::now();
+    let status = std::process::Command::new("kill")
+        .args(["-TERM", &t.pid().to_string()])
+        .status()
+        .unwrap();
+    assert!(status.success());
+    let code = t.exit_within(std::time::Duration::from_secs(25)).flatten();
+    assert!(
+        code.is_some_and(|c| c != 0 && c != 128 + libc::SIGTERM),
+        "ended by the loop, not the watcher: {code:?}"
+    );
+    assert!(sent.elapsed() > std::time::Duration::from_secs(3));
 }

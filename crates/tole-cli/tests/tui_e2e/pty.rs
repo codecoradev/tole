@@ -55,6 +55,10 @@ impl Pty {
 
     #[allow(unsafe_code)] // SAFETY: test-only libc call on a path or descriptor the test owns.
     pub fn spawn_full(cwd: &Path, url: &str, args: &[String], envs: &[(&str, &str)]) -> Pty {
+        // One spawn at a time: a child forked between openpty and FD_CLOEXEC
+        // would inherit this master.
+        static SPAWN: Mutex<()> = Mutex::new(());
+        let spawning = SPAWN.lock().unwrap_or_else(|e| e.into_inner());
         let (mut m, mut sl) = (0, 0);
         let mut ws = libc::winsize {
             ws_row: 30,
@@ -80,7 +84,8 @@ impl Pty {
         // slave as its stdio, which dup2 makes inheritable again.
         for fd in [m, sl] {
             // SAFETY: fcntl on a descriptor openpty just returned.
-            unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+            let rc = unsafe { libc::fcntl(fd, libc::F_SETFD, libc::FD_CLOEXEC) };
+            assert_eq!(rc, 0, "FD_CLOEXEC");
         }
         let (master, slave) = unsafe { (OwnedFd::from_raw_fd(m), OwnedFd::from_raw_fd(sl)) };
         let mut cmd =
@@ -110,6 +115,7 @@ impl Pty {
             });
         }
         let child = cmd.spawn().expect("spawn tole");
+        drop(spawning);
         drop(slave);
         let master = std::fs::File::from(master);
         let mut reader = master.try_clone().unwrap();

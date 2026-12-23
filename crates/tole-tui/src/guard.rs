@@ -44,12 +44,32 @@ impl Drop for TerminalGuard {
 }
 
 /// Undo what [`TerminalGuard::enter`] did (best effort: a terminal that is
-/// gone ignores it). Also used by the signal watcher before it exits.
-pub(crate) fn restore() {
+/// gone ignores it). Raw mode goes first: the write can block on a stalled
+/// terminal.
+fn restore() {
+    let _ = disable_raw_mode();
+    restore_modes();
+}
+
+fn restore_modes() {
     let _ = execute!(
         io::stdout(),
         DisableBracketedPaste,
         PopKeyboardEnhancementFlags
     );
+}
+
+/// [`restore`] for the signal watcher, which must reach its exit: writing to a
+/// stalled terminal (or waiting for a UI thread stuck in such a write) can
+/// block forever, so raw mode goes first and the write gets a bounded wait.
+pub(crate) fn restore_before_exit() {
     let _ = disable_raw_mode();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let writer = std::thread::Builder::new().spawn(move || {
+        restore_modes();
+        let _ = tx.send(());
+    });
+    if writer.is_ok() {
+        let _ = rx.recv_timeout(std::time::Duration::from_millis(500));
+    }
 }

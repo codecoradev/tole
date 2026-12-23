@@ -249,6 +249,7 @@ fn settle(
     approvals: &Receiver<Pending>,
     rx: &Receiver<Msg>,
 ) {
+    crate::signals::settling();
     if live.get() == 0 {
         return;
     }

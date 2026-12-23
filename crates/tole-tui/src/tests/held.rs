@@ -190,3 +190,27 @@ fn a_terminal_too_short_for_the_pattern_offers_no_a() {
     }
     assert!(rx.try_recv().is_err(), "a answered a cut-off pattern");
 }
+
+/// #1542 review: a one-row window has no room for the question, so drawing it
+/// shows no request and `y` does not answer it.
+#[test]
+fn a_window_without_room_for_the_question_takes_no_answer() {
+    let mut app = App::default();
+    let clock = stepped(&mut app);
+    let (tx, rx) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::with_answer(
+        ApprovalRequest::new("run_command echo", Risk::Write),
+        move |a| {
+            let _ = tx.send(a);
+        },
+    )));
+    let options = TerminalOptions {
+        viewport: Viewport::Inline(VIEWPORT_HEIGHT),
+    };
+    let mut term = Terminal::with_options(TestBackend::new(80, 1), options).unwrap();
+    term.draw(|f| app.draw(f)).unwrap();
+    app.frame_shown();
+    step(&clock, 5000);
+    assert_eq!(press(&mut app, 'y'), Action::None);
+    assert!(rx.try_recv().is_err(), "an unseen request was approved");
+}

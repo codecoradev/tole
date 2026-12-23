@@ -72,9 +72,11 @@ impl App {
     /// A frame has finished drawing (the loop calls this after the terminal
     /// write returned): the open prompt's wait starts with the first frame
     /// that showed it, so a stalled write cannot let a key typed during it
-    /// answer a request nobody saw.
+    /// answer a request nobody saw. A window without room for the question
+    /// and its key line shows no prompt; only `Esc` and `Ctrl+C` answer (deny) there.
     pub(crate) fn frame_shown(&self) {
-        if self.approval.is_some() && !self.prompt_shown.get() {
+        let room = self.view_live_rows.get() >= 2;
+        if self.approval.is_some() && room && !self.prompt_shown.get() {
             self.prompt_shown.set(true);
             self.arm_approval();
         }
