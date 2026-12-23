@@ -131,6 +131,7 @@ pub mod webhook_out;
 pub use plugin::cmd as plugin_cmd;
 #[doc(inline)]
 pub use plugin::gate as plugin_gate;
+pub mod mcp_tools;
 pub mod provider_chain;
 #[cfg(feature = "shell-tools")]
 pub mod review_gate;

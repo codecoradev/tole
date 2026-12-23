@@ -95,6 +95,8 @@ pub fn layered(project: &Config, user: &Config) -> Config {
             any,
             u,
         ),
+        // A repository must not hide tools (#1552).
+        mcp_tools: user.mcp_tools.clone(),
         on_pretool: pick("on_pretool", &project.on_pretool, &user.on_pretool, list, u),
         on_posttool: pick(
             "on_posttool",
