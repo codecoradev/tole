@@ -7,10 +7,8 @@
 use serde_json::{json, Value};
 use tole_cli::approvals::care::{Care, CareHandle};
 use tole_cli::approvals::{ApprovalQueue, QueueApprover};
-use tole_cli::cron;
 use tole_cli::trust::expand_trust;
 use tole_core::approval::{pattern_verdict, Approver, PatternVerdict, ToolRequest, Verdict};
-use tole_core::ledger::Job;
 use tole_core::tool::Risk;
 
 fn req<'a>(tool: &'a str, input: &'a Value) -> ToolRequest<'a> {
@@ -64,61 +62,69 @@ fn serve_still_queues_a_call_no_pattern_covers() {
     assert_eq!(queue.list(None).len(), 1, "a no-match call is parked");
 }
 
-fn job(allow: &[&str]) -> Job {
-    serde_json::from_value(json!({
-        "id": "j-1",
-        "schedule": "@every 1h",
-        "at": 0,
-        "allow": allow,
-    }))
-    .unwrap()
-}
+/// Cron is behind `shell-tools` (the no-mcp profile builds without it).
+#[cfg(feature = "shell-tools")]
+mod cron_cases {
+    use super::*;
+    use tole_cli::cron;
+    use tole_core::ledger::Job;
 
-#[test]
-fn cron_refuses_a_denied_call_from_the_job_or_the_profile_list() {
-    let input = rm();
-    let cases: [(&[&str], Option<&[&str]>); 3] = [
-        (&["run_command", "!run_command:rm *"], None),
-        (
-            &["run_command", "!run_command:rm *"],
-            Some(&["run_command"]),
-        ),
-        (
-            &["run_command"],
-            Some(&["run_command", "!run_command:rm *"]),
-        ),
-    ];
-    for (job_allow, profile) in cases {
+    fn job(allow: &[&str]) -> Job {
+        serde_json::from_value(json!({
+            "id": "j-1",
+            "schedule": "@every 1h",
+            "at": 0,
+            "allow": allow,
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn cron_refuses_a_denied_call_from_the_job_or_the_profile_list() {
+        let input = rm();
+        let cases: [(&[&str], Option<&[&str]>); 3] = [
+            (&["run_command", "!run_command:rm *"], None),
+            (
+                &["run_command", "!run_command:rm *"],
+                Some(&["run_command"]),
+            ),
+            (
+                &["run_command"],
+                Some(&["run_command", "!run_command:rm *"]),
+            ),
+        ];
+        for (job_allow, profile) in cases {
+            let queue = ApprovalQueue::shared();
+            let profile = profile.map(strings);
+            let a = cron::agent::approver(
+                &job(job_allow),
+                profile.as_deref(),
+                Some(&queue),
+                "s-1",
+                std::path::Path::new("/x"),
+            );
+            let refused = a.refused();
+            assert_eq!(a.decide(&req("run_command", &input)), Verdict::Deny);
+            assert!(queue.list(None).is_empty(), "{job_allow:?} {profile:?}");
+            assert!(refused.load(std::sync::atomic::Ordering::SeqCst));
+        }
+    }
+
+    #[test]
+    fn cron_with_a_profile_still_parks_a_call_no_deny_matches() {
         let queue = ApprovalQueue::shared();
-        let profile = profile.map(strings);
+        let profile = strings(&["!delete_file"]);
         let a = cron::agent::approver(
-            &job(job_allow),
-            profile.as_deref(),
+            &job(&["write_file"]),
+            Some(&profile),
             Some(&queue),
             "s-1",
             std::path::Path::new("/x"),
         );
-        let refused = a.refused();
-        assert_eq!(a.decide(&req("run_command", &input)), Verdict::Deny);
-        assert!(queue.list(None).is_empty(), "{job_allow:?} {profile:?}");
-        assert!(refused.load(std::sync::atomic::Ordering::SeqCst));
+        let input = json!({ "path": "a.rs" });
+        assert_eq!(a.decide(&req("write_file", &input)), Verdict::Deny);
+        assert_eq!(queue.list(None).len(), 1);
     }
-}
-
-#[test]
-fn cron_with_a_profile_still_parks_a_call_no_deny_matches() {
-    let queue = ApprovalQueue::shared();
-    let profile = strings(&["!delete_file"]);
-    let a = cron::agent::approver(
-        &job(&["write_file"]),
-        Some(&profile),
-        Some(&queue),
-        "s-1",
-        std::path::Path::new("/x"),
-    );
-    let input = json!({ "path": "a.rs" });
-    assert_eq!(a.decide(&req("write_file", &input)), Verdict::Deny);
-    assert_eq!(queue.list(None).len(), 1);
 }
 
 #[test]
