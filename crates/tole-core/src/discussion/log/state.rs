@@ -265,9 +265,9 @@ impl State {
     /// processes can drive one discussion, so every call of the participant
     /// that ended before the contribution is looked at: one reserved before
     /// the note may be its source. Not those that gave no reply: still open,
-    /// or settled as `charged` or `unsent`, which only a failure is. What a call cost says nothing: a reply can
-    /// report 0 tokens. A retry sends the text of the call it retries, so it
-    /// is as old as that one.
+    /// or settled as `charged` or `unsent`, which only a failure is. What a
+    /// call cost says nothing: a reply can report 0 tokens. A retry sends the
+    /// text of the call it retries, so it is as old as that one.
     pub fn note_unheard(&self, round: u32) -> bool {
         let Some(note) = self.notes.last().map(|n| n.seq) else {
             return false;
@@ -290,6 +290,13 @@ impl State {
                             && self.replies.get(id).is_some_and(|end| *end < landed)
                     })
             })
+    }
+
+    /// Whether `call` was reserved before the newest owner note.
+    pub fn before_note(&self, call: &str) -> bool {
+        let asked = call.get(1..).and_then(|n| n.parse::<u64>().ok());
+        let note = self.notes.last().map(|n| n.seq);
+        asked.zip(note).is_some_and(|(asked, note)| asked < note)
     }
 
     /// Whether the discussion takes `text` as one more owner note: `Ok(false)`
