@@ -88,6 +88,11 @@ fn a_server_name_cannot_make_another_servers_prefix() {
     assert!(names.is_empty() && reg.specs().is_empty(), "{names:?}");
 }
 
+/// MCP tools are `Write`: only a registry with an approver takes them.
+fn with_asker() -> ToolRegistry {
+    ToolRegistry::with_approver(tole_core::approval::AllowlistApprover::allow_only(vec![]))
+}
+
 fn many(name: &str, tools: Option<&[&str]>) -> McpServerConfig {
     let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/many_mcp.py");
     let mut cfg = McpServerConfig::parse(&format!("{name}=python3 {script} 80")).unwrap();
@@ -105,7 +110,7 @@ fn a_tool_list_narrows_what_registers_but_not_what_is_admitted() {
         seen.set(t.len());
         Ok(())
     };
-    let mut reg = ToolRegistry::new();
+    let mut reg = with_asker();
     let cfg = many("few", Some(&["t3", "t79", "nope"]));
     let names = register_server_tools(&mut reg, &cfg, &SecretSet::default(), &count);
     assert_eq!(names, ["mcp_few_t3", "mcp_few_t79"]);
@@ -120,7 +125,7 @@ fn a_tool_list_narrows_what_registers_but_not_what_is_admitted() {
         tole_core::tool::Risk::Write
     );
 
-    let mut all = ToolRegistry::new();
+    let mut all = with_asker();
     let cfg = many("all", None);
     let names = register_server_tools(&mut all, &cfg, &SecretSet::default(), &accept);
     assert_eq!(
@@ -128,6 +133,28 @@ fn a_tool_list_narrows_what_registers_but_not_what_is_admitted() {
         64,
         "no list: all tools up to the cap, as before"
     );
+}
+
+/// A listed name means the tool of that name, else the one that registers
+/// under it; another tool or a longer name is not covered.
+#[test]
+fn a_listed_name_picks_one_tool() {
+    let pick = |keep: &[&str], have: &[&str]| {
+        let keep: Vec<String> = keep.iter().map(|s| s.to_string()).collect();
+        let mut have = have.to_vec();
+        let unknown = tole_core::mcp::retain_listed("cora", &keep, &mut have, |t| t);
+        (have.join(" "), unknown.len())
+    };
+    let some = |s: &str| (s.to_string(), 0);
+    assert_eq!(
+        pick(&["cora.scan"], &["cora.scan_all", "cora.scan"]),
+        some("cora.scan")
+    );
+    assert_eq!(pick(&["cora_scan"], &["cora.scan"]), some("cora.scan"));
+    // Both register as `a_b`: the one the owner typed wins, in any order.
+    assert_eq!(pick(&["a_b"], &["a.b", "a_b"]), some("a_b"));
+    assert_eq!(pick(&["a.b"], &["a_b", "a.b"]), some("a.b"));
+    assert_eq!(pick(&["*"], &["cora.scan"]), (String::new(), 1));
 }
 
 #[test]

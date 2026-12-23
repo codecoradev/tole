@@ -1345,6 +1345,9 @@ pub fn unsupported_keys(cfg: &Config, mcp: bool, shell_tools: bool) -> Option<St
         if cfg.no_auto_mcp.is_some() {
             return need("no_auto_mcp", "mcp");
         }
+        if cfg.mcp_tools.is_some() {
+            return need("mcp_tools", "mcp");
+        }
     }
     if !shell_tools {
         for (key, set) in [

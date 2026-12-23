@@ -37,6 +37,12 @@ pub fn exposed(server: &str) -> Option<Vec<String>> {
     EXPOSED.get()?.get(server).cloned()
 }
 
+/// Whether the owner's lists let `server` offer `tool`.
+pub fn offers(server: &str, tool: &str) -> bool {
+    let name = |t: &str| tole_core::discussion::mcp_registry_name(server, t);
+    exposed(server).is_none_or(|l| l.iter().any(|k| name(k) == name(tool)))
+}
+
 /// Config check: a list names at least one tool, and no name is blank.
 pub fn check(lists: &Exposed) -> Result<(), String> {
     for (server, tools) in lists {

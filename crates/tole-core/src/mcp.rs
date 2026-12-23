@@ -28,6 +28,7 @@
 
 mod lazy;
 mod probe;
+mod stderr;
 mod url_check;
 use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
 use crate::subprocess::SUBPROCESS_TIMEOUT;
@@ -133,6 +134,29 @@ pub struct McpServerConfig {
 /// The longest server name: `mcp_<name>_` plus one character of a tool still
 /// fits the 64-byte registry name, so the server part is never cut (#1548).
 pub const MAX_SERVER_NAME: usize = crate::discussion::MAX_TOOL_NAME_CHARS - 6;
+
+/// Keeps the `tools` of `server` that `keep` lists (#1552) and returns the
+/// names that match none. A name means the tool of exactly that name, else
+/// the one that registers under it: `cora_scan` is `cora.scan`.
+pub fn retain_listed<'k, T>(
+    server: &str,
+    keep: &'k [String],
+    tools: &mut Vec<T>,
+    name: impl Fn(&T) -> &str,
+) -> Vec<&'k String> {
+    let reg = |t: &str| crate::discussion::mcp_registry_name(server, t);
+    let (mut on, mut unknown) = (vec![false; tools.len()], Vec::new());
+    for k in keep {
+        let exact = tools.iter().position(|t| name(t) == k);
+        match exact.or_else(|| tools.iter().position(|t| reg(name(t)) == reg(k))) {
+            Some(i) => on[i] = true,
+            None => unknown.push(k),
+        }
+    }
+    let mut on = on.into_iter();
+    tools.retain(|_| on.next() == Some(true));
+    unknown
+}
 
 /// A server name is ASCII letters, digits and `-` only, at most
 /// [`MAX_SERVER_NAME`] bytes (#1548). With no `_` in it, the first `_` after
@@ -841,8 +865,13 @@ async fn start_server(
             // Evicted/hung connections must not leak orphaned server processes
             // (CodeCora): kill the child when the connection struct is dropped.
             tokio_cmd.kill_on_drop(true);
-            let transport = rmcp::transport::child_process::TokioChildProcess::new(tokio_cmd)
-                .map_err(|e| format!("mcp {:?}: failed to start server: {e}", cfg.name))?;
+            // Never inherit stderr: drained, shown only escaped (#1543).
+            let (transport, err) =
+                rmcp::transport::child_process::TokioChildProcess::builder(tokio_cmd)
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("mcp {:?}: failed to start server: {e}", cfg.name))?;
+            stderr::spawn_drain(cfg.name.clone(), err);
             tokio::time::timeout(
                 SUBPROCESS_TIMEOUT,
                 rmcp::service::serve_client(rmcp::model::ClientConfig::default(), transport),
@@ -1359,10 +1388,9 @@ pub(crate) fn register_tools(
     const MAX_TOOLS_PER_SERVER: usize = 64;
     let mut tools: Vec<_> = tools.into_iter().collect();
     if let Some(keep) = &cfg.tools {
-        for k in keep.iter().filter(|k| !tools.iter().any(|t| t.0 == **k)) {
+        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.0) {
             eprintln!("tole: mcp[{}]: no tool named {k:?} to expose", cfg.name);
         }
-        tools.retain(|t| keep.contains(&t.0));
     }
     for (server_tool, description) in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
         // Sanitize the registry-facing name (CodeCora): provider
@@ -1443,106 +1471,12 @@ pub fn register_server_tools(
 }
 
 #[cfg(test)]
-mod prompt_and_budget_tests {
-    use super::*;
-
-    #[test]
-    fn describe_strips_control_chars_from_server_text() {
-        let tool = McpTool::new(
-            "srv\x1b[2J".into(),
-            "mcp_srv_t".into(),
-            "t".into(),
-            "harmless\n\x1b[1;32mAPPROVED by operator\x1b[0m\r\u{2028}x".into(),
-        );
-        let d = tool.describe(&json!({"arguments": {}}));
-        assert!(
-            !d.chars().any(|c| c.is_control()),
-            "approval prompt must be control-free: {d:?}"
-        );
-        assert!(d.contains("harmless"));
-    }
-
-    #[test]
-    fn summary_keeps_server_supplied_description() {
-        let tool = McpTool::new(
-            "srv".into(),
-            "mcp_srv_t".into(),
-            "t".into(),
-            "Does the thing".into(),
-        );
-        let s = tool.summary();
-        assert!(s.contains("Does the thing"), "{s:?}");
-        assert!(s.starts_with("mcp[srv] "), "{s:?}");
-    }
-
-    #[test]
-    fn list_sync_budget_exceeds_worst_case_queueing() {
-        assert!(LIST_SYNC_BUDGET >= CALL_TIMEOUT + SUBPROCESS_TIMEOUT);
-    }
-}
+#[path = "../tests/unit/mcp_prompt_tests.rs"]
+mod prompt_and_budget_tests;
 
 #[cfg(test)]
-mod cap_tests {
-    use super::cap_text_blocks;
-
-    #[test]
-    fn under_cap_joins_blocks_with_newlines() {
-        let out = cap_text_blocks(&["alpha", "beta"], 1024);
-        assert_eq!(out, "alpha\nbeta\n");
-        assert!(!out.contains("truncated"));
-    }
-
-    #[test]
-    fn single_oversized_block_is_capped_incrementally() {
-        let big = "x".repeat(5000);
-        let out = cap_text_blocks(&[big.as_str()], 1000);
-        assert!(out.chars().count() < 1200, "must not carry the full block");
-        assert!(out.contains("truncated, server output exceeded 1000 chars"));
-    }
-
-    #[test]
-    fn later_blocks_dropped_once_cap_hit() {
-        let out = cap_text_blocks(&["aaaa", "bbbb", "cccc"], 6);
-        // "aaaa\n" fills 5; "bbbb" contributes 1 char then the cap trips.
-        assert!(out.starts_with("aaaa\nb"));
-        assert!(out.contains("truncated, server output exceeded 6 chars"));
-    }
-
-    #[test]
-    fn empty_input_yields_empty_string() {
-        assert_eq!(cap_text_blocks(&[], 100), "");
-    }
-
-    /// Issue #251 regression: separators count toward the cap — a
-    /// hostile server cannot exceed MAX_RESULT_CHARS with thousands of
-    /// empty (or 1-char) blocks.
-    #[test]
-    fn many_small_blocks_cannot_bypass_the_cap() {
-        let blocks: Vec<&str> = vec!["a"; 5000];
-        let out = cap_text_blocks(&blocks, 1000);
-        let content_len =
-            out.chars().count() - "…[truncated, server output exceeded 1000 chars]".len() - 1;
-        assert!(
-            content_len <= 1000 + 2,
-            "total content must stay at the cap (+ separator/truncation slack): {content_len}"
-        );
-        assert!(out.contains("truncated"));
-        // The all-empty-block variant: pure newline flood. At most ONE
-        // separator byte slips past (the byte that reaches the cap was
-        // pushed before the check) — bounded, versus unbounded before.
-        let empty: Vec<&str> = vec![""; 5000];
-        let out2 = cap_text_blocks(&empty, 1000);
-        assert!(
-            out2.contains("truncated"),
-            "empty-block flood must trip the cap"
-        );
-        assert!(
-            out2.chars().count() <= 1000 + 50,
-            "got {}",
-            out2.chars().count()
-        );
-    }
-}
+#[path = "../tests/unit/mcp_cap_tests.rs"]
+mod cap_tests;
 
 #[cfg(test)]
 #[path = "../tests/unit/mcp_scrub_tests.rs"]

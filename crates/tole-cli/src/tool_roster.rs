@@ -704,6 +704,7 @@ fn build_with_data_dir(
         // with a complete, consistent snapshot registers from it; anything
         // else starts eagerly as before.
         let lazy = lazy_snapshot(cfg, &plugin_gate);
+        let from_snapshot = lazy.is_some();
         let names = match lazy {
             Some(tools) => {
                 let (pre, post) = (
@@ -734,16 +735,27 @@ fn build_with_data_dir(
                 names
             }
         };
-        let verbose = verbose(&crate::config_apply::real_env);
-        for l in crate::mcp_tools::cost_lines(&cfg.name, &names, &reg.specs(), verbose) {
-            eprintln!("tole: {l}");
+        if !plan {
+            // Plan mode drops MCP tools below, so they cost nothing there.
+            let verbose = verbose(&crate::config_apply::real_env);
+            for l in crate::mcp_tools::cost_lines(&cfg.name, &names, &reg.specs(), verbose) {
+                eprintln!("tole: {l}");
+            }
         }
-        if cfg.name == "cora" && !names.is_empty() {
+        // A `[mcp_tools]` list without a search tool keeps the native one.
+        let search = |n: &String| n.contains("search");
+        if cfg.name == "cora"
+            && !names.is_empty()
+            && (cfg.tools.is_none() || names.iter().any(search))
+        {
             cora_mcp_ok = true;
         }
         if names.is_empty() {
             eprintln!("tole: mcp[{}]: no tools registered", cfg.name);
-            notice(refused.take().unwrap_or_else(|| {
+            let started = from_snapshot || reg.mcp_admitted(&cfg.name);
+            let none_listed = (cfg.tools.is_some() && started)
+                .then(|| "`[mcp_tools]` names none of its tools".to_string());
+            notice(refused.take().or(none_listed).unwrap_or_else(|| {
                 "it did not start or list its tools (a failed start, or no sandbox could wrap \
                  it: with no human attached an optional sandbox counts as required)"
                     .to_string()
@@ -859,7 +871,7 @@ fn index_locked_server(
     // Never suggest a tool the owner did not expose (#1552).
     let mut listed = entry.manifest.clone();
     if let Some(keep) = &cfg.tools {
-        listed.retain(|t| keep.contains(&t.name));
+        tole_core::mcp::retain_listed(&cfg.name, keep, &mut listed, |t| &t.name);
     }
     if let Err(e) = crate::tool_def_recall::index_server(
         index.as_ref(),
