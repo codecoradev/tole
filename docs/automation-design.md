@@ -945,7 +945,9 @@ exposure. The rule is now the one a crash already had:
   optional field of the `settle` event, skipped when absent. `tole audit
   --discussion` lists every round that has a call, not only one with a
   contribution or a gate, and shows its retries and charged calls (text and
-  `--json`, `charged: [{call, why, tokens}]`).
+  `--json`, `charged: [{call, why, tokens}]`). A call that was never sent is
+  settled at 0 with `unsent: true` (#1078, optional like `charged`): that tells
+  it from a reply that reported 0 tokens.
 
 ### The question limit: 12,000 characters (#1038)
 
@@ -1251,7 +1253,8 @@ answer below is the conservative one: **chosen, the owner may change it**.
 |---|---|
 | Which ledger event is it, how long, how is it cleaned? | `owner_note` (`round`, `text`), appended. At most 12,000 characters (`MAX_NOTE_CHARS`, the question's limit), refused when longer and never cut. Same sanitizer as the question (controls and invisible characters, known secret values, fence marks); the ledger refuses a text that skipped it. At most 6 notes per discussion, the carried ones included |
 | Is it data or steering text? | Data. Participants, scribe and claim-checker get it in an `OWNER NOTES` fence next to the contract, never in a system prompt. Participants also get one fixed host line asking them to answer the notes. The gate stays code and reads no note |
-| Which rounds read it? | Every call reserved after it. A round in which somebody spoke, or was asked, before the note cannot end in a report and does not count towards the stall limit: one more round follows. The round limit and the budget still end it |
+| Which rounds read it? | Every call sent for the first time after it. A request built before a note that another process adds is given back unsent, and a timed-out one is asked anew instead of retried. A round in which somebody spoke, or may have been asked, before the note cannot end in a report and does not count towards the stall limit: one more round follows. The ledger does not say which call a turn came from, so an older call that had a reply counts even when a newer one was made. The round limit and the budget still end it |
+| A note in the last round? | Refused once somebody has spoken in it, or while a helper started in it is still bound: it could only end in an escalation. The refusal says to let it end and add the note then, which starts a new discussion |
 | Reopen a closed discussion or start a new one? | A new one. `closed` stays the last line of a ledger. The first record of the new ledger is `continuation`: the contract, the old id with its outcome and last round (at most 16,000 characters, no entry ids, dissent first), and the notes. One record, so a crash leaves all of it or none |
 | Which contract and budget? | The old contract: question, criteria, participants, background files (same digests), helper tools, round limit. The budget is what the ORIGINAL budget has left, so a chain never spends more than the owner first allowed. When that cannot pay one round the note is refused |
 | How often can a closed one be continued? | Once. The id follows from the old one (`<id>-n2`, then `-n3`; an unrelated discussion with that id is stepped over) and a ledger takes one contract, so two notes at once start one discussion and the other is told its id. A further note goes to the new one |
@@ -1262,8 +1265,9 @@ answer below is the conservative one: **chosen, the owner may change it**.
 A discussion that is finishing (the gate decided, the closing text not written)
 takes no note: a plain resume closes it first. One that this server drives
 answers `409` and records nothing. The note is written before the first call, so
-after a crash a plain `resume` goes on with it, and typing the same note again
-adds no second line.
+after a crash a plain `resume` goes on with it. A note that says what the newest
+one says adds no line, whatever came after it: every later call already reads
+it. It also asks for no extra round; word it differently for that.
 
 **Old and new logs.** An old ledger replays unchanged (a test replays one that
 0.14.0 wrote, at every line). An older binary refuses a ledger that holds either
@@ -1291,6 +1295,7 @@ two implementations. Answers to the open questions are the conservative ones:
 | Budget? | The calls of a round are reserved together, in one step under the ledger's lock, before the first one starts. When the sum does not fit, none starts and the budget escalation is recorded |
 | Order in the ledger? | Reservations, settlements and contributions in contract order, written after the join. A participant whose call failed is written when its turn succeeds, so after the others |
 | A failure or a crash in the middle? | Every call that came back is settled and every turn that succeeded is written; a resume asks only for the missing ones. After a crash the calls in flight stay counted at their estimate and are asked again |
+| An owner note while calls are in flight? | The turns that ended are written, the others are asked anew with the note, and one more round follows. A turn that was in the middle of its searches starts over; the searches it made stay counted |
 | With helper tools (`--tool`)? | Refused. A helper is a child process with its own limits and an approval queue, and runs one at a time |
 | Which web tool? | `web_search` only. No page fetch: a page is a bigger injection surface and the snippet answers "is there a source" |
 | Which backend? | The one the owner configured for tole's own `web_search` (`TOLE_WEB_SEARCH_URL`, or `NGINJEN_BASE_URL` and `NGINJEN_API_KEY`). The built-in keyless search is not used, because it asks public engines nobody configured; without a backend the start is refused. No new dependency and no new host |

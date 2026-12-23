@@ -31,7 +31,7 @@ fn contract(id: &str, budget: u64, rounds: Option<u32>) -> Contract {
     .unwrap()
 }
 
-fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) {
+pub(crate) fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) {
     let d = TestDir::new(&format!("tole-discuss-notes-{tag}"));
     let l = DiscussionLog::at(&d, "pick-db").unwrap();
     l.start(contract("pick-db", budget, rounds), 1).unwrap();
@@ -39,7 +39,7 @@ fn log(tag: &str, budget: u64, rounds: Option<u32>) -> (DiscussionLog, TestDir) 
 }
 
 /// The rest of the round after its contributions, every criterion met.
-fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
+pub(crate) fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
     let contributions = l.state().unwrap().round_contributions(round);
     let evidence = vec![contributions[0].entry.clone()];
     let summary = RoundSummary::Verbatim {
@@ -55,7 +55,7 @@ fn finish_round(l: &DiscussionLog, round: u32) -> Gate {
     l.decide(round, 7).unwrap()
 }
 
-fn go(r: Reserve) -> String {
+pub(crate) fn go(r: Reserve) -> String {
     match r {
         Reserve::Go(c) => c,
         Reserve::Stop(g) => panic!("stopped: {g:?}"),
@@ -310,6 +310,11 @@ fn notes_written_at_once_are_ordered_and_a_repeat_is_one_line() {
         hands.into_iter().map(|h| h.join().unwrap()).sum()
     });
     assert_eq!(wrote, 0, "the newest note already says it");
+    // Also when calls came after it: each of them read it.
+    let c = go(l.reserve(1, "participant-coder", 10, 4).unwrap());
+    assert!(!l.note(&last, 4).unwrap());
+    l.settle(&c, 5, 4).unwrap();
+    assert!(!l.note(&last, 4).unwrap());
     for i in 2..MAX_OWNER_NOTES {
         assert!(l.note(&format!("note {i}"), 4).unwrap());
     }

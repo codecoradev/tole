@@ -82,7 +82,7 @@ impl Driver {
                 end: None,
             });
         }
-        self.turns(round, turns)
+        self.turns(round, st.notes.len(), turns)
     }
 
     /// What `who` is asked in `round`, and the model of its profile.
@@ -126,13 +126,17 @@ impl Driver {
     /// retry of a timeout, the one after a web search). A wave is reserved as
     /// a whole, sent, joined and settled before anything else happens.
     ///
+    /// The requests hold `held` owner notes. Once there are more, no wave is
+    /// sent: the ended turns are written and the others are asked anew, with
+    /// the note, from the start (#1078).
+    ///
     /// A turn that failed is an error after the others are written, so a
     /// resume asks only for what is missing.
-    fn turns(&self, round: u32, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
+    fn turns(&self, round: u32, held: usize, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
         loop {
             let mut open: Vec<&mut Turn<'_>> =
                 turns.iter_mut().filter(|t| t.end.is_none()).collect();
-            if open.is_empty() {
+            if open.is_empty() || self.note_came(held)? {
                 break;
             }
             let asks: Vec<Ask> = open
@@ -146,6 +150,12 @@ impl Driver {
             let Some(calls) = self.admit_all(round, &asks)? else {
                 return Ok(());
             };
+            if self.note_came(held)? {
+                for call in &calls {
+                    self.log.settle_unsent(call, (self.now)())?;
+                }
+                break;
+            }
             // Whether each may still search, from the ledger.
             let st = self.log.state()?;
             let contract = st.contract.as_ref().ok_or("no contract")?;

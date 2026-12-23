@@ -265,6 +265,104 @@ fn what_cannot_run_is_refused_before_the_note_is_written() {
     assert!(note::plan("pick-db", "a", &e).is_ok(), "closed: a new one");
 }
 
+/// The seventh note is refused by the dry run as by the real one, on an open
+/// and on a closed discussion; the newest one again is no seventh.
+#[test]
+fn the_dry_run_refuses_one_note_too_many() {
+    let (dir, cfg) = (tmp("note-cap"), config());
+    let (_, make) = factory(100, dies_after(1));
+    let _ = start(&args(100_000), &env(&dir, &cfg, make));
+    let l = DiscussionLog::at(&dir, "pick-db").unwrap();
+    for i in 1..=tole_core::discussion::MAX_OWNER_NOTES {
+        l.note(&format!("note {i}"), 2).unwrap();
+    }
+    let (_, make) = factory(100, agreeable());
+    let e = env(&dir, &cfg, make);
+    let both = |note: &str| {
+        let real = note::prepare("pick-db", note, &e).err();
+        (note::plan("pick-db", note, &e).err(), real)
+    };
+    let before = bytes(&dir, "pick-db");
+    let (dry, real) = both("one more");
+    assert!(dry.as_ref().unwrap().contains("already has 6 owner notes"));
+    assert_eq!(dry, real);
+    let again = note::plan("pick-db", "note 6", &e).unwrap();
+    assert!(again.contains("your note (already recorded)"), "{again}");
+    assert_eq!(bytes(&dir, "pick-db"), before);
+
+    l.stop(3).unwrap();
+    l.close("stopped", 4).unwrap();
+    let (dry, real) = both("one more");
+    assert!(dry.as_ref().unwrap().contains("already has 6 owner notes"));
+    assert_eq!((dry, ledgers(&dir)), (real, 1));
+}
+
+/// Somebody spoke in the last round: a note there could only buy a certain
+/// escalation, so it is refused and the plan says where it can go.
+#[test]
+fn the_last_round_takes_no_note_once_somebody_spoke() {
+    let (dir, cfg) = (tmp("note-last"), config());
+    let one = StartArgs {
+        max_rounds: Some(1),
+        ..args(100_000)
+    };
+    for id in ["one-spoke", "all-spoke"] {
+        let a = StartArgs {
+            id: Some(id.into()),
+            ..one.clone()
+        };
+        let (_, make) = factory(100, dies_after(1));
+        let _ = start(&a, &env(&dir, &cfg, make));
+        if id == "all-spoke" {
+            let l = DiscussionLog::at(&dir, id).unwrap();
+            l.contribute(1, "ops", "sqlite", 2).unwrap();
+        }
+        let before = bytes(&dir, id);
+        let (_, make) = factory(100, agreeable());
+        let e = env(&dir, &cfg, make);
+        for err in [
+            note::plan(id, "a", &e).err().unwrap(),
+            note::prepare(id, "a", &e).err().unwrap(),
+        ] {
+            assert!(err.contains("is in its last round (1 of 1)"), "{err}");
+        }
+        assert_eq!(bytes(&dir, id), before);
+        // The way it points to works.
+        resume(id, &e).unwrap();
+        let next = note::prepare(id, "a", &e).unwrap().id;
+        assert_eq!(next, format!("{id}-n2"));
+    }
+    // Nobody spoke, but a helper started before the note is still bound: its
+    // turn will be the old one.
+    let (_, make) = factory(100, agreeable());
+    let e = env(&dir, &cfg, make);
+    let a = StartArgs {
+        id: Some("bound".into()),
+        ..one.clone()
+    };
+    drop(begin(&a, &e).unwrap());
+    let l = DiscussionLog::at(&dir, "bound").unwrap();
+    let what = "participant-ops";
+    let tole_core::discussion_log::Reserve::Go(call) = l.reserve(1, what, 9, 2).unwrap() else {
+        panic!("it fits")
+    };
+    // Not started yet: it would be started with the note.
+    note::plan("bound", "a", &e).unwrap();
+    l.bind(&call, "agent-1", 2).unwrap();
+    let before = bytes(&dir, "bound");
+    let err = note::prepare("bound", "a", &e).err().unwrap();
+    assert!(err.contains("is in its last round (1 of 1)"), "{err}");
+    assert_eq!(bytes(&dir, "bound"), before);
+
+    // Nobody spoke yet: everybody reads it, so the round can still report.
+    let (_, make) = factory(100, agreeable());
+    let e = env(&dir, &cfg, make);
+    drop(begin(&one, &e).unwrap());
+    note::resume("pick-db", "a", &e).unwrap();
+    let st = state_of(&dir, "pick-db");
+    assert_eq!(st.closed.unwrap().0, Gate::Report);
+}
+
 /// The note buys no tokens: a closed discussion whose budget cannot run a
 /// round is not continued, and says so.
 #[test]

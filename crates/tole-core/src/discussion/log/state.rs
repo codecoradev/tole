@@ -4,7 +4,7 @@
 use super::{Event, Next, Reservation};
 use crate::discussion::{
     is_small, Continues, Contract, Contribution, CriterionVerdict, Gate, GateInput, OwnerNote,
-    RoundSummary, ToolApproval, ToolVerdict,
+    RoundSummary, ToolApproval, ToolVerdict, MAX_OWNER_NOTES,
 };
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -19,6 +19,8 @@ pub struct State {
     /// Settled spend, plus every unsettled reservation at its estimate.
     pub tokens_used: u64,
     pub reservations: BTreeMap<String, Reservation>,
+    /// The line a call that may have had a reply was settled at.
+    replies: BTreeMap<String, u64>,
     flags: BTreeMap<u32, (bool, bool)>,
     pub gates: BTreeMap<u32, Gate>,
     pub closed: Option<(Gate, String)>,
@@ -111,6 +113,7 @@ impl State {
                 call,
                 tokens,
                 charged,
+                unsent,
             } => {
                 if let Some(r) = self.reservations.get_mut(&call) {
                     if r.settled.is_none() {
@@ -120,6 +123,9 @@ impl State {
                             .saturating_sub(r.tokens)
                             .saturating_add(tokens);
                         r.settled = Some(tokens);
+                        if !unsent && r.charged.is_none() {
+                            self.replies.insert(call, self.last_seq);
+                        }
                     }
                 }
             }
@@ -251,9 +257,17 @@ impl State {
         n
     }
 
-    /// Whether a contribution of `round` was asked for before the newest owner
-    /// note was recorded (#1078). What counts is when its call was reserved,
-    /// not when the reply landed: a call in flight never saw the note.
+    /// Whether a contribution of `round` was, or may have been, asked for
+    /// before the newest owner note was recorded (#1078). What counts is when
+    /// its call was reserved, not when the reply landed.
+    ///
+    /// The ledger does not name the call a contribution came from, and two
+    /// processes can drive one discussion, so every call of the participant
+    /// that ended before the contribution is looked at: one reserved before
+    /// the note may be its source. Not those that gave no reply: still open,
+    /// or settled as `charged` or `unsent`, which only a failure is. What a call cost says nothing: a reply can
+    /// report 0 tokens. A retry sends the text of the call it retries, so it
+    /// is as old as that one.
     pub fn note_unheard(&self, round: u32) -> bool {
         let Some(note) = self.notes.last().map(|n| n.seq) else {
             return false;
@@ -263,15 +277,34 @@ impl State {
             .iter()
             .filter(|c| c.round == round)
             .any(|c| {
+                let landed = seq(&c.entry).unwrap_or(0);
                 let what = format!("participant-{}", c.participant);
-                self.reservations
+                let mut calls = self
+                    .reservations
                     .iter()
-                    .filter(|(_, r)| r.round == round && r.what == what)
-                    .filter_map(|(id, _)| seq(id))
-                    .max()
-                    .or_else(|| seq(&c.entry))
-                    .is_some_and(|asked| asked < note)
+                    .filter(|(_, r)| r.round == round && r.what == what);
+                landed < note
+                    || calls.any(|(id, r)| {
+                        let first = r.retry_of.as_deref().unwrap_or(id);
+                        seq(first).is_some_and(|asked| asked < note)
+                            && self.replies.get(id).is_some_and(|end| *end < landed)
+                    })
             })
+    }
+
+    /// Whether the discussion takes `text` as one more owner note: `Ok(false)`
+    /// when its newest note already says it, an error when it has the most.
+    pub fn takes_note(&self, text: &str) -> Result<bool, String> {
+        if self.notes.last().is_some_and(|n| n.text == text) {
+            return Ok(false);
+        }
+        if self.notes.len() >= MAX_OWNER_NOTES {
+            return Err(format!(
+                "this discussion already has {MAX_OWNER_NOTES} owner notes, the most it takes: \
+                 start a new one"
+            ));
+        }
+        Ok(true)
     }
 
     pub(super) fn gate_input(&self, round: u32) -> Option<GateInput<'_>> {

@@ -9,6 +9,8 @@ use super::*;
 mod engine;
 #[path = "host_ledger_tests.rs"]
 mod ledger;
+#[path = "host_note_tests.rs"]
+mod note;
 #[path = "host_web_tests.rs"]
 mod web;
 

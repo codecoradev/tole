@@ -353,10 +353,7 @@ fn now_secs() -> u64 {
 }
 
 /// What a provider call came back with: the usage it reported, its answer.
-pub(super) type Sent = (
-    Option<serde_json::Value>,
-    Result<ProviderOutput, ProviderError>,
-);
+pub(super) type Sent = (Option<serde_json::Value>, Reply);
 
 /// The part of `request` for `role`.
 fn part<'a>(request: &'a [(&'static str, String)], role: &str) -> &'a str {
@@ -389,8 +386,8 @@ pub(super) fn send(
     (provider.last_usage(), out)
 }
 
-/// A settled provider call: its ledger call id and the provider's answer.
-type Attempted = (String, Result<ProviderOutput, ProviderError>);
+/// What the provider answered to one call.
+type Reply = Result<ProviderOutput, ProviderError>;
 
 /// What a call came back with.
 enum Called {
@@ -640,11 +637,6 @@ impl Driver {
         Ok(())
     }
 
-    /// Records an owner note on this driver's open discussion (#1078).
-    pub fn note_from_owner(&self, text: &str) -> Result<bool, String> {
-        self.log.note(text, (self.now)())
-    }
-
     /// Whether this driver can run `contract` at all.
     fn admits(&self, contract: &Contract) -> Result<(), String> {
         self.check_tools(contract)?;
@@ -787,6 +779,9 @@ impl Driver {
                         let Some(call) = self.admit(round, &what, need, None)? else {
                             return Ok(None);
                         };
+                        if self.overtaken(&call, st.notes.len())? {
+                            return Ok(None);
+                        }
                         (call, need)
                     }
                 };
@@ -901,7 +896,9 @@ impl Driver {
     /// retry is a call like any other, reserved against the same budget (a
     /// retry that does not fit is the budget stop), settled, and recorded in
     /// the ledger as the retry of the timed-out call. A second timeout, or
-    /// any other failure, is returned as before.
+    /// any other failure, is returned as before. `retry` is how many owner
+    /// notes the request holds: once there are more, it is not sent (again),
+    /// and the caller asks anew (#1078).
     fn call(
         &self,
         round: u32,
@@ -909,16 +906,23 @@ impl Driver {
         model: Option<&str>,
         request: &[(&'static str, String)],
         reply: u64,
-        retry: bool,
+        retry: Option<usize>,
     ) -> Result<Result<Called, Failed>, String> {
+        let need = estimate(request, reply);
         let mut retry_of: Option<String> = None;
         loop {
-            let (call, out) = match self.attempt(round, what, model, request, reply, &retry_of)? {
-                Some(done) => done,
-                None => return Ok(Ok(Called::Stopped)),
+            let Some(call) = self.admit(round, what, need, retry_of.as_deref())? else {
+                return Ok(Ok(Called::Stopped));
             };
-            if let Err(e) = &out {
-                if retry && retry_of.is_none() && tole_core::failover::is_timeout_error(&e.0) {
+            if retry.map_or(Ok(false), |held| self.overtaken(&call, held))? {
+                return Ok(Ok(Called::Stopped));
+            }
+            let out = self.attempt(&call, need, model, request)?;
+            if let (Err(e), Some(held), None) = (&out, retry, &retry_of) {
+                if tole_core::failover::is_timeout_error(&e.0) {
+                    if self.note_came(held)? {
+                        return Ok(Ok(Called::Stopped));
+                    }
                     self.note(format!(
                         "round {round}: the {what} call timed out; retrying it once"
                     ));
@@ -934,24 +938,15 @@ impl Driver {
         }
     }
 
-    /// One reserved, settled provider call: its call id and what came back,
-    /// or `None` when it does not fit the budget.
+    /// Sends one reserved call and settles it: what came back.
     fn attempt(
         &self,
-        round: u32,
-        what: &str,
+        call: &str,
+        need: u64,
         model: Option<&str>,
         request: &[(&'static str, String)],
-        reply: u64,
-        retry_of: &Option<String>,
-    ) -> Result<Option<Attempted>, String> {
-        let need = estimate(request, reply);
-        let Some(call) = self.admit(round, what, need, retry_of.as_deref())? else {
-            return Ok(None);
-        };
-        let sent = send(&self.make, model, request);
-        let out = self.settle(&call, need, sent)?;
-        Ok(Some((call, out)))
+    ) -> Result<Reply, String> {
+        self.settle(call, need, send(&self.make, model, request))
     }
 
     /// Settles call `call`, reserved at `need`, with what it spent, in the
@@ -968,7 +963,7 @@ impl Driver {
         call: &str,
         need: u64,
         (usage, out): Sent,
-    ) -> Result<Result<ProviderOutput, ProviderError>, String> {
+    ) -> Result<Reply, String> {
         let now = (self.now)();
         let spent = match (usage, &out) {
             (Some(u), _) => {
@@ -989,7 +984,7 @@ impl Driver {
                 self.log.settle_charged(call, why, now)?
             }
             (None, Err(_)) => {
-                self.log.settle(call, 0, now)?;
+                self.log.settle_unsent(call, now)?;
                 0
             }
         };
@@ -1038,7 +1033,7 @@ impl Driver {
             self.scribe.as_deref(),
             &req,
             SCRIBE_REPLY_TOKENS,
-            true,
+            Some(st.notes.len()),
         )? {
             Ok(Called::Stopped) => return Ok(()),
             Ok(Called::Text(raw)) => {
@@ -1070,7 +1065,7 @@ impl Driver {
             self.checker.as_deref(),
             &req,
             CHECKER_REPLY_TOKENS,
-            false,
+            None,
         )? {
             Ok(Called::Stopped) => return Ok(()),
             Ok(Called::Text(raw)) => {

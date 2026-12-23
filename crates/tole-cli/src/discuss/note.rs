@@ -19,6 +19,7 @@ use std::sync::Arc;
 use tole_core::advisor::Budget;
 use tole_core::discussion::{
     clean_note, earlier_summary, sha256_hex, Context, Continues, Contract, OwnerNote,
+    MAX_OWNER_NOTES,
 };
 use tole_core::discussion_log::{DiscussionLog, Next, State};
 
@@ -160,13 +161,33 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         ));
     }
     if let Some(round) = open {
+        let new = st.takes_note(&note)?;
+        // A bound helper is polled, not asked anew: its turn is the old one.
+        let bound = st.roster(round).iter().any(|p| {
+            let call = st.open_call(round, &format!("participant-{p}"));
+            call.is_some_and(|(_, handle)| handle.is_some())
+        });
+        let asked = bound || !st.round_contributions(round).is_empty();
+        if new && round >= c.max_rounds && asked {
+            // That voice did not read it, so the round cannot report, and
+            // there is no other: tokens spent for a certain escalation.
+            return Err(format!(
+                "discussion `{id}` is in its last round ({round} of {}) and somebody has already \
+                 spoken in it or is still working on it, so it cannot answer a note any more: let \
+                 it end with `tole discuss resume {id}`, then add the note, which starts a new \
+                 discussion with what the budget has left",
+                c.max_rounds
+            ));
+        }
         let driver = checked_driver(&c, log, env)?;
         let mut notes = st.notes.clone();
-        notes.push(OwnerNote {
-            seq: 0,
-            round,
-            text: note.clone(),
-        });
+        if new {
+            notes.push(OwnerNote {
+                seq: 0,
+                round,
+                text: note.clone(),
+            });
+        }
         let background = driver.background(&c)?;
         let cx = Context {
             background: &background,
@@ -174,7 +195,8 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
             continues: st.continues.as_ref(),
         };
         let head = format!(
-            "Discussion `{id}` goes on with your note in round {round} of at most {}.",
+            "Discussion `{id}` goes on with your note{} in round {round} of at most {}.",
+            if new { "" } else { " (already recorded)" },
             c.max_rounds
         );
         let rounds = c.max_rounds.saturating_sub(round) + 1;
@@ -189,6 +211,12 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         });
     }
     let (new_id, new_log) = free_log(id, &st, env)?;
+    if st.notes.len() >= MAX_OWNER_NOTES {
+        return Err(format!(
+            "discussion `{id}` is closed and already has {MAX_OWNER_NOTES} owner notes, the most \
+             a chain of discussions carries: start a new one"
+        ));
+    }
     let outcome = st.closed.as_ref().map(|(g, _)| *g).ok_or("not closed")?;
     let mut contract = c.clone();
     contract.id = new_id.clone();
@@ -299,4 +327,28 @@ pub fn resume(id: &str, note: &str, env: &Env<'_>) -> Result<String, String> {
         ready.plan,
         table::finish_in(&out, &ready.id, env)
     ))
+}
+
+impl Driver {
+    /// Records an owner note on this driver's open discussion (#1078).
+    pub fn note_from_owner(&self, text: &str) -> Result<bool, String> {
+        self.log.note(text, (self.now)())
+    }
+
+    /// Whether another process added an owner note after a request was built
+    /// from a state with `held` notes: it is asked again, with the note.
+    pub(super) fn note_came(&self, held: usize) -> Result<bool, String> {
+        Ok(self.log.state()?.notes.len() != held)
+    }
+
+    /// The same for the reserved, unsent `call`, which is then given back. A
+    /// note that lands after this look is newer than the call in the ledger,
+    /// and [`State::note_unheard`] sees it.
+    pub(super) fn overtaken(&self, call: &str, held: usize) -> Result<bool, String> {
+        let came = self.note_came(held)?;
+        if came {
+            self.log.settle_unsent(call, (self.now)())?;
+        }
+        Ok(came)
+    }
 }
