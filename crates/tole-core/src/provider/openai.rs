@@ -1205,6 +1205,11 @@ impl Provider for OpenAiProvider {
         self.last_degraded_obj.clone()
     }
 
+    fn last_model(&self) -> Option<Value> {
+        let host = crate::provider::identity::host_of(&self.cfg.base_url);
+        Some(json!({ "model": self.cfg.model, "provider": host }))
+    }
+
     fn last_failure_kind(&self) -> Option<FailureKind> {
         self.last_failure
     }
@@ -1870,42 +1875,8 @@ mod transcript_tests {
 }
 
 #[cfg(test)]
-mod system_prompt_tests {
-    use super::*;
-    use crate::entry::{Entry, EntryType};
-    use serde_json::json;
-
-    fn msg(role: &str, text: &str) -> Entry {
-        Entry {
-            id: "e".into(),
-            parent_id: None,
-            seq: 0,
-            kind: EntryType::new(EntryType::MESSAGE),
-            payload: json!({ "role": role, "text": text }),
-            timestamp: 0,
-        }
-    }
-
-    #[test]
-    fn system_prompt_prepended_when_set() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
-            .with_system_prompt("you are cora");
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0]["role"], json!("system"));
-        assert_eq!(msgs[0]["content"], json!("you are cora"));
-    }
-
-    #[test]
-    fn no_system_message_when_unset() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"));
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 1);
-        assert_eq!(msgs[0]["role"], json!("user"));
-    }
-}
+#[path = "../../tests/unit/openai_system_prompt_tests.rs"]
+mod system_prompt_tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/openai_http_error_tests.rs"]

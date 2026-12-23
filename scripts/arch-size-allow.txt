@@ -90,7 +90,7 @@
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
 # 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
-crate tole-cli 79503
+crate tole-cli 79408
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -99,7 +99,7 @@ crate tole-cli 79503
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
-crate tole-core 62800
+crate tole-core 62797
 file crates/tole-cli/src/approvals.rs 732
 file crates/tole-cli/src/config/apply.rs 1551
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -202,7 +202,7 @@ file crates/tole-core/src/mcp.rs 1536
 file crates/tole-core/src/mcp_server.rs 898
 file crates/tole-core/src/plugin_lock.rs 1095
 file crates/tole-core/src/plugin_lock_tests.rs 933
-file crates/tole-core/src/provider/openai.rs 2520
+file crates/tole-core/src/provider/openai.rs 2491
 file crates/tole-core/src/sandbox.rs 872
 file crates/tole-core/src/sandbox/command.rs 1770
 file crates/tole-core/src/sandbox/command_tests.rs 2240
@@ -216,7 +216,7 @@ file crates/tole-core/src/skills/index.rs 1605
 file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
 file crates/tole-core/src/tools/read_file.rs 762
-file crates/tole-core/src/turn/mod.rs 1244
+file crates/tole-core/src/turn/mod.rs 1216
 file crates/tole-core/src/web.rs 2348
 file crates/tole-core/tests/action_summary.rs 684
 file crates/tole-core/tests/command_sandbox.rs 1306
@@ -224,7 +224,7 @@ file crates/tole-core/tests/gate_characterization.rs 854
 file crates/tole-core/tests/git_tool_hardening.rs 651
 file crates/tole-core/tests/ledger_core.rs 959
 file crates/tole-core/tests/turn_loop.rs 2050
-file crates/tole-core/tests/wire_size_missions.rs 809
+file crates/tole-core/tests/wire_size_missions.rs 801
 # mirroring the serve route's additive `windowAssumed` wire key.
 # 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
 # SessionStatus literal in serve_status_fields_equal_tole_status.
