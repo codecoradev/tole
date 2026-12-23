@@ -95,6 +95,8 @@ pub fn layered(project: &Config, user: &Config) -> Config {
             any,
             u,
         ),
+        // A repository must not hide tools (#1552).
+        mcp_tools: user.mcp_tools.clone(),
         on_pretool: pick("on_pretool", &project.on_pretool, &user.on_pretool, list, u),
         on_posttool: pick(
             "on_posttool",
@@ -183,6 +185,9 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         redaction_allowlist: user.redaction_allowlist.clone(),
         user_keys: BTreeSet::new(),
     };
+    if user.mcp_tools.is_some() {
+        from_user.insert("mcp_tools");
+    }
     if let Some(c) = &user.cron {
         if c.daily_token_cap.is_some() {
             from_user.insert("cron.daily_token_cap");

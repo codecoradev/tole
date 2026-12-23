@@ -757,7 +757,7 @@ fn record_mcp_notices(
     use tole_core::entry::{EntryType, NewEntry};
     for n in notices {
         let text = format!(
-            "MCP server `{}` was not started for this session: {}",
+            "MCP server `{}` gives this session no tools: {}",
             n.server, n.reason
         );
         // Redacted with the process secrets, as every egress of the log.
