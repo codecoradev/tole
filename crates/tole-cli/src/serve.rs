@@ -39,11 +39,9 @@ use session_routes::{
     compact_route, detach_route, fork_route, interrupt_route, name_route, tree_route,
     with_idle_session,
 };
-use tole_cli::serve_support::device_tokens::Scope;
-use tole_cli::serve_support::profiles::ProfileSource;
-use tole_cli::serve_support::ready::is_probe;
 use tole_cli::serve_support::shutdown;
 use tole_cli::serve_support::transport::Conn;
+use tole_cli::serve_support::{device_tokens::Scope, profiles::ProfileSource, ready::is_probe};
 use tole_cli::session::problem::prompt_answer;
 use tole_cli::session_host::{lock_sessions, run_session_turn_with_end, SharedSessions};
 use tole_core::memory::MemoryConfig;
@@ -1026,6 +1024,7 @@ mod tests {
     mod connection;
     mod missions;
     mod models;
+    mod profiles;
     mod sessions;
     mod support;
 }
