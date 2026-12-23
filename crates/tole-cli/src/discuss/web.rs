@@ -28,6 +28,8 @@ use crate::tool_roster::{web_lanes, WebLane};
 pub const DEFAULT_SEARCHES: u32 = 10;
 /// Characters of one search's results a participant reads.
 const RESULTS_CHARS: usize = 4_000;
+/// Characters of one page's title, and of its snippet.
+const FIELD_CHARS: usize = 600;
 const QUERY_CHARS: usize = 512;
 const URL_CHARS: usize = 300;
 /// Most sources listed at the end of a turn.
@@ -65,11 +67,27 @@ pub fn plan_lines(c: &Contract) -> String {
             "Web: each participant may make {} searches in the whole discussion through your \
              configured search backend; the queries, written by a model that has read the question \
              and the background files, go to it (known secrets are redacted). Every search adds a \
-             model call: they are in the count of calls above, not in the estimate of a round.\n",
+             model call, and so does one refused search a turn: they are in the count of calls above, not in the estimate of a round.\n",
             c.web_searches
         ));
     }
     out
+}
+
+/// Model calls the searches of a whole discussion can add: one after each, and
+/// one a turn after a tool call that was refused.
+fn extra_calls(c: &Contract) -> usize {
+    let (n, rounds) = (c.participants.len(), c.max_rounds as usize);
+    match c.web_searches {
+        0 => 0,
+        searches => n * (searches as usize + rounds),
+    }
+}
+
+/// The most model calls of a whole discussion, the retry of a timed-out one
+/// not counted.
+pub fn max_calls(c: &Contract) -> usize {
+    (c.participants.len() + 2) * c.max_rounds as usize + extra_calls(c)
 }
 
 /// The engine switches of `tole discuss start`: the flag, or its environment
@@ -237,15 +255,26 @@ impl Driver {
             Ok(v) => {
                 let list = v["results"].as_array().cloned().unwrap_or_default();
                 let mut lines = Vec::new();
+                let mut room = RESULTS_CHARS;
                 for r in &list {
                     let url = r["url"].as_str().unwrap_or("");
+                    let text = |k: &str| {
+                        let one = r[k].as_str().unwrap_or("").replace('\n', " ");
+                        sanitize(&one, &self.secrets, FIELD_CHARS).text
+                    };
+                    let page = format!("{}\n{url}\n{}", text("title"), text("snippet"));
+                    let page = sanitize(&page, &self.secrets, usize::MAX).text;
+                    // Whole pages only, and only those are sources.
+                    let Some(left) = room.checked_sub(page.chars().count() + 2) else {
+                        continue;
+                    };
+                    room = left;
                     if let Some(u) = source_url(url, &self.secrets) {
                         if turn.sources.len() < MAX_SOURCES && !turn.sources.contains(&u) {
                             turn.sources.push(u);
                         }
                     }
-                    let text = |k: &str| r[k].as_str().unwrap_or("").replace('\n', " ");
-                    lines.push(format!("{}\n{url}\n{}", text("title"), text("snippet")));
+                    lines.push(page);
                 }
                 if lines.is_empty() {
                     "(no results)".to_string()

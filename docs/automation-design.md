@@ -1294,15 +1294,16 @@ two implementations. Answers to the open questions are the conservative ones:
 | How many calls at once? | At most 4, started 250 ms apart; the round goes on when all are back |
 | Budget? | The calls of a round are reserved together, in one step under the ledger's lock, before the first one starts. When the sum does not fit, none starts and the budget escalation is recorded |
 | Order in the ledger? | Reservations, settlements and contributions in contract order, written after the join. A participant whose call failed is written when its turn succeeds, so after the others |
-| A failure or a crash in the middle? | Every call that came back is settled and every turn that succeeded is written; a resume asks only for the missing ones. After a crash the calls in flight stay counted at their estimate and are asked again |
-| An owner note while calls are in flight? | The turns that ended are written, the others are asked anew with the note, and one more round follows. A turn that was in the middle of its searches starts over; the searches it made stay counted |
+| A failure or a crash in the middle? | Every call that came back is settled and every turn that succeeded is written, also when a later call of the round (a retry, or one after a search) does not fit the budget: the escalation is recorded after them. A resume asks only for the missing ones. After a crash the calls in flight stay counted at their estimate and are asked again |
+| An owner note while calls are in flight? | The turns that ended stay; the others are asked anew with the note and what they already found on the web, and one more round follows when somebody had answered or searched before it |
+| The owner's stop while calls are in flight? | No further call starts. The ones in flight are settled at what they cost, their answers are not taken, and the discussion closes |
 | With helper tools (`--tool`)? | Refused. A helper is a child process with its own limits and an approval queue, and runs one at a time |
 | Which web tool? | `web_search` only. No page fetch: a page is a bigger injection surface and the snippet answers "is there a source" |
 | Which backend? | The one the owner configured for tole's own `web_search` (`TOLE_WEB_SEARCH_URL`, or `NGINJEN_BASE_URL` and `NGINJEN_API_KEY`). The built-in keyless search is not used, because it asks public engines nobody configured; without a backend the start is refused. No new dependency and no new host |
 | How is it turned on, and how much? | `--allow-web` or `TOLE_DISCUSSION_WEB=1`; `--web-budget-per-participant N`, 1 to 20, default 10, for the whole discussion. Terminal only: serve and the model-facing tool take no field for it |
 | What is recorded? | `reserve` with `what: web-<participant>` and 0 tokens before the search, `settle` after. A failed search, or one a crash cut off, counts |
 | Used up? | A soft end: the participant is told that the search was refused and answers without it. No error, no escalation |
-| What do the results become? | At most 4,000 characters, sanitized and fenced as data, for that participant in that turn. The host ends the turn with a line `[web-source: URL]` for each page shown (at most 10, http and https only); a source line the model wrote itself is defused |
+| What do the results become? | Whole results up to 4,000 characters, sanitized and fenced as data, for that participant in that turn. The host ends the turn with a line `[web-source: URL]` for each page shown (at most 10, http and https only); a source line the model wrote itself is defused |
 
 The sanitizer is a list of stages (`discussion::Stage`: control and invisible
 characters, secrets, fence marks, cap), each tested alone, and one function runs

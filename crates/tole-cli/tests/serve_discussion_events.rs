@@ -421,3 +421,25 @@ fn a_note_a_discussion_cannot_take_is_a_conflict() {
         assert_eq!(ledger_lines(&ledger, id), before);
     }
 }
+
+/// A discussion the terminal started with web searches (#902) is not resumed
+/// here: said at once, not by a thread that dies after a `202`. A stop still
+/// closes it.
+#[test]
+fn a_web_discussion_is_refused_on_resume_and_can_be_stopped() {
+    let (dir, ledger) = workspace();
+    let l = DiscussionLog::at(&ledger, "with-web").unwrap();
+    let c = contract("with-web", "Which database?");
+    l.start(c.with_engine(false, 2).unwrap(), 1).unwrap();
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    let before = ledger_lines(&ledger, "with-web");
+    let path = "/discussions/with-web";
+    for body in [None, Some(r#"{"note": "a"}"#)] {
+        let (code, said) = serve.http("POST", &format!("{path}/resume"), body);
+        assert_eq!(code, 400, "{said}");
+        assert!(said.to_string().contains("no search backend"), "{said}");
+    }
+    assert_eq!(ledger_lines(&ledger, "with-web"), before);
+    let (code, said) = serve.http("POST", &format!("{path}/stop"), None);
+    assert_eq!((code, &said["state"]), (200, &json!("closed")), "{said}");
+}

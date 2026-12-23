@@ -910,7 +910,6 @@
         "DecisionRequest": {"$ref":"#/$defs/DecisionRequest"},
         "DiscussionRequest": {"$ref":"#/$defs/DiscussionRequest"},
         "DiscussionResume": {"$ref":"#/$defs/DiscussionResume"},
-        "DiscussionWeb": {"$ref":"#/$defs/DiscussionWeb"},
         "EffortRequest": {"$ref":"#/$defs/EffortRequest"},
         "ForkRequest": {"$ref":"#/$defs/ForkRequest"},
         "InterruptRequest": {"$ref":"#/$defs/InterruptRequest"},
@@ -920,7 +919,7 @@
         "NewSession": {"$ref":"#/$defs/NewSession"},
         "PromptRequest": {"$ref":"#/$defs/PromptRequest"}
       },
-      "required": ["CareRequest","DecisionRequest","DiscussionRequest","DiscussionResume","DiscussionWeb","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
+      "required": ["CareRequest","DecisionRequest","DiscussionRequest","DiscussionResume","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
       "type": "object"
     },
     "responses": {

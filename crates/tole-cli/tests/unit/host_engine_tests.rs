@@ -302,21 +302,66 @@ fn eight_participants_are_bounded_and_staggered() {
     assert_eq!(who, names);
 }
 
-/// The owner's stop while calls are in flight: they are settled, their turns
-/// are not taken, and the next run closes the discussion.
+/// A retry that does not fit ends the discussion, but not before the answers
+/// that are already there and paid for are written.
 #[test]
-fn a_stop_during_the_fan_out_settles_the_calls_and_closes() {
-    let (_, make) = script(&[]);
+fn a_retry_that_does_not_fit_loses_no_finished_turn() {
+    for pot in [false, true] {
+        let (s, make) = script(&[("coder", vec![times_out(None), text("late", 100)])]);
+        let (lg, _d) = log(if pot { "eng-late-pot" } else { "eng-late" });
+        // Two estimates fit, and after ops's 100 tokens no third one does.
+        let need = {
+            let c = parallel(9_000);
+            let r = tole_core::discussion::participant_request(&c, 1, "coder", None, None);
+            crate::discuss::host::estimate(&r, crate::discuss::host::PARTICIPANT_REPLY_TOKENS)
+        };
+        let budget = 2 * need + 50;
+        let d = driver(lg, make, if pot { budget } else { 1_000_000 });
+        let d = d.with_stagger(Duration::ZERO);
+        d.start(parallel(budget)).unwrap();
+        let out = d.run().unwrap();
+        assert_eq!(out.gate, Gate::Escalate(Reason::Budget));
+        let count = |k: &str| kinds(&s).iter().filter(|x| *x == k).count();
+        assert_eq!((count("coder"), count("ops")), (1, 1));
+        let st = d.log.state().unwrap();
+        assert_eq!(st.contributions.len(), 1, "ops's answer is kept");
+        assert_eq!(st.contributions[0].participant, "ops");
+    }
+}
+
+/// The owner's stop while calls are in flight: those are settled, the queued
+/// ones never start and cost nothing, no turn is taken, and the discussion
+/// closes.
+#[test]
+fn a_stop_during_the_fan_out_holds_back_the_queue_and_closes() {
+    let names: Vec<String> = (1..=8).map(|i| format!("voice-{i}")).collect();
+    let (s, make) = script(&[]);
+    let (_, make) = delayed(make, |_| 150);
     let (lg, _d) = log("eng-stop");
     let stopper = lg.clone();
     let make: Factory = Arc::new(move |m, sys| {
         stopper.stop(1).unwrap();
         make(m, sys)
     });
-    let d = driver(lg, make, 1_000_000).with_stagger(Duration::ZERO);
-    d.start(parallel(100_000)).unwrap();
-    assert!(d.run().is_err());
-    let st = d.log.state().unwrap();
-    assert!(st.contributions.is_empty() && st.tokens_used == 200);
+    let voices = names.iter().map(|n| {
+        let v = Voice {
+            persona: None,
+            model: None,
+        };
+        (n.clone(), v)
+    });
+    let pot = Arc::new(Budget::new(1_000_000));
+    let d = Driver::new(lg, secrets(), voices.collect(), (None, None), make, pot)
+        .with_clock(|| 1)
+        .with_stagger(Duration::from_millis(30));
+    let c = Contract {
+        participants: names,
+        ..parallel(200_000)
+    };
+    d.start(c).unwrap();
     assert_eq!(d.run().unwrap().gate, Gate::Escalate(Reason::Stopped));
+    assert_eq!(kinds(&s).len(), 1, "the first call saw no stop yet");
+    let st = d.log.state().unwrap();
+    assert!(st.contributions.is_empty() && st.tokens_used == 100);
+    assert!(st.reservations.values().all(|r| r.settled.is_some()));
 }

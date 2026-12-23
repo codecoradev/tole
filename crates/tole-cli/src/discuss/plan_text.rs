@@ -26,7 +26,6 @@ pub fn cost_plan(c: &Contract) -> String {
 /// estimate and listed.
 pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
     let n = c.participants.len();
-    let per_round = n + 2;
     let floor = host::round_floor_with(c, background);
     let fit = match c.budget_tokens / floor.max(1) {
         0 => format!(
@@ -80,7 +79,8 @@ pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
     };
     format!(
         "Discussion `{}`: {} participants ({}), up to {} rounds, up to {} model calls \
-         (each round: one per participant, a scribe and a claim-checker).\n\
+         (each round: one per participant, a scribe and a claim-checker; the one retry of a call \
+         that times out comes on top).\n\
          Question: {q_chars} characters (about {} tokens), sent with every call and counted \
          in the estimate below.\n\
          {files}{tools}{engine}\
@@ -92,7 +92,7 @@ pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
         n,
         c.participants.join(", "),
         c.max_rounds,
-        per_round * c.max_rounds as usize + n * c.web_searches as usize,
+        web::max_calls(c),
         c.question.len() / 4,
         c.budget_tokens
     )

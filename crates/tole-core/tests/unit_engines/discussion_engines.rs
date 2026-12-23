@@ -73,6 +73,9 @@ fn a_batch_is_reserved_whole_or_not_at_all() {
     assert_eq!(l.state().unwrap().tokens_used, 900);
     // Each fits on its own, together they do not: neither is reserved.
     let both = [ask("coder", 60), ask("ops", 60)];
+    let before = l.state().unwrap().last_seq;
+    assert_eq!(l.try_reserve_all(1, &both, 3).unwrap(), None);
+    assert_eq!(l.state().unwrap().last_seq, before, "nothing recorded");
     let stopped = l.reserve_all(1, &both, 3).unwrap();
     assert_eq!(stopped, Err(Gate::Escalate(Reason::Budget)));
     let st = l.state().unwrap();

@@ -103,8 +103,8 @@ pub(crate) fn discuss_command(
                 tole_cli::turn_runner::provider_config().map_err(anyhow::Error::msg)?
             };
             let timeout = tole_cli::config_apply::discussion_timeout();
-            // The owner's own search backend, for a discussion that allows web
             let real_env = &tole_cli::config_apply::real_env;
+            // The owner's own search backend, for a discussion that allows web
             // searches (#902). A malformed one turns only those off.
             let web = discuss::web::backend(real_env, &secrets)
                 .unwrap_or_else(|e| {

@@ -91,6 +91,28 @@ impl DiscussionLog {
         asks: &[Ask],
         now: u64,
     ) -> Result<Result<Vec<String>, Gate>, String> {
+        self.batch(round, asks, true, now)
+    }
+
+    /// [`DiscussionLog::reserve_all`] that records nothing when the batch does
+    /// not fit (`None`): the caller first writes the turns it holds, which the
+    /// ledger refuses after the escalation, and then records that.
+    pub fn try_reserve_all(
+        &self,
+        round: u32,
+        asks: &[Ask],
+        now: u64,
+    ) -> Result<Option<Vec<String>>, String> {
+        self.batch(round, asks, false, now).map(Result::ok)
+    }
+
+    fn batch(
+        &self,
+        round: u32,
+        asks: &[Ask],
+        escalate: bool,
+        now: u64,
+    ) -> Result<Result<Vec<String>, Gate>, String> {
         for (i, a) in asks.iter().enumerate() {
             if !short_id(&a.what, MAX_WHAT_CHARS, false) {
                 return Err(format!(
@@ -117,7 +139,9 @@ impl DiscussionLog {
             .fold(st.tokens_used, |n, a| n.saturating_add(a.tokens));
         if sum > c.budget_tokens {
             let outcome = Gate::Escalate(Reason::Budget);
-            self.append(&st, Event::Gate { round, outcome }, now)?;
+            if escalate {
+                self.append(&st, Event::Gate { round, outcome }, now)?;
+            }
             return Ok(Err(outcome));
         }
         let mut calls = Vec::with_capacity(asks.len());

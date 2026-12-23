@@ -72,7 +72,7 @@ fn the_plan_names_the_engine_and_the_web_and_a_default_one_does_not() {
     let text = plan(&a, &e).unwrap();
     assert!(text.contains("Engine: parallel"), "{text}");
     assert!(text.contains("may make 5 searches"), "{text}");
-    assert!(text.contains("up to 22 model calls"), "{text}");
+    assert!(text.contains("up to 28 model calls"), "{text}");
     assert!(calls.lock().unwrap().is_empty() && !dir.join("pick-db.jsonl").exists());
 
     let tooled = StartArgs {

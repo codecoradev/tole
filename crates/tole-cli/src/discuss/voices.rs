@@ -20,7 +20,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use tole_core::discussion::participant_request_in;
-use tole_core::discussion_log::{Ask, State};
+use tole_core::discussion_log::{Ask, Next, State};
 use tole_core::provider::ProviderOutput;
 
 use super::host::{context, estimate, send, Driver, Failed, Sent, PARTICIPANT_REPLY_TOKENS};
@@ -41,11 +41,22 @@ struct Turn<'a> {
     who: &'a str,
     model: Option<&'a str>,
     request: Request,
+    /// The web results it was shown, for the user text of its next call.
+    found: String,
     /// The timed-out call the next one retries (#756).
     retry_of: Option<String>,
     search: Search,
     /// What the turn came to: its text, or why there is none.
     end: Option<Result<String, String>>,
+}
+
+impl Turn<'_> {
+    /// The request with what was found so far.
+    fn asked(&self) -> Request {
+        let mut r = self.request.clone();
+        r[1].1.push_str(&self.found);
+        r
+    }
 }
 
 impl Driver {
@@ -77,12 +88,13 @@ impl Driver {
                 who,
                 model,
                 request,
+                found: String::new(),
                 retry_of: None,
                 search: Search::default(),
                 end: None,
             });
         }
-        self.turns(round, st.notes.len(), turns)
+        self.turns(st, round, turns)
     }
 
     /// What `who` is asked in `round`, and the model of its profile.
@@ -126,38 +138,70 @@ impl Driver {
     /// retry of a timeout, the one after a web search). A wave is reserved as
     /// a whole, sent, joined and settled before anything else happens.
     ///
-    /// The requests hold `held` owner notes. Once there are more, no wave is
-    /// sent: the ended turns are written and the others are asked anew, with
-    /// the note, from the start (#1078).
+    /// The requests hold the notes of `st`. When there are more, the open
+    /// turns are asked anew with them, keeping what they found on the web
+    /// (#1078). When a wave does not fit the budget, the turns that ended are
+    /// written before the escalation is recorded.
     ///
     /// A turn that failed is an error after the others are written, so a
     /// resume asks only for what is missing.
-    fn turns(&self, round: u32, held: usize, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
+    fn turns(&self, st: &State, round: u32, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
+        let mut held = st.notes.len();
         loop {
             let mut open: Vec<&mut Turn<'_>> =
                 turns.iter_mut().filter(|t| t.end.is_none()).collect();
-            if open.is_empty() || self.note_came(held)? {
-                break;
+            if open.is_empty() {
+                return self.write(round, &mut turns);
+            }
+            let st = self.log.state()?;
+            if stopped(&st) {
+                return Ok(());
+            }
+            if st.notes.len() != held {
+                held = st.notes.len();
+                for t in &mut open {
+                    t.request = self.request(&st, round, t.who)?.0;
+                    t.retry_of = None;
+                }
             }
             let asks: Vec<Ask> = open
                 .iter()
                 .map(|t| Ask {
                     what: format!("participant-{}", t.who),
-                    tokens: estimate(&t.request, PARTICIPANT_REPLY_TOKENS),
+                    tokens: estimate(&t.asked(), PARTICIPANT_REPLY_TOKENS),
                     retry_of: t.retry_of.clone(),
                 })
                 .collect();
-            let Some(calls) = self.admit_all(round, &asks)? else {
+            let sum = asks.iter().fold(0u64, |n, a| n.saturating_add(a.tokens));
+            let calls = if sum > self.pot.left() {
+                None
+            } else {
+                self.log.try_reserve_all(round, &asks, (self.now)())?
+            };
+            let Some(calls) = calls else {
+                let written = self.write(round, &mut turns);
+                // More than any budget, so that the escalation is recorded
+                // also when it is the pot that cannot fit the wave.
+                let asks = [Ask {
+                    tokens: u64::MAX,
+                    retry_of: None,
+                    ..asks[0].clone()
+                }];
+                let _ = self.log.reserve_all(round, &asks, (self.now)())?;
+                if let Err(e) = written {
+                    self.note(e);
+                }
                 return Ok(());
             };
-            if self.note_came(held)? {
+            // Whether each may still search, from the ledger; and whether a
+            // note overtook the requests, which are then given back.
+            let st = self.log.state()?;
+            if st.notes.len() != held {
                 for call in &calls {
                     self.log.settle_unsent(call, (self.now)())?;
                 }
-                break;
+                continue;
             }
-            // Whether each may still search, from the ledger.
-            let st = self.log.state()?;
             let contract = st.contract.as_ref().ok_or("no contract")?;
             let webs: Vec<Option<&Web>> = open
                 .iter()
@@ -166,9 +210,13 @@ impl Driver {
             let sent = {
                 let jobs: Vec<_> = open.iter().zip(&webs).collect();
                 in_flight(jobs.len(), self.stagger, |i| {
+                    // The owner's stop holds back every call not yet started.
+                    if self.log.state().is_ok_and(|st| stopped(&st)) {
+                        return None;
+                    }
                     let (t, web) = &jobs[i];
                     let make = web.map_or(&self.make, |w| &w.make);
-                    send(make, t.model, &t.request)
+                    Some(send(make, t.model, &t.asked()))
                 })
             };
             // Every call is settled, also when one cannot be: a call that ran
@@ -176,15 +224,20 @@ impl Driver {
             let mut first = None;
             let mut outs = Vec::with_capacity(open.len());
             for ((call, ask), sent) in calls.iter().zip(&asks).zip(sent) {
-                match self.settle(call, ask.tokens, sent) {
-                    Ok(out) => outs.push(out),
-                    Err(e) => {
-                        first.get_or_insert(e);
-                    }
+                let done = match sent {
+                    Some(sent) => self.settle(call, ask.tokens, sent).map(|r| outs.push(r)),
+                    None => self.log.settle_unsent(call, (self.now)()),
+                };
+                if let Err(e) = done {
+                    first.get_or_insert(e);
                 }
             }
             if let Some(e) = first {
                 return Err(e);
+            }
+            if stopped(&self.log.state()?) {
+                // The ledger takes no turn after a stop; the caller closes.
+                return Ok(());
             }
             for ((t, call), out) in open.iter_mut().zip(calls).zip(outs) {
                 match out {
@@ -212,7 +265,7 @@ impl Driver {
                             _ => None,
                         };
                         match more {
-                            Some(block) => t.request[1].1.push_str(&format!("\n\n{block}")),
+                            Some(block) => t.found.push_str(&format!("\n\n{block}")),
                             None => {
                                 t.end =
                                     Some(Ok(format!("(no contribution: {})", Failed::TOOL_CALL)))
@@ -222,9 +275,14 @@ impl Driver {
                 }
             }
         }
+    }
+
+    /// Writes the turns that ended, in order; the first that failed is the
+    /// error.
+    fn write(&self, round: u32, turns: &mut [Turn<'_>]) -> Result<(), String> {
         let mut first = None;
         for t in turns {
-            match t.end {
+            match t.end.take() {
                 Some(Ok(text)) => self.record(round, t.who, &text)?,
                 Some(Err(e)) => {
                     first.get_or_insert(format!("{}'s turn in round {round}: {e}", t.who));
@@ -234,28 +292,22 @@ impl Driver {
         }
         first.map_or(Ok(()), Err)
     }
+}
 
-    /// Reserves one wave, all or none: `None` when it does not fit (the
-    /// escalation is then recorded).
-    fn admit_all(&self, round: u32, asks: &[Ask]) -> Result<Option<Vec<String>>, String> {
-        let sum = asks.iter().fold(0u64, |n, a| n.saturating_add(a.tokens));
-        let now = (self.now)();
-        let reserved = if sum > self.pot.left() {
-            // The pot cannot fit it: ask for more than any budget, so the
-            // ledger records the escalation.
-            let mut asks = asks.to_vec();
-            asks[0].tokens = u64::MAX;
-            self.log.reserve_all(round, &asks, now)?
-        } else {
-            self.log.reserve_all(round, asks, now)?
-        };
-        Ok(reserved.ok())
-    }
+/// Whether the outcome is decided, by the owner's stop above all: no call
+/// starts and no turn is written any more.
+fn stopped(st: &State) -> bool {
+    matches!(st.next(), Next::Finish { .. } | Next::Done)
 }
 
 /// Runs `call(0..n)`, at most [`MAX_IN_FLIGHT`] at once, each started `stagger`
-/// after the one before, and returns the answers in order once all are back.
-fn in_flight(n: usize, stagger: Duration, call: impl Fn(usize) -> Sent + Sync) -> Vec<Sent> {
+/// after the one before, and returns the answers in order once all are back:
+/// `None` for a call that was not made.
+fn in_flight(
+    n: usize,
+    stagger: Duration,
+    call: impl Fn(usize) -> Option<Sent> + Sync,
+) -> Vec<Option<Sent>> {
     if n == 1 {
         return vec![call(0)];
     }
@@ -278,19 +330,12 @@ fn in_flight(n: usize, stagger: Duration, call: impl Fn(usize) -> Sent + Sync) -
                     i
                 };
                 let sent = call(i);
-                *answers[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(sent);
+                *answers[i].lock().unwrap_or_else(|e| e.into_inner()) = sent;
             });
         }
     });
     answers
         .into_iter()
-        .map(|a| {
-            // Always there: a panic in a call has already left the scope.
-            let a = a.into_inner().unwrap_or_else(|e| e.into_inner());
-            a.unwrap_or_else(|| {
-                let lost = tole_core::provider::ProviderError("the call was lost".into());
-                (None, Err(lost))
-            })
-        })
+        .map(|a| a.into_inner().unwrap_or_else(|e| e.into_inner()))
         .collect()
 }

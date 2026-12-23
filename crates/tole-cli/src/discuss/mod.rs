@@ -195,14 +195,12 @@ pub fn plan(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
 pub fn estimate(args: &StartArgs, env: &Env<'_>) -> Result<serde_json::Value, String> {
     let (c, bg) = prepared(args, env.workdir, now_secs(), &env.secrets)?;
     check_participants(&c, env, DiscussionLog::at(env.dir, &c.id)?)?;
-    let calls = (c.participants.len() + 2) * c.max_rounds as usize
-        + c.participants.len() * c.web_searches as usize;
     Ok(env.secrets.redact_value(&serde_json::json!({
         "plan": cost_plan_with(&c, &bg),
         "advice": advice_with(&c, &bg),
         "participants": c.participants,
         "max_rounds": c.max_rounds,
-        "max_calls": calls,
+        "max_calls": web::max_calls(&c),
         "budget_tokens": c.budget_tokens,
         "round_floor_tokens": host::round_floor_with(&c, &bg),
         "files": c.files,
@@ -302,6 +300,7 @@ pub fn prepare_resume(id: &str, env: &Env<'_>) -> Result<Ready, String> {
     // Helpers only when a step can still start one: a stopped or finished
     // discussion is closed or shown without a delegation host (#1039).
     let driver = if helper_tools::needs_helpers(&st.next()) {
+        web::need(&c, env.web.as_ref())?;
         helper_tools::seat(driver, &c, env.cfg, env.delegator.as_ref())?
     } else {
         driver

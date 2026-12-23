@@ -63,7 +63,7 @@ fn bench(
     answer: fn(&str) -> Result<serde_json::Value, String>,
 ) -> Bench {
     let mut all = queues.to_vec();
-    all.push(("checker", vec![checker_met(1)]));
+    all.push(("checker", vec![checker_met(1), checker_met(1)]));
     let (seen, make) = script(&all);
     let (asked, offered): (Arc<Mutex<Vec<String>>>, Arc<Mutex<u32>>) = Default::default();
     let (count, with_tool) = (Arc::clone(&offered), Arc::clone(&make));
@@ -213,6 +213,56 @@ fn a_forged_source_is_defused_with_or_without_a_search() {
         assert!(!said.contains("[web-source"), "{said}");
         assert_eq!(said.matches("(web-source: ").count(), 2, "{said}");
     }
+}
+
+/// Results that do not fit are dropped whole, and only the pages that were
+/// shown are listed.
+#[test]
+fn a_page_that_was_cut_off_is_no_source() {
+    let queue = [("coder", vec![wants("a"), text("ok", 100)])];
+    let b = bench("web-cut", (1, false), &queue, |_| {
+        let page = |i: usize| {
+            json!({"title": "t".repeat(500), "url": format!("https://p{i}.example/"),
+                "snippet": "s".repeat(500)})
+        };
+        Ok(json!({"results": (0..8).map(page).collect::<Vec<_>>()}))
+    });
+    b.d.run().unwrap();
+    let (user, said) = (users(&b, "coder")[1].clone(), turn(&b, "coder"));
+    for i in 0..8 {
+        let url = format!("https://p{i}.example/");
+        assert_eq!(user.contains(&url), said.contains(&url), "page {i}");
+        assert_eq!(user.contains(&url), i < 3, "page {i}");
+    }
+}
+
+/// A note that lands while a participant searches: its next call holds the
+/// note and the results, and the turn is not one that heard it from the start.
+#[test]
+fn a_note_during_a_search_is_in_the_next_call() {
+    let late: Arc<Mutex<Option<DiscussionLog>>> = Arc::default();
+    let hand = Arc::clone(&late);
+    let first = Reply {
+        respond: Arc::new(move |_| {
+            let l = hand.lock().unwrap().take().unwrap();
+            l.note("it must be cheap", 1).unwrap();
+            Ok(ProviderOutput::ToolCall {
+                tool: "web_search".into(),
+                input: json!({"query": "prices"}),
+            })
+        }),
+        usage: Some(10),
+    };
+    let queues = [("coder", vec![first, text("sqlite", 100)])];
+    let b = bench("web-note", (2, false), &queues, hit);
+    *late.lock().unwrap() = Some(b.d.log.clone());
+    let out = b.d.run().unwrap();
+    assert_eq!((out.gate, out.rounds), (Gate::Report, 2));
+    let asked = users(&b, "coder");
+    assert!(!asked[0].contains("it must be cheap"));
+    assert!(asked[1].contains("it must be cheap"));
+    assert!(asked[1].contains("https://example.org/prices"));
+    assert_eq!(b.d.log.state().unwrap().searches("coder"), 1);
 }
 
 /// Any other tool, and a search without a query, is refused once; asking
