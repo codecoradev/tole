@@ -13,6 +13,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The Perf budget job's cold start is the median of three bursts of 15 spawns, taken before, between and after the other measurements, instead of one burst (#1515): a runner stall that covers one burst no longer fails the job, a slowdown in most bursts still does. No ceiling changed; the report keeps every sample and the job log shows the burst medians.
+- Docs: CONTRIBUTING.md has a "squash message" step (#1514): the merger checks the PR title and body with `scripts/ci/message-patterns.sh` and passes them explicitly, because the squash default "PR title and description" still adds a `Co-authored-by` trailer for the authors of the branch commits.
+
 ### Security
 
 - The `internal` trust preset no longer allows `job_*`: its only Write tool, `job_start`, runs any command, so it prompts again like the other write-capable native tools (#1545). Pass `--allow job_start` to keep the old behaviour.
