@@ -18,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The `internal` trust preset no longer allows `job_*`: its only Write tool, `job_start`, runs any command, so it prompts again like the other write-capable native tools (#1545). Pass `--allow job_start` to keep the old behaviour.
 - A deny pattern (`!pattern`) is final on `tole serve` and cron agent runs too: the call is refused instead of parked in `/approvals` for a remote allow, as on every other face (#1546).
 - A child no longer inherits the implicit terminal `routine` defaults (#1547). At a terminal the interactive faces add the built-in `routine` patterns (`cargo test`, workspace writes, ...) to their own allow list for the human watching; a `delegate` or `agent_start` child and an agent-made cron job run detached, so the list they inherit drops those implicit patterns. The owner's `allow` entries, every deny and an explicit `--trust routine` / `trust = ["routine"]` are still inherited.
+- A deny pattern now refuses a Destructive call on the interactive faces too (#1548): `allow = ["!delete_file"]` used to be skipped for the Destructive tier and the call still prompted. The deny is checked first; no allow pattern or `--yes` ever reaches a Destructive call, as before.
 
 ## [0.14.0] — 2026-12-19
 
