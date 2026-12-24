@@ -30,7 +30,6 @@ pub use delegation::machine_guard;
 pub use delegation::serve_delegation;
 #[doc(inline)]
 pub use delegation::spawned;
-#[cfg(feature = "shell-tools")]
 pub mod approval_grant;
 pub mod approver;
 pub mod serve_support;

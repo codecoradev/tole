@@ -31,11 +31,7 @@ pub(crate) fn build_approver(
 
 /// Where the prompt's "always" answer is saved: the user config (#1490).
 pub(crate) fn grant_sink() -> Option<std::sync::Arc<dyn tole_cli::approver::GrantSink>> {
-    #[cfg(feature = "shell-tools")]
-    return tole_cli::approval_grant::UserConfigGrants::for_session()
-        .map(|g| std::sync::Arc::new(g) as _);
-    #[cfg(not(feature = "shell-tools"))]
-    None
+    tole_cli::approval_grant::UserConfigGrants::for_session().map(|g| std::sync::Arc::new(g) as _)
 }
 
 /// The MCP client servers of the OWNER for a server session (#946), read once
@@ -77,7 +73,11 @@ pub(crate) fn install_owner_setup(
     settings: &tole_cli::config_apply::Settings,
     host: &HostConfig,
 ) -> Result<()> {
-    let specs = owner_mcp_specs(face, settings)?;
+    #[cfg_attr(not(feature = "mcp"), allow(unused_mut))]
+    let mut specs = owner_mcp_specs(face, settings)?;
+    // A `--profile` of the process already narrowed the host's list (#1555).
+    #[cfg(feature = "mcp")]
+    specs.retain(|s| host.mcp_server.contains(s));
     tole_cli::session::owner_mcp::set(specs).map_err(anyhow::Error::msg)?;
     tole_cli::session::owner_delegation::set(host.delegation.clone());
     Ok(())

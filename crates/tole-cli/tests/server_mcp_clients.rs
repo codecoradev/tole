@@ -202,11 +202,38 @@ fn owner_servers_go_through_the_lock_and_refused_ones_leave_one_notice_each() {
         .filter(|e| e.payload["notice"] == "mcp_server_not_started")
         .count();
     assert_eq!(n, 3, "a resume does not repeat a notice already in the log");
+    // A session's profile (#1555) keeps some of the owner's servers: a name
+    // that is not one of them adds nothing, and what it drops is not asked for.
+    for (id, keep, echo) in [("srv-kept", "okay", true), ("srv-new", "late", false)] {
+        let s = tole_cli::session_host::open_session_with(
+            id,
+            d.join("w").to_str().unwrap(),
+            false,
+            false,
+            AllowlistApprover::allow_only(vec![]),
+            None,
+            Some(&sessions),
+            vec![],
+            vec![],
+            tole_core::cancel::CancelToken::default(),
+            None,
+            tole_cli::session_host::SessionOverrides {
+                mcp_servers: Some(vec![keep.into()]),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        assert_eq!(s.registry.get("mcp_okay_echo").is_some(), echo, "{id}");
+        let log = tole_core::storage::JsonlStorage::open_read_only(&s.path).unwrap();
+        let noticed = |e: &tole_core::entry::Entry| e.payload["notice"] == "mcp_server_not_started";
+        assert!(!log.entries().iter().any(noticed), "{id}");
+    }
     let _ = std::fs::remove_dir_all(&d);
 }
 
 /// No request, override or header can carry an MCP server: the per-session
-/// overrides hold exactly a persona, a model, a profile name and the care
+/// overrides hold exactly a persona, a model, a profile name, the server NAMES that
+/// profile keeps (the owner's config, #1555; it only narrows) and the care
 /// handle the host shares with its approver (narrow-only, no MCP input).
 /// Adding a field here must be a deliberate edit of this pin (and of the threat model).
 #[test]
@@ -215,6 +242,7 @@ fn session_overrides_carry_no_mcp_input() {
         system_prompt: _,
         model: _,
         profile: _,
+        mcp_servers: _,
         care: _,
     } = tole_cli::session_host::SessionOverrides::default();
 }

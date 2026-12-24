@@ -499,6 +499,7 @@ allow = ["write_*"]
 skills = ["~/skills/rust/SKILL.md"]
 memory_room = "profile-coder"          # default: profile-<name>
 grants = ["GITHUB_TOKEN"]              # secret NAMES only, never values (used by #585/#598)
+mcp_servers = ["cora"]                 # attach only these connected MCP servers (#1555); absent: all, []: none; filters --mcp-server too
 advisor_max_uses = 3                   # consult_advisor calls per run, 1-20 (#587; needs models.advisor; missions, delegated children and cron runs only, out of the run's token budget)
 [profiles.coder.models]
 light = "small-model"

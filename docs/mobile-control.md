@@ -423,7 +423,9 @@ several personas. `profile` is optional and a session without it is exactly as b
 - **What the profile fixes for that session:** the persona (`system_prompt_file`), the
   model (the profile's `default` tier, else the server default), the allow list, and the
   memory room (`memory_room`, default `profile-<name>`; only when the daemon runs with
-  `--memory`, and a child's `TOLE_MEMORY_NAMESPACE` still wins). Skills, grants, the
+  `--memory`, and a child's `TOLE_MEMORY_NAMESPACE` still wins), and which of the owner's
+  MCP servers attach (`mcp_servers`, #1555; with `tole serve --profile` only those both
+  profiles keep). Skills, grants, the
   advisor and the router stay process-wide on this face, and child agents, the advisor
   and the router use the daemon's model, not the profile's (they still read the global
   provider config). Profiles have no budget
