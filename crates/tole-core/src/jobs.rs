@@ -307,7 +307,7 @@ impl Tool for JobStartTool {
             "properties": {
                 "command": {
                     "type": "string",
-                    "description": "Command line for the long-running job. Split to argv like run_command (no shell); run shell scripts explicitly as 'bash -c \"...\"'. Runs detached in the workspace directory; stdout+stderr go to the job log. Returns the job id immediately — poll with job_poll."
+                    "description": "Command line. Split to argv like run_command (no shell); run shell scripts explicitly as 'bash -c \"...\"'. Runs detached in the workspace directory; stdout+stderr go to the job log."
                 }
             },
             "required": ["command"]

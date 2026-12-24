@@ -23,16 +23,12 @@ impl Tool for DelegateTool {
         Risk::Write
     }
     fn summary(&self) -> String {
-        let alias = if self.name == "agent_start" {
-            " Deprecated alias of `delegate`."
-        } else {
-            ""
-        };
-        format!(
-            "Delegate one task to a child session (optionally as a profile), with a budget carved \
-             from yours; the child inherits your reasoning effort unless `effort` says \
-             otherwise; collect its result with delegate_poll.{alias}"
-        )
+        if self.name == "agent_start" {
+            return "Deprecated alias of `delegate`, same parameters: use `delegate`.".into();
+        }
+        "Delegate one task to a child session (optionally as a profile), with a budget carved \
+         from yours; collect its result with delegate_poll."
+            .into()
     }
     fn action_summary(&self, input: &Value) -> Option<tole_core::action_summary::ActionSummary> {
         use tole_core::action_summary::{budget_line, requested_allow, short_name, task_text};
@@ -112,22 +108,28 @@ impl Tool for DelegateTool {
         )
     }
     fn spec(&self) -> Option<Value> {
-        Some(json!({
+        let mut spec = json!({
             "type": "object",
             "properties": {
-                "task": {"type": "string", "description": "The child's task (alias: prompt)"},
+                "task": {"type": "string", "description": "The child's task"},
                 "prompt": {"type": "string", "description": "Alias of task"},
                 "profile": {"type": "string", "description": "Run the child as this configured profile"},
                 "mode": {"type": "string", "enum": ["execute", "consult"], "description": "consult runs in plan mode, never writes, takes no role (default execute)"},
-                "budget": {"type": "object", "description": "Carved from yours; omitted parts take half of what is left",
-                    "properties": {"tokens": {"type": "integer"}, "steps": {"type": "integer"}, "minutes": {"type": "integer"}}},
+                "budget": {"type": "object", "description": "Carved from yours; omitted parts take half of what is left", "properties": {"tokens": {"type": "integer"}, "steps": {"type": "integer"}, "minutes": {"type": "integer"}}},
                 "allow": {"type": "array", "items": {"type": "string"}, "description": "Without a profile: allow patterns, each covered by one of yours"},
                 "role": {"type": "string", "enum": ["explore", "implement", "verify", "fix"]},
                 "consumes": {"type": "array", "items": {"type": "object"}},
                 "keep_mailbox": {"type": "boolean"},
-                "effort": {"type": "string", "enum": ["minimal", "low", "medium", "high"], "description": "#1481: the child's reasoning effort; default inherits yours (explicit beats inheritance)"}
+                "effort": {"type": "string", "enum": ["minimal", "low", "medium", "high"], "description": "The child's reasoning effort (default: yours)"}
             }
-        }))
+        });
+        // Always registered next to `delegate`, which explains the fields.
+        if self.name == "agent_start" {
+            for (_, field) in spec["properties"].as_object_mut()? {
+                field.as_object_mut()?.remove("description");
+            }
+        }
+        Some(spec)
     }
     fn execute(&self, input: Value) -> Result<Value, String> {
         self.host.delegate(&input)
