@@ -138,6 +138,8 @@ pub struct SessionOverrides {
     pub system_prompt: Option<String>,
     pub model: Option<String>,
     pub profile: Option<String>,
+    /// The profile's `mcp_servers` (#1555), from the owner's config; never a request field.
+    pub mcp_servers: Option<Vec<String>>,
     /// The care the host shares with its approver; never a request field.
     pub care: Option<CareHandle>,
 }
@@ -483,8 +485,7 @@ pub fn open_session_with(
     plan_emitter: Option<PlanEmitter>,
     overrides: SessionOverrides,
 ) -> Result<SessionState, String> {
-    // An unset cell is an error, never a silent default: a default would lose
-    // the owner's `--no-skills` for an entrypoint that forgot to set it.
+    // An unset cell (skills, MCP servers) is an error: a default would lose the owner's choice.
     let skills = match SERVER_SKILLS.get() {
         Some(s) => s.clone(),
         #[cfg(test)]
@@ -498,12 +499,10 @@ pub fn open_session_with(
             )
         }
     };
-    // Same rule for the owner's MCP servers (#946): an unset cell is an error,
-    // never a silent "none".
-    let mcp: &[String] = match crate::session::owner_mcp::get() {
+    let mcp = match crate::session::owner_mcp::get_for(overrides.mcp_servers.as_deref()) {
         Some(m) => m,
         #[cfg(test)]
-        None => &[],
+        None => Vec::new(),
         #[cfg(not(test))]
         None => {
             return Err(
@@ -527,7 +526,7 @@ pub fn open_session_with(
         plan_emitter,
         overrides,
         &skills,
-        mcp,
+        &mcp,
     )
 }
 
@@ -1266,6 +1265,7 @@ mod server_skills_tests {
             system_prompt: _,
             model: _,
             profile: _,
+            mcp_servers: _,
             care: _,
         } = SessionOverrides::default();
         // The cwd a request names is the discovery root and the tool jail

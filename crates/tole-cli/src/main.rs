@@ -1277,11 +1277,11 @@ fn dispatch(cli: Cli) -> Result<()> {
         settings.no_auto_mcp.value,
         auto_mcp_specs(),
     );
-    // Explicit servers only (--mcp-server flag or the config `mcp_server`
-    // list) — the merged `mcp_specs` also contains the cora auto-preset,
-    // which must NOT trigger the server-face refusal below. Always false
-    // in a build without the `mcp` feature (the config key is refused at
-    // startup there, and the flag does not exist).
+    #[cfg(feature = "mcp")]
+    let mcp_specs = tole_cli::mcp_tools::for_profile(mcp_specs, profile.as_ref());
+    // Explicit servers only (flag or config): `mcp_specs` also holds the cora
+    // auto-preset, which must NOT trigger the server-face refusal below.
+    // Always false without the `mcp` feature (the key is refused there).
     let explicit_mcp = settings.mcp_server.is_some();
     // scan-3 finding fix: the global --workspace/--memory flags now flow
     // into the host, so `tole serve/acp/mcp` honor them as fallbacks when
