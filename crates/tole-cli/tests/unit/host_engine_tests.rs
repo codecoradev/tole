@@ -5,6 +5,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tole_core::discussion_log::Ask;
 
+/// Added to a wait of `delayed`: first until two calls were open at once, at
+/// most 5 seconds a call (an engine that asks one after the other then fails
+/// its test).
+const MEET: u64 = 1 << 32;
+
 /// What a delayed factory saw: starts, and the most calls open at once.
 #[derive(Default)]
 struct Meter {
@@ -26,7 +31,12 @@ impl Provider for Delayed {
         let open = self.meter.open.fetch_add(1, Ordering::SeqCst) + 1;
         self.meter.most.fetch_max(open, Ordering::SeqCst);
         let kind = kind_of(&self.system, t[0].payload["text"].as_str().unwrap());
-        std::thread::sleep(Duration::from_millis((self.wait)(&kind)));
+        let ms = (self.wait)(&kind);
+        let end = Instant::now() + Duration::from_secs(5);
+        while ms >= MEET && self.meter.most.load(Ordering::SeqCst) < 2 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        std::thread::sleep(Duration::from_millis(ms % MEET));
         let out = self.inner.complete(t);
         self.meter.open.fetch_sub(1, Ordering::SeqCst);
         out
@@ -88,7 +98,11 @@ fn a_parallel_round_asks_and_writes_what_a_sequential_one_does() {
     let a = seq.run().unwrap();
 
     let (s2, make) = two_rounds();
-    let (meter, make) = delayed(make, |k| if k == "coder" { 150 } else { 0 });
+    let (meter, make) = delayed(make, |k| match k {
+        "coder" => MEET + 150,
+        "ops" => MEET,
+        _ => 0,
+    });
     let (lg, dir) = log("eng-par");
     let par = driver(lg, make, 1_000_000).with_stagger(Duration::ZERO);
     par.start(parallel(200_000)).unwrap();
