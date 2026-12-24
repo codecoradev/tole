@@ -39,6 +39,8 @@ pub struct Profile {
     pub advisor: Option<String>,
     /// `consult_advisor` calls per run (default 3).
     pub advisor_max_uses: u32,
+    /// The connected MCP servers it attaches (`None`: all of them).
+    pub mcp_servers: Option<Vec<String>>,
 }
 
 impl Profile {
@@ -112,6 +114,7 @@ impl Profile {
             advisor_max_uses: p
                 .advisor_max_uses
                 .unwrap_or(tole_core::advisor::DEFAULT_MAX_USES),
+            mcp_servers: p.mcp_servers.clone(),
             models,
             model,
         })
@@ -215,5 +218,5 @@ fn read_persona(path: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/config_profile_tests.rs"]
+#[path = "../../tests/unit/profile_tests.rs"]
 mod tests;

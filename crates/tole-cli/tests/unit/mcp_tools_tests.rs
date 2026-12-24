@@ -54,3 +54,33 @@ fn only_the_user_config_limits_tools() {
         .iter()
         .any(|l| l.contains("mcp_tools.cora") && l.contains("IGNORED")));
 }
+
+#[test]
+fn a_profile_keeps_some_of_the_configured_servers_and_adds_none() {
+    let specs = ["cora=cora mcp", "uteke=u"].map(String::from);
+    let names = |k: &[&str]| k.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    assert_eq!(kept(&specs, None), specs);
+    assert_eq!(kept(&specs, Some(&names(&["uteke", "new"]))), ["uteke=u"]);
+    assert!(kept(&specs, Some(&[])).is_empty());
+
+    let p = std::path::PathBuf::from("c.toml");
+    let parse = |s: &str| crate::config::parse(s, &p);
+    let cfg = parse("[profiles.coder]\nmcp_servers = [\"uteke\"]\n[profiles.ops]\n").unwrap();
+    let as_profile = |n: &str| {
+        let p = crate::profile::Profile::resolve(&cfg, n, None, None).unwrap();
+        for_profile(specs.to_vec(), Some(&p))
+    };
+    assert_eq!(as_profile("coder"), ["uteke=u"]);
+    assert_eq!(as_profile("ops"), specs);
+    assert_eq!(for_profile(specs.to_vec(), None), specs);
+    // A spec is not a name, and a built-in role takes only its models.
+    assert!(parse("[profiles.a]\nmcp_servers = [\"u=cmd\"]\n").is_err());
+    assert!(parse("[profiles.scribe]\nmcp_servers = []\n").is_err());
+
+    // A discussion helper runs as its profile: it must have the tool.
+    let keep = crate::discuss::helper_tools::tools_reach;
+    let who = names(&["ops", "coder"]);
+    assert!(keep(&who, &names(&["mcp_uteke_recall"]), &cfg).is_ok());
+    let e = keep(&who, &names(&["mcp_cora_scan"]), &cfg).unwrap_err();
+    assert!(e.contains("`coder`") && e.contains("mcp_cora_scan"), "{e}");
+}
