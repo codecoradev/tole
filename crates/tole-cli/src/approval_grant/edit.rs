@@ -7,8 +7,8 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail};
 
+use crate::config::user_edit::{check_size, edit};
 use crate::config::{Config, ProfileConfig, MAX_CONFIG_BYTES};
-use crate::pack::{config_edit::read_user_config, files::replace_config};
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Saved {
@@ -164,13 +164,24 @@ fn edited(text: &str, profile: Option<&str>, add: &[String], seed: &[String]) ->
 }
 
 /// Adds `pattern` to the `allow` of `profile` (top-level `allow` when `None`) in
-/// the user config at `path`, creating file, profile or key as needed.
+/// the user config at `path`, creating file, profile or key as needed. Read,
+/// edit and rename happen under the config lock (`config::user_edit`).
 pub fn add_allow(path: &Path, profile: Option<&str>, pattern: &str) -> anyhow::Result<Saved> {
     if pattern.is_empty() || !pattern.bytes().all(|b| b.is_ascii_graphic() || b == b' ') {
         bail!("refusing to save the pattern {pattern:?}");
     }
-    let old = read_user_config(path)?;
-    let before = crate::config::parse(&old, path).map_err(|e| anyhow!("{e}"))?;
+    edit(path, |old| planned(old, path, profile, pattern))
+}
+
+/// The config text with the pattern added, `None` when it is already there.
+fn planned(
+    old: &str,
+    path: &Path,
+    profile: Option<&str>,
+    pattern: &str,
+) -> anyhow::Result<(Option<String>, Saved)> {
+    check_size(path, old)?;
+    let before = crate::config::parse(old, path).map_err(|e| anyhow!("{e}"))?;
     let mut expect: Config = before.clone();
     let (current, seed): (Vec<String>, Vec<String>) = match profile {
         Some(n) => {
@@ -191,7 +202,7 @@ pub fn add_allow(path: &Path, profile: Option<&str>, pattern: &str) -> anyhow::R
         None => (before.allow.clone().unwrap_or_default(), vec![]),
     };
     if current.iter().any(|p| p == pattern) {
-        return Ok(Saved::AlreadyThere);
+        return Ok((None, Saved::AlreadyThere));
     }
     let add = [pattern.to_string()];
     let seed: Vec<String> = seed.into_iter().filter(|s| s != pattern).collect();
@@ -212,7 +223,7 @@ pub fn add_allow(path: &Path, profile: Option<&str>, pattern: &str) -> anyhow::R
         }
         None => expect.allow = Some(list),
     }
-    let new = edited(&old, profile, &add, &seed);
+    let new = edited(old, profile, &add, &seed);
     if new.len() as u64 > MAX_CONFIG_BYTES {
         bail!(
             "the user config would pass the {} KiB limit tole loads",
@@ -227,16 +238,5 @@ pub fn add_allow(path: &Path, profile: Option<&str>, pattern: &str) -> anyhow::R
             quote(pattern)
         );
     }
-    // Re-read right before the rename: an editor or another tole that changed
-    // the file since we read it wins, nothing is overwritten. (A change in the
-    // few microseconds between this check and the rename can still be lost:
-    // there is no lock, and the edit is the owner's own interactive answer.)
-    if read_user_config(path)? != old {
-        bail!(
-            "{} changed while it was being edited; nothing was written, answer `a` again",
-            path.display()
-        );
-    }
-    replace_config(path, &new)?;
-    Ok(Saved::Added)
+    Ok((Some(new), Saved::Added))
 }

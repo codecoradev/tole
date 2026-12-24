@@ -99,9 +99,13 @@ continuity, infra facts.
     bodies and comments. Read a PR body back after creating it and remove
     the footer; avoid posting comments from agent sessions (the footer
     comes back on edit), put decisions in the PR body or docs instead.
-  - GitHub's default squash message adds `Co-authored-by` for every commit
-    author, so commits authored by an agent identity gain a Claude trailer.
-    Merge with an explicit title and message.
+  - A squash merge that keeps GitHub's proposed message adds a
+    `Co-authored-by` trailer for the authors of the branch commits, so commits
+    authored by an agent identity gain a Claude trailer. The repository's
+    squash default (PR title and description, #1514) does not prevent it:
+    `6be7544e` (#1551) has the PR body as its message and still got the
+    trailer, although no branch commit carried one. Merge with an explicit
+    title and message, checked first: CONTRIBUTING.md, "The squash message".
 
   CI's **Message Standard** check (`scripts/ci/message-patterns.sh`, tested by
   `scripts/ci/test-message-patterns.sh`) enforces this on the PR title, the PR

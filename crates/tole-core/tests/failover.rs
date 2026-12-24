@@ -66,7 +66,11 @@ fn closed_port_url() -> String {
 }
 
 fn provider(url: String) -> OpenAiProvider {
-    OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"))
+    provider_for(url, "m")
+}
+
+fn provider_for(url: String, model: &str) -> OpenAiProvider {
+    OpenAiProvider::new(OpenAiConfig::new(url, model, "sk-test"))
         .with_streaming(false)
         .with_timeout(Duration::from_secs(5))
 }
@@ -111,14 +115,16 @@ fn tmpdir(tag: &str) -> TestDir {
 fn a_turn_survives_a_dead_primary_and_records_the_route() {
     let dir = tmpdir("turn");
     let mut s = JsonlStorage::create(&dir, "t", None).unwrap();
+    let reserve = serve("200 OK", final_body("from reserve"));
+    let host = reserve["http://".len()..reserve.len() - "/v1".len()].to_string();
     let mut p = FailoverProvider::new(vec![
         Link {
             label: "primary".into(),
-            provider: Box::new(provider(closed_port_url())),
+            provider: Box::new(provider_for(closed_port_url(), "primary-model")),
         },
         Link {
             label: "reserve".into(),
-            provider: Box::new(provider(serve("200 OK", final_body("from reserve")))),
+            provider: Box::new(provider_for(reserve, "reserve-model")),
         },
     ]);
     let reg = ToolRegistry::new();
@@ -131,6 +137,11 @@ fn a_turn_survives_a_dead_primary_and_records_the_route() {
     assert_eq!(row["prompt_tokens"], 3, "the reserve's own usage is kept");
     assert_eq!(row["tole_route"]["provider"], "reserve");
     assert_eq!(row["tole_route"]["failover"]["from"], "primary");
+    // #1521: the model that answered, not the configured first one.
+    assert_eq!(
+        row["tole_model"],
+        json!({"model": "reserve-model", "provider": host})
+    );
     // Durable: survives a reopen.
     drop(s);
     let s = JsonlStorage::open(dir.join("t.jsonl")).unwrap();

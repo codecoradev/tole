@@ -1,7 +1,8 @@
 //! Managed per-session scratch directory (#1491).
 //!
 //! RC-1 refuses a recursive `rm` rooted outside the workspace, so an agent
-//! that stages a temp file in `/tmp` cannot clean it up. The fix is a
+//! that stages a temp file in `/tmp` cannot clean it up (the exception for
+//! self-authored files, `authored`, stops at the workspace too). The fix is a
 //! lifecycle, not a relaxed guard: each session gets `<tole data dir>/scratch/
 //! <session id>/` (outside every workspace), created lazily with mode 0700 and
 //! handed to `run_command` children as `TOLE_SCRATCH`. The HARNESS removes it:
