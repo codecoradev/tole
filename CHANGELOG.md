@@ -16,6 +16,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
+- `tole doctor` says when it runs in a container where the command sandbox cannot start, why (no bubblewrap, the seccomp profile, a masked `/proc`) and the two ways out (#1016). `docs/container.md` has both setups and `scripts/container/seccomp-bwrap.py` makes the seccomp profile; the measured matrix is `docs/sandbox-design.md` section 13.1.
+
+### Fixed
+
+- The sandbox probe takes every step of a real launch (#1016). It ran `bwrap --ro-bind / / true` only, so in a container that allows namespaces but masks `/proc` (Docker with `seccomp=unconfined`) `tole doctor` said "usable" and every mission `--verify` and stop gate was refused, also with no `[sandbox]` config. Such a host now counts as one without a sandbox: the default falls back with its warning, a written `optional` or `required` still refuses (`--verify` now before the first turn, a stop gate when it runs). The probe no longer looks `true` up in a relative `PATH` entry, where a repository could plant one that fails.
 
 ### Security
 
