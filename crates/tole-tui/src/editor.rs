@@ -51,6 +51,15 @@ impl Editor {
         Some(out)
     }
 
+    /// Make `text` the newest history entry (unless it already is), so Up
+    /// recalls it first: the prompt of a turn that stopped (#1544), whatever
+    /// was submitted while it ran.
+    pub fn remember(&mut self, text: &str) {
+        if !text.is_empty() && self.history.last().map(String::as_str) != Some(text) {
+            self.history.push(text.to_string());
+        }
+    }
+
     /// Up: older history entry (the first press stashes the draft).
     pub fn prev(&mut self) {
         let i = match self.browsing {
