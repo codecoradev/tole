@@ -3,7 +3,7 @@
 use serde_json::{json, Value};
 use tole_cli::webhook_out::event::{cron_run_finished, CronRun};
 use tole_cli::webhook_out::verification::{
-    extract, MAX_BLOCK_BYTES, MAX_CARD_BYTES, MAX_ITEMS, MAX_TEXT_BYTES,
+    extract, MAX_BLOCK_BYTES, MAX_CARD_BYTES, MAX_ITEMS, MAX_TEXT_BYTES, NO_VISIBLE_TEXT,
 };
 use tole_core::ledger::RunStatus;
 
@@ -329,4 +329,30 @@ fn a_card_and_a_full_summary_still_fit_the_envelope() {
     // The card lives past the summary cut in the text, but rides in its own field.
     let v: Value = serde_json::from_slice(&b.body).unwrap();
     assert_eq!(v["data"]["verification"]["threshold"], 0.8);
+}
+
+/// #1520: text with nothing visible is a placeholder, and the card stays.
+#[test]
+fn a_claim_or_summary_of_control_characters_is_a_placeholder() {
+    for raw in ["\u{7}\u{1b}", "\n\t", " \u{200B}\u{202E} ", "\u{E0041}"] {
+        let body = json!({"verified": [{"claim": raw, "source": raw}, {"claim": "seen"}],
+            "cut": [{"claim": raw}], "score": 1})
+        .to_string();
+        let want = json!({"verified": [{"claim": NO_VISIBLE_TEXT}, {"claim": "seen"}],
+            "cut": [{"claim": NO_VISIBLE_TEXT}], "score": 1.0});
+        assert_eq!(card(&fenced(&body)).unwrap(), want, "{raw:?}");
+    }
+    // An empty or blank claim is still no claim, so no card.
+    for raw in ["", "  "] {
+        assert!(card(&fenced(&json!({"cut": [{"claim": raw}]}).to_string())).is_none());
+    }
+    let summary = |out: &str| {
+        let b = cron_run_finished("g", 1, &run(out), &keep).unwrap();
+        let v: Value = serde_json::from_slice(&b.body).unwrap();
+        v["data"]["summary"].as_str().unwrap().to_string()
+    };
+    assert_eq!(summary("\u{7}\u{1b}\n"), NO_VISIBLE_TEXT);
+    // No output stays an empty summary; visible text is untouched.
+    assert_eq!((summary("").as_str(), summary("\n").as_str()), ("", "\n"));
+    assert_eq!(summary("a\u{7}"), "a\u{7}");
 }
