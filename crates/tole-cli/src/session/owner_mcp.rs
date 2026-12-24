@@ -43,6 +43,12 @@ pub fn get() -> Option<&'static [String]> {
     OWNER.get().map(Vec::as_slice)
 }
 
+/// [`get`] for one session: its profile's `mcp_servers` (#1555) keeps some of
+/// the owner's servers and can name no new one.
+pub fn get_for(keep: Option<&[String]>) -> Option<Vec<String>> {
+    get().map(|specs| crate::mcp_tools::kept(specs, keep))
+}
+
 /// [`get`], empty when unset (for readers that only report).
 pub fn specs() -> &'static [String] {
     get().unwrap_or(&[])
