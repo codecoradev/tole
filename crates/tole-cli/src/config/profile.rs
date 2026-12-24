@@ -39,6 +39,8 @@ pub struct Profile {
     pub advisor: Option<String>,
     /// `consult_advisor` calls per run (default 3).
     pub advisor_max_uses: u32,
+    /// Its serve sessions opt in to the automatic approval reviewer (#995).
+    pub approvals_auto: bool,
 }
 
 impl Profile {
@@ -112,6 +114,10 @@ impl Profile {
             advisor_max_uses: p
                 .advisor_max_uses
                 .unwrap_or(tole_core::advisor::DEFAULT_MAX_USES),
+            approvals_auto: p
+                .approvals_auto
+                .as_ref()
+                .is_some_and(|a| a.enabled == Some(true)),
             models,
             model,
         })

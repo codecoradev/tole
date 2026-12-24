@@ -390,6 +390,8 @@ pub struct ProviderFill {
     /// The selected profile's name (#584): the scope of recalled skills
     /// (#590).
     pub profile_name: Option<String>,
+    /// Which of `base_url` and `model` a project config set (#995).
+    pub project_keys: Vec<&'static str>,
 }
 
 static FILL: OnceLock<ProviderFill> = OnceLock::new();
@@ -399,7 +401,7 @@ pub fn install_fill(fill: ProviderFill) {
     let _ = FILL.set(fill);
 }
 
-fn fill() -> ProviderFill {
+pub(super) fn fill() -> ProviderFill {
     FILL.get().cloned().unwrap_or_default()
 }
 
@@ -1067,6 +1069,7 @@ impl Settings {
             profile_model: None,
             profile_system_prompt: None,
             profile_name: None,
+            project_keys: super::approvals_config::project_keys(cfg),
         }
     }
 
@@ -1467,11 +1470,8 @@ pub fn load_project_config(
     if config.mcp_tools.is_some() {
         io.warn(&crate::mcp_tools::ignored_warning(&clean));
     }
-    if config.hooks.is_some() {
-        io.warn(&crate::config::hooks_ignored_warning(&clean));
-    }
-    if config.webhook_out.is_some() {
-        io.warn(&crate::config::webhook_out_ignored_warning(&clean));
+    for warning in crate::config::project_ignored(&config, &shown.display().to_string()) {
+        io.warn(&warning);
     }
     if let Some(w) = crate::routing::project_warning(&config, &clean) {
         io.warn(&w);

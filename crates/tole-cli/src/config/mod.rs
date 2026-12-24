@@ -32,6 +32,8 @@ mod secrets_config;
 pub use secrets_config::*;
 mod profile_config;
 pub use profile_config::*;
+mod approvals_config;
+pub use approvals_config::*;
 mod source;
 pub use source::*;
 mod layering;
@@ -108,6 +110,9 @@ pub struct Config {
     /// Outbound webhook destinations (#911); user layer only, see
     /// [`WebhookOutConfig`].
     pub webhook_out: Option<BTreeMap<String, WebhookOutConfig>>,
+    /// Automatic review of unanswered approvals (#995); user layer only, see
+    /// [`ApprovalsConfig`].
+    pub approvals: Option<ApprovalsConfig>,
     /// Model routing (#586); tiers and rules from the user layer only, see
     /// [`RouterConfig`].
     pub router: Option<RouterConfig>,

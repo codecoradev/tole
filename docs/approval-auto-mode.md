@@ -1,8 +1,9 @@
 # Approval auto mode: design note
 
-Status: **proposed, design only** (issue #995, step 1 of the work; no code in
-this change). Reads against [threat-model.md](threat-model.md) (rows added in
-the same change, as the section "Approval auto mode (#995, proposed)"), extends the in-memory approvals queue of
+Status: **being built** (issue #995). The keys of section 7 are read from the user config
+and checked, and have **no effect yet**: no class of call is released, no judge runs and
+nothing is approved automatically. Reads against [threat-model.md](threat-model.md)
+(section "Approval auto mode (#995, proposed)"), extends the in-memory approvals queue of
 `crates/tole-cli/src/approvals.rs` (#200, #571, #911) and the webhook events of
 [webhook-delivery-design.md](webhook-delivery-design.md) (#911). Related: #911,
 #962 ([turn-finished-event.md](turn-finished-event.md)), #742, #910.
@@ -354,8 +355,8 @@ cloned repository must not be able to enable silent approval, the same reason
 enabled = false            # default OFF; the profile or session value narrows
 after_secs = 600           # when the judge runs; 300..=(900 - judge_timeout_secs - 60); hard expiry stays 900
 judge_timeout_secs = 60    # 5..=120
-model = "judge"            # tier name or model id; default: advisor tier, else session model
-paths = []                 # owner allow-list of workspace paths edit_file may auto-approve; empty = none
+model = "small-model"      # a model name of the session's provider, no tier word; default: the profile's advisor, else the session model
+paths = ["docs/**/*.md"]   # owner allow-list of workspace paths edit_file may auto-approve; empty = none
 classes = ["workspace_edit"]   # may only name classes code allows; never widens
 same_provider_only = true  # the judge must use the session's provider (see section 10)
 max_per_session = 10       # judge calls per session; fail closed on the 11th

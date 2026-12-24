@@ -62,6 +62,9 @@ pub struct ProfileConfig {
     /// `consult_advisor` calls per run (#587; default 3, 1 to 20). Only with
     /// `models.advisor` set.
     pub advisor_max_uses: Option<u32>,
+    /// This profile's `tole serve` sessions opt in to the automatic reviewer of
+    /// unanswered approvals (#995); needs `[approvals.auto] enabled` too.
+    pub approvals_auto: Option<super::ProfileAutoApproval>,
 }
 
 /// Profile names: `[a-z0-9_-]`, 1 to 64 chars, not starting with `-`

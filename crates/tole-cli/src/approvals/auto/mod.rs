@@ -2,7 +2,8 @@
 //! an approval of an opted-in `tole serve` session, one separate model call may
 //! decide it, inside a class that code fixed before the call.
 //!
-//! Nothing calls this yet: the queue, the worker and the serve wiring follow.
+//! Nothing but the config checks calls this yet: the queue, the worker and the serve
+//! wiring follow.
 //!
 //! - [`eligibility`]: which call may ever be judged (code, no model);
 //! - [`judge`]: the closed input, the compiled policy prompt, the strict answer.
@@ -10,6 +11,7 @@
 //! Every path that is not a complete, audited, in-scope allow ends denied.
 
 use super::care::CareHandle;
+use crate::config::{self, Config};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -58,6 +60,34 @@ pub struct AutoPolicy {
     pub classes: Vec<AutoClass>,
     pub max_per_session: u32,
     pub max_per_hour: u32,
+}
+
+impl AutoPolicy {
+    /// The policy of a USER config: `None` unless `[approvals.auto]` is enabled
+    /// AND a profile opts in. The classes are the released ones, narrowed.
+    pub fn from_config(cfg: &Config) -> Option<AutoPolicy> {
+        let a = cfg.approvals.as_ref()?.auto.as_ref()?;
+        if a.enabled != Some(true) || config::auto_profiles(cfg).is_empty() {
+            return None;
+        }
+        let keep = |c: &&AutoClass| match &a.classes {
+            None => true,
+            Some(names) => names.iter().any(|n| n == c.as_str()),
+        };
+        Some(AutoPolicy {
+            after: Duration::from_secs(a.after()),
+            judge_timeout: Duration::from_secs(a.judge_timeout()),
+            model: a
+                .model
+                .as_deref()
+                .map(|m| m.trim().to_string())
+                .filter(|m| !m.is_empty()),
+            paths: a.paths.clone().unwrap_or_default(),
+            classes: released().iter().filter(keep).copied().collect(),
+            max_per_session: a.max_per_session.unwrap_or(config::DEFAULT_MAX_PER_SESSION),
+            max_per_hour: a.max_per_hour.unwrap_or(config::DEFAULT_MAX_PER_HOUR),
+        })
+    }
 }
 
 /// The running auto mode of one process: the policy and the kill switch.

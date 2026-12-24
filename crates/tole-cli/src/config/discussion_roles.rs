@@ -69,6 +69,7 @@ pub fn check_override(role: Role, p: &ProfileConfig) -> Result<(), String> {
         ("memory_room", p.memory_room.is_some()),
         ("skills", p.skills.is_some()),
         ("grants", p.grants.is_some()),
+        ("approvals_auto", p.approvals_auto.is_some()),
         ("advisor_max_uses", p.advisor_max_uses.is_some()),
         (
             "models.advisor",

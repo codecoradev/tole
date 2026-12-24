@@ -80,6 +80,18 @@ fn classify(r: &Folder, input: &Value) -> Result<String, &'static str> {
 }
 
 #[test]
+fn the_shipped_policy_releases_no_class() {
+    assert!(released().is_empty(), "adding a class is an owner decision");
+    let src = "[approvals.auto]\nenabled = true\npaths = [\"docs/**/*.md\"]\n\
+               classes = [\"workspace_edit\"]\n[profiles.a.approvals_auto]\nenabled = true\n";
+    let cfg = crate::config::parse(src, Path::new("c")).unwrap();
+    let p = AutoPolicy::from_config(&cfg).expect("enabled");
+    assert!(p.classes.is_empty());
+    let r = Folder::new(AutoMode::new(p));
+    assert_eq!(classify(&r, &edit("docs/a.md")), Err("class_not_released"));
+}
+
+#[test]
 fn only_a_listed_plain_file_edit_is_a_candidate() {
     let r = Folder::new(mode());
     for f in ["docs/a.md", "docs/guide/b.md", "notes.txt"] {

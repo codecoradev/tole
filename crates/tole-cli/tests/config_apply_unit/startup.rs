@@ -138,6 +138,7 @@ fn fill_carries_only_low_risk_provider_values() {
             profile_model: None,
             profile_system_prompt: None,
             profile_name: None,
+            project_keys: vec!["base_url", "model"],
         }
     );
     assert_eq!(
