@@ -24,8 +24,11 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct Helpers(Mutex<Vec<(bool, JoinHandle<()>)>>);
 
 impl Helpers {
+    /// Forgets what has ended, but never a webhook thread: `/ready` reports those.
     pub fn add(&self, webhook: bool, handle: JoinHandle<()>) {
-        self.all().push((webhook, handle));
+        let mut all = self.all();
+        all.retain(|t| t.0 || !t.1.is_finished());
+        all.push((webhook, handle));
     }
 
     pub fn running(&self) -> usize {

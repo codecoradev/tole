@@ -30,7 +30,7 @@ pub(super) fn keys(digest: Option<&str>, target: Option<&str>) -> Vec<String> {
         .collect()
 }
 
-/// Cron, missions and sessions that did not opt in: no judge, so a deny marks nothing.
+/// Cron, missions, sessions that did not opt in: no judge, a deny marks no new refusal.
 pub const UNATTENDED: AutoEligibility = AutoEligibility::Never("unattended_scope");
 
 fn keys_of(e: &PendingApproval) -> Vec<String> {

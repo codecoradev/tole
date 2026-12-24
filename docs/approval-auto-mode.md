@@ -1,9 +1,11 @@
 # Approval auto mode: design note
 
-Status: **being built** (issue #995). The keys of section 7 are read from the user config
-and checked, and have **no effect yet**: no class of call is released, no judge runs and
-nothing is approved automatically. Reads against [threat-model.md](threat-model.md)
-(section "Approval auto mode (#995, proposed)"), extends the in-memory approvals queue of
+Status: **implemented in the recommended form, with no class released** (issue
+#995). Section 14 says what was built for each decision and where it differs
+from the text below, which is kept as the design it was reviewed as. The code is
+`crates/tole-cli/src/approvals/auto/` and `crates/tole-cli/src/serve/auto.rs`.
+Reads against [threat-model.md](threat-model.md) (section "Approval auto mode
+(#995)"), extends the in-memory approvals queue of
 `crates/tole-cli/src/approvals.rs` (#200, #571, #911) and the webhook events of
 [webhook-delivery-design.md](webhook-delivery-design.md) (#911). Related: #911,
 #962 ([turn-finished-event.md](turn-finished-event.md)), #742, #910.
@@ -373,7 +375,8 @@ enabled = true             # per profile opt-in (name to be settled with the loa
   allowed to turn it on (an authenticated client with the serve token could
   already approve by hand, but a request field would let a script flip a whole
   fleet of sessions to silent mode, and the request body is closer to attacker
-  influence than the config file). A request may only turn it **off** for its
+  influence than the config file). A request can choose among the owner's
+  profiles, one that opts in included, and otherwise only turn it **off** for its
   session. (A5)
 - `after_secs` is measured from `created_at_ms`, the same instant the 900 s
   hard expiry uses. The numbers fit together as
@@ -434,7 +437,8 @@ result. All three must go through the same locked check `status == Pending`:
 - A judge answer that arrives after the hard expiry is `Expired` (denied) and
   the answer is discarded.
 - A **late human deny** after an auto allow cannot undo the call that resumed:
-  the one-shot is consumed and the tool ran. This is exactly the residual risk
+  the one-shot is consumed and the tool ran. It does refuse that call and its file from
+  then on (section 14). This is exactly the residual risk
   of section 10 and the reason the 600 s default is a long wait.
 
 **Retention of a decided entry, and what a late human tap sees (verified).**
@@ -698,13 +702,14 @@ test uses the mock provider, a deterministic clock and the real queue:
 
 ## 12. Decisions needed from the owner
 
-Each has a recommendation; none is decided by this note.
+Each has a recommendation. Every one is **implemented with the recommendation,
+owner may change before merge**; section 14 has the details per decision.
 
-- **A1 Do it at all.** Ship auto mode, or keep "no answer means denied".
+- **A1 Do it at all.** *(implemented with the recommendation, owner may change before merge)* Ship auto mode, or keep "no answer means denied".
   Recommended: ship, **default off**, because the class limit leaves the
   dangerous cases (execution, egress, trust, secrets) permanently human. If the
   owner will not accept any model in the approval path, close the issue.
-- **A2 What ships in v1.** Options: (a) `edit_file` under the guard's denylist
+- **A2 What ships in v1.** *(implemented with the recommendation, owner may change before merge)* Options: (a) `edit_file` under the guard's denylist
   (**not recommended**: it makes any ordinary source file eligible, which is
   delayed code execution, section 10); (b) `edit_file` only on an
   **owner-written path allow-list**, default empty, plus the 2 KiB whole-edit
@@ -715,10 +720,10 @@ Each has a recommendation; none is decided by this note.
   owner has seen the audit and event behaviour; if the owner wants it useful
   immediately, (b). `todo_write` is dropped (an `allow` pattern is the right
   tool for it). Config may only narrow, never add a class code marks `Never`.
-- **A3 Judge model.** Dedicated `judge` model, defaulting to the advisor tier
+- **A3 Judge model.** *(implemented with the recommendation, owner may change before merge)* Dedicated `judge` model, defaulting to the advisor tier
   then the session model, with a doctor warning when it equals the session model.
   Alternative: session model only (simplest, least independent).
-- **A4 What "expire at 10 minutes" means.** The issue says the approval
+- **A4 What "expire at 10 minutes" means.** *(implemented with the recommendation, owner may change before merge)* The issue says the approval
   should **expire at 10 minutes**, then the auto mode decides. This note reads it
   as: the judge runs at 600 s, and the human can still decide until the 900 s
   hard expiry. The literal reading is: the human window **ends** at 600 s
@@ -726,54 +731,54 @@ Each has a recommendation; none is decided by this note.
   Recommended: the note's reading, because it never takes a person's chance to
   answer away. The owner must say which was meant; it changes the human window
   and the 409/404 behaviour of section 8.
-- **A5 Opt-in surface.** User config per profile, and a request may only turn it
-  off. Not a request field that turns it on, and not a project config. Alternative:
+- **A5 Opt-in surface.** *(implemented with the recommendation, owner may change before merge)* User config per profile; a request can only choose
+  among the owner's profiles and turn it off. Not a request field that turns it on, and not a project config. Alternative:
   a global `tole serve --approval-auto` flag only (coarser).
-- **A6 Unattended callers.** Recommended: serve sessions only in v1; missions and
+- **A6 Unattended callers.** *(implemented with the recommendation, owner may change before merge)* Recommended: serve sessions only in v1; missions and
   parked cron runs stay `Never`. They are the likeliest to wait ten minutes and
   the least watched. Revisit after real use.
-- **A7 Late human decision.** Recommended: always 409 `already decided
+- **A7 Late human decision.** *(implemented with the recommendation, owner may change before merge)* Recommended: always 409 `already decided
   automatically` after an auto decision, even for the same verdict. This holds only while the entry is retained: today a decided entry is dropped 900 s after creation, so a tap after that is a 404; recommended retention of auto-decided entries is one hour (section 8). Alternative:
   keep today's idempotent 200 for the same verdict.
-- **A8 How to show it.** Recommended: keep `status` words, add `decidedBy` /
+- **A8 How to show it.** *(implemented with the recommendation, owner may change before merge)* Recommended: keep `status` words, add `decidedBy` /
   `source` (`human | auto | timeout`). The issue asked for `auto_approved` /
   `auto_denied` and for an `approval_decided` event; those names do not exist
   today (`approval_resolved` is the event, and an expiry is its `expired`
   status). Alternative: new status words (touches every client).
-- **A9 Re-asking.** Recommended: one auto verdict per `(session, fingerprint)`; a
+- **A9 Re-asking.** *(implemented with the recommendation, owner may change before merge)* Recommended: one auto verdict per `(session, fingerprint)`; a
   repeat after an auto deny waits for a human. Also the per-session and hourly
   caps of section 7 (`10` and `30`).
-- **A10 Budget counter (blocker for step 2).** Confirm which counter an ordinary serve session's
+- **A10 Budget counter (blocker for step 2).** *(implemented with the recommendation, owner may change before merge)* Confirm which counter an ordinary serve session's
   judge call is charged to (section 11: none is enforced per session today).
   Recommended: a usage row on the session plus the `max_per_session` /
   `max_per_hour` caps, and the mission or cron cap where one exists.
-- **A11 Confidence.** Recommended: only `high` approves. Alternative: also
+- **A11 Confidence.** *(implemented with the recommendation, owner may change before merge)* Recommended: only `high` approves. Alternative: also
   `medium` (more approvals, more risk).
-- **A12 Delegated children.** `dap-*` approvals (#714) are excluded; they have
+- **A12 Delegated children.** *(implemented with the recommendation, owner may change before merge)* `dap-*` approvals (#714) are excluded; they have
   their own durable queue, owner levels and `delegation.approval_secs`. Recommended:
   keep them out of this feature.
-- **A13 Audit content.** Store the judge's redacted reason in the session
+- **A13 Audit content.** *(implemented with the recommendation, owner may change before merge)* Store the judge's redacted reason in the session
   register (recommended) and only the reason **code** everywhere else, or store
   only the code and the input hash.
-- **A14 Timer ownership.** A small serve-owned timer thread, running only when
+- **A14 Timer ownership.** *(implemented with the recommendation, owner may change before merge)* A small serve-owned timer thread, running only when
   auto mode is on (recommended), or extending the webhook sender's `expire_due`
   timer. The second is cheaper but ties judging to webhook configuration and
   blocks that thread on a provider call; not recommended.
-- **A15 Floor and provider.** Recommended: `after_secs` floor of 300 s, default
+- **A15 Floor and provider.** *(implemented with the recommendation, owner may change before merge)* Recommended: `after_secs` floor of 300 s, default
   600 s, maximum `EXPIRY_SECS - judge_timeout_secs - 60`; and the judge must use
   the **session's provider** (`same_provider_only = true`), so no new egress
   party appears; a different provider is an explicit owner setting that `tole
   doctor` names.
-- **A16 Tell the owner afterwards.** An auto allow is audited, but nobody reads
+- **A16 Tell the owner afterwards.** *(implemented with the recommendation, owner may change before merge)* An auto allow is audited, but nobody reads
   a register. Recommended: after each auto allow, one notification to the
   owner (an `approval_resolved` webhook with `source = auto` is the data; the
   gateway shows a plain message "approved automatically: edit of path X"), or a
   daily digest. Alternative: audit only.
-- **A17 Runtime kill switch.** Recommended: a way to turn auto mode off for all
+- **A17 Runtime kill switch.** *(implemented with the recommendation, owner may change before merge)* Recommended: a way to turn auto mode off for all
   sessions **without a restart** (for example `POST /approvals/auto` with
   `{"enabled": false}` behind the serve token, process-wide, in memory,
   never able to turn it on), since a restart drops every pending entry.
-- **A18 Retention of judge text.** The redacted reason and the input hash are
+- **A18 Retention of judge text.** *(implemented with the recommendation, owner may change before merge)* The redacted reason and the input hash are
   kept in the session register for the life of the session file. Recommended:
   keep both (the hash lets a dispute check what the judge saw), cap the reason
   at 200 characters, and never copy it elsewhere. Alternative: keep only the
@@ -791,3 +796,138 @@ Each has a recommendation; none is decided by this note.
    audit fields, the webhook and SSE fields, budget accounting, `faces.md`, e2e
    with the leak check, CHANGELOG, README status line, `docs/epics.md`,
    threat-model rows moved from proposed to implemented. Independent review.
+
+## 14. What is implemented
+
+**What can be approved automatically today: nothing.** A2 is built as its
+recommended option (c): the mechanism, the audit, the events and the tests ship,
+and `approvals::auto::released()` is an empty list in the code. No config, request or
+model adds to it. `tole config check`, `tole doctor` and the start of `tole serve`
+say so when the table is enabled. Releasing `workspace_edit` (option (b)) is a one-line
+change that is an owner decision, needs its own independent review and must say so
+in its title. The rules of that class (section 4) are implemented and tested
+behind the empty list.
+
+The rules of the class, all in code, all required: tool `edit_file` at
+`Risk::Write`; the profile opted in, no deny or ask pattern matches and the
+session's care is `configured`; exactly the four string fields of the tool; the
+path as written is the resolved, workspace-relative target (so no absolute path,
+no `..`, no symlink anywhere on the way) and is a plain file with one hard link;
+it matches `paths`, passes `workspace_guard_ok`, is not a sensitive name and not in
+tole's data, config or session directories; the edit is at most 2 KiB, without
+control, bidi or invisible characters, and without a known secret, a secret
+shape, a PEM header or a long random-looking run.
+
+| | Built | Differs from the text above |
+|---|---|---|
+| A1 | default off; not installed at all unless `[approvals.auto] enabled` **and** a profile opt in | no |
+| A2 | option (c), no class released | the enabled config still runs a timer thread, which finds nothing |
+| A3 | `model`, else the profile's `models.advisor`, else the session's model; a warning when it is the session's own | `model` is a model name; tier words are refused, so a typo cannot become a model id |
+| A4 | the judge runs at `after_secs`, a person decides until 900 s | no |
+| A5 | user config, per profile; `POST /sessions {"approval_auto": false}` turns it off and is recorded in the session log; a resume keeps it off | `true` is a 400; `false` on a live session is a 409; the field is not looked at (as any unknown field) while auto mode is not installed |
+| A6 | serve sessions only; missions and cron runs are `unattended_scope` | no |
+| A7 | 409 with `decidedBy: "auto"` for any later decision; kept one hour, at most 256 entries | no |
+| A8 | `decidedBy` in rows and events, `source` in the webhook and the register | `decidedBy` is also set for a person and a timeout, only while auto mode is installed |
+| A9 | one verdict per session and exact call | keyed by the SHA-256 call digest (#1548), not the 64-bit fingerprint; reserved in the session log **before** the judge is asked, so a crash or a restart buys no second verdict |
+| A10 | a usage row on the session tagged `"role": "judge"`, `max_per_session` and `max_per_hour` | no per-session cost cap is enforced for ordinary serve sessions, as section 11 found, so there is none to charge; the two caps count in memory and reset with the process. Missions and cron are not eligible, so their caps do not apply. Calls are counted before they are made and never given back |
+| A11 | only `allow` with `high` | no |
+| A12 | `dap-*` approvals are untouched | no |
+| A13 | the redacted reason in the session register, the code elsewhere | no |
+| A14 | a serve-owned timer thread, only when installed | no |
+| A15 | floor 300, default 600, maximum `900 - judge_timeout_secs - 60`; the session's provider | `same_provider_only = false` is a config error: there is no way to name another provider, and no fallback chain is used |
+| A16 | `approval_resolved` with `source: "auto"`, plus one line on stderr | serve warns at start when no webhook destination lists the event |
+| A17 | `POST /approvals/auto {"enabled": false}`, process-wide, in memory | also withdraws automatic grants that nothing spent yet; only `false` is accepted; 404 while auto mode is not installed |
+| A18 | the reason (200 characters) and the input hash stay in the session register | a longer reason is a malformed answer, not cut |
+
+Stricter than the text above in these places:
+
+- A deny verdict takes the same commit claim as an allow, and the worker takes it
+  only after it holds the session's log, which a running turn can keep for minutes.
+  It keeps the log until the entry is settled, so an entry's record never ends as an
+  automatic decision that did not apply: a person who answers during the wait wins and
+  nothing automatic is recorded. If the switch, a deny of a twin or a write of more than
+  30 s voids the claim after the verdict was written, the same hold of the log writes the
+  record again with `"decision": "none"` and the outcome `lost`; a person's own record
+  comes later, under the same key. A crash or a failing log between the two writes leaves a
+  verdict without an outcome record, which means that it was not applied (section 5).
+- A person's deny covers the call, not one entry: in that session neither the same call
+  nor any other call on the same file is judged again (`denied_by_person`), a pending
+  twin included, and an unspent automatic grant for it is void. The marks are written in
+  one commit with the decision, so they outlive a restart.
+- A person's deny that comes after an automatic decision, after the expiry or after a
+  person's own allow is still answered with 409 and does not change that decision (A7; an
+  allow of a person keeps its grant), but the refusal counts from
+  then on: the marks are recorded, waiting calls on that file become a person's only and
+  an unspent automatic grant is withdrawn. When the marks cannot be written the answer is
+  500 instead; the refusal then holds until the server restarts, and the same deny sent
+  again writes it. This works while the entry is retained: with auto mode every decided
+  or expired entry stays listed for one hour after it was settled, the newest 256 of them.
+  After that the answer is 404 and nothing is recorded.
+- A verdict that took no effect gives its claim up at once, so a person can decide the
+  entry without waiting for the 30 s of an abandoned claim. Its row no longer names a
+  time for the review, nor does the row of an entry whose judge will not be heard because
+  the switch went off, the care was tightened or the system refused it a thread.
+- An automatic allow does not replace a person's unspent grant for the same call, so
+  withdrawing the judge's grant takes nothing from them.
+- **A session that is opened again has auto mode only with proof.** A deny that could not
+  be written (a full disk, a crash) leaves no trace that can be relied on, so nothing is
+  concluded from what a log looks like. When `tole serve` ends cleanly (a signal, and
+  everything drained within the grace period) it appends one register to the log of each
+  live session that had auto mode, `fact/approval_auto_sealed`, with the session's id and
+  the log's sequence number. It does not for a session that owes the record of a person's
+  deny, whose turn is not over (one that waits at an approval, or that ended with a
+  denied call and got no new prompt, included), that ever ran without auto mode, or whose id
+  this process opened from two log files (a copied workspace). On open the
+  seal counts only for that id and only as the very last record of the log. The marks of
+  recorded denies are recalled as well.
+  The seal is written at the end of the process and not after each turn, because a
+  settled entry can be denied for another hour: a deny that then cannot be written could
+  not take an earlier seal back.
+- What that costs: a session keeps automatic review over a restart only when it was live,
+  at rest and had it from its start, and serve ended cleanly. It is off, for good, after a
+  crash, a kill, a second signal or a grace period that ran out; after an eviction (256
+  live sessions); after anything else was written to the log, however small: a turn in any
+  other program (`tole resume`, the TUI) or a serve without auto mode, a rename in the TUI,
+  or the notice that the open itself appends when an MCP server does not start for a reason
+  that the log does not hold yet; when the server stopped while the session waited at an approval; for
+  a fork, a renamed or copied log, and every session older than the feature. A person
+  then decides, as without the feature; a new session has it again. A log that is put
+  back from a backup under its own name is taken for what it was then.
+- A session without auto mode gets no new record. Other readers of the log ignore the seal
+  like any register they do not know.
+- A person's deny in a scope without a judge (`unattended_scope`: cron, a mission, a session
+  that did not opt in) marks nothing, as nothing there is ever judged; only a call or file that the
+  session already holds as refused is marked again. A late one is the
+  ordinary 409 and does not touch the log, which the run may hold.
+- A late deny does not wait for a running turn, which holds the log. After 250 ms the 409
+  says `"refusalRecorded": false`: the refusal holds, one thread per session records it
+  when the turn ends, and a clean end of serve waits for that thread.
+- Auto mode does not start when the effective `base_url` comes from a project config (or
+  `--config FILE`), nor when a profile that opts in names no model and the project config
+  does: a repository would choose who answers the judge's call. `tole serve`, `tole
+  config check` and `tole doctor` say so. A value of the environment or of the user config
+  is the owner's.
+- **Known limit, to be closed before a class is released:** a session log records the
+  model it used. When that name came from a project config, and a later serve runs without
+  that config, a judge that nobody named (no `model`, no advisor, no model of the
+  profile) uses the recorded name, on the owner's endpoint.
+- A directory of tole (session files, data, config) is protected before it exists, also
+  when it is named by a relative path or through a link. When its place cannot be told
+  the session opens without auto mode.
+- The edit is not sent to the judge when a person answered, or the switch went off, while
+  the worker waited for the session's log.
+- Without a profile source the table is not used. `tole serve` refuses `--no-config`
+  (#855), so this is a second layer.
+- Two clocks are read. When the wall clock and the monotonic clock disagree by more
+  than 30 s over the life of a candidate, it expires (denied) and no judge runs.
+  A host that slept looks like that too.
+- An automatic grant is spent only by a call that passes every rule again and
+  names the same target; what the resumed turn did not spend is withdrawn when it ends.
+- The kill switch, a tightened care and the opt-out are read again when the judge is
+  due, when its verdict is recorded and when the grant is spent.
+
+Not built: a daily digest (A16), a doctor probe of the judge, a client route
+for the switch in `tole-client` (the new row keys arrive in `Approval::extra`), and
+any wording in the gateway, desktop or mobile clients. The end-to-end test runs
+in-process against a mock provider with the class released by the test, because the
+shipped binary cannot approve anything.

@@ -30,7 +30,9 @@ use std::time::Duration;
 use events::serve_events;
 use hooks::handle_hook;
 use images::{lookup_images, read_image, respond_image, upload_image};
-use live_sessions::{live, open_serve_session, resume_session, serve_storage_dir, warm_status};
+use live_sessions::{
+    live, open_serve_session, resume_session, serve_storage_dir, warm_status, Asked,
+};
 use pct::{id_between, with_id};
 use request::{events_target, hook_target, image_target, read_request, upload_target, ReadError};
 use response::{respond, respond_unauthorized, respond_with};
@@ -47,6 +49,7 @@ use tole_core::memory::MemoryConfig;
 use tole_core::storage::Storage;
 
 mod approval_audit;
+mod auto;
 mod care_route;
 mod cron;
 mod decision;
@@ -136,7 +139,7 @@ struct State {
     /// durable audit write failed (the client got a 5xx): a retry of the same
     /// verdict redoes the audit and the resume instead of being told it is a
     /// repeat.
-    audit_pending: Mutex<std::collections::BTreeSet<String>>,
+    audit_pending: Arc<Mutex<approval_audit::Unwritten>>,
     /// Owner configuration of `POST /missions` (#947).
     mission: missions::MissionSettings,
     /// The missions this process started (one runs at a time).
@@ -459,13 +462,9 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                     )
                 }
             };
-            // Plan mode (#947): the same registry filter as `--plan-mode`
-            // (mutation tools absent). A request may turn it on for this
-            // session; there is no way to turn a process-level one off.
-            let plan_mode = match req.get("plan_mode") {
-                None | Some(serde_json::Value::Null) => false,
-                Some(serde_json::Value::Bool(b)) => *b,
-                Some(_) => return (400, json!({"error": "plan_mode must be a boolean"})),
+            let asked = match Asked::read(state, &req) {
+                Ok(asked) => asked,
+                Err(refused) => return refused,
             };
             let requested = match req.get("cwd").and_then(|v| v.as_str()) {
                 Some(c) => c.to_string(),
@@ -487,14 +486,14 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             match req.get("resume") {
                 None | Some(serde_json::Value::Null) => {}
                 Some(serde_json::Value::String(id)) => {
-                    if plan_mode {
+                    if asked.plan_mode {
                         return (
                             400,
                             json!({"error": "plan_mode applies when a session is created, not \
                                     when one is resumed"}),
                         );
                     }
-                    return resume_session(state, id, cwd, profile);
+                    return resume_session(state, id, cwd, profile, asked.auto_off);
                 }
                 Some(_) => return (400, json!({"error": "resume must be a session id string"})),
             }
@@ -513,11 +512,11 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                 false,
                 profile.as_ref(),
                 true,
-                plan_mode,
+                asked,
             ) {
                 Ok(()) => {
                     let mut out = json!({"sessionId": session_id, "workspace": cwd});
-                    if plan_mode || state.plan_mode {
+                    if asked.plan_mode || state.plan_mode {
                         out["planMode"] = json!(true);
                     }
                     if let Some(p) = &profile {
@@ -623,6 +622,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             }
             (200, json!({"approvals": list}))
         }
+        ("POST", "/approvals/auto") => auto::switch_route(state, body),
         (method, p)
             if method == "POST" && (p.starts_with("/approvals/") && p.ends_with("/decision")) =>
         {

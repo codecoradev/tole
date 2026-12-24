@@ -4,7 +4,10 @@
 use crate::serve::*;
 use tole_cli::session_host::Sessions;
 
-pub(super) fn test_state(root: std::path::PathBuf, sessions_dir: std::path::PathBuf) -> State {
+pub(in crate::serve) fn test_state(
+    root: std::path::PathBuf,
+    sessions_dir: std::path::PathBuf,
+) -> State {
     // The entrypoint fixes the process's skills choice before any
     // session opens (#945); these tests load none.
     tole_cli::session_host::set_server_skills(
@@ -30,7 +33,7 @@ pub(super) fn test_state(root: std::path::PathBuf, sessions_dir: std::path::Path
         uploads: None,
         hooks: Default::default(),
         hook_dir: None,
-        audit_pending: Mutex::default(),
+        audit_pending: Arc::default(),
         mission: Default::default(),
         missions: Arc::default(),
         discussions: Arc::default(),
@@ -42,7 +45,7 @@ pub(super) fn test_state(root: std::path::PathBuf, sessions_dir: std::path::Path
 
 /// Open a serve session in-process and settle one turn in its log, so
 /// there is something to fork. Returns (session id, seq of the answer).
-pub(super) fn session_with_a_turn(state: &State, cwd: &std::path::Path) -> (String, u64) {
+pub(in crate::serve) fn session_with_a_turn(state: &State, cwd: &std::path::Path) -> (String, u64) {
     use tole_core::entry::{EntryType, NewEntry};
     use tole_core::state::{Pc, StateTransition};
     use tole_core::storage::Commit;
@@ -84,7 +87,7 @@ pub(super) fn session_with_a_turn(state: &State, cwd: &std::path::Path) -> (Stri
 }
 
 /// Open a serve session in-process; returns its id.
-pub(super) fn open_session(state: &State, cwd: &std::path::Path) -> String {
+pub(in crate::serve) fn open_session(state: &State, cwd: &std::path::Path) -> String {
     let (status, v) = route(
         state,
         "POST",

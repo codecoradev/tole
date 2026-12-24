@@ -11,6 +11,7 @@ mod missions;
 mod models;
 #[path = "../../../tests/unit/serve_route_profiles_tests.rs"]
 mod profiles;
+#[path = "../../../tests/unit/serve_route_sessions_tests.rs"]
 mod sessions;
 #[path = "../../../tests/unit/serve_route_support.rs"]
-mod support;
+pub(super) mod support;

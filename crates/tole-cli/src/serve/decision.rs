@@ -1,11 +1,12 @@
 //! `POST /approvals/{id}/decision`: a person's decision (#200), moved out of `serve.rs`
-//! (#1251 size ratchet), and the resume an allow starts.
+//! (#1251 size ratchet), and the resume an allow starts, which the automatic reviewer
+//! (#995, `auto`) shares.
 
-use super::approval_audit::write_approval_audit;
+use super::approval_audit::{write_approval_audit, write_late_refusal, Recorded};
 use super::{announce_turn, pct, State};
 use serde_json::json;
 use std::sync::Arc;
-use tole_cli::approvals::ApprovalQueue;
+use tole_cli::approvals::{auto::DecidedBy, ApprovalQueue};
 use tole_cli::session_host::{lock_sessions, SharedSessions};
 use tole_cli::webhook_out::turn::TurnNotifier;
 
@@ -38,14 +39,19 @@ pub(super) fn route(state: &State, p: &str, body: &str) -> (u16, serde_json::Val
         Some("deny") => false,
         _ => return (400, json!({"error": "decision must be 'allow' or 'deny'"})),
     };
-    let (session_id, tool, status) = match state.approvals.decide(&id, allow) {
+    let (session_id, tool, status, marks) = match state.approvals.decide(&id, allow) {
         tole_cli::approvals::DecisionOutcome::Decided {
             status,
             session_id,
             tool,
             transitioned,
+            decided_by,
+            deny_marks,
             ..
         } => {
+            // The automatic reviewer was first (#995, A7): always a conflict, so
+            // nobody believes that their decision took effect.
+            let by_auto = decided_by == Some(DecidedBy::Auto);
             let same = match status {
                 tole_cli::approvals::ApprovalStatus::Approved => allow,
                 tole_cli::approvals::ApprovalStatus::Denied => !allow,
@@ -64,27 +70,64 @@ pub(super) fn route(state: &State, p: &str, body: &str) -> (u16, serde_json::Val
                     .audit_pending
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
+                    .audits
                     .contains(&id);
             if !transitioned && !owes_audit {
-                return if same {
+                // A deny that came after the reviewer, the expiry or the person's own
+                // allow changes nothing about this approval, but the call and its file
+                // are refused from now on. Asked again, a failed record is written again.
+                let repeat = decided_by == Some(DecidedBy::Human)
+                    && status == tole_cli::approvals::ApprovalStatus::Denied;
+                let mut later = false;
+                if !repeat && !deny_marks.is_empty() {
+                    match write_late_refusal(state, &session_id, &id, &deny_marks) {
+                        Ok(recorded) => later = recorded == Recorded::Later,
+                        Err(e) => {
+                            eprintln!("tole serve: late deny of approval {id} not recorded: {e}");
+                            return (
+                                500,
+                                json!({"error": "the approval was already decided, and the \
+                                                 refusal of further calls could not be recorded; \
+                                                 it holds until the server restarts, send it again",
+                                       "id": id, "status": status.as_str()}),
+                            );
+                        }
+                    }
+                }
+                return if same && !by_auto {
                     (
                         200,
                         json!({"id": id, "status": status.as_str(), "resuming": false}),
                     )
                 } else {
-                    (
-                        409,
-                        json!({
-                            "error": format!("approval already {}", status.as_str()),
-                            "id": id,
-                            "status": status.as_str(),
-                        }),
-                    )
+                    let mut answer = json!({
+                        "error": format!("approval already {}", status.as_str()),
+                        "id": id,
+                        "status": status.as_str(),
+                    });
+                    if let Some(by) = decided_by {
+                        answer["decidedBy"] = json!(by.as_str());
+                    }
+                    if by_auto {
+                        answer["error"] = json!(format!(
+                            "approval already {} automatically",
+                            status.as_str()
+                        ));
+                    }
+                    if later {
+                        // Never waits for the turn that holds the log.
+                        answer["refusalRecorded"] = json!(false);
+                        answer["error"] = json!(format!(
+                            "{}; further calls are refused from now on, and that is recorded \
+                             when the running turn ends",
+                            answer["error"].as_str().unwrap_or_default()
+                        ));
+                    }
+                    (409, answer)
                 };
             }
-            (session_id, tool, status)
+            (session_id, tool, status, deny_marks)
         }
-        // Not before auto mode is installed (#995).
         tole_cli::approvals::DecisionOutcome::Deciding => {
             return (
                 409,
@@ -101,16 +144,16 @@ pub(super) fn route(state: &State, p: &str, body: &str) -> (u16, serde_json::Val
     // (reopen from disk) and even when a turn holds the storage
     // lock (block: the audit contract outweighs latency here).
     // A total failure is a 5xx, never a silent skip.
-    let audit = write_approval_audit(state, &session_id, &id, allow, &tool);
+    let audit = write_approval_audit(state, &session_id, &id, allow, &tool, &marks);
     {
         let mut pending = state
             .audit_pending
             .lock()
             .unwrap_or_else(|p| p.into_inner());
         if audit.is_err() {
-            pending.insert(id.clone());
+            pending.audits.insert(id.clone());
         } else {
-            pending.remove(&id);
+            pending.audits.remove(&id);
         }
     }
     if audit.is_err() {
@@ -178,7 +221,7 @@ pub(super) fn route(state: &State, p: &str, body: &str) -> (u16, serde_json::Val
 }
 
 /// Run the turn an allow resumes in a live session, on the caller's thread.
-fn resume_live(
+pub(super) fn resume_live(
     sessions: SharedSessions,
     queue: &Arc<ApprovalQueue>,
     turns: Option<&TurnNotifier>,
