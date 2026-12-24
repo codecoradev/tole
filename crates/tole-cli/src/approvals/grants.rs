@@ -1,8 +1,8 @@
-//! The one-shot grants of an allow: given in the transition that settles an entry, spent
-//! once by the replayed call (split out of `approvals.rs`, #1251 size ratchet).
+//! How an entry is settled, and the one-shot grants of an allow: given in that transition,
+//! spent once by the replayed call (split out of `approvals.rs`, #1251 size ratchet).
 
-use super::auto::{AutoReason, DecidedBy};
-use super::{now_ms, ApprovalQueue, ApprovalStatus, PendingApproval};
+use super::auto::{self, AutoReason, DecidedBy};
+use super::{now_ms, ApprovalQueue, ApprovalStatus, DecisionOutcome, PendingApproval, EXPIRY_SECS};
 
 /// A granted one-shot.
 pub(super) struct OneShot {
@@ -13,6 +13,37 @@ pub(super) struct OneShot {
     /// Granted by the judge (#995): the target it was granted for, checked
     /// again when it is spent. `None` for a person's grant.
     pub(super) auto_target: Option<String>,
+}
+
+impl PendingApproval {
+    /// Is the hard expiry past? Never while an audited allow is being applied.
+    pub(super) fn overdue(&self, now: u64) -> bool {
+        let late = now.saturating_sub(self.created_at_ms) > EXPIRY_SECS * 1000;
+        match &self.auto {
+            None => late,
+            Some(a) => a.overdue(late, now, self.created_at_ms),
+        }
+    }
+
+    /// The one place an entry leaves `Pending`; the caller holds the lock and
+    /// has checked that it is.
+    pub(super) fn settle(&mut self, to: ApprovalStatus, by: DecidedBy, reason: Option<AutoReason>) {
+        self.status = to;
+        if let Some(a) = &mut self.auto {
+            a.settle(by, reason);
+        }
+    }
+
+    pub(super) fn outcome(&self, transitioned: bool) -> DecisionOutcome {
+        DecisionOutcome::Decided {
+            status: self.status,
+            session_id: self.session_id.clone(),
+            tool: self.tool.clone(),
+            transitioned,
+            decided_by: self.auto.as_ref().and_then(|a| a.decided_by),
+            deny_marks: auto::marks(self),
+        }
+    }
 }
 
 impl ApprovalQueue {

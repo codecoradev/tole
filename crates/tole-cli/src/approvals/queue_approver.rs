@@ -91,7 +91,9 @@ impl Approver for QueueApprover {
         // still in scope and still names the file it was judged for (#995).
         let still_ok = |target: &str| {
             let auto = self.auto.as_ref();
-            auto.is_some_and(|a| self.no_rule_covers(req) && a.still_eligible(req, target))
+            let refused = self.queue.person_refused(&self.session_id, &digest, target);
+            !refused
+                && auto.is_some_and(|a| self.no_rule_covers(req) && a.still_eligible(req, target))
         };
         if self
             .queue
@@ -100,7 +102,7 @@ impl Approver for QueueApprover {
             return Verdict::Allow;
         }
         let eligibility = match &self.auto {
-            None => AutoEligibility::Never("unattended_scope"),
+            None => super::auto::UNATTENDED,
             Some(_) if !self.no_rule_covers(req) => AutoEligibility::Never("allow_list_rule"),
             Some(a) => a.classify(req),
         };

@@ -91,7 +91,8 @@ fn the_switch_drops_waiting_judges_and_unspent_grants() {
 }
 
 /// A person, the judge and the hard expiry at the same instant: one transition,
-/// one announcement, and a grant only when the entry says approved.
+/// one announcement, and a grant only when the entry says approved and no person's
+/// deny came after the judge's allow.
 #[test]
 fn concurrent_deciders_have_exactly_one_winner() {
     use std::sync::atomic::AtomicUsize;
@@ -101,10 +102,10 @@ fn concurrent_deciders_have_exactly_one_winner() {
         let input = edit("docs/a.md");
         let job = claimed(&r, &input);
         let start = std::sync::Barrier::new(12);
-        let wins = AtomicUsize::new(0);
+        let (wins, late) = (AtomicUsize::new(0), AtomicBool::new(false));
         std::thread::scope(|s| {
             for n in 0..12 {
-                let (r, job, start, wins) = (&r, &job, &start, &wins);
+                let (r, job, start, wins, late) = (&r, &job, &start, &wins, &late);
                 s.spawn(move || {
                     start.wait();
                     let won = match n % 3 {
@@ -112,13 +113,19 @@ fn concurrent_deciders_have_exactly_one_winner() {
                             r.queue.claim_commit(&job.id)
                                 && r.queue.finish_auto(&job.id, Ok(())) == Finished::Applied
                         }
-                        1 => matches!(
-                            r.queue.decide(&job.id, n % 2 == 0),
+                        1 => match r.queue.decide(&job.id, n % 2 == 0) {
                             DecisionOutcome::Decided {
-                                transitioned: true,
+                                transitioned,
+                                decided_by,
+                                deny_marks,
                                 ..
+                            } => {
+                                let auto = decided_by == Some(DecidedBy::Auto);
+                                late.fetch_or(auto && !deny_marks.is_empty(), Ordering::SeqCst);
+                                transitioned
                             }
-                        ),
+                            _ => false,
+                        },
                         // On every third round the hard expiry joins in.
                         _ if round % 3 == 0 && n == 2 => {
                             r.age(&job.id, 300);
@@ -139,7 +146,7 @@ fn concurrent_deciders_have_exactly_one_winner() {
         assert_eq!(wins, 1, "round {round}");
         let told = seen.lock().unwrap().clone();
         assert_eq!(told.len(), 1, "announced once: {told:?}");
-        let expect = if told[0].0 == "approved" {
+        let expect = if told[0].0 == "approved" && !late.load(Ordering::SeqCst) {
             Verdict::Allow
         } else {
             Verdict::Deny
