@@ -44,7 +44,7 @@ const ENGINE_MODULES: &[&str] = &[
     "discuss", "cron", "tool_roster", "tool_def_recall", "provider_chain",
 ];
 #[rustfmt::skip]
-const FACE_MODULES: &[&str] = &["acp_title", "doctor", "ecosystem", "hook_cli", "sandbox_cmd", "sandbox_flags", "no_config_guard", "narrow_guard", "pack", "webhook_cmd", "approval_grant", "onboarding"];
+const FACE_MODULES: &[&str] = &["acp_title", "allow_hint", "doctor", "ecosystem", "hook_cli", "sandbox_cmd", "sandbox_flags", "no_config_guard", "narrow_guard", "pack", "webhook_cmd", "approval_grant", "onboarding"];
 
 /// Known violations (importer, imported, reason). Only ever shrinks.
 #[rustfmt::skip]

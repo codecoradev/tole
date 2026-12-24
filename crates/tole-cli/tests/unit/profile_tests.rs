@@ -1,3 +1,5 @@
+//! Unit tests of `config/profile.rs`.
+
 use super::*;
 
 fn tmp(tag: &str) -> crate::test_dir::TestDir {

@@ -1,3 +1,5 @@
+//! The system prompt on the wire (a child module of `provider::openai`, kept in `tests/unit` for the size guard).
+
 use super::*;
 use crate::entry::{Entry, EntryType};
 use serde_json::json;

@@ -425,5 +425,5 @@ pub fn notifier(
 }
 
 #[cfg(test)]
-#[path = "volatile_tests.rs"]
+#[path = "../../tests/unit/webhook_volatile_tests.rs"]
 mod tests;

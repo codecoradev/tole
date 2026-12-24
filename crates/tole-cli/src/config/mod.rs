@@ -23,6 +23,7 @@ pub mod routing;
 pub mod sandbox;
 pub mod session_settings;
 pub mod trust;
+pub mod user_edit;
 
 mod tables;
 pub use tables::*;

@@ -161,14 +161,15 @@ Envelope (one JSON object, UTF-8, at most **16 KiB** after serialization):
 - **`cron_run_finished.data`:** `job` (id), `job_name`, `fire_id`, `status`
   (`RunStatus`, snake_case), `scheduled_for`, `finished_at`, `summary`
   (redacted output, at most **4 KiB**, cut at a character boundary after
-  redaction), `truncated` (bool), and `session_id` (`Done.session_id`, so the
+  redaction; output made only of control or invisible characters is sent as
+  `(no visible text)`, output that is empty or only whitespace as it is), `truncated` (bool), and `session_id` (`Done.session_id`, so the
   gateway can link a run to its session transcript), and, only when the run's
   final message ends in a valid `verification` block (#990,
   [automation-design.md](automation-design.md) "The self-check card of a run"),
   `verification`: `{verified: [{claim, source?}], cut: [{claim, reason?}],
   score?, threshold?, truncated?}`, each text redacted and at most 200 bytes,
   at most 10 entries a list and 3 KiB serialized (the block must end the
-  message). The key is absent otherwise, so an event of a run
+  message; `score` is on the job's own scale, so never compare it across jobs). The key is absent otherwise, so an event of a run
   without a card is unchanged. **Silent rule:**
   `deliver::silent` (`deliver.rs`, ~144) treats empty output as silent for any
   status. For a webhook that applies only to status `ok`; an `error`, `budget`,

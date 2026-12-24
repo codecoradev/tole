@@ -1,3 +1,5 @@
+//! Unit tests of `session/mission_summary.rs` (#1472), included by `#[path]`.
+
 use super::*;
 use serde_json::json;
 use tole_core::storage::{Commit, JsonlStorage, Storage};

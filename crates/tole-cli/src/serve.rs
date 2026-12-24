@@ -545,7 +545,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
         ("POST", "/discussions") => discussions::start(state, body),
         ("POST", p) if id_between(p, "/discussions/", "/resume").is_some() => {
             with_id(id_between(p, "/discussions/", "/resume"), |id| {
-                discussions::resume(state, id)
+                discussions::resume(state, id, body)
             })
         }
         ("POST", p) if id_between(p, "/discussions/", "/stop").is_some() => {

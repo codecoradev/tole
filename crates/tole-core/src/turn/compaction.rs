@@ -292,16 +292,7 @@ pub fn compact(
         Ok(_) => return Err("compaction: the summary call did not answer with text".into()),
         Err(e) => return Err(format!("compaction: summary call failed: {}", e.0)),
     };
-    let usage = match (p.last_usage(), p.last_wire_stats()) {
-        (Some(mut u), w) => {
-            if let (Some(obj), Some(w)) = (u.as_object_mut(), w) {
-                obj.insert(transcript::WIRE_KEY.to_string(), w);
-            }
-            Some(u)
-        }
-        (None, Some(w)) => Some(json!({ transcript::WIRE_KEY: w })),
-        (None, None) => None,
-    };
+    let usage = super::usage_row::call_usage(p, &s.egress_secrets());
     let compacted_entries = cut;
     // An explicit id, so the summary call's usage row can attach to the
     // entry IN THE SAME commit: one line, one atomic write.

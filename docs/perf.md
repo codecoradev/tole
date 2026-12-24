@@ -246,6 +246,71 @@ cold start, idle RSS, active-session RSS, per-turn overhead and binary size
 the real `tole` and a mock provider, against the ceilings in
 `bench/budget.toml` (ratchet-only-downward). See `bench/README.md`.
 
+### Cold start distribution (#1515, 2026-12-23)
+
+Read from the job logs of the last 200 Perf budget runs (2026-12-09 to
+2026-12-23); each value is one run's median of 15 spawns:
+
+| Platform | Runs | Min | Median | p90 | Second highest | Highest | Ceiling |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| x86_64 | 200 | 2.29 ms | 2.38 ms | 3.54 ms | 3.70 ms | 3.70 ms | 14 ms |
+| aarch64 | 200 | 2.27 ms | 2.49 ms | 3.63 ms | 3.70 ms | 11.00 ms | 11 ms |
+
+The 11.00 ms run (50183707605) is the only outlier: a re-run of the same commit
+gave 3.64 ms, and the per-turn and RSS figures of the failed job were normal. It
+was a short slowdown of the runner during the one burst of spawns, not a
+regression; its origin on the runner is not known. Since #1515 the metric is
+the median of three burst medians spread over the job; the ceilings are
+unchanged. Details in `bench/README.md`, "Cold start: three bursts".
+
+First local runs of the new harness (`develop` at 6be7544e, tole 0.14.0
+release build, 4-core Intel Xeon @ 2.1 GHz container, load average 2.2 to 2.6
+from other work): 4.10, 4.14 and 4.10 ms. In the second run one burst read
+6.94 ms between two of 4.09 and 4.14 ms and did not move the result.
+
+## Install and first run (#921 B, 2026-12-23)
+
+`scripts/first_run_timing.py` times two phases apart: `install` (first install
+command to `tole --version` answering) and `first turn` (from there to the end
+of one successful `tole run` with the three README variables, no config file,
+one `read_file` call, against the local mock provider of `bench/run.py`; it also
+sets `TOLE_STREAM=0`, because the mock does not stream).
+
+| Channel | Runs | Install | First turn | Total |
+|---|---:|---:|---:|---:|
+| `cargo install tole-cli --locked` (crates.io) | 1 | 585.0 s | 0.09 s | 585.1 s |
+| GitHub release archive, checksum verified | 3 | 1.6 to 1.9 s | 0.05 to 0.09 s | 1.7 to 2.0 s |
+
+Conditions: tole 0.14.0; a new Ubuntu 24.04 container per run (x86_64, 4 vCPU
+Intel Xeon @ 2.1 GHz, 16 GB RAM) with an empty `HOME` and `CARGO_HOME`. The
+machine was shared: load average about 3 at the start of every run and about 5
+at the end of the cargo run, which was also held to two build jobs
+(`CARGO_BUILD_JOBS=2`). Read 585 s as a slow case; an idle machine with
+four jobs was not measured. The network is a data-centre link behind a proxy.
+
+Not in these numbers: installing the prerequisites (curl, tar and CA
+certificates; for `cargo` a Rust 1.97.0 toolchain and a C linker, already in the
+image), a person reading and typing, getting a provider key, and a real model's
+latency. The target of #921 is 10 minutes including provider setup: the archive
+leaves almost all of it to the person, the cargo run above leaves 15 seconds, so
+on a machine like this one that channel does not meet it once a person sets up
+the provider.
+
+Acceptance criteria of #921:
+
+| Criterion | State |
+|---|---|
+| AC1 budget file, AC2 harness on both architectures, AC3 gate, AC6 report template | in place (`bench/`, `perf-budget.yml`); attaching the table to a release is still a manual step |
+| AC4 single-command install on a clean environment | met on x86_64 Linux for `cargo install` (README, "Install"). The release archive installs cleanly too but takes several commands (`docs/vps-without-docker.md`), so it does not meet it. Not run on aarch64 |
+| AC5 time to first success recorded | partly: x86_64 with a mock provider, above. Not run: aarch64, a real provider, and the provider setup by a person |
+
+Repeat it in a fresh container (Python 3.11+, curl, tar; it runs in no CI job):
+
+```bash
+python3 scripts/first_run_timing.py --channel release --version 0.14.0
+python3 scripts/first_run_timing.py --channel cargo
+```
+
 ## Method
 
 - `crates/tole-core/tests/perf_threshold.rs` — deterministic, no timing

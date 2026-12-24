@@ -56,6 +56,26 @@ fn fresh_mission_prompt_names_the_review_flow_only_when_the_tools_are_attached()
     assert!(p.starts_with("You are the coder."), "{p}");
     assert!(!p.contains(&crate::default_prompt_for(false)));
     assert!(p.contains("MISSION MODE") && p.contains(MISSION_COMPLETE_MARKER));
+
+    // #1519: receipts are asked for only where `verify_quote` is registered, as
+    // one more rule; the goal is still read back and the rest is unchanged.
+    let rule = "`[quote | URL]`";
+    assert!(!none.contains(rule) && !both.contains(rule));
+    let verify = Some("cargo test");
+    reg.register(Box::new(Named("verify_quote"))).unwrap();
+    let cited = fresh_mission_prompt("ship it", verify, &reg, None);
+    let added = tole_cli::mission_goal::receipt_rule(&reg);
+    assert!(
+        added.contains(rule) && added.len() <= 140,
+        "{}",
+        added.len()
+    );
+    assert_eq!(cited.replacen(added, "", 1), both);
+    assert!(cited.find(rule).unwrap() < cited.find("# Code review").unwrap());
+    assert_eq!(
+        tole_cli::mission_goal::recover("m1", Some(&cited)).unwrap(),
+        "ship it"
+    );
 }
 
 use super::verify::verify_run_error;
