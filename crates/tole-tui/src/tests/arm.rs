@@ -26,6 +26,7 @@ fn ask(app: &mut App, always: bool) -> Receiver<Answer> {
     app.on_msg(Msg::Approval(Pending::with_answer(request, move |a| {
         let _ = tx.send(a);
     })));
+    drawn(app, 80);
     rx
 }
 
@@ -53,7 +54,8 @@ fn a_key_before_the_prompt_has_armed_is_dropped_and_restarts_the_wait() {
     step(&clock, 399 - 120);
     assert_eq!(press(&mut app, 'y'), Action::None);
     assert!(rx.try_recv().is_err());
-    step(&clock, 400);
+    // The same key again: only after the repeat guard, not a held key.
+    step(&clock, 1000);
     press(&mut app, 'y');
     assert_eq!(rx.try_recv(), Ok(Answer::Once));
 }
@@ -97,7 +99,7 @@ fn always_needs_a_second_a_after_its_own_wait() {
     // A quick double press is a typed-ahead key too.
     assert_eq!(press(&mut app, 'a'), Action::None);
     assert!(rx.try_recv().is_err());
-    step(&clock, 400);
+    step(&clock, 1000);
     assert!(drawn(&app, 100).contains("press [a] again"));
     press(&mut app, 'a');
     assert_eq!(rx.try_recv(), Ok(Answer::Always));
@@ -150,7 +152,7 @@ fn a_paste_at_the_prompt_restarts_the_wait() {
     step(&clock, 390);
     assert_eq!(press(&mut app, 'y'), Action::None, "still too early");
     assert!(rx.try_recv().is_err());
-    step(&clock, 400);
+    step(&clock, 1000);
     press(&mut app, 'y');
     assert_eq!(rx.try_recv(), Ok(Answer::Once));
 }
