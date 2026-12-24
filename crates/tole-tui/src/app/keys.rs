@@ -47,6 +47,8 @@ impl App {
     fn on_paste(&mut self, raw: &str) -> Action {
         self.armed = false;
         if self.approval.is_some() {
+            // Like a typed-ahead key, it restarts the prompt's wait (#1542).
+            self.arm_approval();
             return Action::None;
         }
         let text = paste::normalize(raw);
@@ -269,20 +271,16 @@ impl App {
         Action::Redraw
     }
 
-    /// y/n answer (plain keys only); Esc denies AND cancels the turn; anything else re-asks.
+    /// y/n/a answer (plain keys only); Esc denies AND cancels the turn;
+    /// anything else re-asks. An answer key counts only once the prompt has
+    /// armed (#1542, see `arm`), and `a` only when pressed a second time.
     fn answer(&mut self, p: Pending, key: KeyPress) -> Action {
         // y / n are the plain keys: Alt+Y or Ctrl+N (a user may bind those to
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
+        // Only when the request offered it, and never for a Destructive one.
+        let always_ok = p.request.always().is_some_and(|a| self.always_visible(a));
         let (verdict, note) = match key.key {
-            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
-            // Only when the request offered it, and never for a Destructive one.
-            Key::Char('a' | 'A')
-                if plain && p.request.always().is_some_and(|a| self.always_visible(a)) =>
-            {
-                (Answer::Always, "allowed, and always (saving...)")
-            }
-            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             Key::Esc => {
                 p.resolve(Verdict::Deny);
                 let lines = self.transcript.line(Kind::Note, "  denied");
@@ -290,15 +288,37 @@ impl App {
                 self.return_queue(Vec::new());
                 return Action::Cancel;
             }
+            // Typed ahead of the prompt (or a paste arriving as keys): the key
+            // is dropped and the wait starts again.
+            _ if self.too_early() => return self.keep_asking(p, Action::None),
+            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
+            Key::Char('a' | 'A') if plain && always_ok && self.confirm_always => {
+                (Answer::Always, "allowed, and always (saving...)")
+            }
+            Key::Char('a' | 'A') if plain && always_ok => {
+                self.confirm_always = true;
+                return self.keep_asking(p, Action::Redraw);
+            }
+            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             _ => {
-                self.approval = Some(p);
-                return Action::None;
+                let shown = std::mem::take(&mut self.confirm_always);
+                let act = if shown { Action::Redraw } else { Action::None };
+                return self.keep_asking(p, act);
             }
         };
+        self.confirm_always = false;
         p.resolve_answer(verdict);
         let lines = self.transcript.line(Kind::Note, &format!("  {note}"));
         self.out.extend(lines);
         Action::Redraw
+    }
+
+    /// Put the prompt back and start its wait again: the next answer needs a
+    /// quiet moment first.
+    fn keep_asking(&mut self, p: Pending, act: Action) -> Action {
+        self.approval = Some(p);
+        self.arm_approval();
+        act
     }
 
     fn cancel(&mut self) -> Action {

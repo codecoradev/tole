@@ -344,8 +344,7 @@ impl Tool for GhTool {
             "properties": {
                 "op": {
                     "type": "string",
-                    "enum": ["issue_view", "issue_list", "pr_view", "issue_comment", "issue_create", "pr_create"],
-                    "description": "GitHub operation: issue_view/issue_list/pr_view are read-only (fetch issue/PR data as JSON); issue_comment/issue_create/pr_create are writes"
+                    "enum": ["issue_view", "issue_list", "pr_view", "issue_comment", "issue_create", "pr_create"]
                 },
                 "repo": { "type": "string", "description": "Repository as owner/name (optional per-call override; defaults to the registration-time repo)" },
                 "number": { "type": "string", "description": "Issue or PR number (digits only)" },

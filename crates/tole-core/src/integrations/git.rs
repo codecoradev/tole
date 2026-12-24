@@ -711,8 +711,7 @@ impl Tool for GitTool {
             "properties": {
                 "op": {
                     "type": "string",
-                    "enum": ["status", "diff", "add", "commit"],
-                    "description": "Light git operation. push is NOT available — a human pushes."
+                    "enum": ["status", "diff", "add", "commit"]
                 },
                 "paths": { "type": "array", "items": { "type": "string" }, "description": "Paths for add (relative to repo root; use [\".\"] for all changes)" },
                 "message": { "type": "string", "description": "Commit message (required for commit, max 500 chars)" },
