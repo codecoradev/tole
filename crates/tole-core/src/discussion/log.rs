@@ -21,6 +21,7 @@
 //! discussion.
 
 mod notes;
+mod reserve;
 mod settle;
 mod state;
 
@@ -33,6 +34,7 @@ use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
+pub use reserve::Ask;
 pub use state::State;
 
 /// Largest log read back or written: the per-discussion cap.
@@ -370,100 +372,6 @@ impl DiscussionLog {
         f.read_to_end(&mut all).map_err(err)?;
         let keep = all.iter().rposition(|b| *b == b'\n').map_or(0, |i| i + 1);
         f.set_len(keep as u64).map_err(err)
-    }
-
-    /// Reserve `tokens` for a provider call of kind `what` (a short id such
-    /// as `participant-<name>`, `scribe` or `checker`) in the round being
-    /// worked on, before the call runs. When it does not fit what is left of
-    /// the budget, nothing is reserved and the budget escalation is recorded
-    /// instead ([`Reserve::Stop`]).
-    pub fn reserve(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        self.reserve_as(round, what, tokens, None, now)
-    }
-
-    /// [`DiscussionLog::reserve`] for the ONE retry of call `of` after it
-    /// timed out (#756). It is charged and stopped exactly like any call (a
-    /// retry that does not fit records the budget escalation), and is
-    /// recorded with `retry_of` as the audit note. The ledger itself keeps
-    /// the retry single: `of` must be a settled call of the same round and
-    /// kind that is not itself a retry and has not been retried before.
-    pub fn reserve_retry(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        of: &str,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        self.reserve_as(round, what, tokens, Some(of), now)
-    }
-
-    fn reserve_as(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        retry_of: Option<&str>,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        if !short_id(what, MAX_WHAT_CHARS, false) {
-            return Err(format!(
-                "call kind {what:?}: a short id of a-z, 0-9 and '-'"
-            ));
-        }
-        let _guard = self.lock()?;
-        let st = self.state()?;
-        let next = st.next();
-        if st.open_round() != Some(round) {
-            return Err(Self::refuse(&next, &format!("a call in round {round}")));
-        }
-        if let Some(of) = retry_of {
-            let first = st
-                .reservations
-                .get(of)
-                .ok_or_else(|| format!("no call {of} to retry"))?;
-            if first.round != round || first.what != what {
-                return Err(format!("call {of} is not a {what} call of round {round}"));
-            }
-            if first.settled.is_none() {
-                return Err(format!("call {of} has not settled; it cannot be retried"));
-            }
-            if first.retry_of.is_some() {
-                return Err(format!("call {of} is itself a retry; it is not retried"));
-            }
-            if st
-                .reservations
-                .values()
-                .any(|r| r.retry_of.as_deref() == Some(of))
-            {
-                return Err(format!("call {of} was already retried once"));
-            }
-        }
-        let c = st.contract.as_ref().ok_or("no contract")?;
-        if st.tokens_used.saturating_add(tokens) > c.budget_tokens {
-            let outcome = Gate::Escalate(Reason::Budget);
-            self.append(&st, Event::Gate { round, outcome }, now)?;
-            return Ok(Reserve::Stop(outcome));
-        }
-        let call = format!("c{}", st.last_seq + 1);
-        self.append(
-            &st,
-            Event::Reserve {
-                round,
-                call: call.clone(),
-                what: what.to_string(),
-                tokens,
-                retry_of: retry_of.map(str::to_string),
-            },
-            now,
-        )?;
-        Ok(Reserve::Go(call))
     }
 
     /// Record the handle of a reserved call that runs elsewhere, once.

@@ -1286,6 +1286,54 @@ change (the ledger keeps the budget and the order right, calls may be spent
 twice); the summary of the earlier discussion is shown to the voices of round 1
 only, so later rounds know it through the digest.
 
+### Engines: sequential, parallel, web searches (#902)
+
+The sequential engine is the default and its ledger is byte for byte what it was
+(`tests/golden/discuss/sequential.jsonl`, written by the code before this
+change), except that a call which was never sent settles with `unsent: true`
+(#1078). Both engines run the same function over one turn or over all of a
+round's turns (`discuss::voices`), so budget, retry, web and sanitizer are not
+two implementations. Answers to the open questions are the conservative ones:
+**chosen, the owner may change them**.
+
+| Question | Answer |
+|---|---|
+| What does a participant read? | The same with both engines: the contract, the notes, the digest of the previous round, its own last turn. Never a turn of the round in progress; that was already so for the sequential engine |
+| One mode, or mixed per round? | One per discussion: `tole discuss start --parallel` or `TOLE_DISCUSSION_PARALLEL=1`, `"parallel": true` over serve. Recorded in the contract, so a resume and a continuation keep it. The model-facing `discuss` tool has no field for it |
+| How many calls at once? | At most 4, started 250 ms apart; the round goes on when all are back |
+| Budget? | The calls of a round are reserved together, in one step under the ledger's lock, before the first one starts. When the sum does not fit, none starts and the budget escalation is recorded |
+| Order in the ledger? | Reservations, settlements and contributions in contract order. When the calls in flight are back, every turn that is done and has no unfinished one before it is written. A participant whose call failed is written when its turn succeeds, so after the others |
+| A failure or a crash in the middle? | Every call that came back is settled and every turn that succeeded is written, also when a later call of the round (a retry, or one after a search) does not fit the budget: the escalation is recorded after them. A resume asks only for the missing ones. After a crash the calls in flight stay counted at their estimate and are asked again. Two windows remain, and a resume asks and pays again for what they lose. The calls that were reserved together are settled only when all of them are back, so a host that dies during the last ones loses the answers it has already received (up to 15 of 16 participants, asked 4 at a time); the budget still holds, because their reservations stay counted. And a turn that is done but comes after one that still searches or retries is not written yet, so a crash, a stop or a ledger error in that time loses it |
+| An owner note while calls are in flight? | The turns that ended stay; the others are asked anew with the note and what they already found on the web, and one more round follows when somebody had answered or searched before it |
+| The owner's stop while calls are in flight? | No further call or web search starts. The ones in flight are settled at what they cost, their answers are not taken, the turns already written stay, and the discussion closes |
+| With helper tools (`--tool`)? | Refused. A helper is a child process with its own limits and an approval queue, and runs one at a time |
+| Which web tool? | `web_search` only. No page fetch: a page is a bigger injection surface and the snippet answers "is there a source" |
+| Which backend? | The one the owner configured for tole's own `web_search` (`TOLE_WEB_SEARCH_URL`, or `NGINJEN_BASE_URL` and `NGINJEN_API_KEY`). The built-in keyless search is not used, because it asks public engines nobody configured; without a backend the start is refused. No new dependency and no new host |
+| How is it turned on, and how much? | `--allow-web` or `TOLE_DISCUSSION_WEB=1`; `--web-budget-per-participant N`, 1 to 20, default 10, for the whole discussion. Terminal only: serve and the model-facing tool take no field for it |
+| What is recorded? | `reserve` with `what: web-<participant>` and 0 tokens before the search, `settle` after. A failed search, or one a crash cut off, counts |
+| Used up? | A soft end: the participant is told that the search was refused and answers without it. When it asks for a tool once more, its turn says so, with the pages it was shown listed as usual. No error, no escalation |
+| What does it cost? | A call that offers the tool is reserved with the size of the tool's definition, the results with the next call. The plan of a start and of `resume --note` say how many searches there are, or are left |
+| What do the results become? | Whole results up to 4,000 characters, sanitized and fenced as data, for that participant in that turn. The host ends the turn with a line `[web-source: URL]` for each page shown (at most 10, http and https only); a source line the model wrote itself is defused |
+
+The sanitizer is a list of stages (`discussion::Stage`: control and invisible
+characters, secrets, fence marks, cap), each tested alone, and one function runs
+them for the question, the notes, both engines and the web results. **No dedupe
+stage** (the issue names one): it would change what the sequential engine
+writes, and two participants who say the same thing are a signal the digest
+needs.
+
+A tole from before this change ignores the two contract fields: it continues
+such a discussion one voice at a time and without web.
+
+Residuals: a query is written by a model that has read the question, the
+criteria, the background files, its persona, the owner's notes, the summary of
+the discussion this one continues, the digest of the previous round (or its
+contributions as written), its own last turn and the results of its earlier
+searches, so text of any of them can reach the search backend (only known
+secrets are redacted); search results can try to steer a participant, whose turn
+then passes the gate like any other; the limits (4 calls, 250 ms) are not tuned
+against a real provider's rate limit.
+
 ### Template packs (#1394)
 
 A pack is one TOML file that bundles a profile, skills (text) and agent cron

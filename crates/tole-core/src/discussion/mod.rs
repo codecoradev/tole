@@ -25,14 +25,15 @@
 pub mod log;
 mod notes;
 mod prompts;
+mod sanitizer;
 
 use crate::secrets::SecretSet;
-use crate::skill_draft::is_hidden;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 
 pub use notes::*;
 pub use prompts::*;
+pub use sanitizer::*;
 
 /// Default rounds before an escalation (owner decision 2026-11-11).
 pub const DEFAULT_MAX_ROUNDS: u32 = 4;
@@ -126,57 +127,6 @@ pub fn id_ok(id: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
 }
 
-/// The text a model or a page wrote, made safe to put in front of another
-/// model: secrets redacted, control and invisible characters removed, the
-/// `<<<` and `>>>` fence markers neutralized so it cannot close a fence,
-/// and capped.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Sanitized {
-    pub text: String,
-    /// A secret value was replaced.
-    pub redacted: bool,
-    /// Control or invisible characters removed.
-    pub removed: usize,
-    pub truncated: bool,
-}
-
-/// Sanitizer pass 1. Control and invisible characters go first, so a secret
-/// split by a zero-width character cannot dodge the redaction and re-form
-/// afterwards; then secrets are redacted, then the fence markers are
-/// neutralized (a redaction marker never holds one), then the text is capped.
-pub fn sanitize(raw: &str, secrets: &SecretSet, max: usize) -> Sanitized {
-    let mut removed = 0usize;
-    let stripped: String = raw
-        .chars()
-        .filter(|c| {
-            let drop = !matches!(c, '\n' | '\t') && (c.is_control() || is_hidden(*c));
-            if drop {
-                removed += 1;
-            }
-            !drop
-        })
-        .collect();
-    let red = secrets.redact(&stripped);
-    let redacted = red != stripped;
-    let safe = red
-        .replace("<<<", "\u{2039}\u{2039}\u{2039}")
-        .replace(">>>", "\u{203a}\u{203a}\u{203a}");
-    let truncated = safe.chars().count() > max;
-    let text = if truncated {
-        let mut t: String = safe.chars().take(max.saturating_sub(1)).collect();
-        t.push('\u{2026}');
-        t
-    } else {
-        safe
-    };
-    Sanitized {
-        text,
-        redacted,
-        removed,
-        truncated,
-    }
-}
-
 /// What the owner asked for.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Contract {
@@ -211,6 +161,24 @@ pub struct Contract {
     /// before it ignores the field.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<String>,
+    /// The parallel engine (#902): the voices of a round are asked at the
+    /// same time. One mode for the whole discussion, set by the owner at the
+    /// start. Written only when on, so a sequential ledger is what it always
+    /// was; a binary from before the field goes on one voice at a time.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub parallel: bool,
+    /// Web searches each participant may make in the whole discussion (#902);
+    /// 0, the default, is none and is not written. A binary from before the
+    /// field offers no search.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub web_searches: u32,
+}
+
+/// Most web searches a contract may give one participant.
+pub const MAX_WEB_SEARCHES: u32 = 20;
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// What the owner decided about a helper's first call of an allowed tool
@@ -294,6 +262,28 @@ pub struct Background {
 }
 
 impl Contract {
+    /// This contract run by the parallel engine, with `web_searches` searches
+    /// for each participant (#902). Neither goes with helper tools: a helper is
+    /// a child process that runs one at a time and searches with the connected
+    /// tools the owner named.
+    pub fn with_engine(mut self, parallel: bool, web_searches: u32) -> Result<Contract, String> {
+        if web_searches > MAX_WEB_SEARCHES {
+            return Err(format!(
+                "{web_searches} web searches for each participant: at most {MAX_WEB_SEARCHES}"
+            ));
+        }
+        if !self.tools.is_empty() && (parallel || web_searches > 0) {
+            return Err(
+                "the parallel engine and web searches are for participants the discussion voices \
+                 itself: they cannot be combined with helper tools"
+                    .into(),
+            );
+        }
+        self.parallel = parallel;
+        self.web_searches = web_searches;
+        Ok(self)
+    }
+
     /// This contract allowing its helpers to ask for `tools` (#1039): at most
     /// [`MAX_ALLOWED_TOOLS`] registry names that pass [`tool_name_ok`], none
     /// twice. The host has checked them against the configured servers.
@@ -475,6 +465,8 @@ impl Contract {
             files: Vec::new(),
             file_sha256: Vec::new(),
             tools: Vec::new(),
+            parallel: false,
+            web_searches: 0,
         })
     }
 }

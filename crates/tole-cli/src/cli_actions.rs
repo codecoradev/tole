@@ -119,6 +119,26 @@ pub(crate) enum DiscussAction {
         /// needs `[delegation] approvals = "owner"` in your user config.
         #[arg(long = "tool")]
         tools: Vec<String>,
+        /// Ask the participants of a round at the same time instead of one
+        /// after the other (at most 4 calls at once). They read the same as
+        /// without it: the digest of the previous round, never each other's
+        /// turn of the same round. Fixed for the whole discussion; the whole
+        /// round's calls are reserved before the first one starts. Also
+        /// TOLE_DISCUSSION_PARALLEL=1. Not with --tool.
+        #[arg(long)]
+        parallel: bool,
+        /// Give every participant web searches (`web_search` only, no page
+        /// fetch) through the search backend you configured
+        /// (TOLE_WEB_SEARCH_URL, or NGINJEN_BASE_URL and NGINJEN_API_KEY; the
+        /// built-in search is not used). A model that has read your question
+        /// and files writes the queries. Also TOLE_DISCUSSION_WEB=1. Not with
+        /// --tool.
+        #[arg(long)]
+        allow_web: bool,
+        /// Searches each participant may make in the whole discussion (1 to
+        /// 20, default 10); used up, it goes on without the web.
+        #[arg(long = "web-budget-per-participant", value_name = "N")]
+        web_budget: Option<u32>,
         /// Validate the contract and show what it may cost; call no model
         /// and write nothing.
         #[arg(long)]

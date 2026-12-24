@@ -337,15 +337,16 @@ terminal's `tole discuss resume` continues it (a stop and a finished discussion 
 | Stop | `POST /discussions/{id}/stop` | `200 {"id", "outcome", "state"}`. The ledger's own escalation (`stopped`), which no participant text can start or delay: a running discussion closes at its next step (`state: running` until then), one nobody runs is closed now. Repeating it, or stopping a closed one, changes nothing. Allowed on every server: it only ends spending. `404` unknown |
 | Estimate | `POST /discussions/estimate` | the dry run of `tole discuss start --dry-run`: `{"plan", "advice", "participants", "max_rounds", "max_calls", "budget_tokens", "round_floor_tokens", "files"}`. Validates the contract, the participants and the background files; writes nothing and calls no model |
 
-The show answer has `continues` (the closed discussion this one continues) and `owner_notes` (`[{"round", "text"}]`,
+The show answer has `parallel: true` and `web` (`{"per_participant", "used"}`, #902) only when set, and `continues` (the closed discussion this one continues) and `owner_notes` (`[{"round", "text"}]`,
 the start of each) only when there are any.
 
 Not here yet, and left to the owner (see the open questions of #1042): the dry run of a note (the terminal's
-`tole discuss resume --note TEXT --dry-run`), per-discussion tool allowance (#1039; it is the terminal's `--tool`, see `docs/faces.md`). A running discussion is followed on its own event
+`tole discuss resume --note TEXT --dry-run`), web searches (#902, the terminal's `--allow-web`), per-discussion tool allowance (#1039; it is the terminal's `--tool`, see `docs/faces.md`). A running discussion is followed on its own event
 stream, `GET /discussions/{id}/events` (below), not on a session's.
 
 The request body carries what the owner types for `tole discuss start`: `question`, `criteria`, `participants`,
-`budget_tokens` (required), `max_rounds`, `files` and `id`. Any other key (`tools`, `allow`, `profile`, `modes`,
+`budget_tokens` (required), `max_rounds`, `files`, `id` and `parallel` (#902, feature `discussions.parallel`: the
+participants of a round are asked at the same time). Any other key (`tools`, `allow`, `profile`, `modes`,
 `secrets`, ...) is a `400` naming it. `participants` are profile names of the server OWNER's user config, read per
 request; a built-in role or an unknown name is a `400`. `files` are paths inside the serve workspace root, confined
 and read by the library exactly as `--file` is (a path outside it, a symlink, a FIFO, a file over 1 MiB, more than 4,
@@ -975,7 +976,7 @@ Authenticated like every route but `/health` and `/ready` (a missing or wrong cr
 client check the server it reached before it relies on a route or a field:
 
 ```json
-{"version":"0.12.0","protocolVersion":1,"features":["approvals","compact","cron","delegation.approvals","detach","discussions","discussions.events","discussions.note","effort","entries","events.sse","fork","hooks","images","interrupt","mcp","missions","models","profiles","prompt.request_id","resume","session.name","sessions.index","skills","tools","tree"],"scope":"full"}
+{"version":"0.12.0","protocolVersion":1,"features":["approvals","compact","cron","delegation.approvals","detach","discussions","discussions.events","discussions.note","discussions.parallel","effort","entries","events.sse","fork","hooks","images","interrupt","mcp","missions","models","profiles","prompt.request_id","resume","session.name","sessions.index","skills","tools","tree"],"scope":"full"}
 ```
 
 - `version` is the `tole` binary's version, and `protocolVersion` the number `GET /health` reports

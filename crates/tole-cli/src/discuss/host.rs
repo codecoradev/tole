@@ -28,8 +28,8 @@
 //!   ([`carve`]). A call that does not fit stops the discussion with a
 //!   budget escalation, as does reaching `max_rounds`: never a silent end.
 //! - **Resume.** All state is in the ledger: a new driver on the same log
-//!   continues at the step the ledger names, so a finished turn or round is
-//!   never run again, and a call a crash interrupted stays counted.
+//!   continues at the step it names, so a recorded turn or round is never run
+//!   again (a finished one can wait: [`super::voices`]), and a cut-off call counts.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -47,7 +47,10 @@ use tole_core::entry::{Entry, EntryType};
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
 use tole_core::secrets::SecretSet;
 
-pub use super::docs::{goal_doc, round_doc};
+#[cfg(feature = "shell-tools")]
+pub use super::docs::UtekeDocs;
+pub use super::docs::{goal_doc, round_doc, RoundDocs, DOCS_OFF_NOTE, MAX_DOC_CHARS};
+use super::docs::{uteke_available, uteke_docs};
 pub use super::helper_tools::INDEPENDENT_MIN_TOKENS;
 use super::helper_tools::{self, ToolDecision};
 use crate::config::Config;
@@ -74,6 +77,20 @@ pub fn factory(
     timeout: std::time::Duration,
 ) -> Factory {
     Arc::new(move |model, system| Box::new(provider(&cfg, &secrets, model, system, timeout)))
+}
+
+/// [`factory`] with `specs` offered to the model as tools (#902). Only the
+/// inline participants of a discussion with web searches use it.
+pub fn factory_with(
+    cfg: tole_core::openai::OpenAiConfig,
+    secrets: SecretSet,
+    timeout: std::time::Duration,
+    specs: Vec<serde_json::Value>,
+) -> Factory {
+    Arc::new(move |model, system| {
+        let p = provider(&cfg, &secrets, model, system, timeout);
+        Box::new(p.with_tool_specs(specs.clone()))
+    })
 }
 
 /// One discussion provider, as [`factory`] builds it.
@@ -127,27 +144,22 @@ pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
         .participants
         .iter()
         .map(|p| {
-            tokens(
+            estimate(
                 &participant_request_in(c, 1, p, None, None, &cx),
                 PARTICIPANT_REPLY_TOKENS,
-            )
+            ) + super::web::offer_tokens(c.web_searches)
         })
         .sum();
     voices + checker_floor(c, &cx)
 }
 
-/// What a call reserves: `req` at four bytes a token and the longest `reply`.
-pub(super) fn tokens(req: &[(&'static str, String)], reply: u64) -> u64 {
-    (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
-}
-
 /// Least tokens the claim-checker's call reserves with `cx`.
 pub(super) fn checker_floor(c: &Contract, cx: &Context<'_>) -> u64 {
-    tokens(&checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
+    estimate(&checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
 }
 
 /// What the calls of `st` carry besides the contract and the round.
-fn context<'a>(st: &'a State, background: &'a [Background]) -> Context<'a> {
+pub(super) fn context<'a>(st: &'a State, background: &'a [Background]) -> Context<'a> {
     Context {
         background,
         notes: &st.notes,
@@ -299,63 +311,6 @@ fn call_marker(key: &str) -> String {
     format!("{}{key}]", crate::delegate::PARTICIPANT_MARKER)
 }
 
-/// Where round documents go (uteke in production).
-pub trait RoundDocs: Send + Sync {
-    fn put(&self, slug: &str, parent: Option<&str>, markdown: &str) -> Result<(), String>;
-}
-
-/// The uteke seam: `uteke_document`, which redacts again before the
-/// document leaves the process.
-#[cfg(feature = "shell-tools")]
-pub struct UtekeDocs(pub tole_core::uteke::UtekeDocumentTool);
-
-#[cfg(feature = "shell-tools")]
-impl RoundDocs for UtekeDocs {
-    fn put(&self, slug: &str, parent: Option<&str>, markdown: &str) -> Result<(), String> {
-        use tole_core::tool::Tool as _;
-        let mut input = json!({"slug": slug, "markdown": markdown});
-        if let Some(p) = parent {
-            input["parent"] = json!(p);
-        }
-        self.0.execute(input).map(|_| ())
-    }
-}
-
-/// The note an owner reads, once per discussion, when no document sink is
-/// wired: documents are off, never silently dropped (#717).
-pub const DOCS_OFF_NOTE: &str = "round documents are off: uteke is not available (no `uteke` \
-binary on PATH, or tole is built without shell-tools), so no goal or round document is written";
-
-/// Whether the uteke integration can take documents here.
-#[cfg(feature = "shell-tools")]
-fn uteke_available() -> bool {
-    crate::tool_roster::binary_available("uteke")
-}
-
-#[cfg(not(feature = "shell-tools"))]
-fn uteke_available() -> bool {
-    false
-}
-
-/// The production document sink: uteke (secret-redacted, host-built slug,
-/// no room, parent from the host only) when `available`, otherwise none.
-#[cfg(feature = "shell-tools")]
-fn uteke_docs(available: bool, secrets: &SecretSet) -> Option<Box<dyn RoundDocs>> {
-    available.then(|| {
-        Box::new(UtekeDocs(
-            tole_core::uteke::UtekeDocumentTool::new(None).with_secrets(secrets),
-        )) as Box<dyn RoundDocs>
-    })
-}
-
-#[cfg(not(feature = "shell-tools"))]
-fn uteke_docs(_available: bool, _secrets: &SecretSet) -> Option<Box<dyn RoundDocs>> {
-    None
-}
-
-/// Longest round or goal document, in characters (after redaction).
-pub const MAX_DOC_CHARS: usize = 16_000;
-
 /// One discussion's driver.
 pub struct Driver {
     pub(super) log: DiscussionLog,
@@ -363,8 +318,8 @@ pub struct Driver {
     pub(super) voices: BTreeMap<String, Voice>,
     scribe: Option<String>,
     checker: Option<String>,
-    make: Factory,
-    pot: Arc<Budget>,
+    pub(super) make: Factory,
+    pub(super) pot: Arc<Budget>,
     pub(super) now: fn() -> u64,
     pub(super) independent: BTreeMap<String, Arc<dyn Independent>>,
     poll_every: std::time::Duration,
@@ -372,6 +327,10 @@ pub struct Driver {
     notes: std::sync::Mutex<Vec<String>>,
     /// The working folder the contract's background files are read from.
     workdir: Option<std::path::PathBuf>,
+    /// The search the voices of a contract with web searches use (#902).
+    pub(super) web: Option<super::web::Web>,
+    /// Time between two calls the parallel engine starts.
+    pub(super) stagger: std::time::Duration,
     /// The files, read once per driver (a resume reads them again).
     background: std::sync::Mutex<Option<Arc<Vec<Background>>>>,
 }
@@ -380,6 +339,40 @@ fn now_secs() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_secs())
+}
+
+/// What a provider call came back with: the usage it reported, its answer.
+pub(super) type Sent = (Option<serde_json::Value>, Reply);
+
+/// The part of `request` for `role`.
+fn part<'a>(request: &'a [(&'static str, String)], role: &str) -> &'a str {
+    let found = request.iter().find(|(r, _)| *r == role);
+    found.map_or("", |(_, s)| s)
+}
+
+/// Tokens reserved for `request` and a reply of `reply` tokens.
+pub(super) fn estimate(request: &[(&'static str, String)], reply: u64) -> u64 {
+    ((part(request, "system").len() + part(request, "user").len()) / 4) as u64 + reply
+}
+
+/// Makes one provider call. Touches neither the ledger nor the pot, so calls
+/// may run at the same time (#902).
+pub(super) fn send(
+    make: &Factory,
+    model: Option<&str>,
+    request: &[(&'static str, String)],
+) -> Sent {
+    let sent = Entry {
+        seq: 1,
+        id: "e_1".into(),
+        parent_id: None,
+        kind: EntryType::new("message"),
+        timestamp: 0,
+        payload: json!({"role": "user", "text": part(request, "user")}),
+    };
+    let mut provider = make(model, part(request, "system"));
+    let out = provider.complete(std::slice::from_ref(&sent));
+    (provider.last_usage(), out)
 }
 
 /// What the provider answered to one call.
@@ -393,14 +386,14 @@ enum Called {
 }
 
 /// Why a call gave no text.
-enum Failed {
+pub(super) enum Failed {
     Provider(String),
     /// The model asked for a tool; nothing is ever run.
     ToolCall,
 }
 
 impl Failed {
-    const TOOL_CALL: &'static str =
+    pub(super) const TOOL_CALL: &'static str =
         "it answered with a tool call, which it may not make; nothing was run";
 }
 
@@ -428,6 +421,8 @@ impl Driver {
             docs: None,
             notes: std::sync::Mutex::new(Vec::new()),
             workdir: None,
+            web: None,
+            stagger: super::voices::STAGGER,
             background: std::sync::Mutex::new(None),
         }
     }
@@ -436,6 +431,19 @@ impl Driver {
     /// against (#1038). Without one, a contract with files cannot run.
     pub fn with_workdir(mut self, workdir: impl Into<std::path::PathBuf>) -> Driver {
         self.workdir = Some(workdir.into());
+        self
+    }
+
+    /// The search the voices use when the contract gives them searches (#902).
+    /// Without one, such a contract does not run.
+    pub fn with_web(mut self, web: Option<super::web::Web>) -> Driver {
+        self.web = web;
+        self
+    }
+
+    /// How long the parallel engine waits between two calls it starts.
+    pub fn with_stagger(mut self, stagger: std::time::Duration) -> Driver {
+        self.stagger = stagger;
         self
     }
 
@@ -660,8 +668,7 @@ impl Driver {
             match st.next() {
                 Next::NeedContract => return Err("the discussion has no contract".into()),
                 Next::Contribute { round, missing } => {
-                    let who = missing.first().ok_or("no participant is missing")?;
-                    self.contribute(&st, round, who)?;
+                    self.contribute(&st, round, &missing)?;
                 }
                 Next::Summarize { round, verbatim } => {
                     self.summarize(&st, round, verbatim)?;
@@ -727,7 +734,7 @@ impl Driver {
     /// after. A resumed driver polls a bound child; for an unbound intent it
     /// first looks for a child tagged with the call and starts one only when
     /// there is none, under the same reservation ([`Driver::usable`]).
-    fn independent_turn(
+    pub(super) fn independent_turn(
         &self,
         st: &State,
         round: u32,
@@ -844,6 +851,7 @@ impl Driver {
     /// otherwise, rather than run without them, and a name no connected tool
     /// can have is refused too (#1039).
     fn check_tools(&self, c: &Contract) -> Result<(), String> {
+        super::web::need(c, self.web.as_ref())?;
         if c.tools.is_empty() {
             return Ok(());
         }
@@ -886,7 +894,7 @@ impl Driver {
         reply: u64,
         retry: Option<usize>,
     ) -> Result<Result<Called, Failed>, String> {
-        let need = (request.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply;
+        let need = estimate(request, reply);
         let mut retry_of: Option<String> = None;
         loop {
             let Some(call) = self.admit(round, what, need, retry_of.as_deref())? else {
@@ -911,10 +919,7 @@ impl Driver {
             return Ok(match out {
                 Ok(ProviderOutput::Final { text }) => Ok(Called::Text(text)),
                 Ok(_) => Err(Failed::ToolCall),
-                Err(e) => Err(Failed::Provider(format!(
-                    "the provider failed: {}",
-                    discussion::sanitize(&e.0, &self.secrets, 300).text
-                ))),
+                Err(e) => Err(Failed::Provider(self.failure(&e))),
             });
         }
     }
@@ -927,35 +932,33 @@ impl Driver {
         model: Option<&str>,
         request: &[(&'static str, String)],
     ) -> Result<Reply, String> {
-        let text = |role: &str| {
-            let part = request.iter().find(|(r, _)| *r == role);
-            part.map_or("", |(_, s)| s.as_str())
-        };
-        let (system, user) = (text("system"), text("user"));
-        let sent = Entry {
-            seq: 1,
-            id: "e_1".into(),
-            parent_id: None,
-            kind: EntryType::new("message"),
-            timestamp: 0,
-            payload: json!({"role": "user", "text": user}),
-        };
-        let mut provider = (self.make)(model, system);
-        let out = provider.complete(std::slice::from_ref(&sent));
-        // What was spent is counted, whatever the outcome; with no usage
-        // reported, the estimate. That includes a failure after the request
-        // may have left (a timeout above all): the provider can have
-        // generated, and billed, the reply before we gave up, so the call
-        // is charged its estimate, like a crashed one (#804). Only a failure
-        // that provably came before anything was sent costs nothing.
-        let spent = match (provider.last_usage(), &out) {
+        self.settle(call, need, send(&self.make, model, request))
+    }
+
+    /// Settles call `call`, reserved at `need`, with what it spent, in the
+    /// ledger and the pot, and gives its answer.
+    ///
+    /// What was spent is counted, whatever the outcome; with no usage
+    /// reported, the estimate. That includes a failure after the request
+    /// may have left (a timeout above all): the provider can have
+    /// generated, and billed, the reply before we gave up, so the call
+    /// is charged its estimate, like a crashed one (#804). Only a failure
+    /// that provably came before anything was sent costs nothing.
+    pub(super) fn settle(
+        &self,
+        call: &str,
+        need: u64,
+        (usage, out): Sent,
+    ) -> Result<Reply, String> {
+        let now = (self.now)();
+        let spent = match (usage, &out) {
             (Some(u), _) => {
                 let spent = crate::advisor_host::tokens(&u);
-                self.log.settle(call, spent, (self.now)())?;
+                self.log.settle(call, spent, now)?;
                 spent
             }
             (None, Ok(_)) => {
-                self.log.settle(call, need, (self.now)())?;
+                self.log.settle(call, need, now)?;
                 need
             }
             (None, Err(e)) if tole_core::failover::request_may_have_been_sent(&e.0) => {
@@ -964,10 +967,10 @@ impl Driver {
                 } else {
                     "unreported"
                 };
-                self.log.settle_charged(call, why, (self.now)())?
+                self.log.settle_charged(call, why, now)?
             }
             (None, Err(_)) => {
-                self.log.settle_unsent(call, (self.now)())?;
+                self.log.settle_unsent(call, now)?;
                 0
             }
         };
@@ -975,46 +978,16 @@ impl Driver {
         Ok(out)
     }
 
-    fn contribute(&self, st: &State, round: u32, who: &str) -> Result<(), String> {
-        let contract = st.contract.as_ref().ok_or("no contract")?;
-        let voice = self.voices.get(who).ok_or_else(|| {
-            format!("participant `{who}` has no profile here (was it removed from the config?)")
-        })?;
-        // An independent reviewer reads the files itself with its read-only
-        // tools (the contract names them); an inline voice is shown excerpts.
-        let background = if self.independent.contains_key(who) {
-            Arc::default()
-        } else {
-            self.background(contract)?
-        };
-        let before = (st.prior_summary(round), st.own_previous(who, round));
-        let req = self.voice_request(contract, round, who, before, &context(st, &background));
-        if let Some(runner) = self.independent.get(who) {
-            let Some(text) = self.independent_turn(st, round, who, &req, runner.as_ref())? else {
-                return Ok(());
-            };
-            return self.record(round, who, &text);
-        }
-        let text = match self.call(
-            round,
-            &format!("participant-{who}"),
-            voice.model.as_deref(),
-            &req,
-            PARTICIPANT_REPLY_TOKENS,
-            Some(st.notes.len()),
-        )? {
-            Ok(Called::Stopped) => return Ok(()),
-            Ok(Called::Text(t)) => t,
-            // A turn the model cannot give is a hard error for a voice: the
-            // round needs it. The ledger stays resumable.
-            Err(Failed::Provider(e)) => return Err(format!("{who}'s turn in round {round}: {e}")),
-            Err(Failed::ToolCall) => format!("(no contribution: {})", Failed::TOOL_CALL),
-        };
-        self.record(round, who, &text)
+    /// The owner's text for a provider failure.
+    pub(super) fn failure(&self, e: &ProviderError) -> String {
+        format!(
+            "the provider failed: {}",
+            discussion::sanitize(&e.0, &self.secrets, 300).text
+        )
     }
 
     /// Pass 1 on a turn's text, then the ledger.
-    fn record(&self, round: u32, who: &str, text: &str) -> Result<(), String> {
+    pub(super) fn record(&self, round: u32, who: &str, text: &str) -> Result<(), String> {
         let clean = discussion::sanitize(text, &self.secrets, MAX_CONTRIBUTION_CHARS).text;
         let clean = if clean.trim().is_empty() {
             "(an empty reply)".to_string()
@@ -1133,7 +1106,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()))
+                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()), &super::web::left(c, st))
             ));
         }
         match st.verdicts.iter().next_back() {
@@ -1174,7 +1147,7 @@ impl Driver {
 }
 
 impl Driver {
-    fn note(&self, n: String) {
+    pub(super) fn note(&self, n: String) {
         if let Ok(mut v) = self.notes.lock() {
             v.push(n);
         }
