@@ -471,7 +471,9 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
   or cleared and one that is not in line mode (`stty -icanon`, where an earlier
   read may have taken later lines too) deny. This reads stdin itself, so it also holds for a terminal that
   is not the controlling one. Not covered: the rest of a paste that pauses for
-  more than 400 ms, and Windows, where nothing is dropped. The y/N questions of
+  more than 400 ms, a terminal that was out of line mode when `chat` read a
+  paste and is back in it at the prompt, and Windows, where nothing is dropped.
+  The y/N questions of
   owner commands and of the start (a project config, a skill, `tole upgrade`,
   ...) do not have this guard.
 

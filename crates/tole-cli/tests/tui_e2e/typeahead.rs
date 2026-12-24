@@ -105,6 +105,21 @@ fn a_paste_that_is_still_arriving_does_not_answer() {
     panic!("the machine stalled at every try");
 }
 
+/// Lines closer together than the quiet time never let the question appear:
+/// after 3 seconds the prompt denies.
+#[test]
+fn input_that_does_not_stop_denies() {
+    let (dir, mut t) = start(&["run", "write it"]);
+    let sent = Instant::now();
+    while !printed(&t).contains("denied: ") && sent.elapsed() < Duration::from_secs(20) {
+        t.send("y\n");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    t.expect("denied: input kept arriving");
+    refused(&mut t);
+    assert!(!dir.join("Makefile").exists());
+}
+
 /// More than the kernel's line buffer (4 KiB) holds: the rest flows in only
 /// while the waiting lines are read.
 #[test]
