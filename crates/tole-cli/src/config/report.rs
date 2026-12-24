@@ -66,6 +66,15 @@ pub fn webhook_out_ignored_warning(shown: &str) -> String {
 }
 
 /// The warning printed at startup when a project config carries
+/// `[approvals]` (#995).
+pub fn approvals_ignored_warning(shown: &str) -> String {
+    format!(
+        "ignoring `approvals` in project config {shown}: the automatic approval reviewer can \
+         only be set in the user config"
+    )
+}
+
+/// The warning printed at startup when a project config carries
 /// `redaction_allowlist` (#597).
 pub fn redaction_allowlist_ignored_warning(shown: &str) -> String {
     format!(
@@ -137,6 +146,7 @@ pub fn check(
     if let Some(s) = &merged.sandbox {
         lines.extend(sandbox::effective_lines(s));
     }
+    lines.extend(super::approvals_config::check_refusal(&merged));
     let off = (merged.trust.iter().flatten()).any(|t| t.eq_ignore_ascii_case("none"));
     lines.push(format!(
         "built-in allow defaults (trust preset `routine`, #1490): {} on run, chat, resume and tui, \
@@ -166,4 +176,18 @@ pub fn consumer_defaults(out: &str) {
             );
         }
     }
+}
+
+/// The start-up warnings for the user-only tables a project config sets anyway.
+/// `shown` is the file's path, made printable here.
+pub fn project_ignored(config: &Config, shown: &str) -> Vec<String> {
+    let shown = crate::config_trust::sanitize(shown);
+    type Ignored = (bool, fn(&str) -> String);
+    let tables: [Ignored; 3] = [
+        (config.hooks.is_some(), hooks_ignored_warning),
+        (config.webhook_out.is_some(), webhook_out_ignored_warning),
+        (config.approvals.is_some(), approvals_ignored_warning),
+    ];
+    let set = tables.iter().filter(|(set, _)| *set);
+    set.map(|(_, warning)| warning(&shown)).collect()
 }

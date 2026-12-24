@@ -182,6 +182,16 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
             out.push(format!("  - {}", quote(name)));
         }
     }
+    if cfg.approvals.is_some() {
+        if tag == PROJECT_TAG {
+            out.push(format!(
+                "approvals = [table]  [{src}]  IGNORED: a project config cannot set the automatic \
+                 approval reviewer (user config only)"
+            ));
+        } else {
+            out.extend(super::auto_lines(cfg, None));
+        }
+    }
     if let Some(w) = cfg.webhook_out.as_ref().filter(|w| !w.is_empty()) {
         // Destination names only (#911): never a URL, and never where a
         // secret comes from.

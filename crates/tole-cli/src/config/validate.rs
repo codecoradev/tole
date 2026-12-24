@@ -185,6 +185,7 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
     for (name, p) in cfg.profiles.iter().flatten() {
         check_profile(name, p).map_err(range)?;
     }
+    super::approvals_config::check_approvals(&cfg).map_err(range)?;
     for (name, b) in cfg.secrets.iter().flatten() {
         check_secret(name, b).map_err(range)?;
     }
