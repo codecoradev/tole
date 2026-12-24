@@ -43,18 +43,42 @@ pub struct Continues {
     pub summary: String,
 }
 
+/// Most passes [`clean_note`] makes. Two settle nearly every text.
+const CLEAN_PASSES: usize = 8;
+
 /// An owner note through the question's sanitizer: refused when it is empty
 /// or over [`MAX_NOTE_CHARS`], never cut.
+///
+/// The sanitizer runs until it changes nothing: a neutralized fence marker can
+/// uncover a secret (`--password <<<value`), which the next pass masks. The
+/// ledger's own check, which knows no secret by value, is part of each pass,
+/// so what this returns is always recorded.
 pub fn clean_note(raw: &str, secrets: &SecretSet) -> Result<String, String> {
-    let s = sanitize(raw, secrets, MAX_NOTE_CHARS);
-    if s.truncated {
+    let pass = |text: &str| {
+        let known = sanitize(text, secrets, usize::MAX).text;
+        let shapes = sanitize(&known, &SecretSet::default(), usize::MAX).text;
+        shapes.trim().to_string()
+    };
+    let mut text = raw.to_string();
+    let mut passes = 0;
+    loop {
+        let next = pass(&text);
+        if next == text {
+            break;
+        }
+        passes += 1;
+        if passes > CLEAN_PASSES {
+            return Err("the note cannot be cleaned of secrets; word it differently".into());
+        }
+        text = next;
+    }
+    let n = text.chars().count();
+    if n > MAX_NOTE_CHARS {
         return Err(format!(
-            "the note is {} characters, over the {MAX_NOTE_CHARS}-character limit; nothing was \
-             dropped and nothing started. Shorten it and try again",
-            raw.chars().count()
+            "the note is {n} characters, over the {MAX_NOTE_CHARS}-character limit; nothing was \
+             dropped and nothing started. Shorten it and try again"
         ));
     }
-    let text = s.text.trim().to_string();
     if text.is_empty() {
         return Err("the note is empty".into());
     }

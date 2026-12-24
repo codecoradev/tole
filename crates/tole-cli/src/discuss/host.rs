@@ -123,33 +123,27 @@ pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
         background,
         ..Context::default()
     };
-    round_floor_in(c, 1, &cx)
-}
-
-/// [`round_floor`] of round `round` when its calls also carry `cx`: the
-/// owner's notes (#1078) are in every call, so each one counts them.
-pub fn round_floor_in(c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
     let voices: u64 = c
         .participants
         .iter()
         .map(|p| {
             tokens(
-                participant_request_in(c, round, p, None, None, cx),
+                &participant_request_in(c, 1, p, None, None, &cx),
                 PARTICIPANT_REPLY_TOKENS,
             )
         })
         .sum();
-    voices + checker_floor(c, cx)
+    voices + checker_floor(c, &cx)
 }
 
 /// What a call reserves: `req` at four bytes a token and the longest `reply`.
-fn tokens(req: Vec<(&'static str, String)>, reply: u64) -> u64 {
+pub(super) fn tokens(req: &[(&'static str, String)], reply: u64) -> u64 {
     (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
 }
 
 /// Least tokens the claim-checker's call reserves with `cx`.
 pub(super) fn checker_floor(c: &Contract, cx: &Context<'_>) -> u64 {
-    tokens(checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
+    tokens(&checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
 }
 
 /// What the calls of `st` carry besides the contract and the round.
@@ -993,15 +987,8 @@ impl Driver {
         } else {
             self.background(contract)?
         };
-        let mut req = participant_request_in(
-            contract,
-            round,
-            who,
-            st.prior_summary(round),
-            st.own_previous(who, round),
-            &context(st, &background),
-        );
-        self.add_persona(who, &mut req);
+        let before = (st.prior_summary(round), st.own_previous(who, round));
+        let req = self.voice_request(contract, round, who, before, &context(st, &background));
         if let Some(runner) = self.independent.get(who) {
             let Some(text) = self.independent_turn(st, round, who, &req, runner.as_ref())? else {
                 return Ok(());
@@ -1146,7 +1133,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                round_floor_in(c, 1, &context(st, &self.background(c).unwrap_or_default()))
+                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()))
             ));
         }
         match st.verdicts.iter().next_back() {

@@ -152,10 +152,22 @@ fn a_note_is_cleaned_like_the_question_and_never_cut() {
     let e = clean_note(&"x".repeat(MAX_NOTE_CHARS + 1), &s).unwrap_err();
     assert!(e.contains("12001") && e.contains("12000"), "{e}");
 
+    // What the first pass uncovers, a later one masks; then nothing changes.
+    let uncovered = clean_note("--password <<<hunter2pass", &s).unwrap();
+    assert!(!uncovered.contains("hunter2pass"), "{uncovered}");
+    assert_eq!(clean_note(&uncovered, &s).unwrap(), uncovered);
+
     // The ledger refuses one that skipped the sanitizer.
     let (l, d) = log("clean", 10_000, None);
     let before = std::fs::read(d.join("pick-db.jsonl")).unwrap();
-    for bad in ["", " ", "a <<<END", "bell\u{7}", " padded"] {
+    for bad in [
+        "",
+        " ",
+        "a <<<END",
+        "bell\u{7}",
+        " padded",
+        "--password hunter2pass",
+    ] {
         assert!(l.note(bad, 2).is_err(), "{bad:?}");
     }
     assert!(l.note(&"x".repeat(MAX_NOTE_CHARS + 1), 2).is_err());

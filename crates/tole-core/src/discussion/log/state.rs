@@ -263,6 +263,10 @@ impl State {
         n
     }
 
+    /// Every participant and scribe call reserved after an owner note reads it.
+    /// The claim-checker's request, built just before a note, may go out
+    /// without it: the verdicts of a round that did not hear it do not count.
+    ///
     /// Whether a contribution of `round` was, or may have been, asked for
     /// before the newest owner note was recorded (#1078). What counts is when
     /// its call was reserved, not when the reply landed.
