@@ -7374,6 +7374,7 @@ dependencies = [
  "crossterm",
  "ratatui",
  "serde_json",
+ "signal-hook",
  "tole-core",
  "unicode-width",
 ]
