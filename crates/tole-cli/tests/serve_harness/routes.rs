@@ -30,6 +30,8 @@ pub const SERVE_ROUTES: &[(&str, &str)] = &[
     ("GET", "/sessions/{id}/images/{hash}"),
     ("GET", "/approvals"),
     ("POST", "/approvals/{id}/decision"),
+    // Served only while the user config turns auto mode on (#995).
+    ("POST", "/approvals/auto"),
     ("POST", "/missions"),
     ("GET", "/missions/{id}"),
     ("POST", "/missions/{id}/cancel"),

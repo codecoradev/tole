@@ -1,7 +1,7 @@
 //! Opening and resuming the live sessions of `tole serve`: the shared open path of create
 //! and resume, the live map and where the session files live.
 
-use super::State;
+use super::{auto, State};
 use serde_json::json;
 use std::sync::Arc;
 use tole_cli::approvals::care::{self, Care, CareHandle};
@@ -9,6 +9,35 @@ use tole_cli::serve_support::profiles::{self, SessionProfile};
 use tole_cli::session_host::{
     lock_sessions, open_session_with, SessionOverrides, SessionState, Sessions,
 };
+
+/// What the request itself asked for; both can only narrow.
+#[derive(Clone, Copy, Default)]
+pub(super) struct Asked {
+    pub plan_mode: bool,
+    /// `"approval_auto": false` (#995).
+    pub auto_off: bool,
+}
+
+impl Asked {
+    /// The fields of a `POST /sessions` body. Plan mode (#947) is the same registry
+    /// filter as `--plan-mode` (mutation tools absent). A request may turn it on for
+    /// this session; there is no way to turn a process-level one off.
+    pub(super) fn read(
+        state: &State,
+        req: &serde_json::Value,
+    ) -> Result<Asked, (u16, serde_json::Value)> {
+        let plan_mode = match req.get("plan_mode") {
+            None | Some(serde_json::Value::Null) => false,
+            Some(serde_json::Value::Bool(b)) => *b,
+            Some(_) => return Err((400, json!({"error": "plan_mode must be a boolean"}))),
+        };
+        let auto_off = auto::request_turns_off(state, req)?;
+        Ok(Asked {
+            plan_mode,
+            auto_off,
+        })
+    }
+}
 
 /// Open (or reopen, `loading`) a serve session and admit it to the live map.
 /// Shared by create and resume so both get the same approver, jail and
@@ -20,8 +49,9 @@ pub(super) fn open_serve_session(
     loading: bool,
     profile: Option<&SessionProfile>,
     record_profile: bool,
-    plan_mode: bool,
+    asked: Asked,
 ) -> Result<(), (u16, serde_json::Value)> {
+    let plan_mode = asked.plan_mode;
     // Issue #200: non-preauthorized Writes queue for a remote
     // decision (deny now, resumable; allow = one-shot replay).
     // Queue-time storage path (cora MAJOR): an evicted session's
@@ -51,13 +81,15 @@ pub(super) fn open_serve_session(
     } else {
         Care::Configured
     });
+    let auto = auto::for_session(state, profile, cwd, &storage_dir, &care);
     let approver = tole_cli::approvals::QueueApprover::new(
         allow.clone(),
         Arc::clone(&state.approvals),
         session_id,
         storage_dir.join(format!("{session_id}.jsonl")),
     )
-    .with_care(care.clone());
+    .with_care(care.clone())
+    .with_auto(auto.clone());
     match open_session_with(
         session_id,
         cwd,
@@ -84,6 +116,8 @@ pub(super) fn open_serve_session(
         },
     ) {
         Ok(session_state) => {
+            let opened = (session_id, &session_state);
+            auto::settle_log(state, auto.as_ref(), opened, loading, asked.auto_off)?;
             // A resumed session starts no looser than its log says:
             // the recorded level is a floor on the baseline, never a way below
             // it, and the session is not in the live map yet, so no call can
@@ -205,6 +239,7 @@ pub(super) fn resume_session(
     id: &str,
     cwd: &str,
     requested: Option<SessionProfile>,
+    auto_off: bool,
 ) -> (u16, serde_json::Value) {
     if tole_cli::session_host::validate_session_id(id).is_none() {
         return (400, json!({"error": "invalid session id"}));
@@ -223,6 +258,14 @@ pub(super) fn resume_session(
                                "profile": st.profile}),
                     );
                 }
+            }
+            if auto_off {
+                return (
+                    409,
+                    json!({"error": "approval_auto is chosen when a session is opened, and this \
+                            one is live; POST /approvals/auto {\"enabled\": false} turns it off \
+                            for every session"}),
+                );
             }
             let busy = *st.busy.lock().expect("busy lock");
             drop(sessions);
@@ -289,7 +332,11 @@ pub(super) fn resume_session(
     let record = profile
         .as_ref()
         .is_some_and(|p| recorded != Ok(profiles::Recorded::Name(p.name.clone())));
-    match open_serve_session(state, id, cwd, true, profile.as_ref(), record, false) {
+    let asked = Asked {
+        plan_mode: false,
+        auto_off,
+    };
+    match open_serve_session(state, id, cwd, true, profile.as_ref(), record, asked) {
         Ok(()) => {
             let mut out = json!({
                 "sessionId": id, "workspace": cwd, "resumed": true, "alreadyLive": false

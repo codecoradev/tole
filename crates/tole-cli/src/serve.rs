@@ -27,11 +27,12 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use approval_audit::write_approval_audit;
 use events::serve_events;
 use hooks::handle_hook;
 use images::{lookup_images, read_image, respond_image, upload_image};
-use live_sessions::{live, open_serve_session, resume_session, serve_storage_dir, warm_status};
+use live_sessions::{
+    live, open_serve_session, resume_session, serve_storage_dir, warm_status, Asked,
+};
 use pct::{id_between, with_id};
 use request::{events_target, hook_target, image_target, read_request, upload_target, ReadError};
 use response::{respond, respond_unauthorized, respond_with};
@@ -48,8 +49,10 @@ use tole_core::memory::MemoryConfig;
 use tole_core::storage::Storage;
 
 mod approval_audit;
+mod auto;
 mod care_route;
 mod cron;
+mod decision;
 mod discussion_events;
 mod discussions;
 mod events;
@@ -136,7 +139,7 @@ struct State {
     /// durable audit write failed (the client got a 5xx): a retry of the same
     /// verdict redoes the audit and the resume instead of being told it is a
     /// repeat.
-    audit_pending: Mutex<std::collections::BTreeSet<String>>,
+    audit_pending: Arc<Mutex<approval_audit::Unwritten>>,
     /// Owner configuration of `POST /missions` (#947).
     mission: missions::MissionSettings,
     /// The missions this process started (one runs at a time).
@@ -459,13 +462,9 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                     )
                 }
             };
-            // Plan mode (#947): the same registry filter as `--plan-mode`
-            // (mutation tools absent). A request may turn it on for this
-            // session; there is no way to turn a process-level one off.
-            let plan_mode = match req.get("plan_mode") {
-                None | Some(serde_json::Value::Null) => false,
-                Some(serde_json::Value::Bool(b)) => *b,
-                Some(_) => return (400, json!({"error": "plan_mode must be a boolean"})),
+            let asked = match Asked::read(state, &req) {
+                Ok(asked) => asked,
+                Err(refused) => return refused,
             };
             let requested = match req.get("cwd").and_then(|v| v.as_str()) {
                 Some(c) => c.to_string(),
@@ -487,14 +486,14 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             match req.get("resume") {
                 None | Some(serde_json::Value::Null) => {}
                 Some(serde_json::Value::String(id)) => {
-                    if plan_mode {
+                    if asked.plan_mode {
                         return (
                             400,
                             json!({"error": "plan_mode applies when a session is created, not \
                                     when one is resumed"}),
                         );
                     }
-                    return resume_session(state, id, cwd, profile);
+                    return resume_session(state, id, cwd, profile, asked.auto_off);
                 }
                 Some(_) => return (400, json!({"error": "resume must be a session id string"})),
             }
@@ -513,11 +512,11 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
                 false,
                 profile.as_ref(),
                 true,
-                plan_mode,
+                asked,
             ) {
                 Ok(()) => {
                     let mut out = json!({"sessionId": session_id, "workspace": cwd});
-                    if plan_mode || state.plan_mode {
+                    if asked.plan_mode || state.plan_mode {
                         out["planMode"] = json!(true);
                     }
                     if let Some(p) = &profile {
@@ -546,7 +545,7 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
         ("POST", "/discussions") => discussions::start(state, body),
         ("POST", p) if id_between(p, "/discussions/", "/resume").is_some() => {
             with_id(id_between(p, "/discussions/", "/resume"), |id| {
-                discussions::resume(state, id)
+                discussions::resume(state, id, body)
             })
         }
         ("POST", p) if id_between(p, "/discussions/", "/stop").is_some() => {
@@ -623,179 +622,11 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
             }
             (200, json!({"approvals": list}))
         }
+        ("POST", "/approvals/auto") => auto::switch_route(state, body),
         (method, p)
             if method == "POST" && (p.starts_with("/approvals/") && p.ends_with("/decision")) =>
         {
-            let id = match pct::id(
-                p.trim_start_matches("/approvals/")
-                    .trim_end_matches("/decision"),
-            ) {
-                Ok(id) => id.into_owned(),
-                Err(refused) => return refused,
-            };
-            // A delegated child's request (#714): the durable queue, not
-            // serve's in-memory one. The child is already waiting: no resume.
-            if id.starts_with("dap-") {
-                let sx = tole_cli::serve_delegation::egress();
-                return tole_cli::serve_delegation::decide_route(
-                    tole_core::paths::tole_data_dir().as_deref(),
-                    &sx,
-                    tole_cli::delegated_approver::real_now(),
-                    &tole_cli::config_apply::real_env,
-                    &id,
-                    body,
-                );
-            }
-            let Ok(req) = serde_json::from_str::<serde_json::Value>(body) else {
-                return (400, json!({"error": "invalid JSON body"}));
-            };
-            let allow = match req.get("decision").and_then(|v| v.as_str()) {
-                Some("allow") => true,
-                Some("deny") => false,
-                _ => return (400, json!({"error": "decision must be 'allow' or 'deny'"})),
-            };
-            let (session_id, tool, status) = match state.approvals.decide(&id, allow) {
-                tole_cli::approvals::DecisionOutcome::Decided {
-                    status,
-                    session_id,
-                    tool,
-                    transitioned,
-                    ..
-                } => {
-                    let same = match status {
-                        tole_cli::approvals::ApprovalStatus::Approved => allow,
-                        tole_cli::approvals::ApprovalStatus::Denied => !allow,
-                        _ => false,
-                    };
-                    // Not the first decision (a repeat, a flip after the fact,
-                    // or an entry that had already expired): nothing is audited
-                    // and nothing resumes, so the durable trail keeps the
-                    // verdict that took effect and the one-shot is not replayed
-                    // twice. The same verdict again is idempotent, a different
-                    // one is a conflict. The one exception is a first decision
-                    // whose audit write failed: its retry finishes the job.
-                    let owes_audit = !transitioned
-                        && same
-                        && state
-                            .audit_pending
-                            .lock()
-                            .unwrap_or_else(|p| p.into_inner())
-                            .contains(&id);
-                    if !transitioned && !owes_audit {
-                        return if same {
-                            (
-                                200,
-                                json!({"id": id, "status": status.as_str(), "resuming": false}),
-                            )
-                        } else {
-                            (
-                                409,
-                                json!({
-                                    "error": format!("approval already {}", status.as_str()),
-                                    "id": id,
-                                    "status": status.as_str(),
-                                }),
-                            )
-                        };
-                    }
-                    (session_id, tool, status)
-                }
-                tole_cli::approvals::DecisionOutcome::Unknown => {
-                    return (404, json!({"error": "unknown approval id"}));
-                }
-            };
-            // Durable audit — REQUIRED (cora MAJOR): the decision lands
-            // on the session even when the in-memory handle was evicted
-            // (reopen from disk) and even when a turn holds the storage
-            // lock (block: the audit contract outweighs latency here).
-            // A total failure is a 5xx, never a silent skip.
-            let audit = write_approval_audit(state, &session_id, &id, allow, &tool);
-            {
-                let mut pending = state
-                    .audit_pending
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner());
-                if audit.is_err() {
-                    pending.insert(id.clone());
-                } else {
-                    pending.remove(&id);
-                }
-            }
-            if audit.is_err() {
-                return (
-                    500,
-                    json!({"error": "audit write failed — decision NOT recorded;                            the queue entry reflects the verdict but the durable                            trail is incomplete"}),
-                );
-            }
-            if allow {
-                // Approvals-only resume: the replayed guarded effect
-                // consults the approver, the one-shot matches, the tool
-                // executes. Runs off-thread — the turn may take a while.
-                // Bounded without the connection cap: an approval id is decided
-                // once (a repeat returns above, without a resume) and pending
-                // approvals only come
-                // from the capped, one-turn-per-session map.
-                let sessions = Arc::clone(&state.sessions);
-                let sid = session_id.clone();
-                // A session this server does not host is a parked cron run
-                // (#581): it resumes through the cron ledger instead.
-                let serve_session = lock_sessions(&state.sessions).get(&sid).is_some();
-                // Neither live here nor parked in the cron ledger: nothing
-                // can run the approved call (the session was evicted or its
-                // process restarted). Say so instead of promising a resume.
-                // An error reading the ledger is not a "no": the resume below
-                // surfaces it in the log, as before.
-                if !serve_session && matches!(tole_cli::cron::has_parked_run(&sid), Ok(false)) {
-                    // The grant must not outlive the refusal: a session
-                    // reopened later would consume it silently.
-                    state.approvals.revoke_one_shot(&id);
-                    return (
-                        409,
-                        json!({
-                            "error": "the decision is recorded, but the session is not live in \
-                                      this server and no cron run is parked on it, so nothing \
-                                      was resumed; reopen it with POST /sessions {\"resume\": \
-                                      \"<id>\"} and send a new prompt",
-                            "id": id,
-                            "status": status.as_str(),
-                            "resuming": false,
-                        }),
-                    );
-                }
-                let queue = Arc::clone(&state.approvals);
-                let turn_notifier = state.turn_events.get().cloned();
-                std::thread::spawn(move || {
-                    if serve_session {
-                        let turn = tole_cli::session_host::resume_session_turn_with_end(
-                            Arc::clone(&sessions),
-                            &sid,
-                            Some(&queue),
-                        );
-                        if let Err(e) = &turn {
-                            eprintln!("tole serve: approval resume failed: {}", e.message);
-                        }
-                        announce_turn(turn_notifier.as_ref(), &queue, &sid, &turn);
-                        let st = lock_sessions(&sessions).get(&sid).cloned();
-                        if let Some(st) = st {
-                            st.warm_status();
-                        }
-                        return;
-                    }
-                    match tole_cli::cron::resume_after_approval(queue, &sid) {
-                        Ok(Some((fire, status))) => {
-                            eprintln!("tole serve: cron run {fire} resumed: {status:?}")
-                        }
-                        Ok(None) => eprintln!("tole serve: no parked cron run for session {sid}"),
-                        Err(e) => eprintln!("tole serve: cron resume failed: {e}"),
-                    }
-                });
-                (
-                    202,
-                    json!({"id": id, "status": status.as_str(), "resuming": true}),
-                )
-            } else {
-                (200, json!({"id": id, "status": status.as_str()}))
-            }
+            decision::route(state, p, body)
         }
         (method, path) if path.starts_with("/sessions/") => {
             // The query string belongs to the route, not to the action
@@ -1018,13 +849,4 @@ fn route(state: &State, method: &str, path: &str, body: &str) -> (u16, serde_jso
 }
 
 #[cfg(test)]
-mod tests {
-    mod approvals;
-    mod care;
-    mod connection;
-    mod missions;
-    mod models;
-    mod profiles;
-    mod sessions;
-    mod support;
-}
+mod tests;

@@ -174,6 +174,9 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         // Nor outbound destinations (#911): a repository must not open or
         // redirect an outbound path.
         webhook_out: user.webhook_out.clone(),
+        // Nor the automatic approval reviewer (#995): a repository must never
+        // switch silent approval on.
+        approvals: user.approvals.clone(),
         // Routing (#586): tiers and rules from the user only; a project can
         // only turn it off or narrow the allowed tiers.
         router: crate::routing::layered(&project.router, &user.router),

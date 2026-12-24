@@ -279,4 +279,5 @@ impl SearchNotes {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/tools_def_index_tests.rs"]
 mod tests;

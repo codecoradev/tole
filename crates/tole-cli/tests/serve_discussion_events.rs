@@ -203,6 +203,7 @@ fn a_running_discussion_is_followed_to_its_close_across_a_dropped_connection() {
         max_rounds: None,
         files: Vec::new(),
         id: Some("live-one".into()),
+        parallel: false,
     };
     c.start_discussion(&req).unwrap();
 
@@ -334,4 +335,111 @@ fn a_closed_connection_frees_its_stream_slot_at_once() {
             s.close();
         }
     }
+}
+
+/// `"parallel": true` over serve (#902): recorded, shown, followed like any
+/// other; web searches are not a field here.
+#[test]
+fn a_parallel_discussion_starts_over_serve_and_web_searches_do_not() {
+    let (dir, ledger) = workspace();
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    let c = client(&serve);
+    let req = tole_client::DiscussionRequest {
+        question: "Which tool?".into(),
+        criteria: names(&["one tool is named"]),
+        participants: names(&["coder", "ops"]),
+        budget_tokens: 100_000,
+        max_rounds: None,
+        files: Vec::new(),
+        id: Some("both-at-once".into()),
+        parallel: true,
+    };
+    assert!(c
+        .estimate_discussion(&req)
+        .unwrap()
+        .plan
+        .contains("Engine: parallel"));
+    c.start_discussion(&req).unwrap();
+    open(&serve, "both-at-once", None).until(WITHIN, |f| f.event == "closed");
+    let shown = c.discussion("both-at-once").unwrap();
+    assert!(shown.parallel && shown.web.is_none());
+    assert_eq!(shown.rounds[0].speakers, ["coder", "ops"]);
+    let first = std::fs::read_to_string(ledger.join("both-at-once.jsonl")).unwrap();
+    assert!(first.lines().next().unwrap().contains(r#""parallel":true"#));
+
+    let mut body = serde_json::to_value(&req).unwrap();
+    body["id"] = "another".into();
+    for (key, v) in [
+        ("web_searches", serde_json::json!(3)),
+        ("allow_web", serde_json::json!(true)),
+        ("parallel", serde_json::json!("yes")),
+    ] {
+        let mut b = body.clone();
+        b[key] = v;
+        let (code, _) = serve.http("POST", "/discussions", Some(&b.to_string()));
+        assert_eq!(code, 400, "{key}");
+    }
+}
+
+/// A note this discussion can never take is a conflict, not a bad request
+/// (#1078): one too many, open or closed, and one in a last round somebody has
+/// spoken in. Nothing is recorded.
+#[test]
+fn a_note_a_discussion_cannot_take_is_a_conflict() {
+    let (dir, ledger) = workspace();
+    for id in ["full-open", "full-closed", "last-round"] {
+        let l = DiscussionLog::at(&ledger, id).unwrap();
+        let rounds = if id == "last-round" { 1 } else { 3 };
+        let c = Contract {
+            max_rounds: rounds,
+            ..contract(id, "Which database?")
+        };
+        l.start(c, 1).unwrap();
+        if id == "last-round" {
+            l.contribute(1, "coder", "sqlite", 2).unwrap();
+            continue;
+        }
+        for i in 0..6 {
+            l.note(&format!("note {i}"), 2).unwrap();
+        }
+        if id == "full-closed" {
+            l.stop(3).unwrap();
+            l.close("stopped", 4).unwrap();
+        }
+    }
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    for (id, why) in [
+        ("full-open", "already has 6 owner notes"),
+        ("full-closed", "already has 6 owner notes"),
+        ("last-round", "is in its last round"),
+    ] {
+        let before = ledger_lines(&ledger, id);
+        let path = format!("/discussions/{id}/resume");
+        let (code, body) = serve.http("POST", &path, Some(r#"{"note": "one more"}"#));
+        assert_eq!(code, 409, "{id}: {body}");
+        assert!(body.to_string().contains(why), "{body}");
+        assert_eq!(ledger_lines(&ledger, id), before);
+    }
+}
+
+/// A discussion the terminal started with web searches (#902) is not resumed
+/// here: said at once, not by a thread that dies after a `202`. A stop still
+/// closes it.
+#[test]
+fn a_web_discussion_is_refused_on_resume_and_can_be_stopped() {
+    let (dir, ledger) = workspace();
+    let l = DiscussionLog::at(&ledger, "with-web").unwrap();
+    let c = contract("with-web", "Which database?");
+    l.start(c.with_engine(false, 2).unwrap(), 1).unwrap();
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    let before = ledger_lines(&ledger, "with-web");
+    let path = "/discussions/with-web";
+    for body in [None, Some(r#"{"note": "a"}"#)] {
+        let (code, said) = serve.http("POST", &format!("{path}/resume"), body);
+        assert_eq!(code, 400, "{said}");
+        assert!(said.to_string().contains("no search backend"), "{said}");
+    }
+    assert_eq!(ledger_lines(&ledger, "with-web"), before);
+    let (code, said) = serve.http("POST", &format!("{path}/stop"), None);
+    assert_eq!((code, &said["state"]), (200, &json!("closed")), "{said}");
 }

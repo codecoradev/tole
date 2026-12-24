@@ -276,6 +276,7 @@ pub fn build(
                     description: &i.description,
                     created_at: (i.created_at_ms / 1000) as i64,
                     expires_at: (i.created_at_ms / 1000) as i64 + LIFETIME_SECS,
+                    auto_at: i.auto_at_ms.map(|ms| (ms / 1000) as i64),
                 },
                 redact,
             ),
@@ -292,6 +293,7 @@ pub fn build(
                         tool: &info.tool,
                         resolution: r,
                         resolved_at: now,
+                        source: info.decided_by.map(|d| d.as_str()),
                     },
                     redact,
                 )
@@ -423,5 +425,5 @@ pub fn notifier(
 }
 
 #[cfg(test)]
-#[path = "volatile_tests.rs"]
+#[path = "../../tests/unit/webhook_volatile_tests.rs"]
 mod tests;

@@ -78,12 +78,12 @@ fn recall_via_fake_binary() {
     let bin = dir.join("uteke");
     let log = dir.join("argv.log");
     crate::test_dir::write_executable(
-        &bin,
-        format!(
-            "#!/bin/sh\necho \"$@\" > {}\necho '[{{\"score\":0.8,\"content\":\"remembered fact\",\"result_type\":\"memory\"}}]'\n",
-            log.display()
-        ),
-    );
+            &bin,
+            format!(
+                "#!/bin/sh\necho \"$@\" > {}\necho '[{{\"score\":0.8,\"content\":\"remembered fact\",\"result_type\":\"memory\"}}]'\n",
+                log.display()
+            ),
+        );
     let cfg = MemoryConfig {
         bin: bin.display().to_string(),
         room: "repo-tole".into(),
@@ -125,12 +125,12 @@ fn empty_room_falls_back_to_the_legacy_namespace() {
     let bin = dir.join("uteke");
     let log = dir.join("argv.log");
     crate::test_dir::write_executable(
-        &bin,
-        format!(
-            "#!/bin/sh\necho \"$@\" >> {}\nif [ \"$1\" = room ]; then echo '[]'; else echo '[{{\"score\":0.4,\"content\":\"legacy fact\"}}]'; fi\n",
-            log.display()
-        ),
-    );
+            &bin,
+            format!(
+                "#!/bin/sh\necho \"$@\" >> {}\nif [ \"$1\" = room ]; then echo '[]'; else echo '[{{\"score\":0.4,\"content\":\"legacy fact\"}}]'; fi\n",
+                log.display()
+            ),
+        );
     let cfg = MemoryConfig {
         bin: bin.display().to_string(),
         room: "repo-tole".into(),

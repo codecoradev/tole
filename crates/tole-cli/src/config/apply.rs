@@ -390,6 +390,8 @@ pub struct ProviderFill {
     /// The selected profile's name (#584): the scope of recalled skills
     /// (#590).
     pub profile_name: Option<String>,
+    /// Which of `base_url` and `model` a project config set (#995).
+    pub project_keys: Vec<&'static str>,
 }
 
 static FILL: OnceLock<ProviderFill> = OnceLock::new();
@@ -399,7 +401,7 @@ pub fn install_fill(fill: ProviderFill) {
     let _ = FILL.set(fill);
 }
 
-fn fill() -> ProviderFill {
+pub(super) fn fill() -> ProviderFill {
     FILL.get().cloned().unwrap_or_default()
 }
 
@@ -554,8 +556,8 @@ pub struct Flags {
 /// `tole mission --verify-timeout` default.
 pub const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 300;
 
-/// Consecutive capped turns a mission tolerates when the config does not
-/// say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
+/// Capped turns in a row without progress a mission tolerates when the config
+/// does not say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
 /// default lives here with the other config defaults.
 pub const DEFAULT_TURN_CAP_TRIPS: u64 = 3;
 
@@ -588,7 +590,7 @@ pub struct Settings {
     pub verify: Option<Eff<String>>,
     pub verify_timeout: Eff<u64>,
     /// Config `mission.turn_cap_trips` (#1239); no flag, no env:
-    /// the owner's patience for capped turns in a row [default 3].
+    /// capped turns in a row without progress tolerated [default 3].
     pub turn_cap_trips: Eff<u64>,
     /// `TOLE_CONTEXT_WINDOW` > config `context_window` (#440); `None` =
     /// detect from `/models`.
@@ -1067,6 +1069,7 @@ impl Settings {
             profile_model: None,
             profile_system_prompt: None,
             profile_name: None,
+            project_keys: super::approvals_config::project_keys(cfg),
         }
     }
 
@@ -1467,11 +1470,8 @@ pub fn load_project_config(
     if config.mcp_tools.is_some() {
         io.warn(&crate::mcp_tools::ignored_warning(&clean));
     }
-    if config.hooks.is_some() {
-        io.warn(&crate::config::hooks_ignored_warning(&clean));
-    }
-    if config.webhook_out.is_some() {
-        io.warn(&crate::config::webhook_out_ignored_warning(&clean));
+    for warning in crate::config::project_ignored(&config, &shown.display().to_string()) {
+        io.warn(&warning);
     }
     if let Some(w) = crate::routing::project_warning(&config, &clean) {
         io.warn(&w);

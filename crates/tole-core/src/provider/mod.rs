@@ -9,6 +9,7 @@ pub(crate) mod cache_retry;
 pub mod failover;
 pub mod failure;
 pub mod fingerprint;
+pub(crate) mod identity;
 pub mod image;
 pub mod mock;
 pub mod openai;
@@ -139,6 +140,19 @@ pub trait Provider {
         None
     }
 
+    /// Which model answered the LAST `complete()` call (#1521):
+    /// `{"model": <name>, "provider": <name>}`, either left out when unknown.
+    /// `model` is the name the answering provider was asked for (a wrapper
+    /// that routes or fails over reports the one that answered, not its
+    /// first); `provider` is a bare name such as a host, never a URL, key or
+    /// header. Read after an answer only. The turn loop redacts and caps both
+    /// ([`crate::transcript::answered_by`]) and stores them under the
+    /// namespaced `tole_model` key of the call's usage record. Default None:
+    /// nothing is recorded.
+    fn last_model(&self) -> Option<Value> {
+        None
+    }
+
     /// Why the LAST `complete()` call failed, decided from structured facts
     /// only (see [`failure`]); read by the turn loop right after an `Err`.
     /// Describes THIS call only. Default None, read as `Unknown`.
@@ -177,6 +191,9 @@ macro_rules! forward_provider_reads {
         }
         fn last_route(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
             $inner.last_route()
+        }
+        fn last_model(&$this) -> ::core::option::Option<$crate::provider::__serde_json::Value> {
+            $inner.last_model()
         }
         fn last_failure_kind(&$this) -> ::core::option::Option<$crate::provider::failure::FailureKind> {
             $inner.last_failure_kind()

@@ -335,8 +335,8 @@ enum Command {
         #[arg(long)]
         max_steps: Option<mission::budget::Flag>,
 
-        /// Wall-clock cap in minutes. Default: 60 (config `[mission]
-        /// max_minutes`).
+        /// Wall-clock cap of THIS run in minutes; a --resume gets the full N
+        /// again (`+N` = N). Default: 60 (config `[mission] max_minutes`).
         #[arg(long)]
         max_minutes: Option<u64>,
 
@@ -838,10 +838,10 @@ fn main() {
     #[cfg(feature = "tui")]
     let cli = match bare_tui_args() {
         Some(args) => Cli::parse_from(args),
-        None => Cli::parse(),
+        None => Cli::try_parse().unwrap_or_else(|e| tole_cli::allow_hint::exit(e)),
     };
     #[cfg(not(feature = "tui"))]
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|e| tole_cli::allow_hint::exit(e));
     // `--no-config` drops the owner's user config: owner at a terminal only
     // (#855). Before anything reads the config or starts a command.
     // stdin and stderr both terminals: the `--no-sandbox` rule (#867).

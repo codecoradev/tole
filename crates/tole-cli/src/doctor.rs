@@ -951,12 +951,12 @@ pub fn run_cli(
             println!("{l}");
         }
     }
-    // Outbound webhook destinations (#911): names, events and flags only, from
-    // the user config; nothing is printed when it defines none.
+    // Outbound webhook destinations (#911): names, events and flags only, then the
+    // automatic approval reviewer (#995); nothing without their user-config tables.
     if let Some(Ok(c)) = &user {
-        crate::webhook_out::doctor_lines(c)
-            .iter()
-            .for_each(|l| println!("{l}"));
+        let mut lines = crate::webhook_out::doctor_lines(c);
+        lines.extend(crate::config::auto_approval_lines(c));
+        lines.iter().for_each(|l| println!("{l}"));
     }
     // Discussion roles (#588): where the scribe's and the claim-checker's
     // models come from, names only.

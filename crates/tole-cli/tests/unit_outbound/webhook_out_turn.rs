@@ -75,7 +75,7 @@ fn every_outcome_maps_to_the_provisional_words() {
 #[test]
 fn the_provisional_defaults_are_the_note_recommendations() {
     // D3, D4 and D8 are booleans the mapping and queue tests above and in
-    // `volatile_tests.rs` exercise (flipping one fails them on purpose).
+    // `webhook_volatile_tests.rs` exercise (flipping one fails them on purpose).
     assert_eq!(RETRY_HORIZON_SECS, 900, "D9");
     assert_eq!(RETRY_BACKOFF_SECS, [2, 10, 30, 120], "D1");
     assert_eq!(RETRY_TAIL_SECS, 300, "D1");
