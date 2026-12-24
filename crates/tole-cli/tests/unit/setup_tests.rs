@@ -1,3 +1,5 @@
+//! Unit tests of `setup`, moved out of the module unchanged (size guard).
+
 use super::*;
 
 const OK: Status = Status::Supported((0, 20, 0));

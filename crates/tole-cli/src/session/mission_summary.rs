@@ -140,6 +140,9 @@ pub fn print_outcome(done: &crate::mission::MissionOutcome) {
             done.cache.as_ref(),
         )
     );
+    if let Some(line) = super::progress::work_line(&done.summary["work"]) {
+        println!("{line}");
+    }
 }
 
 #[cfg(test)]

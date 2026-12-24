@@ -114,6 +114,7 @@
 mod body;
 mod care;
 mod client;
+mod discussions;
 mod error;
 mod http;
 mod info;
@@ -134,6 +135,7 @@ mod unix;
 
 pub use care::{CareReply, CareRequest, CARE_ASK_FIRST, CARE_CONFIGURED, CARE_LOOK_ONLY};
 pub use client::{Client, IndexQuery};
+pub use discussions::*;
 pub use error::{Error, Result, MAX_ERROR_BODY, MAX_STATUS_MESSAGE};
 pub use http::ResponseBody;
 pub use info::Info;

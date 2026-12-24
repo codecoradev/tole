@@ -2,4 +2,5 @@
 
 mod contract;
 mod gate;
+mod sanitizer;
 mod support;

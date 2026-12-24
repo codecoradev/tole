@@ -25,6 +25,8 @@ pub const MAX_ITEMS: usize = 10;
 pub const MAX_CARD_BYTES: usize = 3 * 1024;
 /// Each text field, in bytes after redaction; longer is cut and `truncated` set.
 pub const MAX_TEXT_BYTES: usize = 200;
+/// Shown for a claim or a summary that [`unseen`] finds nothing visible in.
+pub const NO_VISIBLE_TEXT: &str = "(no visible text)";
 
 /// The body of the one `verification` fence of `text`, if there is exactly one
 /// and it ENDS the text: only whitespace may follow its closing line, so a
@@ -91,6 +93,12 @@ fn flat(c: char) -> char {
     }
 }
 
+/// Text made only of what [`flat`] turns into a space (and at least one such
+/// character): there is something, but nothing a reader would see.
+pub fn unseen(s: &str) -> bool {
+    s.chars().any(|c| flat(c) != c) && s.chars().all(|c| flat(c).is_whitespace())
+}
+
 /// `s` redacted (after JSON unescaping, so an escaped secret is still caught),
 /// flattened and cut to [`MAX_TEXT_BYTES`] at a character boundary.
 fn clean(s: &str, redact: &dyn Fn(&str) -> String, cut: &mut bool) -> String {
@@ -135,7 +143,13 @@ fn list(
     let mut out = Vec::new();
     for item in items.iter().take(MAX_ITEMS) {
         let o = item.as_object()?;
-        let claim = text(o, "claim", redact, cut)?.filter(|c| !c.is_empty())?;
+        // A claim with nothing visible costs its own text, not the whole card (#1520).
+        let hidden = o.get("claim").and_then(Value::as_str).is_some_and(unseen);
+        let claim = match text(o, "claim", redact, cut)? {
+            Some(c) if !c.is_empty() => c,
+            _ if hidden => NO_VISIBLE_TEXT.to_string(),
+            _ => return None,
+        };
         let mut entry = json!({ "claim": claim });
         if let Some(x) = text(o, extra, redact, cut)?.filter(|x| !x.is_empty()) {
             entry[extra] = json!(x);

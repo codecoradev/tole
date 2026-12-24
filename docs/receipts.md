@@ -92,5 +92,11 @@ page ends with one receipt: `[quote | URL]`, where the quote is the tool's
 only a `full` result that way. A `partial` result may be cited with the
 passage the page actually says, and a `none` is not a citation: drop the claim
 or say it is unverified. Rendering one clickable link per receipt is up to the
-face. Status: the tool and the matcher are implemented; the prompts of
-`discuss` and of missions do not ask for the convention yet.
+face.
+
+Who is asked for it: a fresh `tole mission` whose registry has `verify_quote`
+gets one rule in its pinned prompt, and no mission without the tool does. An
+independent participant or helper of a `discuss` run is such a mission, so it
+gets the rule the same way. An inline discussion voice, the scribe and the
+checker have no tools, so their prompts do not ask: they could only invent a
+receipt. A session started before the rule keeps the prompt in its header.

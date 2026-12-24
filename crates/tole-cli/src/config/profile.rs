@@ -41,6 +41,8 @@ pub struct Profile {
     pub advisor_max_uses: u32,
     /// Its serve sessions opt in to the automatic approval reviewer (#995).
     pub approvals_auto: bool,
+    /// The connected MCP servers it attaches (`None`: all of them).
+    pub mcp_servers: Option<Vec<String>>,
 }
 
 impl Profile {
@@ -118,6 +120,7 @@ impl Profile {
                 .approvals_auto
                 .as_ref()
                 .is_some_and(|a| a.enabled == Some(true)),
+            mcp_servers: p.mcp_servers.clone(),
             models,
             model,
         })
@@ -221,5 +224,5 @@ fn read_persona(path: &Path) -> Result<String, String> {
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/config_profile_tests.rs"]
+#[path = "../../tests/unit/profile_tests.rs"]
 mod tests;

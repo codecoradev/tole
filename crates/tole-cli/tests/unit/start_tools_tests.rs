@@ -3,6 +3,13 @@
 
 use super::*;
 
+#[path = "start_engine_tests.rs"]
+mod engine;
+#[path = "note_tests.rs"]
+mod note;
+#[path = "note_helper_tests.rs"]
+mod note_helpers;
+
 const SEARCH: &str = "mcp_nginjen_search";
 
 fn cfg_with(approvals: &str) -> Config {

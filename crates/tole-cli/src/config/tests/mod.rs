@@ -4,6 +4,7 @@ use super::*;
 use crate::test_dir::TestDir;
 use std::path::PathBuf;
 
+#[path = "../../../tests/unit/config_sandbox_keys_tests.rs"]
 mod sandbox_keys;
 #[path = "../../../tests/unit/config_table_keys_tests.rs"]
 mod table_keys;
