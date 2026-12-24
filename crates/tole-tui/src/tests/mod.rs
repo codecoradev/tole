@@ -20,6 +20,7 @@ mod approval;
 mod arm;
 mod commands;
 mod event_loop;
+mod held;
 mod host;
 mod images;
 mod input;
@@ -27,6 +28,7 @@ mod output;
 mod paste;
 mod queue;
 mod replay;
+mod settle;
 mod wide;
 
 fn key(c: KeyCode) -> KeyEvent {
@@ -171,6 +173,7 @@ fn drawn(app: &App, width: u16) -> String {
     )
     .unwrap();
     term.draw(|f| app.draw(f)).unwrap();
+    app.frame_shown();
     format!("{}", term.backend())
 }
 
