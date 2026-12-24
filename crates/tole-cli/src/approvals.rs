@@ -16,20 +16,27 @@
 //! - every decision lands a durable `fact/approval_*` register on the
 //!   session (the audit trail) — written by the serve route, not here.
 
-use serde_json::{json, Value};
+use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use tole_core::action_summary::ActionSummary;
 use tole_core::turn::call_fingerprint;
 
+use auto::{AutoEligibility, DecidedBy};
 use grants::OneShot;
 
 pub mod auto;
 pub mod care;
+mod cli;
 mod grants;
 mod queue_approver;
 mod view;
+pub use cli::cli;
+#[cfg(test)]
+use cli::http_call;
 pub use queue_approver::QueueApprover;
+#[cfg(test)]
+use serde_json::json;
 pub use view::{approval_json, approval_required_body, egress_secrets, redact_description};
 
 /// Pending decisions expire to denied after this long (lazily pruned).
@@ -62,6 +69,38 @@ pub struct PendingApproval {
     /// The code-derived summary of the call (#1041), already redacted and
     /// bounded. `None` for an entry queued without one.
     pub summary: Option<ActionSummary>,
+    /// Auto mode's state (#995); `None` unless auto mode is installed.
+    pub auto: Option<Box<auto::AutoEntry>>,
+}
+
+impl PendingApproval {
+    /// Is the hard expiry past? Never while an audited allow is being applied.
+    fn overdue(&self, now: u64) -> bool {
+        let late = now.saturating_sub(self.created_at_ms) > EXPIRY_SECS * 1000;
+        match &self.auto {
+            None => late,
+            Some(a) => a.overdue(late, now, self.created_at_ms),
+        }
+    }
+
+    /// The one place an entry leaves `Pending`; the caller holds the lock and
+    /// has checked that it is.
+    fn settle(&mut self, to: ApprovalStatus, by: DecidedBy, reason: Option<auto::AutoReason>) {
+        self.status = to;
+        if let Some(a) = &mut self.auto {
+            a.settle(by, reason);
+        }
+    }
+
+    fn outcome(&self, transitioned: bool) -> DecisionOutcome {
+        DecisionOutcome::Decided {
+            status: self.status,
+            session_id: self.session_id.clone(),
+            tool: self.tool.clone(),
+            transitioned,
+            decided_by: self.auto.as_ref().and_then(|a| a.decided_by),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -98,6 +137,10 @@ pub struct ApprovalInfo {
     pub created_at_ms: u64,
     /// The entry's place in the queue's sequence (monotonic).
     pub seq: u64,
+    /// When the automatic reviewer will look at it (#995), if it will.
+    pub auto_at_ms: Option<u64>,
+    /// How it was decided; `None` while pending and without auto mode.
+    pub decided_by: Option<DecidedBy>,
 }
 
 impl std::fmt::Debug for ApprovalInfo {
@@ -120,6 +163,8 @@ impl From<&PendingApproval> for ApprovalInfo {
             description: e.description.clone(),
             created_at_ms: e.created_at_ms,
             seq: e.seq,
+            auto_at_ms: e.auto.as_ref().and_then(|a| a.due_at_ms()),
+            decided_by: e.auto.as_ref().and_then(|a| a.decided_by),
         }
     }
 }
@@ -166,6 +211,9 @@ pub struct ApprovalQueue {
     /// tool+input across sessions must never let one session's ALLOW
     /// authorize another's replay (cora MAJOR). Value: [`OneShot`].
     one_shot: Mutex<HashMap<(String, u64), OneShot>>,
+    /// Auto mode (#995); set once at serve start-up, and only when the user
+    /// config turns it on.
+    auto: std::sync::OnceLock<Arc<auto::AutoMode>>,
 }
 
 /// The exact identity of a call (#1548): SHA-256 of the tool name and its
@@ -187,7 +235,12 @@ pub enum DecisionOutcome {
         /// (the stored status is returned) and for an entry that had already
         /// expired, so only the first decision is ever announced.
         transitioned: bool,
+        /// How the entry was decided (#995); `None` without auto mode.
+        decided_by: Option<DecidedBy>,
     },
+    /// An automatic verdict is being recorded right now (#995): a person's
+    /// decision is refused for the moment, not taken.
+    Deciding,
     Unknown,
 }
 
@@ -242,10 +295,8 @@ impl ApprovalQueue {
         let mut expired = Vec::new();
         let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         for e in entries.iter_mut() {
-            if e.status == ApprovalStatus::Pending
-                && now.saturating_sub(e.created_at_ms) > EXPIRY_SECS * 1000
-            {
-                e.status = ApprovalStatus::Expired;
+            if e.status == ApprovalStatus::Pending && e.overdue(now) {
+                e.settle(ApprovalStatus::Expired, DecidedBy::Timeout, None);
                 expired.push(e.clone());
             }
         }
@@ -255,7 +306,9 @@ impl ApprovalQueue {
         entries.retain(|e| {
             !(e.status != ApprovalStatus::Pending
                 && now.saturating_sub(e.created_at_ms) > EXPIRY_SECS * 1000)
+                || e.auto.as_ref().is_some_and(|a| a.retained())
         });
+        auto::trim_retained(&mut entries);
         drop(entries);
         // Stale one-shots (a resumed turn that never replayed) die with
         // the same budget — no forever-granted authorization.
@@ -303,7 +356,16 @@ impl ApprovalQueue {
         summary: Option<ActionSummary>,
     ) -> String {
         let call = (fingerprint, None);
-        self.push_entry(session_id, tool, description, call, storage_path, summary)
+        let auto = AutoEligibility::Never("no_request");
+        self.push_entry(
+            session_id,
+            tool,
+            description,
+            call,
+            storage_path,
+            summary,
+            auto,
+        )
     }
 
     /// Queue a denied call with its fingerprint and exact digest (#1548), so
@@ -315,14 +377,29 @@ impl ApprovalQueue {
         call: (u64, String),
         storage_path: std::path::PathBuf,
     ) -> String {
+        let never = AutoEligibility::Never("unattended_scope");
+        self.queue_call_for(session_id, req, call, storage_path, never)
+    }
+
+    /// [`Self::queue_call`], saying whether the judge may look at it (#995).
+    fn queue_call_for(
+        &self,
+        session_id: &str,
+        req: &tole_core::approval::ToolRequest<'_>,
+        call: (u64, String),
+        storage_path: std::path::PathBuf,
+        auto: AutoEligibility,
+    ) -> String {
         let (t, d, s) = (
             req.tool,
             req.description.as_str(),
             Some(req.action_summary()),
         );
-        self.push_entry(session_id, t, d, (call.0, Some(call.1)), storage_path, s)
+        let call = (call.0, Some(call.1));
+        self.push_entry(session_id, t, d, call, storage_path, s, auto)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn push_entry(
         &self,
         session_id: &str,
@@ -331,6 +408,7 @@ impl ApprovalQueue {
         (fingerprint, call_digest): (u64, Option<String>),
         storage_path: std::path::PathBuf,
         summary: Option<ActionSummary>,
+        eligibility: AutoEligibility,
     ) -> String {
         self.prune_expired();
         // Issue #255 (rescan #36): the id previously used only
@@ -367,6 +445,9 @@ impl ApprovalQueue {
         // sees a number whose entry is not in the Vec yet.
         let mut entries = self.entries.lock().unwrap_or_else(|p| p.into_inner());
         let entry_seq = self.seq.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        let created_at_ms = now_ms();
+        let call = (session_id, call_digest.as_deref());
+        let auto = self.auto_entry(eligibility, created_at_ms, call);
         let entry = PendingApproval {
             id: id.clone(),
             session_id: session_id.to_string(),
@@ -374,11 +455,12 @@ impl ApprovalQueue {
             description: description.to_string(),
             fingerprint,
             call_digest,
-            created_at_ms: now_ms(),
+            created_at_ms,
             status: ApprovalStatus::Pending,
             storage_path,
             seq: entry_seq,
             summary,
+            auto,
         };
         entries.push(entry.clone());
         drop(entries);
@@ -488,28 +570,13 @@ impl ApprovalQueue {
                 return DecisionOutcome::Unknown;
             };
             if e.status != ApprovalStatus::Pending {
-                return DecisionOutcome::Decided {
-                    status: e.status,
-                    session_id: e.session_id.clone(),
-                    tool: e.tool.clone(),
-                    transitioned: false,
-                };
+                return e.outcome(false);
             }
-            if allow {
-                e.status = ApprovalStatus::Approved;
-                self.grant(e);
-            } else {
-                e.status = ApprovalStatus::Denied;
+            if e.auto.as_ref().is_some_and(|a| a.committing()) {
+                return DecisionOutcome::Deciding;
             }
-            (
-                DecisionOutcome::Decided {
-                    status: e.status,
-                    session_id: e.session_id.clone(),
-                    tool: e.tool.clone(),
-                    transitioned: true,
-                },
-                e.clone(),
-            )
+            self.leave_pending(e, allow, DecidedBy::Human, None);
+            (e.outcome(true), e.clone())
         };
         // The entries lock is released: only the first decision is announced.
         self.notify(|| ApprovalEvent::Resolved {
@@ -530,118 +597,6 @@ impl ApprovalQueue {
             .filter(|e| session.map(|s| e.session_id == s).unwrap_or(true))
             .cloned()
             .collect()
-    }
-}
-
-/// Thin std-only HTTP helper for the CLI consumer (tole serve speaks
-/// one-request-per-connection `Connection: close` — a raw TcpStream is
-/// the dependency-free client).
-fn http_call(
-    url: &str,
-    token: &str,
-    method: &str,
-    path: &str,
-    body: Option<&str>,
-) -> anyhow::Result<(u16, Value)> {
-    use std::io::{BufRead, BufReader, Read, Write};
-    use std::net::TcpStream;
-    // Issue #246 (rescan #35): the raw-TcpStream transport is plaintext
-    // by design (loopback approval daemon, Connection: close). An
-    // https:// URL can NEVER be served correctly over it — stripping
-    // the scheme silently sent the Bearer token in cleartext. Loud
-    // refusal; no downgrade.
-    if url.starts_with("https://") {
-        return Err(anyhow::anyhow!(
-            "approval endpoint {url} uses https:// but the approval HTTP client is a plaintext \
-             loopback-only transport — serve the approval daemon over http:// (the bearer token \
-             would otherwise cross the wire unencrypted)"
-        ));
-    }
-    // url → host:port (+ optional base path is not supported; the serve
-    // face is root-mounted).
-    let authority = url
-        .trim_start_matches("http://")
-        .trim_end_matches('/')
-        .to_string();
-    let mut stream =
-        TcpStream::connect(&authority).map_err(|e| anyhow::anyhow!("connect {authority}: {e}"))?;
-    let req = match body {
-        Some(b) => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {authority}\r\n\
-             Authorization: Bearer {token}\r\nContent-Type: application/json\r\n\
-             Content-Length: {}\r\nConnection: close\r\n\r\n{b}",
-            b.len()
-        ),
-        None => format!(
-            "{method} {path} HTTP/1.1\r\nHost: {authority}\r\n\
-             Authorization: Bearer {token}\r\nConnection: close\r\n\r\n"
-        ),
-    };
-    stream
-        .write_all(req.as_bytes())
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let mut reader = BufReader::new(stream);
-    let mut status_line = String::new();
-    reader
-        .read_line(&mut status_line)
-        .map_err(|e| anyhow::anyhow!("{e}"))?;
-    let code = status_line
-        .split_whitespace()
-        .nth(1)
-        .and_then(|c| c.parse::<u16>().ok())
-        .unwrap_or(0);
-    let mut payload = String::new();
-    loop {
-        let mut line = String::new();
-        if reader
-            .read_line(&mut line)
-            .map_err(|e| anyhow::anyhow!("{e}"))?
-            == 0
-        {
-            break;
-        }
-        let line = line.trim_end_matches(['\r', '\n']);
-        if line.is_empty() {
-            reader
-                .read_to_string(&mut payload)
-                .map_err(|e| anyhow::anyhow!("{e}"))?;
-            break;
-        }
-    }
-    let v = serde_json::from_str(payload.trim()).unwrap_or(Value::Null);
-    Ok((code, v))
-}
-
-/// CLI entry: `tole approvals list|allow|deny`.
-pub fn cli(action: &str, id: Option<&str>, url: &str, token: &str) -> anyhow::Result<()> {
-    match action {
-        "list" => {
-            let (code, v) = http_call(url, token, "GET", "/approvals", None)?;
-            if code != 200 {
-                anyhow::bail!("serve returned {code}: {v}");
-            }
-            println!("{}", serde_json::to_string_pretty(&v)?);
-            Ok(())
-        }
-        allow_or_deny @ ("allow" | "deny") => {
-            let Some(id) = id else {
-                anyhow::bail!("`tole approvals {allow_or_deny}` needs an <id>");
-            };
-            let body = json!({"decision": allow_or_deny}).to_string();
-            let (code, v) = http_call(
-                url,
-                token,
-                "POST",
-                &format!("/approvals/{id}/decision"),
-                Some(&body),
-            )?;
-            if !(200..300).contains(&code) {
-                anyhow::bail!("serve returned {code}: {v}");
-            }
-            println!("{}", serde_json::to_string_pretty(&v)?);
-            Ok(())
-        }
-        other => anyhow::bail!("unknown action {other:?} — use list | allow | deny"),
     }
 }
 
