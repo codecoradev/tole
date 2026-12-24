@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
+
 ### Security
 
 - **Residuals of the prompt's `a` answer** (#1516). Every `tole` command that edits the user config (`a`, `tole hook add|remove`, `tole sandbox set`, `tole pack apply`, `tole config onboard`) now holds an exclusive lock on the sidecar `config.toml.lock` from the read to the rename, so two processes cannot lose each other's edit; a lock still taken after 5 seconds is an error, not a hang (a text editor takes no lock: a changed file is still detected, except in the last microseconds). `tole hook` and `tole sandbox set` keep the config's file mode and create it with 0600 (they left it at the umask default). A line typed ahead no longer accepts the `a` offer of the plain prompt (`run`, `chat`, `resume`; Linux and macOS). Builds without the `shell-tools` feature offer `a` too, for `todo_write` and workspace writes.
