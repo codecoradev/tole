@@ -15,9 +15,11 @@
 //!
 //! A crash while calls are in flight leaves their reservations counted at the
 //! estimate; a resume asks only the participants whose turn is not written.
-//! That is also a turn that is done and waits for one before it, which still
-//! searches the web or retries: a crash, a stop or a ledger error in that time
-//! loses it, and a resume asks and pays for it again.
+//! Two kinds of answers can be lost that way, asked and paid for again:
+//! - Calls are settled when all of them are back ([`in_flight`]). A host that
+//!   dies before that loses every answer it has received, all but one at worst.
+//! - A turn that is done waits for one before it which still searches the web
+//!   or retries: a crash, a stop or a ledger error in that time loses it.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;

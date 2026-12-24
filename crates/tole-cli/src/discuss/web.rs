@@ -71,12 +71,8 @@ pub fn plan_lines(c: &Contract) -> String {
 pub(super) fn note_lines(c: &Contract, allowed: u32, left: &[u32]) -> String {
     let mut out = engine_line(c);
     if left.iter().any(|n| *n > 0) {
-        let each: Vec<String> = c
-            .participants
-            .iter()
-            .zip(left)
-            .map(|(who, n)| format!("{who} {n}"))
-            .collect();
+        let each = c.participants.iter().zip(left);
+        let each: Vec<String> = each.map(|(who, n)| format!("{who} {n}")).collect();
         out.push_str(&format!(
             "Web: searches left through your configured search backend: {}; {QUERIES}. What you \
              write in a note can so end up in a query. Every search adds a model call, which is \
@@ -91,8 +87,8 @@ pub(super) fn note_lines(c: &Contract, allowed: u32, left: &[u32]) -> String {
 
 /// Where a query goes and what the model that writes it has read.
 const QUERIES: &str = "the queries go to it, written by a model that has read the question, the \
-background files, its persona, your notes, the earlier discussion's summary and the previous round \
-(only known secrets are redacted)";
+criteria, the background files, its persona, your notes, the earlier discussion's summary, the \
+previous round, its own last turn and its earlier search results (only known secrets are redacted)";
 
 fn engine_line(c: &Contract) -> String {
     if !c.parallel {

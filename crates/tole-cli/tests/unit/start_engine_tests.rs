@@ -50,6 +50,24 @@ fn the_switches_are_off_unless_the_flag_or_the_variable_is_set() {
     assert!(searches(true, Some(0), &off).is_err());
 }
 
+/// The owner allows searches from this text: it lists all that the model that
+/// writes a query has read.
+fn names_what_a_query_can_carry(plan: &str) {
+    for read in [
+        "the question",
+        "the criteria",
+        "the background files",
+        "its persona",
+        "your notes",
+        "the earlier discussion's summary",
+        "the previous round",
+        "its own last turn",
+        "its earlier search results",
+    ] {
+        assert!(plan.contains(read), "{read}: {plan}");
+    }
+}
+
 #[test]
 fn the_plan_names_the_engine_and_the_web_and_a_default_one_does_not() {
     let (dir, cfg) = (tmp("eng-plan"), config());
@@ -73,6 +91,7 @@ fn the_plan_names_the_engine_and_the_web_and_a_default_one_does_not() {
     let text = plan(&a, &e).unwrap();
     assert!(text.contains("Engine: parallel"), "{text}");
     assert!(text.contains("may make 5 searches"), "{text}");
+    names_what_a_query_can_carry(&text);
     assert!(text.contains("up to 28 model calls"), "{text}");
     assert!(calls.lock().unwrap().is_empty() && !dir.join("pick-db.jsonl").exists());
 
@@ -181,10 +200,8 @@ fn the_plan_of_a_note_names_the_engine_and_the_searches_that_are_left() {
     let has = |plan: &str, left: &str| {
         assert!(plan.contains("Engine: parallel"), "{plan}");
         assert!(plan.contains(left), "{plan}");
-        assert!(
-            plan.contains("your notes") && plan.contains("end up in a query"),
-            "{plan}"
-        );
+        assert!(plan.contains("end up in a query"), "{plan}");
+        names_what_a_query_can_carry(plan);
     };
     has(
         &note::plan("pick-db", "a", &e).unwrap(),
