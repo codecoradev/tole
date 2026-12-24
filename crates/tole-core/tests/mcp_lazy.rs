@@ -31,7 +31,7 @@ fn manifest(desc: &str) -> Vec<ManifestTool> {
 struct Fixture {
     dir: TestDir,
     cfg: McpServerConfig,
-    /// What the lock stored: `(name, description)` pairs and the hash.
+    /// What the lock stored: the approved tools and the manifest hash.
     locked: Vec<ManifestTool>,
     hash: String,
 }

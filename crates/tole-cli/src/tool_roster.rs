@@ -648,6 +648,10 @@ fn build_with_data_dir(
     }
     #[cfg(feature = "mcp")]
     let mut costs: Vec<(String, Vec<String>)> = Vec::new();
+    // Read before a server starts: a typo must not start or probe any (#1554).
+    #[cfg(feature = "mcp")]
+    let defer = crate::tool_def_recall::ToolDefSettings::from_env(env)
+        .map_err(|e| anyhow::anyhow!("tole: {e}"))?;
     #[cfg(feature = "mcp")]
     for cfg in &roster.mcp_servers {
         // #680, #679: an unapproved or revoked server, or an approved name
@@ -778,8 +782,7 @@ fn build_with_data_dir(
     }
     // Last, so only tools that really registered are deferred (#1554).
     #[cfg(feature = "mcp")]
-    crate::tool_def_recall::defer_tools(&mut reg, plugin_gate.entries(), env)
-        .map_err(|e| anyhow::anyhow!("tole: {e}"))?;
+    crate::tool_def_recall::defer_tools(&mut reg, plugin_gate.entries(), &defer, env);
     // What every request carries: not the deferred tools, nor what plan mode drops.
     #[cfg(feature = "mcp")]
     if !costs.is_empty() {

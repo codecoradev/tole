@@ -119,21 +119,22 @@ pub fn register_search_tools(
 }
 
 /// The end of the roster build (#1554): with the index on, defer the
-/// first-party MCP tools of `reg`. A bad setting is a startup error; an index
-/// failure is a warning and every definition is sent, as with the index off.
+/// first-party MCP tools of `reg`. An index failure is a warning and every
+/// definition is sent, as with the index off. `settings` are read before any
+/// server starts, so a bad one stops the build first.
 #[cfg(feature = "mcp")]
 pub fn defer_tools(
     reg: &mut tole_core::tool::ToolRegistry,
     lock: &std::collections::BTreeMap<String, tole_core::plugin_lock::LockEntry>,
+    settings: &ToolDefSettings,
     env: &dyn Fn(&str) -> Option<String>,
-) -> Result<(), String> {
-    let Some(index) = ToolDefSettings::from_env(env)?.index() else {
-        return Ok(());
+) {
+    let Some(index) = settings.index() else {
+        return;
     };
     if let Err(e) = defer_into(index, reg, lock, &always_sent(env)) {
         eprintln!("tole: tool index: {e}; every tool definition is sent");
     }
-    Ok(())
 }
 
 /// Tools a prompt or the owner names, so the model must find them in its

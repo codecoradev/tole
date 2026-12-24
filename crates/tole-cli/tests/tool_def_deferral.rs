@@ -47,27 +47,27 @@ impl Approver for Gate {
     }
 }
 
+const FIXTURE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../tole-core/tests/fixtures/deferral_mcp.py"
+);
+
 fn server(name: &str) -> McpServerConfig {
-    let script = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../tole-core/tests/fixtures/deferral_mcp.py"
-    );
-    McpServerConfig::parse(&format!("{name}=python3 {script}")).unwrap()
+    McpServerConfig::parse(&format!("{name}=python3 {FIXTURE}")).unwrap()
 }
 
-/// `cora` is first-party by name, `thirdparty` is not; both are approved.
-fn approve(home: &Path) {
+/// Approves `servers`, which all run the fixture; none of them is started.
+fn approve(home: &Path, servers: &[McpServerConfig]) {
     let mut lock = Lockfile::default();
-    for name in ["cora", "thirdparty"] {
-        let cfg = server(name);
-        let (version, tools) = tole_core::mcp::list_manifest(&cfg).unwrap();
-        let source = tole_cli::plugin_gate::source_of(&cfg);
+    let (version, tools) = tole_core::mcp::list_manifest(&server("lister")).unwrap();
+    for cfg in servers {
+        let source = tole_cli::plugin_gate::source_of(cfg);
         lock.servers.insert(
-            name.into(),
+            cfg.name.clone(),
             LockEntry {
                 integrity: tole_cli::plugin_gate::integrity(&source),
                 source,
-                version,
+                version: version.clone(),
                 manifest_hash: manifest_hash(&tools),
                 manifest: snapshot(&tools, &SecretSet::default()),
                 ..Default::default()
@@ -148,7 +148,7 @@ fn deferred_definitions_end_to_end() {
     // SAFETY (edition 2021: safe call): the only test in this binary.
     std::env::set_var("CODECORA_HOME", &home);
     std::env::remove_var(FLAG);
-    approve(&home);
+    approve(&home, &[server("cora"), server("thirdparty")]);
     let both = ["cora", "thirdparty"];
 
     // Flag off: the request holds exactly the registry's specs, and an MCP
@@ -286,4 +286,24 @@ fn deferred_definitions_end_to_end() {
     let tools = tools_of(&wire(&helper).request_body(&[]));
     assert!(names(&tools).contains(&SYMBOLS));
     assert!(helper.get("search_tools").is_none());
+
+    // A bad setting stops the build before any server is started.
+    let (script, mark) = (dir.join("s.sh"), dir.join("started"));
+    let text = format!("touch {}\nexec python3 {FIXTURE}\n", mark.display());
+    std::fs::write(&script, text).unwrap();
+    let marked = McpServerConfig::parse(&format!("marked=sh {}", script.display())).unwrap();
+    approve(&home, std::slice::from_ref(&marked));
+    assert!(!mark.exists());
+    let start = |flag: &str| {
+        std::env::set_var(FLAG, flag);
+        let mut roster = Roster::new(ws.clone());
+        roster.mcp_servers = vec![marked.clone()];
+        build(Gate(Asked::default()), roster).err()
+    };
+    let e = start("bogus").expect("refused").to_string();
+    assert!(e.contains(FLAG) && !mark.exists(), "{e}");
+    assert!(
+        start("local").is_none() && mark.exists(),
+        "the marker works"
+    );
 }
