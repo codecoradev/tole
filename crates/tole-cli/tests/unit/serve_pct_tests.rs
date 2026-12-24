@@ -1,3 +1,5 @@
+//! Unit tests of `serve/pct.rs`, included by `#[path]`.
+
 use super::*;
 
 fn ok(raw: &str) -> String {

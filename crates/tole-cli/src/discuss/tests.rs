@@ -98,8 +98,7 @@ fn args(budget: u64) -> StartArgs {
         participants: vec!["coder".into(), "ops".into()],
         budget_tokens: budget,
         max_rounds: Some(3),
-        files: vec![],
-        tools: vec![],
+        ..StartArgs::default()
     }
 }
 
@@ -117,6 +116,7 @@ fn env_in<'a>(dir: &'a Path, workdir: &'a Path, cfg: &'a Config, make: Factory) 
         make,
         workdir,
         delegator: None,
+        web: None,
     }
 }
 

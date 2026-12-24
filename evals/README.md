@@ -70,9 +70,9 @@ Three decisions wait for data that only real sessions hold, so this read-only
 script measures them from session JSONL (any directory or file, recursively;
 counts only, no content is printed):
 
-- `edit` (#1356): grouped by the session's model override (`fact/model`; a
-  session that never set one is `default (no override)`, because the ledger does
-  not record the default model), how many `edit_file` calls failed (stale anchor,
+- `edit` (#1356): grouped by the model that answered (`tole_model` in the step's
+  usage row, #1521; a row without it falls back to the session's `fact/model`
+  override, and to `default (no override)` when there is none), how many `edit_file` calls failed (stale anchor,
   `old_text` not found, ambiguous, missing arguments, refused path, unusable file, other; calls that never ran are counted apart), how
   many were retried on the same path or landed after an earlier failure on it,
   and how much of the edit text is the old text the model had to retype
@@ -90,7 +90,8 @@ python3 evals/test_ledger_stats.py
 ```
 
 Edit failure report (#1356, 2026-12-18): [docs/perf/edit-file-failures.md](../docs/perf/edit-file-failures.md).
-Self-tests are not in a CI job; run `python3 -m unittest discover -s evals -p 'test_*.py'`.
+The self-tests run in the `Evals Tier 1` CI job (#1521); locally:
+`python3 -m unittest discover -s evals -p 'test_*.py'`.
 
 First run (2026-11-30) over `evals/traces`: 8 session files, 217 records, 19
 tool calls (9 `read_file`, 9 `run_command`, 1 `write_file`), 0 `edit_file`
@@ -162,7 +163,8 @@ it cannot see real tool effects, so it does not replace Tier 2; live
 missions remain the release gate. Traces are model-pinned (the
 `--model` filter exists for a reason); do not compare scores across
 models. `evals/traces/` is still reviewed like any committed artifact:
-the archiver redacts, but grep before committing.
+the archiver redacts, but grep before committing. Usage rows name the
+provider's host (`tole_model.provider`, #1521); the archiver keeps it.
 
 ### Tier 3 — baselines (`evals/baselines/`)
 

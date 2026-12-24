@@ -23,6 +23,7 @@
 //! unattended run (cron, `serve`), where it is refused too (decision 2).
 
 pub mod command;
+mod container;
 pub mod flags;
 pub mod identity;
 pub mod report;
@@ -294,9 +295,7 @@ fn transient_spawn_error(e: &std::io::Error) -> bool {
     matches!(e.kind(), WouldBlock | Interrupted | OutOfMemory)
 }
 
-/// Checks the backend: `bwrap --version`, then a smoke run of
-/// `bwrap --ro-bind / / true` that catches kernels and containers that
-/// refuse user namespaces.
+/// Checks the backend: `bwrap --version`, then a smoke run ([`container`]).
 #[cfg(target_os = "linux")]
 pub fn probe(bwrap: &Path) -> Availability {
     probe_classified(bwrap).0
@@ -371,10 +370,7 @@ fn probe_once(bwrap: &Path) -> (Availability, bool) {
             "bubblewrap {version} is too old (0.8 or later has --disable-userns)"
         ));
     }
-    let smoke = std::process::Command::new(bwrap)
-        .args(["--ro-bind", "/", "/", "true"])
-        .output();
-    match smoke {
+    match container::smoke(bwrap).output() {
         Ok(o) if o.status.success() => (
             Availability::Usable {
                 bwrap: bwrap.to_path_buf(),
@@ -386,7 +382,7 @@ fn probe_once(bwrap: &Path) -> (Availability, bool) {
             let err = String::from_utf8_lossy(&o.stderr);
             (
                 Availability::Unavailable(format!(
-                    "bwrap cannot create a sandbox here (user namespaces refused?): {}",
+                    "bwrap cannot create a sandbox here: {}",
                     err.trim()
                 )),
                 transient_bwrap_message(&err),
@@ -863,6 +859,7 @@ pub fn doctor_lines(policy: Option<&Policy>, avail: &Availability) -> Vec<String
             "sandbox: this platform has no sandbox; servers and commands run unsandboxed".into(),
         );
     }
+    out.extend(container::doctor_note(avail));
     out.extend(flags::note());
     out
 }

@@ -24,11 +24,11 @@ fn setup(tag: &str, show: impl Fn(&str) -> String) -> (TestDir, UtekeSkillIndex,
         &bin,
         format!(
             "#!/bin/sh\necho \"$*\" >> {0}/argv.log\n\
-                 case \"$1 $2\" in\n\
-                 'skill --help') exit 0 ;;\n\
-                 'skill show') cat {0}/show.json ;;\n\
-                 *) echo 'unexpected uteke call' >&2; exit 9 ;;\n\
-                 esac\n",
+             case \"$1 $2\" in\n\
+             'skill --help') exit 0 ;;\n\
+             'skill show') cat {0}/show.json ;;\n\
+             *) echo 'unexpected uteke call' >&2; exit 9 ;;\n\
+             esac\n",
             d.display()
         ),
     );
@@ -38,13 +38,13 @@ fn setup(tag: &str, show: impl Fn(&str) -> String) -> (TestDir, UtekeSkillIndex,
 fn show_with(hash: &str) -> String {
     // The real 0.24.1 shape, plus body-like fields the adapter must drop.
     serde_json::json!({
-            "slug": "demo",
-            "approved_hash": hash,
-            "current": {"hash": hash, "status": "approved", "files": [{"path": "SKILL.md", "bytes": 3}]},
-            "body": INJECTION,
-            "content": INJECTION,
-        })
-        .to_string()
+        "slug": "demo",
+        "approved_hash": hash,
+        "current": {"hash": hash, "status": "approved", "files": [{"path": "SKILL.md", "bytes": 3}]},
+        "body": INJECTION,
+        "content": INJECTION,
+    })
+    .to_string()
 }
 
 #[test]

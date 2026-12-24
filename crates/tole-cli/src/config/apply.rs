@@ -556,8 +556,8 @@ pub struct Flags {
 /// `tole mission --verify-timeout` default.
 pub const DEFAULT_VERIFY_TIMEOUT_SECS: u64 = 300;
 
-/// Consecutive capped turns a mission tolerates when the config does not
-/// say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
+/// Capped turns in a row without progress a mission tolerates when the config
+/// does not say otherwise (#1239): `mission.turn_cap_trips` is config only, so the
 /// default lives here with the other config defaults.
 pub const DEFAULT_TURN_CAP_TRIPS: u64 = 3;
 
@@ -590,7 +590,7 @@ pub struct Settings {
     pub verify: Option<Eff<String>>,
     pub verify_timeout: Eff<u64>,
     /// Config `mission.turn_cap_trips` (#1239); no flag, no env:
-    /// the owner's patience for capped turns in a row [default 3].
+    /// capped turns in a row without progress tolerated [default 3].
     pub turn_cap_trips: Eff<u64>,
     /// `TOLE_CONTEXT_WINDOW` > config `context_window` (#440); `None` =
     /// detect from `/models`.

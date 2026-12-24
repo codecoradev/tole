@@ -709,7 +709,10 @@ Here is the draft post ...
 - **Fields (all optional, nothing else is read):** `verified` (a list of
   `{claim, source?}`), `cut` (a list of `{claim, reason?}`), `score` and
   `threshold` (numbers on one scale the job picks). Unknown keys are ignored.
-  tole does not compare `score` with `threshold`; the gateway does.
+  tole does not compare `score` with `threshold`; the gateway does. The scale is
+  per job: a score means something only next to the `threshold` of the same job,
+  so scores of different jobs are not comparable and must not be ranked, averaged
+  or held to one shared threshold.
 - **Where it goes:** the `cron_run_finished` event gets an additive
   `data.verification` object (see
   [webhook-delivery-design.md](webhook-delivery-design.md)); a `command:`
@@ -730,7 +733,11 @@ Here is the draft post ...
   the longer list until it fits); control characters and every invisible or
   reordering one (bidi, zero-width, line/paragraph separators, variation
   selectors, the Unicode Tag block) become spaces; every text is redacted after
-  JSON unescaping, then cut. A cut sets `truncated: true` on the card so a
+  JSON unescaping, then cut. A `claim` made only of such characters is shown as
+  `(no visible text)` and the rest of the card stays (an empty or blank one is
+  still an entry without a `claim`); so is a webhook `summary` made only of them
+  (one that is empty or only whitespace is sent as it is).
+  A cut sets `truncated: true` on the card so a
   gateway never shows a clipped list as complete. The 3 KiB cap is structural:
   with the 4 KiB summary cap (8 KiB at worst once JSON-escaped) and the
   envelope fields, a card can never push the event over its 16 KiB body limit,
@@ -945,7 +952,9 @@ exposure. The rule is now the one a crash already had:
   optional field of the `settle` event, skipped when absent. `tole audit
   --discussion` lists every round that has a call, not only one with a
   contribution or a gate, and shows its retries and charged calls (text and
-  `--json`, `charged: [{call, why, tokens}]`).
+  `--json`, `charged: [{call, why, tokens}]`). A call that was never sent is
+  settled at 0 with `unsent: true` (#1078, optional like `charged`): that tells
+  it from a reply that reported 0 tokens.
 
 ### The question limit: 12,000 characters (#1038)
 
@@ -1240,6 +1249,90 @@ Decision table (round 1):
 
 Not in this change: mission summaries (a mission has no digest to read) and the
 `serve` routes, which keep returning the structured digest.
+
+### Owner notes and continuing a discussion (#1078)
+
+`tole discuss resume <id> --note TEXT` (and `{"note": "..."}` on `POST
+/discussions/{id}/resume`) lets the owner say "continue, but consider X". Every
+answer below is the conservative one: **chosen, the owner may change it**.
+
+| Question | Answer |
+|---|---|
+| Which ledger event is it, how long, how is it cleaned? | `owner_note` (`round`, `text`), appended. At most 12,000 characters (`MAX_NOTE_CHARS`, the question's limit), refused when longer and never cut. Same sanitizer as the question (controls and invisible characters, known secret values, fence marks); run until it changes nothing, so a secret that a neutralized fence mark uncovers is masked too; the ledger refuses a text that skipped it. A continuation cleans the notes it carries again, with the secrets and rules of the day. At most 6 notes per discussion, the carried ones included |
+| Is it data or steering text? | Data. Participants, scribe and claim-checker get it in an `OWNER NOTES` fence next to the contract, never in a system prompt. Participants also get one fixed host line asking them to answer the notes. The gate stays code and reads no note |
+| Which rounds read it? | Every participant and scribe call sent for the first time after it. Such a request built before a note that another process adds is given back unsent, a timed-out one is asked anew instead of retried, and a helper call that a crash left without a helper gets a new reservation. A round in which somebody spoke, or may have been asked, before the note cannot end in a report and does not count towards the stall limit, in its own gate or a later one: one more round follows. The ledger does not say which call a turn came from, so an older call that had a reply counts even when a newer one was made. The claim-checker reads every note there is when its request is built; one that lands between that and the call is not in it, and the call is not given back: somebody spoke before that note, so the verdicts do not count anyway. The round limit and the budget still end it |
+| A note in the last round? | Refused once somebody has spoken in it or was answered (a host can die between the answer and the turn), or while a helper started in it is at work, bound to its call or not yet: it could only end in an escalation. The refusal says to let it end and add the note then, which starts a new discussion |
+| Reopen a closed discussion or start a new one? | A new one. `closed` stays the last line of a ledger. The first record of the new ledger is `continuation`: the contract, the old id with its outcome and last round (at most 16,000 characters, no entry ids, dissent first), and the notes. One record, so a crash leaves all of it or none |
+| Which contract and budget? | The old contract: question, criteria, participants, background files (same digests), helper tools, round limit. The budget is what the ORIGINAL budget has left, so a chain never spends more than the owner first allowed. When that cannot pay one round the note is refused; a round is counted from the requests its turns send: the persona for everybody, the file excerpts only for inline participants |
+| How often can a closed one be continued? | Once. The id follows from the old one (`<id>-n2`, then `-n3`; an unrelated discussion with that id is stepped over) and a ledger takes one contract, so two notes at once start one discussion and the other is told its id. A further note goes to the new one |
+| Where is it in the goal document? | After the outcome and the checklist, whole. The document is cut at 16,000 characters, so long notes lose their end there, never the outcome; the ledger has all of them |
+| Does a note grant anything? | No. No field besides `note` exists on either face. An allowance of helper tools goes along with the contract, its approvals do not: each tool is asked again in the new discussion |
+| What does the dry run say? | `--note TEXT --dry-run` prints what the note would start and the least a round reserves with the note in every call. It writes nothing and calls no model. Terminal only |
+| Can an agent add one? | No. The model-facing `discuss` tools have no such field |
+
+A discussion that is finishing (the gate decided, the closing text not written)
+takes no note: a plain resume closes it first. One that this server drives
+answers `409` and records nothing. The note is written before the first call, so
+after a crash a plain `resume` goes on with it. A note that says what the newest
+one says adds no line, whatever came after it: every later call already reads
+it. It also asks for no extra round; word it differently for that.
+
+**Old and new logs.** An old ledger replays unchanged (a test replays one that
+0.14.0 wrote, at every line). An older binary refuses a ledger that holds either
+new record, naming the line, rather than running it without the note.
+
+Residuals: two processes can drive the same open discussion, as before this
+change (the ledger keeps the budget and the order right, calls may be spent
+twice); the summary of the earlier discussion is shown to the voices of round 1
+only, so later rounds know it through the digest.
+
+### Engines: sequential, parallel, web searches (#902)
+
+The sequential engine is the default and its ledger is byte for byte what it was
+(`tests/golden/discuss/sequential.jsonl`, written by the code before this
+change), except that a call which was never sent settles with `unsent: true`
+(#1078). Both engines run the same function over one turn or over all of a
+round's turns (`discuss::voices`), so budget, retry, web and sanitizer are not
+two implementations. Answers to the open questions are the conservative ones:
+**chosen, the owner may change them**.
+
+| Question | Answer |
+|---|---|
+| What does a participant read? | The same with both engines: the contract, the notes, the digest of the previous round, its own last turn. Never a turn of the round in progress; that was already so for the sequential engine |
+| One mode, or mixed per round? | One per discussion: `tole discuss start --parallel` or `TOLE_DISCUSSION_PARALLEL=1`, `"parallel": true` over serve. Recorded in the contract, so a resume and a continuation keep it. The model-facing `discuss` tool has no field for it |
+| How many calls at once? | At most 4, started 250 ms apart; the round goes on when all are back |
+| Budget? | The calls of a round are reserved together, in one step under the ledger's lock, before the first one starts. When the sum does not fit, none starts and the budget escalation is recorded |
+| Order in the ledger? | Reservations, settlements and contributions in contract order. When the calls in flight are back, every turn that is done and has no unfinished one before it is written. A participant whose call failed is written when its turn succeeds, so after the others |
+| A failure or a crash in the middle? | Every call that came back is settled and every turn that succeeded is written, also when a later call of the round (a retry, or one after a search) does not fit the budget: the escalation is recorded after them. A resume asks only for the missing ones. After a crash the calls in flight stay counted at their estimate and are asked again. Two windows remain, and a resume asks and pays again for what they lose. The calls that were reserved together are settled only when all of them are back, so a host that dies during the last ones loses the answers it has already received (up to 15 of 16 participants, asked 4 at a time); the budget still holds, because their reservations stay counted. And a turn that is done but comes after one that still searches or retries is not written yet, so a crash, a stop or a ledger error in that time loses it |
+| An owner note while calls are in flight? | The turns that ended stay; the others are asked anew with the note and what they already found on the web, and one more round follows when somebody had answered or searched before it |
+| The owner's stop while calls are in flight? | No further call or web search starts. The ones in flight are settled at what they cost, their answers are not taken, the turns already written stay, and the discussion closes |
+| With helper tools (`--tool`)? | Refused. A helper is a child process with its own limits and an approval queue, and runs one at a time |
+| Which web tool? | `web_search` only. No page fetch: a page is a bigger injection surface and the snippet answers "is there a source" |
+| Which backend? | The one the owner configured for tole's own `web_search` (`TOLE_WEB_SEARCH_URL`, or `NGINJEN_BASE_URL` and `NGINJEN_API_KEY`). The built-in keyless search is not used, because it asks public engines nobody configured; without a backend the start is refused. No new dependency and no new host |
+| How is it turned on, and how much? | `--allow-web` or `TOLE_DISCUSSION_WEB=1`; `--web-budget-per-participant N`, 1 to 20, default 10, for the whole discussion. Terminal only: serve and the model-facing tool take no field for it |
+| What is recorded? | `reserve` with `what: web-<participant>` and 0 tokens before the search, `settle` after. A failed search, or one a crash cut off, counts |
+| Used up? | A soft end: the participant is told that the search was refused and answers without it. When it asks for a tool once more, its turn says so, with the pages it was shown listed as usual. No error, no escalation |
+| What does it cost? | A call that offers the tool is reserved with the size of the tool's definition, the results with the next call. The plan of a start and of `resume --note` say how many searches there are, or are left |
+| What do the results become? | Whole results up to 4,000 characters, sanitized and fenced as data, for that participant in that turn. The host ends the turn with a line `[web-source: URL]` for each page shown (at most 10, http and https only); a source line the model wrote itself is defused |
+
+The sanitizer is a list of stages (`discussion::Stage`: control and invisible
+characters, secrets, fence marks, cap), each tested alone, and one function runs
+them for the question, the notes, both engines and the web results. **No dedupe
+stage** (the issue names one): it would change what the sequential engine
+writes, and two participants who say the same thing are a signal the digest
+needs.
+
+A tole from before this change ignores the two contract fields: it continues
+such a discussion one voice at a time and without web.
+
+Residuals: a query is written by a model that has read the question, the
+criteria, the background files, its persona, the owner's notes, the summary of
+the discussion this one continues, the digest of the previous round (or its
+contributions as written), its own last turn and the results of its earlier
+searches, so text of any of them can reach the search backend (only known
+secrets are redacted); search results can try to steer a participant, whose turn
+then passes the gate like any other; the limits (4 calls, 250 ms) are not tuned
+against a real provider's rate limit.
 
 ### Template packs (#1394)
 

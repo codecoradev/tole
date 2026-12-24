@@ -398,40 +398,6 @@ impl Client {
         )
     }
 
-    /// The owner's discussions, as `tole discuss list --json` shows them.
-    pub fn discussions(&self) -> Result<DiscussionList> {
-        self.call(Route::Discussions, None, "", None)
-    }
-
-    /// One discussion: rounds, the gate's report, disagreements, the claim
-    /// checks and the tokens used (never a raw contribution).
-    pub fn discussion(&self, id: &str) -> Result<Discussion> {
-        self.call(Route::Discussion, Some(id), "", None)
-    }
-
-    /// The dry run of `tole discuss start`: validates the request and says
-    /// what it may cost. Writes nothing and calls no model.
-    pub fn estimate_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionEstimate> {
-        self.call(Route::DiscussionEstimate, None, "", Some(req))
-    }
-
-    /// `tole discuss start` as the owner: records the contract and returns at
-    /// once; the discussion runs on the server. Follow it with
-    /// [`Client::discussion`].
-    pub fn start_discussion(&self, req: &DiscussionRequest) -> Result<DiscussionStarted> {
-        self.call(Route::StartDiscussion, None, "", Some(req))
-    }
-
-    /// `tole discuss resume`: continue one that was interrupted.
-    pub fn resume_discussion(&self, id: &str) -> Result<DiscussionResumed> {
-        self.call(Route::ResumeDiscussion, Some(id), "", None)
-    }
-
-    /// Stop a discussion: it closes with the ledger's escalation.
-    pub fn stop_discussion(&self, id: &str) -> Result<DiscussionStopped> {
-        self.call(Route::StopDiscussion, Some(id), "", None)
-    }
-
     /// The cron jobs with their schedule, next run and last result, and
     /// whether a scheduler is alive. Creating or editing a job is not a route.
     pub fn cron_jobs(&self) -> Result<CronJobs> {

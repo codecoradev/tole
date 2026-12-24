@@ -5,6 +5,7 @@ use crate::test_dir::TestDir;
 use std::path::PathBuf;
 
 mod sandbox_keys;
+#[path = "../../../tests/unit/config_table_keys_tests.rs"]
 mod table_keys;
 #[path = "../../../tests/unit/config_validation_tests.rs"]
 mod validation;
