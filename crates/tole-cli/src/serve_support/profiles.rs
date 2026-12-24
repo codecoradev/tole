@@ -20,6 +20,8 @@
 //! - **Memory room.** The profile's `memory_room` (default
 //!   `profile-<name>`), sanitized like the CLI's; the request can never set
 //!   it. A child's `TOLE_MEMORY_NAMESPACE` still wins, as on the CLI.
+//! - **MCP servers.** The profile's `mcp_servers` keeps some of the owner's
+//!   servers (#1555); it can never add one.
 //! - **Model.** The profile's `default` tier model when it has one, else the
 //!   server default.
 
@@ -55,6 +57,8 @@ pub struct SessionProfile {
     pub memory_room: String,
     /// The session's effective allow patterns (trust presets included).
     pub allow: Vec<String>,
+    /// The owner's MCP servers it keeps (`None`: all of them).
+    pub mcp_servers: Option<Vec<String>>,
 }
 
 /// Why a selection failed. `status()` is the HTTP answer.
@@ -133,6 +137,7 @@ impl ProfileSource {
             model: p.model.clone().filter(|m| !m.trim().is_empty()),
             memory_room: tole_core::memory::sanitize_namespace(&p.memory_room),
             allow: self.effective_allow(&p.allow),
+            mcp_servers: p.mcp_servers.clone(),
         }
     }
 
