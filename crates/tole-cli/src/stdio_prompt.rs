@@ -9,6 +9,7 @@ use tole_core::secrets::process_secrets;
 
 use crate::approver::{Offer, PromptAnswer, PromptFn};
 use crate::config_trust::sanitize;
+use crate::typed_ahead::Terminal;
 
 /// Preview of the tool input shown in the approval prompt. HEAD **and**
 /// TAIL are kept (cora MAJOR, 2026-09-19): a head-only cut could hide a
@@ -49,6 +50,18 @@ pub fn render(req: &ToolRequest<'_>) -> String {
 /// [`render`] with the "always" line and answer when `offer` is set (#1490):
 /// the exact pattern and where it is saved are shown, neutralized like the rest.
 pub fn render_offer(req: &ToolRequest<'_>, offer: Option<&Offer>) -> String {
+    format!("{}{}", request(req, offer), question(offer))
+}
+
+/// The question, printed last: an answer counts only once it is on the screen.
+fn question(offer: Option<&Offer>) -> &'static str {
+    match offer {
+        Some(_) => "allow? [y/a/N] ",
+        None => "allow? [y/N] ",
+    }
+}
+
+fn request(req: &ToolRequest<'_>, offer: Option<&Offer>) -> String {
     let always = offer.map_or(String::new(), |o| {
         format!(
             "always: [a] saves `{}` to {} and runs this call\n",
@@ -56,7 +69,6 @@ pub fn render_offer(req: &ToolRequest<'_>, offer: Option<&Offer>) -> String {
             one_line(&o.saves_to)
         )
     });
-    let question = if offer.is_some() { "[y/a/N]" } else { "[y/N]" };
     let does = req.summary.as_ref().map_or(String::new(), |s| {
         format!(
             "does:  {}\n",
@@ -64,7 +76,7 @@ pub fn render_offer(req: &ToolRequest<'_>, offer: Option<&Offer>) -> String {
         )
     });
     format!(
-        "\n── approval required ──────────────────────────\ntool:  {} [{}]\n{does}what:  {}\ninput: {}\n{always}allow? {question} ",
+        "\n── approval required ──────────────────────────\ntool:  {} [{}]\n{does}what:  {}\ninput: {}\n{always}",
         one_line(req.tool),
         req.risk.as_str(),
         one_line(&req.description),
@@ -90,10 +102,33 @@ pub fn ask_offer(
     input: &mut impl BufRead,
     out: &mut impl Write,
 ) -> PromptAnswer {
-    if write!(out, "{}", render_offer(req, offer))
-        .and_then(|()| out.flush())
-        .is_err()
-    {
+    ask_at(None, req, offer, input, out)
+}
+
+/// [`ask_offer`]; at a terminal what was typed before the question is dropped
+/// between the request and the question ([`crate::typed_ahead`]).
+fn ask_at(
+    terminal: Option<Terminal>,
+    req: &ToolRequest<'_>,
+    offer: Option<&Offer>,
+    input: &mut impl BufRead,
+    out: &mut impl Write,
+) -> PromptAnswer {
+    let mut say = |text: &str| write!(out, "{text}").and_then(|()| out.flush()).is_ok();
+    if !say(&request(req, offer)) {
+        return PromptAnswer::Deny;
+    }
+    // The blank line keeps the echo of dropped keys away from the question.
+    let note = match terminal.map(Terminal::settle) {
+        None => String::new(),
+        Some(Ok(0)) => "\n".into(),
+        Some(Ok(n)) => format!("\n(dropped {n} line(s) typed before this question)\n"),
+        Some(Err(why)) => {
+            say(&format!("\ndenied: {why}\n"));
+            return PromptAnswer::Deny;
+        }
+    };
+    if !say(&format!("{note}{}", question(offer))) {
         return PromptAnswer::Deny;
     }
     let mut line = String::new();
@@ -107,70 +142,29 @@ pub fn ask_offer(
     }
 }
 
-/// Drops the complete lines waiting at the terminal; `false`, a denial, when it
-/// reported end of file (Ctrl+D, as at the prompt itself) or never ran dry. The
-/// controlling terminal is opened a second time, non-blocking, so stdin's own
-/// flags do not change. Best effort: nothing is dropped when there is no
-/// controlling terminal, and text typed without Enter stays in the line the
-/// human still has to submit.
-#[cfg(unix)]
-fn discard_typed_ahead() -> bool {
-    use std::os::unix::fs::OpenOptionsExt;
-    let tty = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOCTTY)
-        .open("/dev/tty");
-    tty.map_or(true, drain)
-}
-
-/// No non-blocking terminal read in std here: typed-ahead input stays.
-#[cfg(not(unix))]
-fn discard_typed_ahead() -> bool {
-    true
-}
-
-/// Reads until nothing is waiting (an error, `WouldBlock` included, ends it);
-/// `false` at end of file. Bounded, so a flood cannot hold the prompt back; a
-/// read returns one line, and with more than the bound still waiting it is
-/// `false` too, so that no line of a long paste answers the prompt.
-#[cfg(unix)]
-fn drain(mut from: impl io::Read) -> bool {
-    let mut buf = [0u8; 4096];
-    for _ in 0..256 {
-        match from.read(&mut buf) {
-            Ok(0) => return false,
-            Ok(_) => {}
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(_) => return true,
-        }
-    }
-    false
-}
-
-#[cfg(all(test, unix))]
-#[path = "../tests/unit/stdio_prompt_drain_tests.rs"]
-mod drain_tests;
-
 /// Production prompt: prints the request to stdout, reads y/N from stdin.
 pub struct StdioPrompt;
 
 impl PromptFn for StdioPrompt {
     fn prompt(&self, req: &ToolRequest<'_>) -> Verdict {
-        ask(req, &mut io::stdin().lock(), &mut io::stdout())
+        match self.prompt_offer(req, None) {
+            PromptAnswer::Once => Verdict::Allow,
+            _ => Verdict::Deny,
+        }
     }
 
     fn prompt_offer(&self, req: &ToolRequest<'_>, offer: Option<&Offer>) -> PromptAnswer {
         // "Always" changes the owner's config, so it is offered only to a human
         // who sees the pattern: stdin AND stdout are terminals. Otherwise an
         // `a` is just a denial (the prompt reads `[y/N]`, never `[y/a/N]`).
+        // Stdin stays locked, so no other prompt reads or drops this answer.
+        let mut input = io::stdin().lock();
+        let terminal = Terminal::at_stdin();
         let offer = offer.filter(|_| {
-            io::IsTerminal::is_terminal(&io::stdin()) && io::IsTerminal::is_terminal(&io::stdout())
+            terminal.as_ref().is_some_and(Terminal::may_offer)
+                && io::IsTerminal::is_terminal(&io::stdout())
         });
-        // A line typed before the prompt was shown must not accept "always".
-        if offer.is_some() && !discard_typed_ahead() {
-            return PromptAnswer::Deny;
-        }
-        ask_offer(req, offer, &mut io::stdin().lock(), &mut io::stdout())
+        ask_at(terminal, req, offer, &mut input, &mut io::stdout())
     }
 
     fn note(&self, text: &str) {

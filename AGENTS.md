@@ -375,6 +375,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/src/serve_support/windows_pipe/ffi.rs`: Windows named-pipe, event and overlapped-IO FFI (kernel32 wrappers)
 - `crates/tole-cli/src/serve_support/windows_pipe/conn.rs`: `unsafe impl Send` of the pipe connection (one kernel-handle owner moved to one request thread)
 - `crates/tole-cli/src/session/assemble.rs`: test; `mkfifo`
+- `crates/tole-cli/src/typed_ahead.rs`: `tcflush` of the terminal before the plain approval prompt
 - `crates/tole-cli/tests/common/test_dir.rs`: test helper; `fcntl` write lease
 - `crates/tole-cli/tests/cron_webhook_send.rs`: test; `mkfifo`
 - `crates/tole-cli/tests/mission_e2e.rs`: test; `pre_exec` privilege drop (`setuid`)

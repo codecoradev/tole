@@ -15,3 +15,4 @@ mod pty;
 mod routine;
 mod signals;
 mod theme_keys;
+mod typeahead;
