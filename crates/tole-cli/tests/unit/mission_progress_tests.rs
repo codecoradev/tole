@@ -47,7 +47,7 @@ impl Log {
         self.call("todo_write", json!({"todos": list}), Ok(json!(list)))
     }
     fn made(&self, from: usize, looped: bool) -> bool {
-        made(self.0.entries(), from, looped)
+        made(self.0.entries(), from, looped.then_some("write_file"))
     }
 }
 
@@ -112,6 +112,34 @@ fn the_repeated_call_of_a_loop_is_not_progress_but_other_work_is() {
     let turn2 = l.len();
     l.write("b.rs", "y").write("a.rs", "x").write("a.rs", "x");
     assert!(l.made(turn2, true));
+}
+
+/// A malformed call between the repeats is recorded too, with its raw text; it
+/// must not pass for the repeated call and turn the loop into progress.
+#[test]
+fn a_malformed_call_inside_a_loop_does_not_hide_the_repeat() {
+    let mut l = Log::new("malformed");
+    l.write("a.rs", "x").write("a.rs", "x").call(
+        "write_file",
+        json!("{\"path\": "),
+        Err("invalid arguments"),
+    );
+    assert!(!l.made(0, true));
+}
+
+#[test]
+fn writing_what_was_last_written_there_is_not_progress() {
+    let mut l = Log::new("rewrite");
+    l.write("a.rs", "x").write("b.rs", "x");
+    let turn2 = l.len();
+    l.write("a.rs", "x");
+    assert!(!l.made(turn2, false));
+    // After another write of the path, the same text is a change again.
+    let edit = json!({"path": "a.rs", "old_hash": "h1", "old_text": "x", "new_text": "y"});
+    l.call("edit_file", edit, Ok(json!({"new_hash": "h2"})));
+    let turn3 = l.len();
+    l.write("a.rs", "x");
+    assert!(l.made(turn3, false));
 }
 
 #[test]

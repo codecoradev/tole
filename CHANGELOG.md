@@ -10,11 +10,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - First-party tool-definition recall (#875 phase 1): a shared `ToolDefIndex` seam in tole-core with a local lexical adapter, wired into the CLI as the ReadOnly `search_tools` tool behind `TOLE_TOOL_DEF_INDEX=local` (default off — the tool roster behaves exactly as before); candidates carry ids, tool and manifest hash only, never description or schema text, and the base context prefix stays stable with discovered definitions joining as conversation-level entries.
+- `--allow gh git 'git_*'` (several patterns after one flag) is still a usage error that runs nothing, but the error now ends with a hint that shows the shape that works, `--allow 'gh' --allow 'git' ...` (#1538). It covers every command with `--allow`, only names words that look like tool patterns, and does not appear for another parse error.
+- The end of a mission lists the files it wrote and counts the commands it ran (#1539): one `files written: ...  commands run: ...` line, and `work` in the `fact/mission` summary (also in `GET /missions/{id}`).
 
 - `[mcp_tools]` in the user config limits which tools of a connected MCP server are offered to the model (#1552), e.g. `uteke = ["uteke_room_recall"]`. Unlisted tools do not register, so their definitions are no longer sent with every request; a server without a list keeps all its tools, and the plugin lock still checks the whole manifest. At start-up tole reports a server whose definitions add 2,000 tokens or more (approximate), and each tool's share with `TOLE_VERBOSE=1`. A project config cannot set it. Embedders: `McpServerConfig` has a new field `tools`.
 
 ### Changed
 
+- A mission turn at the 32-step per-turn cap counts toward `exhausted_turn_cap` only when it made no progress (#1539). A turn that wrote a file (`write_file`, `edit_file`) or completed a todo resets the count, so a working mission is bounded by its step, token and time budgets. `mission.turn_cap_trips` keeps its name, default (3) and range.
+- The first loop-guard trip no longer ends a mission (#1539): the model gets one continuation that names the repeated call and asks for another approach; a second trip with no progress in between stops it as before. The guard itself is unchanged (the same tool with identical input, three times in a row).
+- Docs and help: `--max-minutes` is the clock of one run, so each `--resume` gets the full N and there is no `+N` to add (#1518); a goal that is the word `status` works as `tole mission -- status`.
 - Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
 
 ### Security

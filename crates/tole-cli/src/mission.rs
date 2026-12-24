@@ -507,7 +507,10 @@ pub fn run_mission_outcome(
             }
         }
         // Progress resets both patience counts (#1539); the budgets stay the bound.
-        let looped = matches!(outcome, TurnOutcome::LoopDetected { .. });
+        let looped = match &outcome {
+            TurnOutcome::LoopDetected { tool, .. } => Some(tool.as_str()),
+            _ => None,
+        };
         let progress = progress::made(storage.entries(), turn_start, looped);
         if progress {
             (cap_trips, loop_warned) = (0, false);

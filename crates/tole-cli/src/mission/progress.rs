@@ -49,11 +49,22 @@ fn succeeded(entries: &[Entry]) -> Vec<Done<'_>> {
     done
 }
 
-/// A successful file write that changed something: an `edit_file` whose new
-/// content hash is the one it started from did not.
+/// A successful file write; an `edit_file` whose new content hash is the one
+/// it started from changed nothing and is none.
 fn wrote(d: &Done) -> bool {
     let same = d.input["old_hash"].is_string() && d.input["old_hash"] == d.output["new_hash"];
     FILE_WRITERS.contains(&d.tool) && !same
+}
+
+/// Did `done[i]` write something new? A `write_file` that repeats the last
+/// write of its path (its result does not say whether the file changed) did not.
+fn wrote_anew(done: &[Done], i: usize) -> bool {
+    let d = &done[i];
+    let last = done[..i]
+        .iter()
+        .rev()
+        .find(|p| wrote(p) && p.input["path"] == d.input["path"]);
+    wrote(d) && !last.is_some_and(|p| p.tool == "write_file" && p.input == d.input)
 }
 
 /// Completed tasks of the last task list written in these calls, if any.
@@ -65,20 +76,22 @@ fn completed_todos(done: &[Done]) -> Option<usize> {
 
 /// Did the turn that starts at `entries[from]` make progress: a file write
 /// that succeeded, or more completed todos than before it? Reads, failed
-/// edits and commands alone do not count. After a loop trip (`looped`) the
-/// repeated call itself does not count either: writing the same file with the
-/// same content again is the loop, not progress.
-pub fn made(entries: &[Entry], from: usize, looped: bool) -> bool {
-    let (before, turn) = entries.split_at(from.min(entries.len()));
-    let repeated = turn
+/// edits, commands and a `write_file` of what was last written there do not
+/// count. After a loop trip on the tool `looped` the repeated call does not
+/// count either, even its first time. It is that tool's last well-formed call:
+/// a malformed one is recorded with its raw text and leaves the guard's count alone.
+pub fn made(entries: &[Entry], from: usize, looped: Option<&str>) -> bool {
+    let from = from.min(entries.len());
+    let repeated = entries[from..]
         .iter()
-        .rfind(|e| looped && tool_of(e).is_some())
-        .map(|e| (&e.payload["tool"], &e.payload["input"]));
-    let done = succeeded(turn);
-    let is_repeat = |d: &Done| repeated.is_some_and(|(t, i)| *t == json!(d.tool) && i == d.input);
-    done.iter().any(|d| wrote(d) && !is_repeat(d))
-        || completed_todos(&done)
-            .is_some_and(|now| now > completed_todos(&succeeded(before)).unwrap_or(0))
+        .rfind(|e| looped.is_some() && tool_of(e) == looped && e.payload["input"].is_object())
+        .map(|e| &e.payload["input"]);
+    let is_repeat = |d: &Done| looped == Some(d.tool) && repeated == Some(d.input);
+    let done = succeeded(entries);
+    let start = succeeded(&entries[..from]).len();
+    (start..done.len()).any(|i| wrote_anew(&done, i) && !is_repeat(&done[i]))
+        || completed_todos(&done[start..])
+            .is_some_and(|now| now > completed_todos(&done[..start]).unwrap_or(0))
 }
 
 /// `tole-core`'s poll budget (120 polls in one turn) also settles as

@@ -228,9 +228,9 @@ A turn that hits the per-turn step cap does not end the mission: it gets a
 "produce the deliverable now" nudge and the mission goes on; only the third such
 turn in a row **without progress** ends it as `exhausted_turn_cap` (#1539).
 Progress is read from the session ledger entries of that turn
-(`mission/progress.rs`): a `write_file` or `edit_file` call that succeeded and
-changed the file (an edit that leaves it as it was does not count), or more
-completed todos at the end of the turn than before it. Reads, refused edits and
+(`mission/progress.rs`): a `write_file` or `edit_file` call that succeeded with
+something new (an edit that leaves the file as it was, or a `write_file` that
+repeats the last write of that path, does not count), or more completed todos at the end of the turn than before it. Reads, refused edits and
 `run_command` alone are not progress, and neither is an MCP tool, whose effect
 tole cannot know. A capped turn with progress is not counted and resets the
 count (stderr: `turn hit the 32-step cap (with progress, 0/3)`); a turn that
@@ -263,7 +263,7 @@ stops the mission at once.
 
 The end of a mission also says what it did (#1539): `files written: 2 (src/a.rs,
 src/b.rs)  commands run: 5`, over the whole session. The same figures are
-`work.files_written`, `work.paths` (each file once, at most 20) and
+`work.files_written`, `work.paths` (each path once as the model wrote it, at most 20) and
 `work.commands_run` in the `fact/mission` summary, so `POST /missions` clients
 read them in `summary`. Commands are the `run_command` and `job_start` calls that
 ran, whatever they exited with; a file a command wrote is not listed.

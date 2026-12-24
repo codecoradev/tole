@@ -38,19 +38,27 @@ pub fn hint(e: &Error, argv: &[String]) -> Option<String> {
 }
 
 /// Is the error about a positional word (or the subcommand one was taken for)?
-/// An unknown or conflicting `--flag` is some other mistake.
+/// An unknown or conflicting `--flag` is some other mistake, unless it
+/// conflicts with the word (`--goal-file g.md --allow gh git`).
 fn about_a_bare_word(e: &Error) -> bool {
+    let word = |s: &String| !s.starts_with('-');
+    let conflicts_with_word = match e.get(ContextKind::PriorArg) {
+        Some(ContextValue::String(s)) => word(s),
+        Some(ContextValue::Strings(v)) => v.iter().any(word),
+        _ => false,
+    };
     matches!(
         e.kind(),
         ErrorKind::UnknownArgument | ErrorKind::InvalidSubcommand | ErrorKind::ArgumentConflict
-    ) && [ContextKind::InvalidArg, ContextKind::InvalidSubcommand]
-        .iter()
-        .any(|k| matches!(e.get(*k), Some(ContextValue::String(s)) if !s.starts_with('-')))
+    ) && (conflicts_with_word
+        || [ContextKind::InvalidArg, ContextKind::InvalidSubcommand]
+            .iter()
+            .any(|k| matches!(e.get(*k), Some(ContextValue::String(s)) if word(s))))
 }
 
 /// The first `--allow X` followed by bare tool patterns: `X` and those words.
 /// The words end at the first one that does not look like a tool pattern, so
-/// a goal or prompt is never shown as one.
+/// goal or prompt text is not shown; a one-word `fix_tests` cannot be told apart.
 fn bare_patterns(argv: &[String]) -> Option<Vec<&str>> {
     let end = argv.iter().position(|a| a == "--").unwrap_or(argv.len());
     let argv = &argv[..end];

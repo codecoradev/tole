@@ -60,6 +60,11 @@ fn a_multi_value_allow_is_refused_with_the_shape_that_works() {
             ],
             "--allow 'gh' --allow 'git'\n",
         ),
+        // clap blames `--goal-file` here and names the word second.
+        (
+            &["mission", "--goal-file", "g.md", "--allow", "gh", "git"],
+            "--allow 'gh' --allow 'git'\n",
+        ),
         (
             &["run", "--allow", "todo_write", "job_*", "SECRET prompt"],
             "--allow 'todo_write' --allow 'job_*'\n",
