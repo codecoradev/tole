@@ -24,6 +24,7 @@ use tole_core::turn::call_fingerprint;
 
 use grants::OneShot;
 
+pub mod auto;
 pub mod care;
 mod grants;
 mod queue_approver;
@@ -496,16 +497,7 @@ impl ApprovalQueue {
             }
             if allow {
                 e.status = ApprovalStatus::Approved;
-                self.one_shot
-                    .lock()
-                    .unwrap_or_else(|p| p.into_inner())
-                    .insert(
-                        (e.session_id.clone(), e.fingerprint),
-                        OneShot {
-                            granted: now_ms(),
-                            digest: e.call_digest.clone(),
-                        },
-                    );
+                self.grant(e);
             } else {
                 e.status = ApprovalStatus::Denied;
             }

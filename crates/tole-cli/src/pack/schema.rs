@@ -7,6 +7,7 @@
 //! do, cannot enable itself and cannot run a command. See `docs/threat-model.md`
 //! ("Template packs").
 
+use crate::approvals::auto::judge::is_hidden;
 use serde::Deserialize;
 
 /// The pack file format this build reads.
@@ -85,26 +86,9 @@ fn key_ok(s: &str, max: usize, extra: u8) -> bool {
 }
 
 /// A character the owner cannot see in the plan but a model reads: a control
-/// character (newline and tab aside), everything `skills::draft::is_hidden`
-/// knows (zero-width, bidi, tag block, variation selectors, fillers, soft
-/// hyphen), the rest of the categories Cf (format: a zero-width joiner is one,
-/// so a joined emoji is refused), Co (private use), Zl and Zp, and an
-/// approximation of Cn (no Unicode tables, no new dependency): the
-/// noncharacters and the planes with no assigned characters.
+/// character (newline and tab aside) or an [`is_hidden`] one.
 fn hidden(c: char) -> bool {
-    c != '\n'
-        && c != '\t'
-        && (c.is_control() || tole_core::skill_draft::is_hidden(c) || is_format_or_empty(c as u32))
-}
-
-/// Cf, Co, Zl, Zp and the approximated Cn, by code point.
-fn is_format_or_empty(u: u32) -> bool {
-    matches!(u, 0x600..=0x605 | 0x6DD | 0x70F | 0x890..=0x891 | 0x8E2 | 0x2028..=0x2029)
-        || matches!(u, 0x34F | 0x17B4..=0x17B5 | 0x180B..=0x180D | 0x180F | 0x2065 | 0xFFF0..=0xFFF8)
-        || matches!(u, 0x110BD | 0x110CD | 0x13430..=0x1343F | 0x1BCA0..=0x1BCA3)
-        || matches!(u, 0x1D173..=0x1D17A | 0xE000..=0xF8FF | 0xFDD0..=0xFDEF | 0xFFF9..=0xFFFB)
-        || matches!(u, 0x40000..=0xDFFFF | 0xE0080..=0xE00FF | 0xE01F0..=0x10FFFF)
-        || u & 0xFFFE == 0xFFFE
+    c != '\n' && c != '\t' && (c.is_control() || is_hidden(c))
 }
 
 /// Text that is shown on a terminal and written to a file: not empty, capped,
