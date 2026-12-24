@@ -54,7 +54,8 @@ path, command or file content.
   of `old_text` + `new_text` characters, not of all output tokens of a turn.
 - Model: the session's `fact/model` register at the time of the call, which is
   an override. A session that never set one is `default (no override)`; the
-  ledger does not record which model the default was. A fork's model reads as
+  ledgers read here do not record which model the default was (ledgers written
+  since #1521 do, in the usage row, and the script prefers that). A fork's model reads as
   `default (no override)` too, and a fork's copied prefix is not counted twice.
 
 Run it (Python 3 standard library only; the default directory is
@@ -165,9 +166,9 @@ failure rate above 15% with `old_text` above 30% of edit output, which opens a
 design issue for the additive anchored mode, and below that the issue is closed.
 This page makes no decision. It adds no data to that gate: the sample here is 0
 calls. Note for that re-run: the script's failure rate now excludes calls that
-never ran, so it is not directly comparable to the 35.7%, and the ledger does
-not yet record the model, so the "model recorded" condition is not met by any
-current ledger.
+never ran, so it is not directly comparable to the 35.7%, and the ledger did
+not record the model when this page was written, so no ledger read here meets the
+"model recorded" condition. Since #1521 every new usage row names its model.
 
 ## Changes to the script made for this page
 

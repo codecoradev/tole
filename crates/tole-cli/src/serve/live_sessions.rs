@@ -79,6 +79,7 @@ pub(super) fn open_serve_session(
             system_prompt: profile.and_then(|p| p.system_prompt.clone()),
             model: profile.and_then(|p| p.model.clone()),
             profile: profile.map(|p| p.name.clone()),
+            mcp_servers: profile.and_then(|p| p.mcp_servers.clone()),
             care: Some(care.clone()),
         },
     ) {
