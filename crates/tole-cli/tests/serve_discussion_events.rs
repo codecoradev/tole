@@ -335,3 +335,44 @@ fn a_closed_connection_frees_its_stream_slot_at_once() {
         }
     }
 }
+
+/// A note this discussion can never take is a conflict, not a bad request
+/// (#1078): one too many, open or closed, and one in a last round somebody has
+/// spoken in. Nothing is recorded.
+#[test]
+fn a_note_a_discussion_cannot_take_is_a_conflict() {
+    let (dir, ledger) = workspace();
+    for id in ["full-open", "full-closed", "last-round"] {
+        let l = DiscussionLog::at(&ledger, id).unwrap();
+        let rounds = if id == "last-round" { 1 } else { 3 };
+        let c = Contract {
+            max_rounds: rounds,
+            ..contract(id, "Which database?")
+        };
+        l.start(c, 1).unwrap();
+        if id == "last-round" {
+            l.contribute(1, "coder", "sqlite", 2).unwrap();
+            continue;
+        }
+        for i in 0..6 {
+            l.note(&format!("note {i}"), 2).unwrap();
+        }
+        if id == "full-closed" {
+            l.stop(3).unwrap();
+            l.close("stopped", 4).unwrap();
+        }
+    }
+    let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
+    for (id, why) in [
+        ("full-open", "already has 6 owner notes"),
+        ("full-closed", "already has 6 owner notes"),
+        ("last-round", "is in its last round"),
+    ] {
+        let before = ledger_lines(&ledger, id);
+        let path = format!("/discussions/{id}/resume");
+        let (code, body) = serve.http("POST", &path, Some(r#"{"note": "one more"}"#));
+        assert_eq!(code, 409, "{id}: {body}");
+        assert!(body.to_string().contains(why), "{body}");
+        assert_eq!(ledger_lines(&ledger, id), before);
+    }
+}

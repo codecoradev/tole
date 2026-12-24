@@ -952,7 +952,9 @@ exposure. The rule is now the one a crash already had:
   optional field of the `settle` event, skipped when absent. `tole audit
   --discussion` lists every round that has a call, not only one with a
   contribution or a gate, and shows its retries and charged calls (text and
-  `--json`, `charged: [{call, why, tokens}]`).
+  `--json`, `charged: [{call, why, tokens}]`). A call that was never sent is
+  settled at 0 with `unsent: true` (#1078, optional like `charged`): that tells
+  it from a reply that reported 0 tokens.
 
 ### The question limit: 12,000 characters (#1038)
 
@@ -1247,6 +1249,42 @@ Decision table (round 1):
 
 Not in this change: mission summaries (a mission has no digest to read) and the
 `serve` routes, which keep returning the structured digest.
+
+### Owner notes and continuing a discussion (#1078)
+
+`tole discuss resume <id> --note TEXT` (and `{"note": "..."}` on `POST
+/discussions/{id}/resume`) lets the owner say "continue, but consider X". Every
+answer below is the conservative one: **chosen, the owner may change it**.
+
+| Question | Answer |
+|---|---|
+| Which ledger event is it, how long, how is it cleaned? | `owner_note` (`round`, `text`), appended. At most 12,000 characters (`MAX_NOTE_CHARS`, the question's limit), refused when longer and never cut. Same sanitizer as the question (controls and invisible characters, known secret values, fence marks); run until it changes nothing, so a secret that a neutralized fence mark uncovers is masked too; the ledger refuses a text that skipped it. A continuation cleans the notes it carries again, with the secrets and rules of the day. At most 6 notes per discussion, the carried ones included |
+| Is it data or steering text? | Data. Participants, scribe and claim-checker get it in an `OWNER NOTES` fence next to the contract, never in a system prompt. Participants also get one fixed host line asking them to answer the notes. The gate stays code and reads no note |
+| Which rounds read it? | Every participant and scribe call sent for the first time after it. Such a request built before a note that another process adds is given back unsent, a timed-out one is asked anew instead of retried, and a helper call that a crash left without a helper gets a new reservation. A round in which somebody spoke, or may have been asked, before the note cannot end in a report and does not count towards the stall limit, in its own gate or a later one: one more round follows. The ledger does not say which call a turn came from, so an older call that had a reply counts even when a newer one was made. The claim-checker reads every note there is when its request is built; one that lands between that and the call is not in it, and the call is not given back: somebody spoke before that note, so the verdicts do not count anyway. The round limit and the budget still end it |
+| A note in the last round? | Refused once somebody has spoken in it or was answered (a host can die between the answer and the turn), or while a helper started in it is at work, bound to its call or not yet: it could only end in an escalation. The refusal says to let it end and add the note then, which starts a new discussion |
+| Reopen a closed discussion or start a new one? | A new one. `closed` stays the last line of a ledger. The first record of the new ledger is `continuation`: the contract, the old id with its outcome and last round (at most 16,000 characters, no entry ids, dissent first), and the notes. One record, so a crash leaves all of it or none |
+| Which contract and budget? | The old contract: question, criteria, participants, background files (same digests), helper tools, round limit. The budget is what the ORIGINAL budget has left, so a chain never spends more than the owner first allowed. When that cannot pay one round the note is refused; a round is counted from the requests its turns send: the persona for everybody, the file excerpts only for inline participants |
+| How often can a closed one be continued? | Once. The id follows from the old one (`<id>-n2`, then `-n3`; an unrelated discussion with that id is stepped over) and a ledger takes one contract, so two notes at once start one discussion and the other is told its id. A further note goes to the new one |
+| Where is it in the goal document? | After the outcome and the checklist, whole. The document is cut at 16,000 characters, so long notes lose their end there, never the outcome; the ledger has all of them |
+| Does a note grant anything? | No. No field besides `note` exists on either face. An allowance of helper tools goes along with the contract, its approvals do not: each tool is asked again in the new discussion |
+| What does the dry run say? | `--note TEXT --dry-run` prints what the note would start and the least a round reserves with the note in every call. It writes nothing and calls no model. Terminal only |
+| Can an agent add one? | No. The model-facing `discuss` tools have no such field |
+
+A discussion that is finishing (the gate decided, the closing text not written)
+takes no note: a plain resume closes it first. One that this server drives
+answers `409` and records nothing. The note is written before the first call, so
+after a crash a plain `resume` goes on with it. A note that says what the newest
+one says adds no line, whatever came after it: every later call already reads
+it. It also asks for no extra round; word it differently for that.
+
+**Old and new logs.** An old ledger replays unchanged (a test replays one that
+0.14.0 wrote, at every line). An older binary refuses a ledger that holds either
+new record, naming the line, rather than running it without the note.
+
+Residuals: two processes can drive the same open discussion, as before this
+change (the ledger keeps the budget and the order right, calls may be spent
+twice); the summary of the earlier discussion is shown to the voices of round 1
+only, so later rounds know it through the digest.
 
 ### Template packs (#1394)
 

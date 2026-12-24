@@ -215,11 +215,13 @@
       "description": "`GET /discussions/{id}`.",
       "properties": {
         "budget": {"format":"uint64","minimum":0,"type":"integer"},
+        "continues": {"description":"The closed discussion this one continues (#1078); left out when it\ncontinues none.","type":["string","null"]},
         "criteria": {"items":{"type":"string"},"type":"array"},
         "id": {"type":"string"},
         "max_rounds": {"format":"uint32","minimum":0,"type":"integer"},
         "open_calls": {"format":"uint64","minimum":0,"type":"integer"},
         "outcome": {"anyOf":[{"$ref":"#/$defs/DiscussionOutcome"},{"type":"null"}]},
+        "owner_notes": {"description":"The owner's notes, oldest first; left out when there are none.","items":{"$ref":"#/$defs/DiscussionNote"},"type":"array"},
         "participants": {"items":{"type":"string"},"type":"array"},
         "question": {"type":"string"},
         "rounds": {"items":{"$ref":"#/$defs/DiscussionRound"},"type":"array"},
@@ -255,6 +257,15 @@
       "required": ["discussions"],
       "type": "object"
     },
+    "DiscussionNote": {
+      "description": "An owner note of a discussion (#1078): the round that was open when it\nwas written, and the start of its text, redacted.",
+      "properties": {
+        "round": {"format":"uint32","minimum":0,"type":"integer"},
+        "text": {"type":"string"}
+      },
+      "required": ["round","text"],
+      "type": "object"
+    },
     "DiscussionOutcome": {
       "description": "How a closed discussion ended: the gate's decision and the report text.",
       "properties": {
@@ -279,9 +290,17 @@
       "required": ["question","criteria","participants","budget_tokens"],
       "type": "object"
     },
-    "DiscussionResumed": {
-      "description": "The answer to `POST /discussions/{id}/resume`.",
+    "DiscussionResume": {
+      "description": "The body of `POST /discussions/{id}/resume`, or no body for a plain\nresume. `note` is the owner's, at most 12000 characters (#1078).",
       "properties": {
+        "note": {"type":["string","null"]}
+      },
+      "type": "object"
+    },
+    "DiscussionResumed": {
+      "description": "The answer to `POST /discussions/{id}/resume`. `continues` is set when\nthe note was for a closed discussion: `id` is then the NEW discussion\nthat continues it.",
+      "properties": {
+        "continues": {"type":["string","null"]},
         "id": {"type":"string"},
         "status": {"type":"string"}
       },
@@ -878,6 +897,7 @@
         "CareRequest": {"$ref":"#/$defs/CareRequest"},
         "DecisionRequest": {"$ref":"#/$defs/DecisionRequest"},
         "DiscussionRequest": {"$ref":"#/$defs/DiscussionRequest"},
+        "DiscussionResume": {"$ref":"#/$defs/DiscussionResume"},
         "EffortRequest": {"$ref":"#/$defs/EffortRequest"},
         "ForkRequest": {"$ref":"#/$defs/ForkRequest"},
         "InterruptRequest": {"$ref":"#/$defs/InterruptRequest"},
@@ -887,7 +907,7 @@
         "NewSession": {"$ref":"#/$defs/NewSession"},
         "PromptRequest": {"$ref":"#/$defs/PromptRequest"}
       },
-      "required": ["CareRequest","DecisionRequest","DiscussionRequest","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
+      "required": ["CareRequest","DecisionRequest","DiscussionRequest","DiscussionResume","EffortRequest","ForkRequest","InterruptRequest","MissionRequest","ModelRequest","NameRequest","NewSession","PromptRequest"],
       "type": "object"
     },
     "responses": {
@@ -1105,7 +1125,7 @@
       "path": "/discussions/{id}/resume",
       "query": [],
       "rawBody": null,
-      "request": null,
+      "request": "DiscussionResume",
       "response": "DiscussionResumed",
       "stream": null
     },

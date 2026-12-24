@@ -4,6 +4,12 @@
 //! once each, and a resume replays them.
 
 use super::*;
+
+#[path = "host_ledger_tests.rs"]
+mod ledger;
+#[path = "host_note_tests.rs"]
+mod note;
+
 use tole_core::discussion::ToolVerdict;
 
 const SEARCH: &str = "mcp_nginjen_search";

@@ -14,9 +14,11 @@
 //! ([`crate::discussion_host`]) does the work and only the gate decides.
 
 pub mod audit;
+mod docs;
 pub mod files;
 pub mod helper_tools;
 pub mod host;
+pub mod note;
 pub mod owner;
 pub mod table;
 pub mod tool;

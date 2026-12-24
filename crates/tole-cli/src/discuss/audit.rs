@@ -192,6 +192,17 @@ fn discussion_json(id: &str, st: &State, secrets: &SecretSet) -> Value {
             })
             .collect();
     }
+    // What the owner added (#1078), likewise only when there is something.
+    if let Some(k) = &st.continues {
+        out["continues"] = json!(k.id);
+    }
+    if !st.notes.is_empty() {
+        out["owner_notes"] = st
+            .notes
+            .iter()
+            .map(|n| json!({"round": n.round, "text": line(secrets, &n.text, LINE_CHARS)}))
+            .collect();
+    }
     out
 }
 
@@ -201,6 +212,16 @@ fn text_of(v: &Value) -> String {
         format!("{} {}", s(&v["id"]), s(&v["status"])),
         format!("  question: {}", s(&v["question"])),
     ];
+    if let Some(k) = v["continues"].as_str() {
+        out.push(format!("  continues discussion {k}"));
+    }
+    for n in v["owner_notes"].as_array().into_iter().flatten() {
+        out.push(format!(
+            "  owner note, round {}: {}",
+            n["round"],
+            s(&n["text"])
+        ));
+    }
     for (i, c) in v["criteria"].as_array().into_iter().flatten().enumerate() {
         out.push(format!("  criterion {}: {}", i + 1, s(c)));
     }

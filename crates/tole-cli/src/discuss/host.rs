@@ -38,14 +38,17 @@ use serde_json::json;
 use tole_core::advisor::Budget;
 use tole_core::child_env::DiscussionScope;
 use tole_core::discussion::{
-    self, checker_request, participant_request_with, scribe_request, Background, Contract,
-    CriterionVerdict, Gate, RoundSummary, MAX_CONTRIBUTION_CHARS, MAX_FALLBACK_REASON_CHARS,
+    self, checker_request_in, participant_request_in, scribe_request_in, Background, Context,
+    Continues, Contract, CriterionVerdict, Gate, RoundSummary, MAX_CONTRIBUTION_CHARS,
+    MAX_FALLBACK_REASON_CHARS,
 };
 use tole_core::discussion_log::{describe, DiscussionLog, Next, Reserve, State};
 use tole_core::entry::{Entry, EntryType};
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
 use tole_core::secrets::SecretSet;
 
+pub use super::docs::{goal_doc, round_doc};
+pub use super::helper_tools::INDEPENDENT_MIN_TOKENS;
 use super::helper_tools::{self, ToolDecision};
 use crate::config::Config;
 use crate::discussion_roles::{self, Role};
@@ -116,37 +119,57 @@ pub fn round_floor(c: &Contract) -> u64 {
 /// the excerpts are part of each participant's request, so they are counted
 /// once per participant.
 pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
-    let tokens = |req: Vec<(&'static str, String)>, reply: u64| {
-        (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
+    let cx = Context {
+        background,
+        ..Context::default()
     };
     let voices: u64 = c
         .participants
         .iter()
         .map(|p| {
             tokens(
-                participant_request_with(c, 1, p, None, None, background),
+                &participant_request_in(c, 1, p, None, None, &cx),
                 PARTICIPANT_REPLY_TOKENS,
             )
         })
         .sum();
-    voices + tokens(checker_request(c, &[]), CHECKER_REPLY_TOKENS)
+    voices + checker_floor(c, &cx)
+}
+
+/// What a call reserves: `req` at four bytes a token and the longest `reply`.
+pub(super) fn tokens(req: &[(&'static str, String)], reply: u64) -> u64 {
+    (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
+}
+
+/// Least tokens the claim-checker's call reserves with `cx`.
+pub(super) fn checker_floor(c: &Contract, cx: &Context<'_>) -> u64 {
+    tokens(&checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
+}
+
+/// What the calls of `st` carry besides the contract and the round.
+fn context<'a>(st: &'a State, background: &'a [Background]) -> Context<'a> {
+    Context {
+        background,
+        notes: &st.notes,
+        continues: st.continues.as_ref(),
+    }
 }
 
 /// Longest part of the question the closing text repeats, in characters.
 const REPORT_QUESTION_CHARS: usize = 600;
 
-/// The question as the closing text shows it: all of a short one, the start
-/// of a long one with its length. The question may be 12 000 characters
-/// (#1038) and the closing text is capped, so repeating it whole would push
-/// the checklist and the last round out of what the owner reads; the whole
-/// question stays in the ledger's contract record.
-fn question_excerpt(q: &str) -> String {
-    let n = q.chars().count();
+/// The question (`what` names it; or an owner note) as the closing text shows
+/// it: all of a short one, the start of a long one with its length. It may be
+/// 12 000 characters (#1038) and the closing text is capped, so repeating it
+/// whole would push the checklist and the last round out of what the owner
+/// reads; the whole text stays in the ledger.
+fn excerpt(text: &str, what: &str) -> String {
+    let n = text.chars().count();
     if n <= REPORT_QUESTION_CHARS {
-        return q.to_string();
+        return text.to_string();
     }
-    let head: String = q.chars().take(REPORT_QUESTION_CHARS).collect();
-    format!("{head}\u{2026} ({n} characters; the whole question is in the discussion ledger)")
+    let head: String = text.chars().take(REPORT_QUESTION_CHARS).collect();
+    format!("{head}\u{2026} ({n} characters; the whole {what} is in the discussion ledger)")
 }
 
 /// A discussion's budget carved from the goal's pot: `requested`, or half
@@ -276,14 +299,6 @@ fn call_marker(key: &str) -> String {
     format!("{}{key}]", crate::delegate::PARTICIPANT_MARKER)
 }
 
-/// Least tokens carved for an independent participant (a child mission
-/// takes several provider steps).
-pub const INDEPENDENT_MIN_TOKENS: u64 = 20_000;
-
-const INDEPENDENT_NOTE: &str = "You take part in this discussion as an independent, read-only \
-reviewer. Do not change anything. Hand in your contribution with delegate_report: its summary is \
-your contribution, its risks your objections.";
-
 /// Where round documents go (uteke in production).
 pub trait RoundDocs: Send + Sync {
     fn put(&self, slug: &str, parent: Option<&str>, markdown: &str) -> Result<(), String>;
@@ -343,15 +358,15 @@ pub const MAX_DOC_CHARS: usize = 16_000;
 
 /// One discussion's driver.
 pub struct Driver {
-    log: DiscussionLog,
-    secrets: SecretSet,
-    voices: BTreeMap<String, Voice>,
+    pub(super) log: DiscussionLog,
+    pub(super) secrets: SecretSet,
+    pub(super) voices: BTreeMap<String, Voice>,
     scribe: Option<String>,
     checker: Option<String>,
     make: Factory,
     pot: Arc<Budget>,
-    now: fn() -> u64,
-    independent: BTreeMap<String, Arc<dyn Independent>>,
+    pub(super) now: fn() -> u64,
+    pub(super) independent: BTreeMap<String, Arc<dyn Independent>>,
     poll_every: std::time::Duration,
     docs: Option<Box<dyn RoundDocs>>,
     notes: std::sync::Mutex<Vec<String>>,
@@ -367,8 +382,8 @@ fn now_secs() -> u64 {
         .map_or(0, |d| d.as_secs())
 }
 
-/// A settled provider call: its ledger call id and the provider's answer.
-type Attempted = (String, Result<ProviderOutput, ProviderError>);
+/// What the provider answered to one call.
+type Reply = Result<ProviderOutput, ProviderError>;
 
 /// What a call came back with.
 enum Called {
@@ -450,7 +465,7 @@ impl Driver {
 
     /// The contract's background files as an inline voice reads them: read
     /// and sanitized once per driver, refused if they no longer pass.
-    fn background(&self, c: &Contract) -> Result<Arc<Vec<Background>>, String> {
+    pub(super) fn background(&self, c: &Contract) -> Result<Arc<Vec<Background>>, String> {
         if c.files.is_empty() {
             return Ok(Arc::default());
         }
@@ -582,7 +597,30 @@ impl Driver {
     /// Records the contract: its participants must be this driver's
     /// voices, and its budget must fit what is left in the pot.
     pub fn start(&self, contract: Contract) -> Result<(), String> {
-        self.check_tools(&contract)?;
+        self.admits(&contract)?;
+        self.log.start(contract, (self.now)())?;
+        self.write_goal_doc();
+        Ok(())
+    }
+
+    /// [`start`](Driver::start) for a discussion that continues a closed one
+    /// with the owner's notes (#1078), under the same checks.
+    pub fn start_continuation(
+        &self,
+        contract: Contract,
+        continues: Continues,
+        notes: Vec<String>,
+    ) -> Result<(), String> {
+        self.admits(&contract)?;
+        self.log
+            .start_continuation(contract, continues, notes, (self.now)())?;
+        self.write_goal_doc();
+        Ok(())
+    }
+
+    /// Whether this driver can run `contract` at all.
+    fn admits(&self, contract: &Contract) -> Result<(), String> {
+        self.check_tools(contract)?;
         if let Some(p) = contract
             .participants
             .iter()
@@ -599,8 +637,6 @@ impl Driver {
                 self.pot.left()
             ));
         }
-        self.log.start(contract, (self.now)())?;
-        self.write_goal_doc();
         Ok(())
     }
 
@@ -690,7 +726,7 @@ impl Driver {
     /// intent), the child is tagged with that call, and its handle is bound
     /// after. A resumed driver polls a bound child; for an unbound intent it
     /// first looks for a child tagged with the call and starts one only when
-    /// there is none, under the same reservation.
+    /// there is none, under the same reservation ([`Driver::usable`]).
     fn independent_turn(
         &self,
         st: &State,
@@ -708,23 +744,23 @@ impl Driver {
             .as_ref()
             .filter(|c| !c.tools.is_empty())
             .map(|c| helper_tools::scope(st, c));
-        let (call, handle) = match st.open_call(round, &what) {
+        let (call, handle) = match self.usable(st, st.open_call(round, &what), runner)? {
             Some((call, Some(handle))) => (call, handle),
             open => {
-                let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
-                if let Some(s) = &scope {
-                    task = format!("{task}\n\n{}", helper_tools::task_note(&s.tools));
-                }
+                let tools = scope.as_ref().map_or(&[][..], |s| &s.tools);
+                let (task, need) = helper_tools::task(req, tools);
                 let (call, need) = match open {
                     Some((call, None)) => {
                         let need = st.reservations.get(&call).map_or(0, |r| r.tokens);
                         (call, need)
                     }
                     _ => {
-                        let need = (task.len() as u64 / 4).max(INDEPENDENT_MIN_TOKENS);
                         let Some(call) = self.admit(round, &what, need, None)? else {
                             return Ok(None);
                         };
+                        if self.overtaken(&call, st.notes.len())? {
+                            return Ok(None);
+                        }
                         (call, need)
                     }
                 };
@@ -838,7 +874,9 @@ impl Driver {
     /// retry is a call like any other, reserved against the same budget (a
     /// retry that does not fit is the budget stop), settled, and recorded in
     /// the ledger as the retry of the timed-out call. A second timeout, or
-    /// any other failure, is returned as before.
+    /// any other failure, is returned as before. `retry` is how many owner
+    /// notes the request holds: once there are more, it is not sent (again),
+    /// and the caller asks anew (#1078).
     fn call(
         &self,
         round: u32,
@@ -846,16 +884,23 @@ impl Driver {
         model: Option<&str>,
         request: &[(&'static str, String)],
         reply: u64,
-        retry: bool,
+        retry: Option<usize>,
     ) -> Result<Result<Called, Failed>, String> {
+        let need = (request.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply;
         let mut retry_of: Option<String> = None;
         loop {
-            let (call, out) = match self.attempt(round, what, model, request, reply, &retry_of)? {
-                Some(done) => done,
-                None => return Ok(Ok(Called::Stopped)),
+            let Some(call) = self.admit(round, what, need, retry_of.as_deref())? else {
+                return Ok(Ok(Called::Stopped));
             };
-            if let Err(e) = &out {
-                if retry && retry_of.is_none() && tole_core::failover::is_timeout_error(&e.0) {
+            if retry.map_or(Ok(false), |held| self.overtaken(&call, held))? {
+                return Ok(Ok(Called::Stopped));
+            }
+            let out = self.attempt(&call, need, model, request)?;
+            if let (Err(e), Some(held), None) = (&out, retry, &retry_of) {
+                if tole_core::failover::is_timeout_error(&e.0) {
+                    if self.note_came(held)? {
+                        return Ok(Ok(Called::Stopped));
+                    }
                     self.note(format!(
                         "round {round}: the {what} call timed out; retrying it once"
                     ));
@@ -874,29 +919,19 @@ impl Driver {
         }
     }
 
-    /// One reserved, settled provider call: its call id and what came back,
-    /// or `None` when it does not fit the budget.
+    /// Sends one reserved call and settles it: what came back.
     fn attempt(
         &self,
-        round: u32,
-        what: &str,
+        call: &str,
+        need: u64,
         model: Option<&str>,
         request: &[(&'static str, String)],
-        reply: u64,
-        retry_of: &Option<String>,
-    ) -> Result<Option<Attempted>, String> {
-        let system = request
-            .iter()
-            .find(|(r, _)| *r == "system")
-            .map_or("", |(_, s)| s);
-        let user = request
-            .iter()
-            .find(|(r, _)| *r == "user")
-            .map_or("", |(_, s)| s);
-        let need = ((system.len() + user.len()) / 4) as u64 + reply;
-        let Some(call) = self.admit(round, what, need, retry_of.as_deref())? else {
-            return Ok(None);
+    ) -> Result<Reply, String> {
+        let text = |role: &str| {
+            let part = request.iter().find(|(r, _)| *r == role);
+            part.map_or("", |(_, s)| s.as_str())
         };
+        let (system, user) = (text("system"), text("user"));
         let sent = Entry {
             seq: 1,
             id: "e_1".into(),
@@ -916,11 +951,11 @@ impl Driver {
         let spent = match (provider.last_usage(), &out) {
             (Some(u), _) => {
                 let spent = crate::advisor_host::tokens(&u);
-                self.log.settle(&call, spent, (self.now)())?;
+                self.log.settle(call, spent, (self.now)())?;
                 spent
             }
             (None, Ok(_)) => {
-                self.log.settle(&call, need, (self.now)())?;
+                self.log.settle(call, need, (self.now)())?;
                 need
             }
             (None, Err(e)) if tole_core::failover::request_may_have_been_sent(&e.0) => {
@@ -929,15 +964,15 @@ impl Driver {
                 } else {
                     "unreported"
                 };
-                self.log.settle_charged(&call, why, (self.now)())?
+                self.log.settle_charged(call, why, (self.now)())?
             }
             (None, Err(_)) => {
-                self.log.settle(&call, 0, (self.now)())?;
+                self.log.settle_unsent(call, (self.now)())?;
                 0
             }
         };
         self.pot.charge(spent);
-        Ok(Some((call, out)))
+        Ok(out)
     }
 
     fn contribute(&self, st: &State, round: u32, who: &str) -> Result<(), String> {
@@ -952,21 +987,8 @@ impl Driver {
         } else {
             self.background(contract)?
         };
-        let mut req = participant_request_with(
-            contract,
-            round,
-            who,
-            st.prior_summary(round),
-            st.own_previous(who, round),
-            &background,
-        );
-        if let Some(persona) = &voice.persona {
-            req[0].1 = format!(
-                "{}\n\nYour role, `{who}`, as the owner describes it:\n{}",
-                req[0].1,
-                self.secrets.redact(persona)
-            );
-        }
+        let before = (st.prior_summary(round), st.own_previous(who, round));
+        let req = self.voice_request(contract, round, who, before, &context(st, &background));
         if let Some(runner) = self.independent.get(who) {
             let Some(text) = self.independent_turn(st, round, who, &req, runner.as_ref())? else {
                 return Ok(());
@@ -979,7 +1001,7 @@ impl Driver {
             voice.model.as_deref(),
             &req,
             PARTICIPANT_REPLY_TOKENS,
-            true,
+            Some(st.notes.len()),
         )? {
             Ok(Called::Stopped) => return Ok(()),
             Ok(Called::Text(t)) => t,
@@ -1016,14 +1038,15 @@ impl Driver {
             );
         }
         let contract = st.contract.as_ref().ok_or("no contract")?;
-        let req = scribe_request(contract, round, st.prior_summary(round), &contribs);
+        let prior = st.prior_summary(round);
+        let req = scribe_request_in(contract, round, prior, &contribs, &context(st, &[]));
         let reason = match self.call(
             round,
             "scribe",
             self.scribe.as_deref(),
             &req,
             SCRIBE_REPLY_TOKENS,
-            true,
+            Some(st.notes.len()),
         )? {
             Ok(Called::Stopped) => return Ok(()),
             Ok(Called::Text(raw)) => {
@@ -1048,14 +1071,14 @@ impl Driver {
 
     fn check(&self, st: &State, round: u32) -> Result<(), String> {
         let contract = st.contract.as_ref().ok_or("no contract")?;
-        let req = checker_request(contract, &st.contributions);
+        let req = checker_request_in(contract, &st.contributions, &context(st, &[]));
         let verdicts = match self.call(
             round,
             "checker",
             self.checker.as_deref(),
             &req,
             CHECKER_REPLY_TOKENS,
-            false,
+            None,
         )? {
             Ok(Called::Stopped) => return Ok(()),
             Ok(Called::Text(raw)) => {
@@ -1084,14 +1107,24 @@ impl Driver {
         };
         let mut out = vec![
             format!("Discussion `{}`: {}.", c.id, describe(outcome)),
-            format!("Question: {}", question_excerpt(&c.question)),
-            format!(
-                "Rounds: {}; tokens used: {} of {}.",
-                st.summaries.keys().max().copied().unwrap_or(0),
-                st.tokens_used,
-                c.budget_tokens
-            ),
+            format!("Question: {}", excerpt(&c.question, "question")),
         ];
+        if let Some(k) = &st.continues {
+            out.push(format!("Continues discussion `{}`.", k.id));
+        }
+        if let Some(n) = st.notes.last() {
+            out.push(format!(
+                "Owner notes: {}; the last one: {}",
+                st.notes.len(),
+                excerpt(&n.text, "note")
+            ));
+        }
+        out.push(format!(
+            "Rounds: {}; tokens used: {} of {}.",
+            st.summaries.keys().max().copied().unwrap_or(0),
+            st.tokens_used,
+            c.budget_tokens
+        ));
         if outcome == Gate::Escalate(discussion::Reason::Budget) && st.summaries.is_empty() {
             // Round 1 never finished: say why, not just "the budget is spent".
             out.push(format!(
@@ -1100,7 +1133,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                round_floor_with(c, &self.background(c).unwrap_or_default())
+                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()))
             ));
         }
         match st.verdicts.iter().next_back() {
@@ -1192,132 +1225,6 @@ impl Driver {
             }
         }
     }
-}
-
-/// The goal document `goal-<id>`: the contract, the status and, once
-/// closed, the outcome and the checklist. Never a raw contribution.
-pub fn goal_doc(st: &State) -> Option<(String, String)> {
-    let c = st.contract.as_ref()?;
-    let slug = format!("goal-{}", c.id);
-    let mut md = vec![
-        format!("# Discussion {}", c.id),
-        String::new(),
-        format!("Question: {}", c.question),
-        String::new(),
-        "Acceptance criteria:".to_string(),
-    ];
-    md.extend(
-        c.criteria
-            .iter()
-            .enumerate()
-            .map(|(i, t)| format!("{}. {t}", i + 1)),
-    );
-    md.push(String::new());
-    md.push(format!(
-        "Participants: {}. Budget: {} tokens, {} used. Max rounds: {}.",
-        c.participants.join(", "),
-        c.budget_tokens,
-        st.tokens_used,
-        c.max_rounds
-    ));
-    let rounds: Vec<String> = st
-        .summaries
-        .keys()
-        .map(|r| format!("{slug}-r{r}"))
-        .collect();
-    if !rounds.is_empty() {
-        md.push(format!("Rounds: {}", rounds.join(", ")));
-    }
-    match &st.closed {
-        None => md.push("Status: open.".into()),
-        Some((g, _)) => {
-            md.push(format!("Outcome: {}.", describe(*g)));
-            if let Some((round, v)) = st.verdicts.iter().next_back() {
-                md.push(format!("Checklist (claim-checker, round {round}):"));
-                for (i, (crit, v)) in c.criteria.iter().zip(v).enumerate() {
-                    let met = if v.met { "met" } else { "not met" };
-                    md.push(format!("- {}. [{met}] {crit}", i + 1));
-                }
-            }
-        }
-    }
-    md.push(String::new());
-    md.push("Raw contributions stay in the tole discussion ledger.".into());
-    Some((slug, md.join("\n")))
-}
-
-/// The round document `goal-<id>-r<n>` under `goal-<id>`: the digest, or
-/// that the round was passed on as written. Never a raw contribution.
-pub fn round_doc(st: &State, round: u32) -> Option<(String, String, String)> {
-    let c = st.contract.as_ref()?;
-    let s = st.summaries.get(&round)?;
-    let parent = format!("goal-{}", c.id);
-    let slug = format!("{parent}-r{round}");
-    let mut md = vec![
-        format!("# Discussion {} round {round}", c.id),
-        String::new(),
-        format!("Parent: {parent}"),
-        String::new(),
-    ];
-    let items = |md: &mut Vec<String>, title: &str, list: &[discussion::Item]| {
-        if !list.is_empty() {
-            md.push(format!("## {title}"));
-            md.extend(
-                list.iter()
-                    .map(|i| format!("- {} ({}, {})", i.text, i.by, i.entry)),
-            );
-        }
-    };
-    match s {
-        RoundSummary::Digest(d) => {
-            items(&mut md, "Decisions", &d.decisions);
-            items(&mut md, "Claims", &d.claims);
-            if !d.disagreements.is_empty() {
-                md.push("## Disagreements".into());
-                for x in &d.disagreements {
-                    md.push(format!("- {}", x.topic));
-                    md.extend(
-                        x.positions
-                            .iter()
-                            .map(|p| format!("  - {} ({}, {})", p.text, p.by, p.entry)),
-                    );
-                }
-            }
-            for (title, list) in [("Open questions", &d.open_questions), ("New", &d.delta)] {
-                if !list.is_empty() {
-                    md.push(format!("## {title}"));
-                    md.extend(list.iter().map(|t| format!("- {t}")));
-                }
-            }
-            items(&mut md, "Actions", &d.actions);
-        }
-        RoundSummary::Verbatim { contributions, .. } => md.push(format!(
-            "Passed on as written ({} contributions, from {}); no digest.",
-            contributions.len(),
-            speakers(contributions)
-        )),
-        RoundSummary::Fallback {
-            contributions,
-            reason,
-            ..
-        } => md.push(format!(
-            "Passed on as written ({} contributions, from {}): {reason}",
-            contributions.len(),
-            speakers(contributions)
-        )),
-    }
-    if let Some(g) = st.gates.get(&round) {
-        md.push(String::new());
-        md.push(format!("Gate: {}.", describe(*g)));
-    }
-    Some((slug, parent, md.join("\n")))
-}
-
-fn speakers(cs: &[discussion::Contribution]) -> String {
-    cs.iter()
-        .map(|c| c.participant.as_str())
-        .collect::<Vec<_>>()
-        .join(", ")
 }
 
 #[cfg(test)]

@@ -15,7 +15,9 @@ use std::sync::Arc;
 
 use tole_core::child_env::DiscussionScope;
 use tole_core::delegation_approvals::{Choice, ExpireReason, Status};
-use tole_core::discussion::{self, Contract, ToolVerdict};
+use tole_core::discussion::{
+    self, participant_request_in, Context, Contract, Contribution, RoundSummary, ToolVerdict,
+};
 use tole_core::discussion_log::{Next, State};
 
 use crate::config::Config;
@@ -128,6 +130,54 @@ pub fn scope(st: &State, c: &Contract) -> DiscussionScope {
         id: c.id.clone(),
         tools: c.tools.clone(),
         granted: st.tool_grants().into_iter().collect(),
+    }
+}
+
+/// Least tokens carved for an independent participant (a child mission
+/// takes several provider steps).
+pub const INDEPENDENT_MIN_TOKENS: u64 = 20_000;
+
+const INDEPENDENT_NOTE: &str = "You take part in this discussion as an independent, read-only \
+reviewer. Do not change anything. Hand in your contribution with delegate_report: its summary is \
+your contribution, its risks your objections.";
+
+/// The task of an independent participant asked `req` that may use `tools`,
+/// and the tokens its turn reserves.
+pub(super) fn task(req: &[(&'static str, String)], tools: &[String]) -> (String, u64) {
+    let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
+    if !tools.is_empty() {
+        task = format!("{task}\n\n{}", task_note(tools));
+    }
+    let need = (task.len() as u64 / 4).max(INDEPENDENT_MIN_TOKENS);
+    (task, need)
+}
+
+impl Driver {
+    /// What `who` is asked in `round`: the contract, what `cx` adds, the digest
+    /// before it and its own last turn (`before`), and the owner's description
+    /// of it. An independent participant reads the background files itself, so
+    /// it is not shown their excerpts.
+    pub(super) fn voice_request(
+        &self,
+        c: &Contract,
+        round: u32,
+        who: &str,
+        before: (Option<&RoundSummary>, Option<&Contribution>),
+        cx: &Context<'_>,
+    ) -> Vec<(&'static str, String)> {
+        let mut cx = *cx;
+        if self.independent.contains_key(who) {
+            cx.background = &[];
+        }
+        let mut req = participant_request_in(c, round, who, before.0, before.1, &cx);
+        if let Some(persona) = self.voices.get(who).and_then(|v| v.persona.as_ref()) {
+            req[0].1 = format!(
+                "{}\n\nYour role, `{who}`, as the owner describes it:\n{}",
+                req[0].1,
+                self.secrets.redact(persona)
+            );
+        }
+        req
     }
 }
 

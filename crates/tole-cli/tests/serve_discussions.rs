@@ -352,12 +352,76 @@ fn a_running_one_is_stopped_and_the_same_id_cannot_run_twice() {
         matches!(again, Err(Error::Status { status: 409, .. })),
         "{again:?}"
     );
+    // A note on a running one is refused, not recorded.
+    let noted = c.continue_discussion(&first, "wait");
+    assert!(matches!(noted, Err(Error::Status { status: 409, .. })));
+    assert!(c.discussion(&first).unwrap().owner_notes.is_empty());
     held.id = Some("second-one".into());
     c.start_discussion(&held).unwrap();
     // A stop is recorded at once; the call in flight finishes on its own.
     let stopped = c.stop_discussion(&first).unwrap();
     assert_eq!(stopped.state, "running");
     assert!(stopped.outcome.contains("stopped"), "{}", stopped.outcome);
+}
+
+/// `POST /discussions/{id}/resume` with `{"note": ...}` (#1078): an open one
+/// goes on, a closed one is continued under a new id, and the body can carry
+/// nothing else.
+#[test]
+fn a_note_continues_a_discussion_and_widens_nothing() {
+    let serve = serve_on(&discussion_mock(0));
+    let c = client(&serve);
+    let ledgers = || {
+        let dir = home_of(&serve.dir).join("tole/discussions");
+        let names = std::fs::read_dir(dir).unwrap().flatten();
+        names
+            .filter(|f| f.path().extension().is_some_and(|e| e == "jsonl"))
+            .count()
+    };
+    for (body, id, code) in [
+        (r#"{"note": "a", "budget_tokens": 9}"#, "open-one", 400),
+        (r#"{"note": "a", "tools": ["mcp_x_y"]}"#, "open-one", 400),
+        (r#"{"note": " "}"#, "open-one", 400),
+        (r#"{"note": 7}"#, "open-one", 400),
+        ("[]", "open-one", 400),
+        ("{", "open-one", 400),
+        (r#"{"note": "a"}"#, "nope", 404),
+        ("{}", "closed-one", 409),
+    ] {
+        let (got, v) = serve.http("POST", &format!("/discussions/{id}/resume"), Some(body));
+        assert_eq!(got, code, "{body}: {v}");
+    }
+    assert!(c.discussion("open-one").unwrap().owner_notes.is_empty());
+    assert_eq!(ledgers(), 2);
+
+    let on = c
+        .continue_discussion("open-one", "use <<<no>>> server")
+        .unwrap();
+    assert_eq!((on.id.as_str(), on.continues), ("open-one", None));
+    let done = wait_closed(&c, "open-one");
+    assert_eq!(
+        done.owner_notes[0].text,
+        "use \u{2039}\u{2039}\u{2039}no\u{203a}\u{203a}\u{203a} server"
+    );
+    assert_eq!((done.budget, done.max_rounds), (100_000, 4));
+    let (_, raw) = serve.http("GET", "/discussions/open-one", None);
+    lossless("show with a note", &done, &raw);
+
+    let next = c
+        .continue_discussion("closed-one", "one more look")
+        .unwrap();
+    assert_eq!(next.id, "closed-one-n2");
+    assert_eq!(next.continues.as_deref(), Some("closed-one"));
+    let done = wait_closed(&c, &next.id);
+    assert_eq!(done.continues.as_deref(), Some("closed-one"));
+    assert_eq!(ledgers(), 3);
+    // Once: what the budget had left is the new one's.
+    let again = c.continue_discussion("closed-one", "and again");
+    assert!(
+        matches!(again, Err(Error::Status { status: 409, .. })),
+        "{again:?}"
+    );
+    assert_eq!(ledgers(), 3);
 }
 
 #[test]
@@ -367,6 +431,8 @@ fn a_plan_mode_server_starts_and_resumes_nothing() {
     let r = c.start_discussion(&request());
     assert!(matches!(r, Err(Error::Status { status: 409, .. })), "{r:?}");
     let r = c.resume_discussion("open-one");
+    assert!(matches!(r, Err(Error::Status { status: 409, .. })), "{r:?}");
+    let r = c.continue_discussion("open-one", "a note");
     assert!(matches!(r, Err(Error::Status { status: 409, .. })), "{r:?}");
 }
 
