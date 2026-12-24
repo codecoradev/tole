@@ -127,19 +127,51 @@ fn a_malformed_call_inside_a_loop_does_not_hide_the_repeat() {
     assert!(!l.made(0, true));
 }
 
+/// A write that brings back a text the file already had is no progress, by
+/// `write_file` or `edit_file` and however the path is spelled.
 #[test]
-fn writing_what_was_last_written_there_is_not_progress() {
+fn a_text_the_file_already_had_is_not_progress() {
+    let edit = |l: &mut Log, path: &str, from: &str, to: &str| {
+        let (from, to) = (content_hash(from), content_hash(to));
+        let input = json!({"path": path, "old_hash": from});
+        l.call("edit_file", input, Ok(json!({"new_hash": to})));
+    };
     let mut l = Log::new("rewrite");
     l.write("a.rs", "x").write("b.rs", "x");
-    let turn2 = l.len();
-    l.write("a.rs", "x");
-    assert!(!l.made(turn2, false));
-    // After another write of the path, the same text is a change again.
-    let edit = json!({"path": "a.rs", "old_hash": "h1", "old_text": "x", "new_text": "y"});
-    l.call("edit_file", edit, Ok(json!({"new_hash": "h2"})));
-    let turn3 = l.len();
-    l.write("a.rs", "x");
-    assert!(l.made(turn3, false));
+    let mut from = l.len();
+    l.write("./a.rs", "x");
+    assert!(!l.made(from, false), "the same text again");
+    from = l.len();
+    edit(&mut l, "a.rs", "x", "y");
+    assert!(l.made(from, false), "a new text");
+    from = l.len();
+    edit(&mut l, "a.rs", "y", "x");
+    edit(&mut l, "./a.rs", "x", "y");
+    l.write("a.rs", "x").write("a.rs", "y");
+    assert!(!l.made(from, false), "back and forth between two texts");
+    from = l.len();
+    edit(&mut l, "c.rs", "before", "after");
+    edit(&mut l, "c.rs", "after", "before");
+    assert!(l.made(from, false), "the first change was new");
+    from = l.len();
+    l.write("c.rs", "before");
+    assert!(
+        !l.made(from, false),
+        "the text it had before the first edit"
+    );
+}
+
+/// The repeated call of a loop is never progress, a task list included.
+#[test]
+fn a_looping_todo_write_is_not_progress() {
+    let mut l = Log::new("todo-loop");
+    l.todos(&["pending", "pending"]);
+    let from = l.len();
+    l.todos(&["completed", "pending"])
+        .todos(&["completed", "pending"]);
+    assert!(!made(l.0.entries(), from, Some("todo_write")));
+    assert!(l.made(from, false), "without a trip it counts");
+    assert!(made(l.0.entries(), from, Some("read_file")));
 }
 
 #[test]

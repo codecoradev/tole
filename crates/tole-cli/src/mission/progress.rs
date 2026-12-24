@@ -3,8 +3,10 @@
 //! and the work counts of the end-of-mission summary.
 
 use serde_json::{json, Value};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::path::{Component, Path, PathBuf};
 use tole_core::entry::{Entry, EntryType};
+use tole_core::file_tools::content_hash;
 use tole_core::storage::{JsonlStorage, Storage};
 use tole_core::tool::{Risk, ToolRegistry};
 
@@ -56,15 +58,35 @@ fn wrote(d: &Done) -> bool {
     FILE_WRITERS.contains(&d.tool) && !same
 }
 
-/// Did `done[i]` write something new? A `write_file` that repeats the last
-/// write of its path (its result does not say whether the file changed) did not.
-fn wrote_anew(done: &[Done], i: usize) -> bool {
-    let d = &done[i];
-    let last = done[..i]
-        .iter()
-        .rev()
-        .find(|p| wrote(p) && p.input["path"] == d.input["path"]);
-    wrote(d) && !last.is_some_and(|p| p.tool == "write_file" && p.input == d.input)
+/// One spelling per path: `./a`, `x//a` and `a` are the same file.
+fn path_of(d: &Done) -> Option<PathBuf> {
+    let path = Path::new(d.input["path"].as_str()?);
+    Some(
+        path.components()
+            .filter(|c| *c != Component::CurDir)
+            .collect(),
+    )
+}
+
+/// Per call: a write that left its file in a state this session had not seen
+/// there. Going back and forth between two texts is new only the first time.
+fn new_writes(done: &[Done]) -> Vec<bool> {
+    let mut seen: HashSet<(PathBuf, String)> = HashSet::new();
+    let text = |v: &Value| v.as_str().map(str::to_string);
+    let one = |d: &Done| {
+        let (true, Some(path)) = (wrote(d), path_of(d)) else {
+            return false;
+        };
+        if let Some(before) = text(&d.input["old_hash"]) {
+            seen.insert((path.clone(), before));
+        }
+        let after = match d.tool {
+            "write_file" => d.input["content"].as_str().map(content_hash),
+            _ => text(&d.output["new_hash"]),
+        };
+        after.is_some_and(|h| seen.insert((path, h)))
+    };
+    done.iter().map(one).collect()
 }
 
 /// Completed tasks of the last task list written in these calls, if any.
@@ -76,8 +98,8 @@ fn completed_todos(done: &[Done]) -> Option<usize> {
 
 /// Did the turn that starts at `entries[from]` make progress: a file write
 /// that succeeded, or more completed todos than before it? Reads, failed
-/// edits, commands and a `write_file` of what was last written there do not
-/// count. After a loop trip on the tool `looped` the repeated call does not
+/// edits, commands and a write that brings back a text the file already had in
+/// this session do not count. After a loop trip on the tool `looped` the repeated call does not
 /// count either, even its first time. It is that tool's last well-formed call:
 /// a malformed one is recorded with its raw text and leaves the guard's count alone.
 pub fn made(entries: &[Entry], from: usize, looped: Option<&str>) -> bool {
@@ -87,11 +109,15 @@ pub fn made(entries: &[Entry], from: usize, looped: Option<&str>) -> bool {
         .rfind(|e| looped.is_some() && tool_of(e) == looped && e.payload["input"].is_object())
         .map(|e| &e.payload["input"]);
     let is_repeat = |d: &Done| looped == Some(d.tool) && repeated == Some(d.input);
-    let done = succeeded(entries);
+    let mut done = succeeded(entries);
     let start = succeeded(&entries[..from]).len();
-    (start..done.len()).any(|i| wrote_anew(&done, i) && !is_repeat(&done[i]))
-        || completed_todos(&done[start..])
-            .is_some_and(|now| now > completed_todos(&done[..start]).unwrap_or(0))
+    let new = new_writes(&done);
+    if (start..done.len()).any(|i| new[i] && !is_repeat(&done[i])) {
+        return true;
+    }
+    let before = completed_todos(&done[..start]).unwrap_or(0);
+    let others = done.drain(start..).filter(|d| !is_repeat(d));
+    completed_todos(&others.collect::<Vec<_>>()).is_some_and(|now| now > before)
 }
 
 /// `tole-core`'s poll budget (120 polls in one turn) also settles as
