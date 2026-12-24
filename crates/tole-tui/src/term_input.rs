@@ -49,9 +49,25 @@ pub fn input_from(ev: KeyEvent) -> Option<Input> {
 }
 
 impl App {
+    /// A terminal event: a reported auto-repeat at an approval prompt is
+    /// dropped and restarts its wait (#1542 review, a held key never
+    /// answers); everything else is mapped and handed to [`App::on_input`].
+    pub(crate) fn on_event(&mut self, ev: Event) -> Option<Action> {
+        if let Event::Key(k) = &ev {
+            if k.kind == KeyEventKind::Repeat && self.approval.is_some() {
+                self.arm_approval();
+                return Some(Action::None);
+            }
+        }
+        input_from_event(ev).map(|input| self.on_input(input))
+    }
+
     /// A terminal key event: map it (releases are ignored) and hand it to
     /// [`App::on_input`].
     pub fn on_key(&mut self, ev: KeyEvent) -> Action {
+        if ev.kind == KeyEventKind::Repeat && self.approval.is_some() {
+            return self.on_event(Event::Key(ev)).unwrap_or(Action::None);
+        }
         match input_from(ev) {
             Some(input) => self.on_input(input),
             None => Action::None,

@@ -5,6 +5,7 @@
 // Test-only scratch directory shared with the integration tests (#781).
 pub mod acp_title;
 pub mod advisor_host;
+pub mod allow_hint;
 pub mod approvals;
 pub mod delegation;
 #[cfg(test)]

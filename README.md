@@ -445,7 +445,7 @@ type or a secret-like key is an error with `file:line`; the file is capped at
 | `[mission]` `max_steps`, `max_minutes`, `max_tokens` | `mission --max-*` | flag > config > default (160 / 60 / 4,000,000) |
 | `[tui]` `theme`, `[tui.colors]` | `TOLE_THEME`, `NO_COLOR` | **user config only** (a project's `[tui]` is ignored with a warning): env > user config > `NO_COLOR` (`mono`) > `default`; see docs/tui.md |
 | `[mission]` `verify`, `verify_timeout` | `mission --verify`, `--verify-timeout` | flag > config > default (`300`) |
-| `[mission]` `turn_cap_trips` | (none) | config > default (`3`, #1239): how many consecutive turns a `tole mission` tolerates at the per-turn step cap before it stops as `exhausted_turn_cap`; must be at least 1, `0` is a startup error |
+| `[mission]` `turn_cap_trips` | (none) | config > default (`3`, #1239): how many turns in a row a `tole mission` tolerates at the per-turn step cap without progress before it stops as `exhausted_turn_cap` (a turn that wrote a new text to a file or completed a todo is not counted and resets the count, #1539); must be at least 1, `0` is a startup error |
 | `[discussions]` `request_timeout_secs` | `TOLE_DISCUSSION_TIMEOUT_SECS` | **user config only** (a project's `[discussions]` is ignored): env > user config > default (`120`); the config accepts 10 to 3600 seconds (1 to 9 is an error naming the key and the floor, #813), the env 1 to 3600. The global timeout of ONE discussion provider call (connect, send and reading the whole reply, which is not streamed), not an idle timeout; raise it for reasoning models that think for minutes. An invalid env value is a startup error. `tole config check` and `tole doctor` show the effective value and its source |
 | `[discussions]` `outcome_template` | - | **user config only**: `prose` (default) or `decision-table` (#1047); anything else is a load error naming both. With the table, `tole discuss start`, `resume` and `show <id>` add a table of the last digest of a reported discussion (item, value, source, confidence) after the text; local, no model call |
 | `[provider]` `request_timeout_secs` | `TOLE_REQUEST_TIMEOUT_SECS` | **user config only** (a project's `[provider]` is ignored): env > user config > default (`900`); 30 to 3600 seconds for both, anything else is a startup error naming the key and the range. The global timeout of ONE chat or mission provider request, not an idle timeout; raise it for reasoning models on a loaded gateway that think for minutes. `tole config check` and `tole doctor` show the effective value and its source |
@@ -499,6 +499,7 @@ allow = ["write_*"]
 skills = ["~/skills/rust/SKILL.md"]
 memory_room = "profile-coder"          # default: profile-<name>
 grants = ["GITHUB_TOKEN"]              # secret NAMES only, never values (used by #585/#598)
+mcp_servers = ["cora"]                 # attach only these connected MCP servers (#1555); absent: all, []: none; filters --mcp-server too
 advisor_max_uses = 3                   # consult_advisor calls per run, 1-20 (#587; needs models.advisor; missions, delegated children and cron runs only, out of the run's token budget)
 [profiles.coder.models]
 light = "small-model"
