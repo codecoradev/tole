@@ -137,6 +137,18 @@ def first_turn(tole: Path, work: Path, env: dict[str, str], timeout: float = 120
     return wall
 
 
+def os_name() -> str:
+    try:
+        return platform.freedesktop_os_release().get("PRETTY_NAME", "unknown")
+    except OSError:  # a minimal image has no os-release file
+        return "unknown"
+
+
+def in_container() -> bool:
+    """Docker's or Podman's marker file; another runtime may leave neither."""
+    return any(Path(p).exists() for p in ("/.dockerenv", "/run/.containerenv"))
+
+
 def measure(channel: str, version: str | None, timeout: float) -> dict:
     load = os.getloadavg()
     with tempfile.TemporaryDirectory(prefix="tole-first-run-") as d:
@@ -161,8 +173,8 @@ def measure(channel: str, version: str | None, timeout: float) -> dict:
         "channel": channel,
         "binary": shown,
         "platform": f"{platform.machine()}-{platform.system().lower()}",
-        "os": platform.freedesktop_os_release().get("PRETTY_NAME", "unknown"),
-        "container": Path("/.dockerenv").exists(),
+        "os": os_name(),
+        "container": in_container(),
         "cpu": bench._cpu_model(),
         "cpus": os.cpu_count(),
         "cargo_build_jobs": env.get("CARGO_BUILD_JOBS", "default"),
@@ -186,9 +198,14 @@ def main(argv: list[str]) -> int:
     except TimingError as e:
         print(f"first-run timing failed: {e}", file=sys.stderr)
         return 1
+    # Printed first: a path that cannot be written must not cost the numbers.
+    print(report, flush=True)
     if a.out:
-        Path(a.out).write_text(report + "\n")
-    print(report)
+        try:
+            Path(a.out).write_text(report + "\n")
+        except OSError as e:
+            print(f"the report above was not written to {a.out}: {e.strerror}", file=sys.stderr)
+            return 1
     return 0
 
 

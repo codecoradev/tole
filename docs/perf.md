@@ -301,7 +301,7 @@ Acceptance criteria of #921:
 | Criterion | State |
 |---|---|
 | AC1 budget file, AC2 harness on both architectures, AC3 gate, AC6 report template | in place (`bench/`, `perf-budget.yml`); attaching the table to a release is still a manual step |
-| AC4 single-command install on a clean environment | met on x86_64 Linux for `cargo install` (README, "Install") and for the archive (several commands, `docs/vps-without-docker.md`); not run on aarch64 |
+| AC4 single-command install on a clean environment | met on x86_64 Linux for `cargo install` (README, "Install"). The release archive installs cleanly too but takes several commands (`docs/vps-without-docker.md`), so it does not meet it. Not run on aarch64 |
 | AC5 time to first success recorded | partly: x86_64 with a mock provider, above. Not run: aarch64, a real provider, and the provider setup by a person |
 
 Repeat it in a fresh container (Python 3.11+, curl, tar; it runs in no CI job):

@@ -4,6 +4,8 @@
     python3 scripts/test_first_run_timing.py
 """
 
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -98,6 +100,26 @@ class Turn(unittest.TestCase):
         self.assertEqual(r["binary"], "tole 9.9.9")
         self.assertEqual(set(r["phases_s"]), {"install", "first_turn", "total"})
         self.assertNotIn("hunter2", json.dumps(r))
+
+
+class Report(unittest.TestCase):
+    def test_an_unwritable_out_path_does_not_lose_the_numbers(self):
+        out, err = io.StringIO(), io.StringIO()
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(frt, "measure", lambda *a: {"n": 1}), \
+                contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            code = frt.main(["--channel", "cargo", "--out", f"{d}/missing/f.json"])
+        self.assertEqual((code, json.loads(out.getvalue())), (1, {"n": 1}))
+        self.assertIn("not written", err.getvalue())
+
+    def test_a_host_without_os_release_is_unknown(self):
+        with mock.patch.object(frt.platform, "freedesktop_os_release", side_effect=OSError):
+            self.assertEqual(frt.os_name(), "unknown")
+
+    def test_a_podman_container_counts_as_one(self):
+        with mock.patch.object(frt.Path, "exists", lambda p: str(p) == "/run/.containerenv"):
+            self.assertTrue(frt.in_container())
+        with mock.patch.object(frt.Path, "exists", lambda p: False):
+            self.assertFalse(frt.in_container())
 
 
 class Errors(unittest.TestCase):
