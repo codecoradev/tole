@@ -230,7 +230,9 @@ turn in a row **without progress** ends it as `exhausted_turn_cap` (#1539).
 Progress is read from the session ledger entries of that turn
 (`mission/progress.rs`): a `write_file` or `edit_file` call that succeeded with
 something new (an edit that leaves the file as it was, or a write that brings
-back a text the file already had in this session, does not count), or more
+back a text that an earlier write or edit of this session left or replaced
+there, does not count; a text only seen by `read_file`, or another spelling of
+the path such as an absolute one, is not recognised), or more
 completed todos at the end of the turn than before it. Reads, refused edits and
 `run_command` alone are not progress, and neither is an MCP tool, whose effect
 tole cannot know. A capped turn with progress is not counted and resets the
