@@ -2,6 +2,7 @@
 //! plan, and what a continuation inherits.
 
 use super::*;
+use crate::discuss::note;
 use crate::discuss::web::{searches, switch, Web, NO_SEARCH};
 
 struct NoSearch;
@@ -109,7 +110,7 @@ fn a_continuation_keeps_the_engine_and_only_the_searches_that_are_left() {
         "{shown}"
     );
 
-    let next = crate::discuss::note::prepare("pick-db", "more", &e).unwrap();
+    let next = note::prepare("pick-db", "more", &e).unwrap();
     let st = DiscussionLog::at(&dir, &next.id).unwrap().state().unwrap();
     let c = st.contract.unwrap();
     assert!(c.parallel);
@@ -147,8 +148,8 @@ fn a_last_round_that_only_searched_so_far_takes_no_note() {
     let mut e = env(&dir, &cfg, Arc::clone(&make));
     e.web = web(make);
     for err in [
-        crate::discuss::note::plan("pick-db", "a", &e).err(),
-        crate::discuss::note::resume("pick-db", "a", &e).err(),
+        note::plan("pick-db", "a", &e).err(),
+        note::resume("pick-db", "a", &e).err(),
     ] {
         let err = err.expect("refused");
         assert!(err.contains("is in its last round (1 of 1)"), "{err}");
@@ -158,4 +159,74 @@ fn a_last_round_that_only_searched_so_far_takes_no_note() {
     resume("pick-db", &e).unwrap();
     let st = DiscussionLog::at(&dir, "pick-db").unwrap().state().unwrap();
     assert_eq!(st.closed.unwrap().0, Gate::Report);
+}
+
+/// The plan of a note says what a query can carry out of the discussion, and
+/// how many searches there still are for whom.
+#[test]
+fn the_plan_of_a_note_names_the_engine_and_the_searches_that_are_left() {
+    let (dir, cfg) = (tmp("eng-note-plan"), config());
+    let (_, make) = factory(100, agreeable());
+    let mut e = env(&dir, &cfg, Arc::clone(&make));
+    e.web = web(make);
+    let a = StartArgs {
+        parallel: true,
+        web_searches: 3,
+        ..args(100_000)
+    };
+    drop(begin(&a, &e).unwrap());
+    let l = DiscussionLog::at(&dir, "pick-db").unwrap();
+    let search = |who: &str| l.reserve_search(1, who, 1).unwrap().unwrap();
+    search("ops");
+    let has = |plan: &str, left: &str| {
+        assert!(plan.contains("Engine: parallel"), "{plan}");
+        assert!(plan.contains(left), "{plan}");
+        assert!(
+            plan.contains("your notes") && plan.contains("end up in a query"),
+            "{plan}"
+        );
+    };
+    has(
+        &note::plan("pick-db", "a", &e).unwrap(),
+        "backend: coder 3, ops 2;",
+    );
+    resume("pick-db", &e).unwrap();
+    let plan = note::plan("pick-db", "a", &e).unwrap();
+    has(&plan, "backend: coder 2, ops 2;");
+    // The floor holds the tool definitions the round reserves.
+    let floor: u64 = plan.split("reserves at least ").nth(1).unwrap()[..4]
+        .parse()
+        .unwrap();
+    note::resume("pick-db", "a", &e).unwrap();
+    let st = DiscussionLog::at(&dir, "pick-db-n2")
+        .unwrap()
+        .state()
+        .unwrap();
+    let asked: u64 = st.reservations.values().map(|r| r.tokens).sum();
+    assert!((floor..floor + 150).contains(&asked), "{floor} {asked}");
+
+    // Nothing is left, and a discussion without the web says nothing.
+    let id = "spent";
+    let one = StartArgs {
+        id: Some(id.into()),
+        web_searches: 1,
+        ..args(100_000)
+    };
+    drop(begin(&one, &e).unwrap());
+    let l = DiscussionLog::at(&dir, id).unwrap();
+    l.reserve_search(1, "ops", 1).unwrap().unwrap();
+    l.stop(2).unwrap();
+    l.close("stopped", 3).unwrap();
+    let plan = note::plan(id, "a", &e).unwrap();
+    assert!(plan.contains("Web: no searches are left."), "{plan}");
+    let plain = StartArgs {
+        id: Some("plain".into()),
+        ..args(100_000)
+    };
+    drop(begin(&plain, &e).unwrap());
+    let plan = note::plan("plain", "a", &e).unwrap();
+    assert!(
+        !plan.contains("Web:") && !plan.contains("Engine:"),
+        "{plan}"
+    );
 }

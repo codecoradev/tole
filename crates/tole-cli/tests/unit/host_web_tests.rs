@@ -364,3 +364,107 @@ fn a_stop_between_two_searches_of_a_wave_closes() {
     assert!(st.closed.is_some() && st.contributions.is_empty());
     assert!(st.reservations.values().all(|r| r.settled.is_some()));
 }
+
+/// A turn that is done is written before the others go on searching, so a stop
+/// there keeps it, and so does a crash: a resume asks only for the rest. A turn
+/// behind an unfinished one still waits for it.
+#[test]
+fn a_finished_turn_is_written_while_a_later_one_searches() {
+    let stops = |q: &str| {
+        if let Some(l) = STOPS.with(|s| s.borrow_mut().take()) {
+            l.stop(1).unwrap();
+        }
+        hit(q)
+    };
+    let said = |b: &Bench| -> Vec<String> {
+        let st = b.d.log.state().unwrap();
+        let who = st.contributions.iter().map(|c| c.participant.clone());
+        who.collect()
+    };
+    for (first, second, kept) in [("coder", "ops", 1), ("ops", "coder", 0)] {
+        let queues = [
+            (first, vec![text("sqlite", 100)]),
+            (second, vec![wants("one"), text("never asked", 100)]),
+        ];
+        let b = bench("web-kept", (3, true), &queues, stops);
+        STOPS.with(|s| *s.borrow_mut() = Some(b.d.log.clone()));
+        assert_eq!(b.d.run().unwrap().gate, Gate::Escalate(Reason::Stopped));
+        assert_eq!(said(&b).len(), kept, "{first} was done");
+    }
+
+    // The ledger as a host leaves it that dies in the call after the search.
+    let (left, dir) = log("web-dead");
+    let copy = dir.join("pick-db.jsonl");
+    let from: Arc<Mutex<Option<std::path::PathBuf>>> = Arc::default();
+    let hand = Arc::clone(&from);
+    let dies = Reply {
+        respond: Arc::new(move |_| {
+            std::fs::copy(hand.lock().unwrap().as_ref().unwrap(), &copy).unwrap();
+            Ok(ProviderOutput::Final { text: "ok".into() })
+        }),
+        usage: Some(10),
+    };
+    let queues = [
+        ("coder", vec![text("sqlite", 100)]),
+        ("ops", vec![wants("one"), dies]),
+    ];
+    let b = bench("web-dies", (3, true), &queues, hit);
+    *from.lock().unwrap() = Some(b._dir.join("pick-db.jsonl"));
+    b.d.run().unwrap();
+    assert_eq!(said(&b), ["coder", "ops"]);
+    let (seen, make) = script(&[("checker", vec![checker_met(1)])]);
+    let w = Web {
+        search: Arc::new(Engine {
+            asked: Arc::default(),
+            answer: hit,
+        }),
+        make: Arc::clone(&make),
+    };
+    let d = driver(left, make, 1_000_000).with_web(Some(w));
+    assert_eq!(d.run().unwrap().gate, Gate::Report);
+    assert_eq!(kinds(&seen), ["ops", "checker"], "coder is not paid twice");
+}
+
+/// A participant that searched and then asked for a tool once too often: its
+/// turn says what happened, and the pages it was shown are still listed.
+#[test]
+fn a_turn_given_up_after_a_search_says_so_and_lists_its_pages() {
+    let bad = || call_tool("run_command", json!({"command": "id"}));
+    let queue = [("coder", vec![wants("one"), bad(), bad()])];
+    let b = bench("web-gave-up", (3, false), &queue, hit);
+    b.d.run().unwrap();
+    let said = turn(&b, "coder");
+    assert!(said.contains("web searches made: 1"), "{said}");
+    assert!(!said.contains("nothing was run"), "{said}");
+    assert!(
+        said.ends_with("\n\n[web-source: https://example.org/one]"),
+        "{said}"
+    );
+}
+
+/// The definition of the tool is sent, so it is reserved: with every call that
+/// offers it and with no other.
+#[test]
+fn a_call_that_offers_the_tool_reserves_its_definition() {
+    let queue = [("coder", vec![wants("one"), text("sqlite", 100)])];
+    let reserved = |n: u32| -> Vec<(u64, u64)> {
+        let b = bench("web-cost", (n, false), &queue, hit);
+        b.d.run().unwrap();
+        let st = b.d.log.state().unwrap();
+        let mut calls: Vec<_> = st.reservations.iter().collect();
+        calls.retain(|(_, r)| r.what == "participant-coder" && r.round == 1);
+        calls.sort_by_key(|(id, _)| id[1..].parse::<u64>().unwrap());
+        let sent = users(&b, "coder");
+        let sent = sent.iter().map(|u| u.len() as u64 / 4);
+        calls.iter().map(|(_, r)| r.tokens).zip(sent).collect()
+    };
+    let bytes: usize = web::specs().iter().map(|s| s.to_string().len()).sum();
+    let tool = bytes as u64 / 4;
+    assert!(tool > 50, "{tool}");
+    let over = |(tokens, user): (u64, u64)| tokens - user;
+    let plain = over(reserved(0)[0]);
+    let web = reserved(1);
+    assert!((plain + tool - 1..=plain + tool + 2).contains(&over(web[0])));
+    // The one search is used up: the second call does not offer it.
+    assert!((plain - 1..=plain + 1).contains(&over(web[1])));
+}

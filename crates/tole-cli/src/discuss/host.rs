@@ -28,8 +28,8 @@
 //!   ([`carve`]). A call that does not fit stops the discussion with a
 //!   budget escalation, as does reaching `max_rounds`: never a silent end.
 //! - **Resume.** All state is in the ledger: a new driver on the same log
-//!   continues at the step the ledger names, so a finished turn or round is
-//!   never run again, and a call a crash interrupted stays counted.
+//!   continues at the step it names, so a recorded turn or round is never run
+//!   again (a finished one can wait: [`super::voices`]), and a cut-off call counts.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -147,7 +147,7 @@ pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
             estimate(
                 &participant_request_in(c, 1, p, None, None, &cx),
                 PARTICIPANT_REPLY_TOKENS,
-            )
+            ) + super::web::offer_tokens(c.web_searches)
         })
         .sum();
     voices + checker_floor(c, &cx)
@@ -1106,7 +1106,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()))
+                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()), &super::web::left(c, st))
             ));
         }
         match st.verdicts.iter().next_back() {

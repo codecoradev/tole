@@ -21,7 +21,7 @@ use tole_core::provider::ProviderOutput;
 use tole_core::secrets::SecretSet;
 use tole_core::tool::Tool;
 
-use super::host::{Driver, Factory};
+use super::host::{Driver, Factory, Failed};
 use crate::tool_roster::{web_lanes, WebLane};
 
 /// Searches per participant when the owner allows the web without a number.
@@ -53,25 +53,74 @@ pub fn need(c: &Contract, web: Option<&Web>) -> Result<(), String> {
 /// What the cost plan says about the engine and the web, one line each;
 /// nothing for a sequential discussion without searches.
 pub fn plan_lines(c: &Contract) -> String {
-    let mut out = String::new();
-    if c.parallel {
-        out.push_str(&format!(
-            "Engine: parallel. The participants of a round are asked at the same time (at most {} \
-             calls at once); the whole round's calls are reserved together before the first one \
-             starts.\n",
-            super::voices::MAX_IN_FLIGHT
-        ));
-    }
+    let mut out = engine_line(c);
     if c.web_searches > 0 {
         out.push_str(&format!(
             "Web: each participant may make {} searches in the whole discussion through your \
-             configured search backend; the queries, written by a model that has read the question \
-             and the background files, go to it (known secrets are redacted). Every search adds a \
-             model call, and so does one refused search a turn: they are in the count of calls above, not in the estimate of a round.\n",
+             configured search backend; {QUERIES}. Every search adds a model call, and so does \
+             one refused search a turn: they are in the count of calls above, not in the estimate \
+             of a round.\n",
             c.web_searches
         ));
     }
     out
+}
+
+/// [`plan_lines`] of a discussion that goes on as `c` with an owner note, its
+/// participants with `left` searches each of the `allowed` ones.
+pub(super) fn note_lines(c: &Contract, allowed: u32, left: &[u32]) -> String {
+    let mut out = engine_line(c);
+    if left.iter().any(|n| *n > 0) {
+        let each: Vec<String> = c
+            .participants
+            .iter()
+            .zip(left)
+            .map(|(who, n)| format!("{who} {n}"))
+            .collect();
+        out.push_str(&format!(
+            "Web: searches left through your configured search backend: {}; {QUERIES}. What you \
+             write in a note can so end up in a query. Every search adds a model call, which is \
+             not in the estimate below.\n",
+            each.join(", ")
+        ));
+    } else if allowed > 0 {
+        out.push_str("Web: no searches are left.\n");
+    }
+    out
+}
+
+/// Where a query goes and what the model that writes it has read.
+const QUERIES: &str = "the queries go to it, written by a model that has read the question, the \
+background files, its persona, your notes, the earlier discussion's summary and the previous round \
+(only known secrets are redacted)";
+
+fn engine_line(c: &Contract) -> String {
+    if !c.parallel {
+        return String::new();
+    }
+    format!(
+        "Engine: parallel. The participants of a round are asked at the same time (at most {} \
+         calls at once); the whole round's calls are reserved together before the first one \
+         starts.\n",
+        super::voices::MAX_IN_FLIGHT
+    )
+}
+
+/// The searches each participant of `c` has left, in contract order, after the
+/// ones recorded in `st`.
+pub(super) fn left(c: &Contract, st: &State) -> Vec<u32> {
+    let left = |who: &String| c.web_searches.saturating_sub(st.searches(who));
+    c.participants.iter().map(left).collect()
+}
+
+/// Tokens the tool definition adds to a call of a participant with `left`
+/// searches: the tool is offered only while there is one.
+pub(super) fn offer_tokens(left: u32) -> u64 {
+    if left == 0 {
+        return 0;
+    }
+    let bytes: usize = specs().iter().map(|s| s.to_string().len()).sum();
+    bytes.div_ceil(4) as u64
 }
 
 /// Model calls the searches of a whole discussion can add: one after each, and
@@ -163,6 +212,8 @@ pub fn specs() -> Vec<Value> {
 #[derive(Debug, Default)]
 pub(super) struct Search {
     sources: Vec<String>,
+    /// Searches it made.
+    made: u32,
     /// It was told that it may not search, once.
     refused: bool,
 }
@@ -199,6 +250,17 @@ impl Search {
         let list = list.join("\n");
         let room = MAX_CONTRIBUTION_CHARS.saturating_sub(list.chars().count() + 2);
         format!("{}\n\n{list}", own(room))
+    }
+
+    /// What stands for a turn that asked for a tool once more after a refusal.
+    pub(super) fn gave_up(&self) -> String {
+        let why = match self.made {
+            0 => Failed::TOOL_CALL.to_string(),
+            n => {
+                format!("it asked for a tool once more, which was not run; web searches made: {n}")
+            }
+        };
+        format!("(no contribution: {why})")
     }
 
     fn refuse(&mut self, why: &str) -> Option<String> {
@@ -248,6 +310,7 @@ impl Driver {
                 "The search was refused: your {all} web searches of this discussion are used up."
             )));
         };
+        turn.made += 1;
         let found = web.search.execute(json!({"query": query}));
         self.log.settle(&call, 0, (self.now)())?;
         let left = Search::left(&self.log.state()?, who);

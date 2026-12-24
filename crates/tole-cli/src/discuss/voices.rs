@@ -4,8 +4,9 @@
 //!   and written before the next one is asked.
 //! - **Parallel** (`Contract::parallel`): every missing inline participant is
 //!   asked at the same time. All calls are reserved together, or none is; at
-//!   most [`MAX_IN_FLIGHT`] run at once and they start [`STAGGER`] apart; the
-//!   ledger is written only when all are back, in contract order.
+//!   most [`MAX_IN_FLIGHT`] run at once and they start [`STAGGER`] apart. The
+//!   turns are written in contract order: when the calls in flight are back,
+//!   each one that is done and has no unfinished one before it.
 //!
 //! Both are [`Driver::turns`], over one turn or over all of them, so budget,
 //! retry, web searches and sanitizer are the same code. A participant is asked
@@ -14,6 +15,9 @@
 //!
 //! A crash while calls are in flight leaves their reservations counted at the
 //! estimate; a resume asks only the participants whose turn is not written.
+//! That is also a turn that is done and waits for one before it, which still
+//! searches the web or retries: a crash, a stop or a ledger error in that time
+//! loses it, and a resume asks and pays for it again.
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -22,8 +26,8 @@ use std::time::Duration;
 use tole_core::discussion_log::{Ask, Next, State};
 use tole_core::provider::ProviderOutput;
 
-use super::host::{context, estimate, send, Driver, Failed, Sent, PARTICIPANT_REPLY_TOKENS};
-use super::web::{Search, Web};
+use super::host::{context, estimate, send, Driver, Sent, PARTICIPANT_REPLY_TOKENS};
+use super::web::{offer_tokens, Search, Web};
 
 /// Most provider calls the parallel engine has in flight at once.
 pub const MAX_IN_FLIGHT: usize = 4;
@@ -45,6 +49,8 @@ struct Turn<'a> {
     /// The timed-out call the next one retries (#756).
     retry_of: Option<String>,
     search: Search,
+    /// The tool call it answered with, until it is looked at.
+    wants: Option<ProviderOutput>,
     /// What the turn came to: its text, or why there is none.
     end: Option<Result<String, String>>,
 }
@@ -90,6 +96,7 @@ impl Driver {
                 found: String::new(),
                 retry_of: None,
                 search: Search::default(),
+                wants: None,
                 end: None,
             });
         }
@@ -126,22 +133,24 @@ impl Driver {
     ///
     /// The requests hold the notes of `st`. When there are more, the open
     /// turns are asked anew with them, keeping what they found on the web
-    /// (#1078). When a wave does not fit the budget, the turns that ended are
-    /// written before the escalation is recorded.
+    /// (#1078). After each wave the turns that can be are written
+    /// ([`Driver::write_ready`]). When a wave does not fit the budget, the
+    /// others that ended are written before the escalation is recorded.
     ///
     /// A turn that failed is an error after the others are written, so a
     /// resume asks only for what is missing.
     fn turns(&self, st: &State, round: u32, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
         let mut held = st.notes.len();
         loop {
+            self.write_ready(round, &mut turns)?;
+            let st = self.log.state()?;
+            if stopped(&st) {
+                return Ok(());
+            }
             let mut open: Vec<&mut Turn<'_>> =
                 turns.iter_mut().filter(|t| t.end.is_none()).collect();
             if open.is_empty() {
                 return self.write(round, &mut turns);
-            }
-            let st = self.log.state()?;
-            if stopped(&st) {
-                return Ok(());
             }
             if st.notes.len() != held {
                 held = st.notes.len();
@@ -150,11 +159,15 @@ impl Driver {
                     t.retry_of = None;
                 }
             }
+            // The searches each has left: the tool is offered, and its
+            // definition paid for, only while there is one.
+            let left: Vec<u32> = open.iter().map(|t| Search::left(&st, t.who)).collect();
             let asks: Vec<Ask> = open
                 .iter()
-                .map(|t| Ask {
+                .zip(&left)
+                .map(|(t, left)| Ask {
                     what: format!("participant-{}", t.who),
-                    tokens: estimate(&t.asked(), PARTICIPANT_REPLY_TOKENS),
+                    tokens: estimate(&t.asked(), PARTICIPANT_REPLY_TOKENS) + offer_tokens(*left),
                     retry_of: t.retry_of.clone(),
                 })
                 .collect();
@@ -179,8 +192,7 @@ impl Driver {
                 }
                 return Ok(());
             };
-            // Whether each may still search, from the ledger; and whether a
-            // note overtook the requests, which are then given back.
+            // Whether a note overtook the requests, which are then given back.
             let st = self.log.state()?;
             if st.notes.len() != held {
                 for call in &calls {
@@ -189,9 +201,9 @@ impl Driver {
                 continue;
             }
             let contract = st.contract.as_ref().ok_or("no contract")?;
-            let webs: Vec<Option<&Web>> = open
+            let webs: Vec<Option<&Web>> = left
                 .iter()
-                .map(|t| self.web.as_ref().filter(|_| Search::left(&st, t.who) > 0))
+                .map(|left| self.web.as_ref().filter(|_| *left > 0))
                 .collect();
             let sent = {
                 let jobs: Vec<_> = open.iter().zip(&webs).collect();
@@ -242,30 +254,59 @@ impl Driver {
                     Ok(ProviderOutput::Final { text }) => {
                         t.end = Some(Ok(t.search.signed(text, contract, &self.secrets)));
                     }
-                    Ok(asked) => {
+                    Ok(call) => {
                         t.retry_of = None;
-                        let more = match &self.web {
-                            Some(w) if contract.web_searches > 0 => {
-                                match self.search(round, t.who, w, &mut t.search, asked) {
-                                    // A stop during the search before this
-                                    // one: the caller closes.
-                                    Err(_) if stopped(&self.log.state()?) => return Ok(()),
-                                    found => found?,
-                                }
-                            }
-                            _ => None,
-                        };
-                        match more {
-                            Some(block) => t.found.push_str(&format!("\n\n{block}")),
-                            None => {
-                                t.end =
-                                    Some(Ok(format!("(no contribution: {})", Failed::TOOL_CALL)))
-                            }
+                        t.wants = Some(call);
+                    }
+                }
+            }
+            // Before the searches: they take time too.
+            self.write_ready(round, &mut turns)?;
+            for t in &mut turns {
+                let Some(call) = t.wants.take() else {
+                    continue;
+                };
+                let more = match &self.web {
+                    Some(w) if contract.web_searches > 0 => {
+                        match self.search(round, t.who, w, &mut t.search, call) {
+                            // A stop during the search before this one: the
+                            // caller closes.
+                            Err(_) if stopped(&self.log.state()?) => return Ok(()),
+                            found => found?,
                         }
+                    }
+                    _ => None,
+                };
+                match more {
+                    Some(block) => t.found.push_str(&format!("\n\n{block}")),
+                    None => {
+                        let text = t.search.gave_up();
+                        t.end = Some(Ok(t.search.signed(text, contract, &self.secrets)));
                     }
                 }
             }
         }
+    }
+
+    /// Writes the turns that ended and have no unfinished one before them, and
+    /// drops them from `turns`. A failed one is no obstacle: it is written when
+    /// a resume has its turn, after the others.
+    fn write_ready(&self, round: u32, turns: &mut Vec<Turn<'_>>) -> Result<(), String> {
+        let mut i = 0;
+        while let Some(t) = turns.get(i) {
+            match &t.end {
+                None => break,
+                Some(Err(_)) => i += 1,
+                Some(Ok(text)) => {
+                    match self.record(round, t.who, text) {
+                        Err(_) if stopped(&self.log.state()?) => return Ok(()),
+                        done => done?,
+                    }
+                    turns.remove(i);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Writes the turns that ended, in order; the first that failed is the

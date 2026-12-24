@@ -24,7 +24,7 @@ use tole_core::discussion::{
 use tole_core::discussion_log::{DiscussionLog, Next, State};
 
 use super::host::{self, Driver, Independent};
-use super::{helper_tools, table, Env, Ready};
+use super::{helper_tools, table, web, Env, Ready};
 
 /// Most ids tried for a continuation: the first free or already continuing
 /// one is taken, and only an id the owner typed can stand in the way.
@@ -98,7 +98,7 @@ fn plan_text(head: &str, note: &str, floor: u64, left: u64, budget: u64, rounds:
         k => format!("about {} round(s) at that floor", k.min(u64::from(rounds))),
     };
     format!(
-        "{head}\nNote: {} characters (about {} tokens), sent with every later call and counted in \
+        "{head}Note: {} characters (about {} tokens), sent with every later call and counted in \
          the estimate below.\n\
          Estimate: a round reserves at least {floor} tokens; {left} of this discussion's \
          budget of {budget} tokens are left, {fit}.\n\
@@ -120,7 +120,7 @@ fn checked_driver(c: &Contract, log: DiscussionLog, env: &Env<'_>) -> Result<Dri
     )?
     .with_workdir(env.workdir)
     .with_web(env.web.clone());
-    super::web::need(c, env.web.as_ref())?;
+    web::need(c, env.web.as_ref())?;
     let driver = helper_tools::seat(driver, c, env.cfg, env.delegator.as_ref())?;
     driver.check_files(c)?;
     Ok(driver)
@@ -184,7 +184,9 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
             c.max_rounds
         );
         let rounds = c.max_rounds.saturating_sub(round) + 1;
-        let floor = driver.floor(&c, round, &cx);
+        let searches = web::left(&c, &st);
+        let floor = driver.floor(&c, round, &cx, &searches);
+        let head = format!("{head}\n{}", web::note_lines(&c, c.web_searches, &searches));
         let plan = plan_text(&head, &note, floor, left, c.budget_tokens, rounds);
         return Ok(Planned {
             driver,
@@ -249,7 +251,8 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         notes: &shown,
         continues: Some(&continues),
     };
-    let floor = driver.floor(&contract, 1, &cx);
+    let searches = vec![contract.web_searches; contract.participants.len()];
+    let floor = driver.floor(&contract, 1, &cx, &searches);
     if left < floor {
         // A closed discussion is continued once, so a continuation that could
         // not run a round would only use that up.
@@ -263,6 +266,10 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         "Discussion `{id}` is closed and stays closed; your note starts `{new_id}`, which \
          continues it with the same question, criteria and participants, up to {} rounds.",
         contract.max_rounds
+    );
+    let head = format!(
+        "{head}\n{}",
+        web::note_lines(&contract, c.web_searches, &searches)
     );
     let plan = plan_text(&head, &note, floor, left, c.budget_tokens, c.max_rounds);
     Ok(Planned {
@@ -359,17 +366,18 @@ impl Driver {
 
     /// Least tokens one round reserves with `cx`: every participant's turn,
     /// from the request it is sent, and the claim-checker's call. The digest
-    /// of the round before is not known yet, hence the least.
-    pub(super) fn floor(&self, c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
-        let turn = |who: &String| {
+    /// of the round before is not known yet, hence the least. `left` are the
+    /// web searches each participant has left ([`web::left`]).
+    pub(super) fn floor(&self, c: &Contract, round: u32, cx: &Context<'_>, left: &[u32]) -> u64 {
+        let turn = |(who, left): (&String, &u32)| {
             let req = self.voice_request(c, round, who, (None, None), cx);
             if self.independent.contains_key(who) {
                 helper_tools::task(&req, &c.tools).1
             } else {
-                host::estimate(&req, host::PARTICIPANT_REPLY_TOKENS)
+                host::estimate(&req, host::PARTICIPANT_REPLY_TOKENS) + web::offer_tokens(*left)
             }
         };
-        c.participants.iter().map(turn).sum::<u64>() + host::checker_floor(c, cx)
+        c.participants.iter().zip(left).map(turn).sum::<u64>() + host::checker_floor(c, cx)
     }
 
     /// Records an owner note on this driver's open discussion (#1078).
