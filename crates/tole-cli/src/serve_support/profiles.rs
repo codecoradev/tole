@@ -55,6 +55,8 @@ pub struct SessionProfile {
     pub memory_room: String,
     /// The session's effective allow patterns (trust presets included).
     pub allow: Vec<String>,
+    /// The profile opts in to the automatic approval reviewer (#995).
+    pub auto: Option<crate::approvals::auto::ProfileOptIn>,
 }
 
 /// Why a selection failed. `status()` is the HTTP answer.
@@ -133,6 +135,11 @@ impl ProfileSource {
             model: p.model.clone().filter(|m| !m.trim().is_empty()),
             memory_room: tole_core::memory::sanitize_namespace(&p.memory_room),
             allow: self.effective_allow(&p.allow),
+            auto: p
+                .approvals_auto
+                .then(|| crate::approvals::auto::ProfileOptIn {
+                    advisor: p.advisor.clone(),
+                }),
         }
     }
 

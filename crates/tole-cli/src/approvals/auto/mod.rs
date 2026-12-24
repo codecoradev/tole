@@ -2,13 +2,15 @@
 //! an approval of an opted-in `tole serve` session, one separate model call may
 //! decide it, inside a class that code fixed before the call.
 //!
-//! Off: nothing calls [`ApprovalQueue::install_auto`](super::ApprovalQueue) yet (the
-//! worker and the serve wiring follow), and without it no entry carries an
-//! [`AutoEntry`] and nothing on the wire or in a session log changes.
+//! Off by default. [`ApprovalQueue::install_auto`](super::ApprovalQueue) is called
+//! only when the USER config enables it and a profile opts in; without it no entry
+//! carries an [`AutoEntry`], no thread runs and nothing on the wire or in a
+//! session log changes.
 //!
 //! - [`eligibility`]: which call may ever be judged (code, no model);
 //! - [`judge`]: the closed input, the compiled policy prompt, the strict answer;
-//! - `queue`: the claims and the transitions, under the queue's one lock.
+//! - `queue`: the claims and the transitions, under the queue's one lock;
+//! - [`worker`]: the timer and the order audit, transition, resume.
 //!
 //! Every path that is not a complete, audited, in-scope allow ends denied.
 
@@ -25,6 +27,7 @@ pub mod eligibility;
 pub mod judge;
 pub mod paths;
 mod queue;
+pub mod worker;
 
 pub(super) use denied::{marks, UNATTENDED};
 pub use denied::{off_write, sealed, writes as denial_writes};
@@ -348,3 +351,6 @@ mod policy_tests;
 #[cfg(test)]
 #[path = "../../../tests/unit/approval_auto_tests.rs"]
 mod tests;
+#[cfg(test)]
+#[path = "../../../tests/unit/approval_auto_worker_tests.rs"]
+mod worker_tests;

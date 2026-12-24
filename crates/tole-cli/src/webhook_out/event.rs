@@ -222,6 +222,8 @@ pub struct ApprovalRequest<'a> {
     pub description: &'a str,
     pub created_at: i64,
     pub expires_at: i64,
+    /// When an automatic reviewer will look at it (#995); absent when none will.
+    pub auto_at: Option<i64>,
 }
 
 /// The `approval_requested` event. `risk` is `"write"`: only non-read-only,
@@ -236,7 +238,7 @@ pub fn approval_requested(
     let redacted = redact(a.description);
     let (summary, truncated) = cut_bytes(&redacted, MAX_APPROVAL_SUMMARY);
     let field = |s: &str| cut_chars(&redact(s), MAX_FIELD_CHARS);
-    let data = json!({
+    let mut data = json!({
         "source": "serve",
         "approval_id": a.approval_id,
         "session_id": field(a.session_id),
@@ -247,6 +249,9 @@ pub fn approval_requested(
         "created_at": a.created_at,
         "expires_at": a.expires_at,
     });
+    if let Some(at) = a.auto_at {
+        data["auto_at"] = json!(at);
+    }
     let body = fit(envelope(
         &id,
         Event::ApprovalRequested,
@@ -284,10 +289,12 @@ pub struct ApprovalOutcome<'a> {
     pub tool: &'a str,
     pub resolution: Resolution,
     pub resolved_at: i64,
+    /// `human`, `auto` or `timeout` (#995); absent without auto mode.
+    pub source: Option<&'static str>,
 }
 
 /// The `approval_resolved` event. No `decided_by`: serve has one credential
-/// and no identity.
+/// and no identity. `source` says how it was decided, not who decided it.
 pub fn approval_resolved(
     destination: &str,
     at: i64,
@@ -296,13 +303,16 @@ pub fn approval_resolved(
 ) -> Result<Built, BuildError> {
     let id = approval_event_id(a.approval_id, true).ok_or(BuildError::BadId)?;
     let field = |s: &str| cut_chars(&redact(s), MAX_FIELD_CHARS);
-    let data = json!({
+    let mut data = json!({
         "approval_id": a.approval_id,
         "session_id": field(a.session_id),
         "tool": field(a.tool),
         "status": a.resolution.as_str(),
         "resolved_at": a.resolved_at,
     });
+    if let Some(source) = a.source {
+        data["source"] = json!(source);
+    }
     let body = fit(envelope(
         &id,
         Event::ApprovalResolved,

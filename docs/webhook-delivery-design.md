@@ -183,10 +183,13 @@ Envelope (one JSON object, UTF-8, at most **16 KiB** after serialization):
   (`"write"`: only non-ReadOnly, non-Destructive calls reach the queue;
   Destructive tools are not registered for a non-interactive approver),
   `summary` (the entry's `description`, redacted, at most **512 bytes**),
-  `created_at`, `expires_at` (`EXPIRY_SECS = 900`).
+  `created_at`, `expires_at` (`EXPIRY_SECS = 900`), and `auto_at` only when the
+  automatic reviewer will look at the entry (#995, off by default).
 - **`approval_resolved.data`:** `approval_id`, `session_id`, `tool`, `status`
   (`approved` | `denied` | `expired`), `resolved_at`. No `decided_by`: serve has
-  one credential and no identity (threat model, serve auth row).
+  one credential and no identity (threat model, serve auth row). While automatic
+  review is on (#995) also `source`: `human`, `auto` or `timeout`, how it was
+  decided and not who; information for a receiver, never authority.
 - Fields that would not fit are cut, never the envelope: if the body is still
   over 16 KiB after the caps above, `summary` is dropped and `truncated` is
   set.
