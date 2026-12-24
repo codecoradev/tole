@@ -5,19 +5,14 @@
 use super::Availability;
 use std::path::Path;
 
-/// The arguments of the probe's smoke run: the namespace, mount and capability
-/// steps EVERY real launch takes (`bwrap_args_for`), over the whole filesystem
-/// read-only. Neither less nor more. Less lies: a container that lets
-/// namespaces be made but masks parts of `/proc` passes without `--proc` and
-/// then fails each launch. More is worse, since "no backend" lets a default
-/// `verify` run unsandboxed: so the network stays shared (`network = "host"`
-/// launches make no network namespace; where only that step is refused, a
-/// `none` launch fails closed) and nothing is mounted on `/tmp`, which may be
-/// missing or a link on the host.
+/// The arguments of the probe's smoke run: every namespace, mount and
+/// capability step of a real launch (`bwrap_args_for`) over the whole
+/// filesystem read-only. A shorter run lies: a container that lets namespaces
+/// be made but masks parts of `/proc` passes without `--proc` and then fails
+/// each real launch.
 #[cfg(any(target_os = "linux", test))]
-const SMOKE_ARGS: &[&str] = &[
+pub(super) const SMOKE_ARGS: &[&str] = &[
     "--unshare-all",
-    "--share-net",
     "--unshare-user",
     "--disable-userns",
     "--cap-drop",
@@ -31,26 +26,10 @@ const SMOKE_ARGS: &[&str] = &[
     "/proc",
     "--dev",
     "/dev",
+    "--tmpfs",
+    "/tmp",
     "true",
 ];
-
-/// The smoke run. `true` is looked up in the absolute `PATH` entries only: a
-/// relative one is the working directory, where a planted `./true` that fails
-/// would turn the sandbox off.
-#[cfg(target_os = "linux")]
-pub(super) fn smoke(bwrap: &Path) -> std::process::Command {
-    let mut c = std::process::Command::new(bwrap);
-    c.args(SMOKE_ARGS)
-        .env("PATH", absolute_entries(std::env::var_os("PATH")));
-    c
-}
-
-#[cfg(any(target_os = "linux", test))]
-fn absolute_entries(path: Option<std::ffi::OsString>) -> std::ffi::OsString {
-    let path = path.unwrap_or_default();
-    let kept = std::env::split_paths(&path).filter(|p| p.is_absolute());
-    std::env::join_paths(kept).unwrap_or_default()
-}
 
 /// Whether this process runs in a container, as far as its runtime says so:
 /// Docker's and Podman's marker files, or the `container` variable. Only
@@ -78,10 +57,8 @@ fn note(avail: &Availability, in_container: bool) -> Option<String> {
         "bubblewrap is not installed in it, and a default container would refuse it anyway"
     } else if why.contains("mount proc") {
         "it masks parts of /proc, so the sandbox cannot mount its own"
-    } else if why.contains("cannot create a sandbox here") {
-        "it does not let bubblewrap create namespaces or mounts (the seccomp profile, as a rule)"
     } else {
-        "its bubblewrap does not work (the line above says why)"
+        "it does not let bubblewrap create namespaces or mounts (the seccomp profile, as a rule)"
     };
     Some(format!(
         "sandbox: this is a container and {cause}. The container is then the only boundary around \

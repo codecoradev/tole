@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The sandbox probe takes every step of a real launch (#1016). It ran `bwrap --ro-bind / / true` only, so in a container that allows namespaces but masks `/proc` (Docker with `seccomp=unconfined`) `tole doctor` said "usable" and every mission `--verify` and stop gate was refused, also with no `[sandbox]` config. Such a host now counts as one without a sandbox: the default falls back with its warning, a written `optional` or `required` still refuses (`--verify` now before the first turn, a stop gate when it runs). The probe no longer looks `true` up in a relative `PATH` entry, where a repository could plant one that fails.
+- The sandbox probe takes every step of a real launch (#1016). It ran `bwrap --ro-bind / / true` only, so in a container that allows namespaces but masks `/proc` (Docker with `seccomp=unconfined`) `tole doctor` said "usable" and every mission `--verify` and stop gate was refused, also with no `[sandbox]` config. Such a host now counts as one without a sandbox: the default falls back with its warning, `optional` and `required` refuse before the first turn.
 
 ### Security
 

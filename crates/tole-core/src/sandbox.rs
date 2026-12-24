@@ -370,7 +370,10 @@ fn probe_once(bwrap: &Path) -> (Availability, bool) {
             "bubblewrap {version} is too old (0.8 or later has --disable-userns)"
         ));
     }
-    match container::smoke(bwrap).output() {
+    let smoke = std::process::Command::new(bwrap)
+        .args(container::SMOKE_ARGS)
+        .output();
+    match smoke {
         Ok(o) if o.status.success() => (
             Availability::Usable {
                 bwrap: bwrap.to_path_buf(),
