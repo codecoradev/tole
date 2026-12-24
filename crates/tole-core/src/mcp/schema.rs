@@ -33,6 +33,9 @@ pub fn wire_parameters(declared: &Value) -> Option<Value> {
     // one level up: the definitions move there and the references hold.
     for key in DEFS {
         if let Some(defs) = args.remove(key) {
+            if !defs.is_object() {
+                return None;
+            }
             out.insert(key.into(), defs);
         }
     }
@@ -110,7 +113,7 @@ fn clean(v: &Value, key: &str, depth: usize) -> Option<Value> {
 
 fn clean_str(s: &str, key: &str) -> Option<String> {
     match key {
-        "description" | "title" | "$comment" | "default" | "examples" => {
+        "description" | "title" | "$comment" => {
             let line = s.split_whitespace().collect::<Vec<_>>().join(" ");
             let mut chars = line.chars();
             let mut cut: String = chars.by_ref().take(MAX_PROSE_CHARS).collect();

@@ -9,6 +9,9 @@ use std::sync::Arc;
 /// Definition bytes in one result. A match past it is still selected, so its
 /// definition is in the next request's tool list anyway.
 const MAX_RESULT_BYTES: usize = 16 * 1024;
+/// Longest `search_tools` description, in bytes: a provider may refuse a
+/// request whose function description is over 1,024 characters.
+const MAX_SUMMARY_BYTES: usize = 1024;
 
 /// One deferred tool: the ids the index knows it by, and the spec the
 /// registry sends for it once selected. The text comes from here (the
@@ -55,13 +58,16 @@ impl SearchToolsTool {
         }
     }
 
-    /// The matches for `query`, exact registry names first.
+    /// The matches for `query`: every exact registry name in it, then the
+    /// index's, up to `k` in all.
     fn find(&self, query: &str, k: usize) -> Result<Vec<(&ToolDefinition, f32)>, String> {
         let mut hits: Vec<(&ToolDefinition, f32)> = query
             .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_' || c == '-'))
             .filter_map(|w| self.defs.iter().find(|d| d.name() == w))
             .map(|d| (d, 1.0))
             .collect();
+        let named: std::collections::HashSet<&str> = hits.iter().map(|(d, _)| d.name()).collect();
+        let k_all = k.max(named.len());
         for c in self.index.search(query, &self.filter, k)? {
             // An id with no deferred tool of the same manifest is dropped.
             let def = self.defs.iter().find(|d| {
@@ -71,7 +77,7 @@ impl SearchToolsTool {
         }
         let mut seen = std::collections::HashSet::new();
         hits.retain(|(d, _)| seen.insert(d.name()));
-        hits.truncate(k);
+        hits.truncate(k_all);
         Ok(hits)
     }
 }
@@ -86,13 +92,28 @@ impl Tool for SearchToolsTool {
     }
 
     fn summary(&self) -> String {
-        let names: Vec<&str> = self.defs.iter().map(ToolDefinition::name).collect();
-        format!(
-            "Load connected (MCP) tools before calling them. Their definitions are not in your \
-             tool list yet: search by what you need or by exact name, and the matches join your \
-             tool list from the next step, called like any other tool. Available: {}",
-            names.join(", ")
-        )
+        let mut out = String::from(
+            "Load connected (MCP) tools, whose definitions are not in your tool list yet. Search \
+             by need or exact name; matches join the list from the next step. Available: ",
+        );
+        for (i, d) in self.defs.iter().enumerate() {
+            let left = self.defs.len() - i;
+            // Room for the note, unless this is the last name.
+            let room = if left == 1 {
+                0
+            } else {
+                ", and 9999 more".len()
+            };
+            if out.len() + 2 + d.name().len() + room > MAX_SUMMARY_BYTES {
+                out.push_str(&format!(", and {left} more"));
+                break;
+            }
+            if i > 0 {
+                out.push_str(", ");
+            }
+            out.push_str(d.name());
+        }
+        out
     }
 
     fn describe(&self, input: &Value) -> String {

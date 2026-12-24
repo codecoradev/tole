@@ -1379,6 +1379,12 @@ pub(crate) fn register_tools(
     // Cap registered tools per server: a hostile/buggy server
     // must not flood the registry (and provider tool specs).
     const MAX_TOOLS_PER_SERVER: usize = 64;
+    let mut tools: Vec<_> = tools.into_iter().collect();
+    if let Some(keep) = &cfg.tools {
+        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.name) {
+            eprintln!("tole: mcp[{}]: no tool named {k:?} to expose", cfg.name);
+        }
+    }
     for t in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
         let server_tool = t.name;
         // Sanitize the registry-facing name (CodeCora): provider

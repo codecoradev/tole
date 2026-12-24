@@ -352,10 +352,11 @@ filtered-out tool cannot be suggested. Not deferred, and sent as before:
 - everything, when filling the index fails.
 
 **Requests.** A deferred tool is left out of the `tools` array and named in the
-description of `search_tools`: names only, not the one-line stubs of §3.3.
+description of `search_tools`: names only, not the one-line stubs of §3.3, and
+at most 1,024 bytes, so names past that are counted ("and N more").
 There is no automatic top-K at task start and no `pinned` setting; the model
-searches (default 5 results, at most 10; an exact name in the query always
-matches). The result carries each match's definition and is also the
+searches (default 5 results, at most 10; every exact name in the query is
+returned, even past the limit). The result carries each match's definition and is also the
 selection: `provider::tool_specs` reads it from the transcript and appends
 those tools, in selection order, from the next request of the same turn. A
 deferred tool called by name without a search is selected too. When a search
@@ -364,10 +365,11 @@ fails because of the index, the result selects every deferred tool.
 **Definitions.** A selected tool is sent with the input schema its server
 declared, from the admitted manifest (eager) or the locked snapshot (lazy
 start, nothing is started), nested under `arguments`, the shape the call has.
-The schema is at most 8 KiB and 16 levels deep, its descriptions and titles
-are cleaned and cut at 400 characters, and `$defs` move to the root so
+The schema is at most 8 KiB and 16 levels deep, its descriptions, titles
+and comments are cleaned and cut at 400 characters, a `default` or `examples`
+value that cleaning would change is left out, and `$defs` move to the root so
 references resolve. A schema that is larger, deeper, not an object, refers
-outside itself, or has a name or value that cleaning would change is replaced
+outside itself or to a missing definition, or has a name or value that cleaning would change is replaced
 by the generic object. The tool description is still the approval-line text,
 cut at 200 characters. Tools sent without a selection keep the generic object.
 
@@ -392,7 +394,7 @@ of an unexpected cache miss (#1474) does not fire for this one.
 
 **Size.** `crates/tole-cli/tests/tool_def_deferral.rs` measures the serialized
 `tools` array, built-in tools included, for one server with 33 tools: 20,918
-bytes with the index off, 9,450 with it on. The `search_tools` definition costs
+bytes with the index off, 9,360 with it on. The `search_tools` definition costs
 several hundred bytes plus the names, so with a few tools it can be larger than
 what it replaces.
 

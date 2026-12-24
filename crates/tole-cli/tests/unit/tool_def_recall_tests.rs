@@ -350,7 +350,7 @@ fn server_revoke_clears_entries() {
         "sha256:h1",
     )
     .unwrap();
-    remove_server(idx.as_ref(), "a").unwrap();
+    idx.remove_server("a").unwrap();
     let out = idx.search("alpha", &ToolDefFilter::default(), 10).unwrap();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].server, "b");
@@ -371,7 +371,7 @@ fn manifest_hash_change_replaces_entries() {
     )
     .unwrap();
     // Lock change: remove + re-index with the new hash.
-    remove_server(idx.as_ref(), "a").unwrap();
+    idx.remove_server("a").unwrap();
     index_server(
         idx.as_ref(),
         "a",
@@ -382,4 +382,42 @@ fn manifest_hash_change_replaces_entries() {
     let out = idx.search("alpha", &ToolDefFilter::default(), 10).unwrap();
     assert_eq!(out.len(), 1);
     assert_eq!(out[0].manifest_hash, "sha256:h2");
+}
+
+/// Every exact name is returned, even past the limit, and the description
+/// stays within what a provider accepts, however many tools there are.
+#[test]
+fn exact_names_are_all_returned_and_the_description_is_bounded() {
+    let idx = ToolDefSettings {
+        mode: IndexMode::Local,
+    }
+    .index()
+    .unwrap();
+    let tools: Vec<_> = (0..200)
+        .map(|i| snap(&format!("tool_{i:03}"), "x", r#"{"properties": {}}"#))
+        .collect();
+    let mut reg = tole_core::tool::ToolRegistry::new();
+    register_search_tools(idx, defs(&tools), &mut reg).unwrap();
+    let tool = reg.get("search_tools").unwrap();
+
+    let text = tool.summary();
+    assert!(text.len() <= 1024, "{}", text.len());
+    let named = text.matches("mcp_srv_tool_").count();
+    assert!(named > 30, "{named}");
+    assert!(
+        text.ends_with(&format!(", and {} more", 200 - named)),
+        "{text}"
+    );
+
+    let names: Vec<String> = (190..197).map(|i| format!("mcp_srv_tool_{i}")).collect();
+    let out = tool
+        .execute(serde_json::json!({"query": names.join(", ")}))
+        .unwrap();
+    let got: Vec<&str> = out["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(got, names);
 }

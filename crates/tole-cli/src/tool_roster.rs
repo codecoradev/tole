@@ -647,6 +647,8 @@ fn build_with_data_dir(
         }
     }
     #[cfg(feature = "mcp")]
+    let mut costs: Vec<(String, Vec<String>)> = Vec::new();
+    #[cfg(feature = "mcp")]
     for cfg in &roster.mcp_servers {
         // #680, #679: an unapproved or revoked server, or an approved name
         // now pointing at another command, URL or binary, is not started.
@@ -706,13 +708,6 @@ fn build_with_data_dir(
             }
             None => tole_core::mcp::register_server_tools(&mut reg, cfg, &secrets, &admit),
         };
-        if !plan {
-            // Plan mode drops MCP tools below, so they cost nothing there.
-            let verbose = verbose(&crate::config_apply::real_env);
-            for l in crate::mcp_tools::cost_lines(&cfg.name, &names, &reg.specs(), verbose) {
-                eprintln!("tole: {l}");
-            }
-        }
         // A `[mcp_tools]` list without a search tool keeps the native one.
         let search = |n: &String| n.contains("search");
         if cfg.name == "cora"
@@ -739,6 +734,7 @@ fn build_with_data_dir(
         {
             resource_servers.push(cfg.name.clone());
         }
+        costs.push((cfg.name.clone(), names));
     }
     #[cfg(feature = "mcp")]
     if !resource_servers.is_empty() {
@@ -784,6 +780,17 @@ fn build_with_data_dir(
     #[cfg(feature = "mcp")]
     crate::tool_def_recall::defer_tools(&mut reg, plugin_gate.entries(), env)
         .map_err(|e| anyhow::anyhow!("tole: {e}"))?;
+    // What every request carries: not the deferred tools, nor what plan mode drops.
+    #[cfg(feature = "mcp")]
+    if !costs.is_empty() {
+        let (wire, verbose) = (reg.wire_specs(), verbose(&crate::config_apply::real_env));
+        let sent: Vec<_> = wire.for_transcript(&[]).into_iter().cloned().collect();
+        for (server, names) in &costs {
+            for l in crate::mcp_tools::cost_lines(server, names, &sent, verbose) {
+                eprintln!("tole: {l}");
+            }
+        }
+    }
     Ok(reg)
 }
 

@@ -50,7 +50,7 @@ impl Approver for Gate {
 fn server(name: &str) -> McpServerConfig {
     let script = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../tole-core/tests/fixtures/many_mcp.py"
+        "/../tole-core/tests/fixtures/deferral_mcp.py"
     );
     McpServerConfig::parse(&format!("{name}=python3 {script}")).unwrap()
 }
@@ -191,9 +191,26 @@ fn deferred_definitions_end_to_end() {
     let search = &on_tools[on_names.iter().position(|n| *n == "search_tools").unwrap()];
     let text = search["function"]["description"].as_str().unwrap();
     for n in &left_out {
-        assert!(n.starts_with("mcp_cora_") && text.contains(n), "{n}");
+        assert!(n.starts_with("mcp_cora_"), "{n}");
         assert!(on.get(n).is_some(), "{n} stays registered");
     }
+    // Named as far as a provider's description limit allows, the rest counted.
+    let shown = left_out.iter().filter(|n| text.contains(**n)).count();
+    assert!(text.len() <= 1024 && shown > 20, "{shown}: {text}");
+    assert!(shown == 31 || text.ends_with(&format!(", and {} more", 31 - shown)));
+
+    // An owner's list (#1552) narrows first: a hidden tool is not named.
+    let mut roster = Roster::new(ws.clone());
+    let mut cfg = server("cora");
+    cfg.tools = Some(vec!["huge".into()]);
+    roster.mcp_servers = vec![cfg];
+    let few = build(Gate(Arc::default()), roster).unwrap();
+    assert!(few.get("mcp_cora_huge").is_some() && few.get(SYMBOLS).is_none());
+    let few = few.get("search_tools").unwrap().summary();
+    assert!(
+        few.contains("mcp_cora_huge") && !few.contains(SYMBOLS),
+        "{few}"
+    );
 
     // A turn: search, call the match, search again.
     let mut storage = JsonlStorage::create(dir.join("s"), "defer", None).unwrap();

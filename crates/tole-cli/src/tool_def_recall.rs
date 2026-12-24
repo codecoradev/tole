@@ -102,11 +102,6 @@ pub fn index_server(
     Ok(())
 }
 
-/// A server lock change or revoke clears its entries. Best effort.
-pub fn remove_server(index: &dyn ToolDefIndex, server: &str) -> Result<(), String> {
-    index.remove_server(server)
-}
-
 /// Register the ReadOnly `search_tools` tool (`skill_search` pattern,
 /// design §4.3) over the deferred tools `defs`.
 pub fn register_search_tools(
