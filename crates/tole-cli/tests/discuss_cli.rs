@@ -155,6 +155,29 @@ fn start_runs_shows_the_cost_and_is_listed_and_shown_redacted() {
     let again = run(&home, Some(&base), &["discuss", "resume", "pick-db"]);
     assert!(again.status.success(), "{}", out(&again));
     assert!(out(&again).contains("Outcome: "));
+
+    // With a note it stays closed: the dry run says so and writes nothing,
+    // the run starts the one that continues it (#1078).
+    let ledgers = home.join("tole/discussions");
+    let closed = std::fs::read(ledgers.join("pick-db.jsonl")).unwrap();
+    let note = format!("cheaper, not {SECRET}");
+    let mut args = vec!["discuss", "resume", "pick-db", "--note", &note, "--dry-run"];
+    let dry = run(&home, Some(&base), &args);
+    assert!(dry.status.success(), "{}", out(&dry));
+    assert!(out(&dry).contains("your note starts `pick-db-n2`"));
+    assert!(!ledgers.join("pick-db-n2.jsonl").exists());
+    args.pop();
+    let noted = run(&home, Some(&base), &args);
+    assert!(noted.status.success(), "{}", out(&noted));
+    assert_eq!(
+        std::fs::read(ledgers.join("pick-db.jsonl")).unwrap(),
+        closed
+    );
+    let next = std::fs::read_to_string(ledgers.join("pick-db-n2.jsonl")).unwrap();
+    assert!(next.contains("cheaper, not") && !next.contains(SECRET));
+    // A dry run is about a note.
+    let bare = run(&home, None, &["discuss", "resume", "pick-db", "--dry-run"]);
+    assert!(!bare.status.success() && out(&bare).contains("--note"));
 }
 
 #[test]

@@ -72,6 +72,7 @@ fn the_memory_room_follows_the_profile_but_never_enables_memory() {
         memory_room: "profile-kai".into(),
         allow: vec![],
         auto: None,
+        mcp_servers: None,
     };
     assert!(p.memory(None, None).is_none());
     let base = MemoryConfig {

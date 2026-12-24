@@ -4,6 +4,16 @@
 //! once each, and a resume replays them.
 
 use super::*;
+
+#[path = "host_engine_tests.rs"]
+mod engine;
+#[path = "host_ledger_tests.rs"]
+mod ledger;
+#[path = "host_note_tests.rs"]
+mod note;
+#[path = "host_web_tests.rs"]
+mod web;
+
 use tole_core::discussion::ToolVerdict;
 
 const SEARCH: &str = "mcp_nginjen_search";
@@ -153,7 +163,7 @@ fn a_resume_replays_the_recorded_approval_and_never_records_it_twice() {
     let d = seated(l.clone(), &h);
     d.start(with_tools(1_000_000)).unwrap();
     let st = l.state().unwrap();
-    d.contribute(&st, 1, "coder").unwrap();
+    d.contribute(&st, 1, &["coder".to_string()]).unwrap();
     assert_eq!(l.state().unwrap().tool_grants().len(), 1);
     // A new driver on the same ledger starts the next helper granted, and the
     // queue still reports the old answer (node-1 is polled by nobody now, but

@@ -59,6 +59,9 @@ pub struct ProfileConfig {
     /// (never values; #598 releases them, #585 intersects with the parent).
     pub grants: Option<Vec<String>>,
     pub models: Option<ModelTiers>,
+    /// NAMES of the connected MCP servers a session of this profile attaches
+    /// (#1555). Absent: all of them; empty: none. It only narrows.
+    pub mcp_servers: Option<Vec<String>>,
     /// `consult_advisor` calls per run (#587; default 3, 1 to 20). Only with
     /// `models.advisor` set.
     pub advisor_max_uses: Option<u32>,
@@ -98,6 +101,17 @@ pub(super) fn check_profile(name: &str, p: &ProfileConfig) -> Result<(), String>
                 "profiles.{name}.memory_room must be [a-zA-Z0-9._-], not starting with `-`"
             ));
         }
+    }
+    // A typo'd shape could never match; a full spec is not a name.
+    if let Some(s) = p
+        .mcp_servers
+        .iter()
+        .flatten()
+        .find(|s| s.is_empty() || !s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+    {
+        return Err(format!(
+            "profiles.{name}.mcp_servers: {s:?} is not a server name (letters, digits and `-`)"
+        ));
     }
     // Never echo the entry: it may be a value pasted by mistake.
     if p.grants.iter().flatten().any(|g| !valid_grant_name(g)) {

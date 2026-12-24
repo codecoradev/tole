@@ -1,3 +1,5 @@
+//! `config::session_settings` (a child module, kept in `tests/unit` for the size guard).
+
 use super::*;
 use tole_core::storage::JsonlStorage;
 
