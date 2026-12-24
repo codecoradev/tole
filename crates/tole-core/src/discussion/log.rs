@@ -69,7 +69,7 @@ pub enum Event {
         notes: Vec<String>,
     },
     /// What the owner added while the discussion was open (#1078), recorded in
-    /// `round`; every call reserved after it reads it.
+    /// `round`. Which calls read it: [`State::note_unheard`].
     OwnerNote {
         round: u32,
         text: String,

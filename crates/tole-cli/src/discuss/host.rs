@@ -140,23 +140,17 @@ pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
         background,
         ..Context::default()
     };
-    round_floor_in(c, 1, &cx)
-}
-
-/// [`round_floor`] of round `round` when its calls also carry `cx`: the
-/// owner's notes (#1078) are in every call, so each one counts them.
-pub fn round_floor_in(c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
     let voices: u64 = c
         .participants
         .iter()
         .map(|p| {
             estimate(
-                &participant_request_in(c, round, p, None, None, cx),
+                &participant_request_in(c, 1, p, None, None, &cx),
                 PARTICIPANT_REPLY_TOKENS,
             )
         })
         .sum();
-    voices + checker_floor(c, cx)
+    voices + checker_floor(c, &cx)
 }
 
 /// Least tokens the claim-checker's call reserves with `cx`.
@@ -1112,7 +1106,7 @@ impl Driver {
                  or seat fewer participants.",
                 c.budget_tokens,
                 c.participants.len(),
-                round_floor_in(c, 1, &context(st, &self.background(c).unwrap_or_default()))
+                self.floor(c, 1, &context(st, &self.background(c).unwrap_or_default()))
             ));
         }
         match st.verdicts.iter().next_back() {

@@ -19,7 +19,6 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use tole_core::discussion::participant_request_in;
 use tole_core::discussion_log::{Ask, Next, State};
 use tole_core::provider::ProviderOutput;
 
@@ -115,15 +114,8 @@ impl Driver {
         } else {
             self.background(contract)?
         };
-        let mut req = participant_request_in(
-            contract,
-            round,
-            who,
-            st.prior_summary(round),
-            st.own_previous(who, round),
-            &context(st, &background),
-        );
-        self.add_persona(who, &mut req);
+        let before = (st.prior_summary(round), st.own_previous(who, round));
+        let req = self.voice_request(contract, round, who, before, &context(st, &background));
         Ok((req, voice.model.as_deref()))
     }
 

@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use tole_core::advisor::Budget;
 use tole_core::discussion::{
-    clean_note, earlier_summary, participant_request_in, sha256_hex, Context, Continues, Contract,
-    OwnerNote, MAX_OWNER_NOTES,
+    clean_note, earlier_summary, sanitize, sha256_hex, Context, Continues, Contract, OwnerNote,
+    MAX_OWNER_NOTES,
 };
 use tole_core::discussion_log::{DiscussionLog, Next, State};
 
@@ -100,8 +100,8 @@ fn plan_text(head: &str, note: &str, floor: u64, left: u64, budget: u64, rounds:
     format!(
         "{head}\nNote: {} characters (about {} tokens), sent with every later call and counted in \
          the estimate below.\n\
-         Estimate: a round reserves at least {floor} tokens; {left} of the original budget of \
-         {budget} tokens are left, {fit}.\n\
+         Estimate: a round reserves at least {floor} tokens; {left} of this discussion's \
+         budget of {budget} tokens are left, {fit}.\n\
          Budget: a hard cap: a call that does not fit stops the discussion with an escalation.",
         note.chars().count(),
         note.len() / 4,
@@ -211,7 +211,10 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
     contract.web_searches = c.web_searches.saturating_sub(used.unwrap_or(0));
     let summary = match st.summaries.values().next_back() {
         // Stopped before its first round ended: what it was itself told.
-        None => st.continues.as_ref().map(|k| k.summary.clone()),
+        None => {
+            let told = st.continues.as_ref().map(|k| k.summary.as_str());
+            told.map(|s| sanitize(s, &env.secrets, usize::MAX).text)
+        }
         last => Some(earlier_summary(last, &env.secrets)),
     };
     let continues = Continues {
@@ -219,7 +222,17 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         outcome,
         summary: summary.unwrap_or_default(),
     };
-    let mut notes: Vec<String> = st.notes.iter().map(|n| n.text.clone()).collect();
+    // Recorded under the secrets and rules of their day, sent under today's.
+    let mut notes = Vec::with_capacity(st.notes.len() + 1);
+    for (i, n) in st.notes.iter().enumerate() {
+        notes.push(clean_note(&n.text, &env.secrets).map_err(|e| {
+            format!(
+                "owner note {} of discussion `{id}` cannot be carried over with today's \
+                 redaction ({e}): start a new discussion",
+                i + 1
+            )
+        })?);
+    }
     notes.push(note.clone());
     let driver = checked_driver(&contract, new_log, env)?;
     let shown: Vec<OwnerNote> = notes
@@ -344,27 +357,19 @@ impl Driver {
         Ok(false)
     }
 
-    /// Least tokens one round reserves with `cx`: the calls of inline voices,
-    /// or the turns of independent helpers (#1039), who read the background
-    /// files themselves, and the claim-checker.
-    fn floor(&self, c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
-        if c.tools.is_empty() {
-            return host::round_floor_in(c, round, cx);
-        }
-        let cx = Context {
-            background: &[],
-            ..*cx
-        };
-        let turns: u64 = c
-            .participants
-            .iter()
-            .map(|p| {
-                let mut req = participant_request_in(c, round, p, None, None, &cx);
-                self.add_persona(p, &mut req);
+    /// Least tokens one round reserves with `cx`: every participant's turn,
+    /// from the request it is sent, and the claim-checker's call. The digest
+    /// of the round before is not known yet, hence the least.
+    pub(super) fn floor(&self, c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
+        let turn = |who: &String| {
+            let req = self.voice_request(c, round, who, (None, None), cx);
+            if self.independent.contains_key(who) {
                 helper_tools::task(&req, &c.tools).1
-            })
-            .sum();
-        turns + host::checker_floor(c, &cx)
+            } else {
+                host::estimate(&req, host::PARTICIPANT_REPLY_TOKENS)
+            }
+        };
+        c.participants.iter().map(turn).sum::<u64>() + host::checker_floor(c, cx)
     }
 
     /// Records an owner note on this driver's open discussion (#1078).
