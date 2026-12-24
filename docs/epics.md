@@ -435,7 +435,7 @@ states re-checked one by one.
 | Docs and process | #807 closed; this page is current as of its stamp |
 | Session store retention (#1020) | Decided (owner, 2026-11-28) and built: the size report (#1339) and `tole sessions archive` are on develop. Not built and not decided: an index pointer or a `resume` that finds an archived session (decision 4), compression, images, a size or id selection, a warning threshold |
 | One assembly for every face (epic #941, closed 2026-12-02) | Steps 1 to 6 done (#942 to #948, #994, #945/#971, #946); step 7 #949 (desktop over the same serve API) closed 2026-11 — its remaining substance lives in the desktop track above |
-| Perf budget gate (#921) | open: the release perf budget job exists; the install and first-run timing (bench deliverable B) is not recorded |
+| Perf budget gate (#921) | open: the release perf budget job exists (cold start is the median of three bursts since #1515); the install and first-run timing is recorded for x86_64 with a mock provider (2026-12-23, docs/perf.md "Install and first run"). Not run yet: aarch64 and a real provider |
 | Sandbox (#748) | the command sandbox ships; cgroup limits stay evaluated-and-deferred (2026-11-19: not cheap) |
 | Plans awaiting an owner decision | #1353 (RFC: concepts from the pi/omp ecosystem), #902 (discussion engines plan), #741 (import-hermes; open question: redact or verbatim), #742 (serve auth: OIDC and scopes beyond the shipped Basic) |
 
