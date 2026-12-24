@@ -144,6 +144,13 @@ impl Pty {
         self.master.flush().unwrap();
     }
 
+    /// Answer the open approval prompt with `key`. The prompt takes an answer
+    /// only once it has armed (#1542), which it shows by drawing its key line.
+    pub fn answer(&mut self, key: &str) {
+        self.expect("[y] allow");
+        self.send(key);
+    }
+
     /// Wait until `needle` appears in output not yet consumed; consumes up to it.
     pub fn expect(&mut self, needle: &str) {
         let (out, seen) = (self.out.clone(), self.seen);
