@@ -241,8 +241,8 @@ fn pr_create_passes_and_validates_head() {
     assert!(joined.contains("--base develop"));
     // Invalid branch names refuse.
     assert!(t
-        .command_line(&json!({"op":"pr_create","title":"t","body":"b","base":"develop","head":"--upload-pack=x"}))
-        .is_err());
+            .command_line(&json!({"op":"pr_create","title":"t","body":"b","base":"develop","head":"--upload-pack=x"}))
+            .is_err());
     // Absent head stays absent (gh falls back to the current branch).
     let joined = t
         .command_line(&json!({"op":"pr_create","title":"t","body":"b","base":"develop"}))

@@ -62,12 +62,12 @@ fn fake_cora(tag: &str) -> Fake {
     let dir = crate::test_dir::TestDir::new(&format!("tole-gate-{tag}"));
     let bin = dir.join("cora");
     crate::test_dir::write_executable(
-        &bin,
-        format!(
-            "#!/bin/sh\nd={}\necho x >> \"$d/calls\"\npwd >> \"$d/cwds\"\n[ \"$1 $2\" = \"hook verify\" ] && exit $(cat \"$d/exit\")\nexit 99\n",
-            dir.display()
-        ),
-    );
+            &bin,
+            format!(
+                "#!/bin/sh\nd={}\necho x >> \"$d/calls\"\npwd >> \"$d/cwds\"\n[ \"$1 $2\" = \"hook verify\" ] && exit $(cat \"$d/exit\")\nexit 99\n",
+                dir.display()
+            ),
+        );
     let f = Fake { dir, bin };
     f.exit(0);
     f

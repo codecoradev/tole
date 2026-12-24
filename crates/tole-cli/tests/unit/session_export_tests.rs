@@ -83,11 +83,11 @@ fn html_escapes_everything_and_carries_no_script() {
     ];
     let page = render_html(evil, &entries);
     assert!(
-        page.contains(
-            "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
-        ),
-        "CSP meta"
-    );
+            page.contains(
+                "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">"
+            ),
+            "CSP meta"
+        );
     assert!(!page.to_lowercase().contains("<script"), "no script tag");
     assert!(!page.contains("<b>"));
     assert!(

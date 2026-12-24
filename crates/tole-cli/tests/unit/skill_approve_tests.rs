@@ -83,7 +83,7 @@ fn unapproved_skills_get_one_note_and_a_doctor_line() {
     assert_eq!(
         note,
         "1 skill(s) unavailable until approved \
-         (tole skills list; tole skills approve <name> --hash <h>)"
+             (tole skills list; tole skills approve <name> --hash <h>)"
     );
     assert_eq!(startup_note(Some(&dir), &Gate::Open), None);
     a.approve(&read_package(Some(&dir), "other").unwrap(), 1);
