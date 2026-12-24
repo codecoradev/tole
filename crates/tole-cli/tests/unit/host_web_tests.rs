@@ -335,3 +335,32 @@ fn the_backend_is_the_owners_and_never_the_built_in_one() {
     assert_eq!(names.len(), 1);
     assert_eq!(names[0]["function"]["name"], "web_search");
 }
+
+thread_local! {
+    /// The ledger the next search stops.
+    static STOPS: std::cell::RefCell<Option<DiscussionLog>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Two participants search in one wave and the owner stops during the first
+/// search: the second one is not made, and the discussion closes.
+#[test]
+fn a_stop_between_two_searches_of_a_wave_closes() {
+    let queues = [
+        ("coder", vec![wants("one")]),
+        ("ops", vec![wants("two"), text("never asked", 100)]),
+    ];
+    let b = bench("web-stop", (3, true), &queues, |q| {
+        if let Some(l) = STOPS.with(|s| s.borrow_mut().take()) {
+            l.stop(1).unwrap();
+        }
+        hit(q)
+    });
+    STOPS.with(|s| *s.borrow_mut() = Some(b.d.log.clone()));
+    let out = b.d.run().unwrap();
+    assert_eq!(out.gate, Gate::Escalate(Reason::Stopped));
+    assert_eq!(*b.asked.lock().unwrap(), ["one"]);
+    assert_eq!(b.seen.lock().unwrap().seen.len(), 2, "no call after it");
+    let st = b.d.log.state().unwrap();
+    assert!(st.closed.is_some() && st.contributions.is_empty());
+    assert!(st.reservations.values().all(|r| r.settled.is_some()));
+}

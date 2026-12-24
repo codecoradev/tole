@@ -115,3 +115,47 @@ fn a_continuation_keeps_the_engine_and_only_the_searches_that_are_left() {
     assert!(c.parallel);
     assert_eq!(c.web_searches, 3);
 }
+
+/// In the only round, a search was answered and the call after it failed: that
+/// participant read no note, so the round could only escalate.
+#[test]
+fn a_last_round_that_only_searched_so_far_takes_no_note() {
+    let (dir, cfg) = (tmp("eng-note-last"), config());
+    let calls = AtomicUsize::new(0);
+    let answer: Answer = Arc::new(move |_, _| match calls.fetch_add(1, Ordering::SeqCst) {
+        0 => Ok(ProviderOutput::ToolCall {
+            tool: "web_search".into(),
+            input: serde_json::json!({"query": "prices"}),
+        }),
+        _ => Err("connection refused".into()),
+    });
+    let (_, make) = factory(100, answer);
+    let mut e = env(&dir, &cfg, Arc::clone(&make));
+    e.web = web(make);
+    let a = StartArgs {
+        web_searches: 2,
+        max_rounds: Some(1),
+        ..args(100_000)
+    };
+    assert!(start(&a, &e).is_err(), "the call after the search fails");
+    let path = dir.join("pick-db.jsonl");
+    let before = std::fs::read(&path).unwrap();
+    let st = DiscussionLog::at(&dir, "pick-db").unwrap().state().unwrap();
+    assert!(st.contributions.is_empty() && st.searches("coder") == 1);
+
+    let (_, make) = factory(100, agreeable());
+    let mut e = env(&dir, &cfg, Arc::clone(&make));
+    e.web = web(make);
+    for err in [
+        crate::discuss::note::plan("pick-db", "a", &e).err(),
+        crate::discuss::note::resume("pick-db", "a", &e).err(),
+    ] {
+        let err = err.expect("refused");
+        assert!(err.contains("is in its last round (1 of 1)"), "{err}");
+    }
+    assert_eq!(std::fs::read(&path).unwrap(), before);
+    // Without a note the round goes on and reports.
+    resume("pick-db", &e).unwrap();
+    let st = DiscussionLog::at(&dir, "pick-db").unwrap().state().unwrap();
+    assert_eq!(st.closed.unwrap().0, Gate::Report);
+}

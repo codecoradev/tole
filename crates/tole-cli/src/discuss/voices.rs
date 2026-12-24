@@ -254,7 +254,12 @@ impl Driver {
                         t.retry_of = None;
                         let more = match &self.web {
                             Some(w) if contract.web_searches > 0 => {
-                                self.search(round, t.who, w, &mut t.search, asked)?
+                                match self.search(round, t.who, w, &mut t.search, asked) {
+                                    // A stop during the search before this
+                                    // one: the caller closes.
+                                    Err(_) if stopped(&self.log.state()?) => return Ok(()),
+                                    found => found?,
+                                }
                             }
                             _ => None,
                         };
