@@ -200,6 +200,8 @@ pub struct OpenAiProvider {
     vision: Option<bool>,
     /// `reasoning_effort` on the wire (#457); `None` = absent from the body.
     reasoning_effort: Option<String>,
+    /// `max_tokens` on the wire (#995); `None` = absent from the body.
+    max_tokens: Option<u32>,
     /// The provider rejected `reasoning_effort` once: later calls of this
     /// provider omit it instead of paying a rejected round trip each step.
     effort_rejected: bool,
@@ -274,6 +276,7 @@ impl OpenAiProvider {
             image_roots: Vec::new(),
             vision: None,
             reasoning_effort: None,
+            max_tokens: None,
             effort_rejected: false,
             effort_named_in_400: false,
             last_degraded_obj: None,
@@ -393,6 +396,13 @@ impl OpenAiProvider {
     /// the caller's to validate ([`parse_reasoning_effort`]).
     pub fn with_reasoning_effort(mut self, effort: Option<String>) -> Self {
         self.reasoning_effort = effort;
+        self
+    }
+
+    /// Cap the reply at `n` tokens (#995: the approval judge). Unset, the body
+    /// is byte-identical to a provider without the setting.
+    pub fn with_max_tokens(mut self, n: u32) -> Self {
+        self.max_tokens = Some(n);
         self
     }
 
@@ -558,6 +568,9 @@ impl OpenAiProvider {
         }
         if let (Some(effort), false) = (&self.reasoning_effort, self.effort_rejected) {
             body["reasoning_effort"] = json!(effort);
+        }
+        if let Some(n) = self.max_tokens {
+            body["max_tokens"] = json!(n);
         }
         body
     }
@@ -1870,42 +1883,8 @@ mod transcript_tests {
 }
 
 #[cfg(test)]
-mod system_prompt_tests {
-    use super::*;
-    use crate::entry::{Entry, EntryType};
-    use serde_json::json;
-
-    fn msg(role: &str, text: &str) -> Entry {
-        Entry {
-            id: "e".into(),
-            parent_id: None,
-            seq: 0,
-            kind: EntryType::new(EntryType::MESSAGE),
-            payload: json!({ "role": role, "text": text }),
-            timestamp: 0,
-        }
-    }
-
-    #[test]
-    fn system_prompt_prepended_when_set() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
-            .with_system_prompt("you are cora");
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0]["role"], json!("system"));
-        assert_eq!(msgs[0]["content"], json!("you are cora"));
-    }
-
-    #[test]
-    fn no_system_message_when_unset() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"));
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 1);
-        assert_eq!(msgs[0]["role"], json!("user"));
-    }
-}
+#[path = "../../tests/unit/openai_system_prompt_tests.rs"]
+mod system_prompt_tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/openai_http_error_tests.rs"]

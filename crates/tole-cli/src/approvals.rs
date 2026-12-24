@@ -22,9 +22,14 @@ use std::sync::{Arc, Mutex};
 use tole_core::action_summary::ActionSummary;
 use tole_core::turn::call_fingerprint;
 
+use grants::OneShot;
+
 pub mod care;
+mod grants;
 mod queue_approver;
+mod view;
 pub use queue_approver::QueueApprover;
+pub use view::{approval_json, approval_required_body, egress_secrets, redact_description};
 
 /// Pending decisions expire to denied after this long (lazily pruned).
 pub const EXPIRY_SECS: u64 = 900;
@@ -162,10 +167,6 @@ pub struct ApprovalQueue {
     one_shot: Mutex<HashMap<(String, u64), OneShot>>,
 }
 
-/// A granted one-shot: tool, granted time (for the stale sweep), and the
-/// approved call's digest, which a take must match.
-type OneShot = (String, u64, Option<String>);
-
 /// The exact identity of a call (#1548): SHA-256 of the tool name and its
 /// canonical input. `call_fingerprint` keys the one-shot; this is compared in
 /// full before it is spent, so colliding fingerprints keep their own grants.
@@ -260,7 +261,7 @@ impl ApprovalQueue {
         self.one_shot
             .lock()
             .unwrap_or_else(|p| p.into_inner())
-            .retain(|_, (_, granted, _)| now.saturating_sub(*granted) <= EXPIRY_SECS * 1000);
+            .retain(|_, g| now.saturating_sub(g.granted) <= EXPIRY_SECS * 1000);
         for entry in &expired {
             self.notify(|| ApprovalEvent::Resolved {
                 info: entry.into(),
@@ -416,8 +417,8 @@ impl ApprovalQueue {
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
                 .iter()
-                .any(|((sid, _), (_, granted, _))| {
-                    sid == session_id && now.saturating_sub(*granted) < RESUME_GRACE_MS
+                .any(|((sid, _), g)| {
+                    sid == session_id && now.saturating_sub(g.granted) < RESUME_GRACE_MS
                 })
         }
     }
@@ -500,7 +501,10 @@ impl ApprovalQueue {
                     .unwrap_or_else(|p| p.into_inner())
                     .insert(
                         (e.session_id.clone(), e.fingerprint),
-                        (e.tool.clone(), now_ms(), e.call_digest.clone()),
+                        OneShot {
+                            granted: now_ms(),
+                            digest: e.call_digest.clone(),
+                        },
                     );
             } else {
                 e.status = ApprovalStatus::Denied;
@@ -535,81 +539,6 @@ impl ApprovalQueue {
             .cloned()
             .collect()
     }
-
-    /// Consume a one-shot approval for a replayed call (exactly once,
-    /// and only for the SAME session that queued it), only when `digest`
-    /// equals the approved call's own (#1548); a mismatch leaves it.
-    pub(crate) fn take_one_shot(&self, session_id: &str, fp: u64, digest: Option<&str>) -> bool {
-        let mut one_shot = self.one_shot.lock().unwrap_or_else(|p| p.into_inner());
-        let key = (session_id.to_string(), fp);
-        let exact = one_shot.get(&key).is_some_and(|g| g.2.as_deref() == digest);
-        exact && one_shot.remove(&key).is_some()
-    }
-}
-
-/// JSON view for the REST list.
-/// `description` redacted with what serve redacts every egress with: the
-/// process set (environment names and the role secrets of webhook keys and the
-/// serve token) plus the `${NAME}` secrets of `web_fetch` headers, which are
-/// only in the set once a session was built.
-pub fn redact_description(description: &str) -> String {
-    egress_secrets().redact(description).into_owned()
-}
-
-pub fn egress_secrets() -> tole_core::secrets::SecretSet {
-    let mut set = tole_core::secrets::process_secrets();
-    for (name, value) in tole_core::web::header_secrets(&|k| std::env::var(k).ok()) {
-        set = set.with(&name, &value);
-    }
-    set
-}
-
-pub fn approval_json(e: &PendingApproval) -> Value {
-    // The description is a tool call's own text (a path, a command, input), so
-    // it can carry a secret the model read. `GET /approvals` and the event
-    // stream are the one place it left the process unredacted (#911, design
-    // section 6, question 11): redact it with the process's secret set.
-    let set = egress_secrets();
-    let description = set.redact(&e.description).into_owned();
-    let mut row = json!({
-        "id": e.id,
-        "sessionId": e.session_id,
-        "tool": e.tool,
-        "description": description,
-        "status": e.status.as_str(),
-        "createdAtMs": e.created_at_ms,
-        "expiresInSeconds": EXPIRY_SECS,
-    });
-    // #1041: the shared, code-derived summary, redacted once more with the
-    // egress set (header secrets are only known here). Absent for an entry
-    // queued without one, so an old consumer's row is unchanged.
-    if let Some(s) = &e.summary {
-        row["summary"] = json!(s.finalized(&set));
-    }
-    row
-}
-
-/// The `POST /sessions/{id}/prompt` body for a turn that stopped on an
-/// approval (#571), or `None` when the stop queued nothing. `mark` is
-/// [`ApprovalQueue::mark`] taken before the turn: only an entry of this
-/// session and `tool` queued DURING the turn counts, so a pre-tool hook
-/// denial (the turn reports the same outcome but nothing waits for a
-/// decision) is `None`, as is an older undecided entry. The body is
-/// `stopReason: "approval_required"` plus the queue row (the
-/// `GET /approvals` shape) while that entry is still pending; when it
-/// expired or was decided in the meantime `approval` is omitted.
-pub fn approval_required_body(
-    queue: &ApprovalQueue,
-    session_id: &str,
-    tool: &str,
-    mark: u64,
-) -> Option<Value> {
-    let e = queue.queued_since(session_id, tool, mark)?;
-    let mut out = json!({"stopReason": "approval_required"});
-    if e.status == ApprovalStatus::Pending {
-        out["approval"] = approval_json(&e);
-    }
-    Some(out)
 }
 
 /// Thin std-only HTTP helper for the CLI consumer (tole serve speaks
