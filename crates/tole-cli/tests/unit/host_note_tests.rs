@@ -169,3 +169,31 @@ fn an_unbound_helper_call_older_than_the_note_is_asked_anew() {
         assert_eq!(out.tokens_used, 1_234 + 100 + 50, "given back at no cost");
     }
 }
+
+/// Notes longer than a document: the goal document still says who took part
+/// and how it ended, and holds as much of the notes as fits.
+#[test]
+fn long_notes_do_not_push_the_outcome_out_of_the_goal_document() {
+    let (_, make) = script(&[("checker", vec![checker_met(1)])]);
+    let docs: Docs = Arc::default();
+    let (lg, _d) = log("note-docs");
+    let d =
+        driver(lg.clone(), make, 1_000_000).with_docs(Box::new(FakeDocs(Arc::clone(&docs), false)));
+    d.start(contract(200_000, None)).unwrap();
+    for c in ["a", "b"] {
+        lg.note(&c.repeat(12_000), 1).unwrap();
+    }
+    d.run().unwrap();
+    let docs = docs.lock().unwrap();
+    let goal = &docs.iter().rfind(|d| d.0 == "goal-pick-db").unwrap().2;
+    assert!(goal.chars().count() <= MAX_DOC_CHARS);
+    for part in [
+        "Participants: coder, ops.",
+        "Outcome: ",
+        "- 1. [met] a choice is named",
+        &"a".repeat(12_000),
+        "Owner note (round 1): bbb",
+    ] {
+        assert!(goal.contains(part), "{}", part.get(..30).unwrap_or(part));
+    }
+}

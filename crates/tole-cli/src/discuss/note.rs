@@ -18,8 +18,8 @@ use std::sync::Arc;
 
 use tole_core::advisor::Budget;
 use tole_core::discussion::{
-    clean_note, earlier_summary, sha256_hex, Context, Continues, Contract, OwnerNote,
-    MAX_OWNER_NOTES,
+    clean_note, earlier_summary, participant_request_in, sha256_hex, Context, Continues, Contract,
+    OwnerNote, MAX_OWNER_NOTES,
 };
 use tole_core::discussion_log::{DiscussionLog, Next, State};
 
@@ -92,16 +92,6 @@ fn already(parent: &str, child: &str) -> String {
     )
 }
 
-/// Least tokens one round reserves with `cx`: the calls of inline voices, or
-/// the carve of independent helpers (#1039).
-fn floor(c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
-    let calls = host::round_floor_in(c, round, cx);
-    if c.tools.is_empty() {
-        return calls;
-    }
-    calls.max(c.participants.len() as u64 * host::INDEPENDENT_MIN_TOKENS)
-}
-
 fn plan_text(head: &str, note: &str, floor: u64, left: u64, budget: u64, rounds: u32) -> String {
     let fit = match left / floor.max(1) {
         0 => "not enough for one round at that floor".to_string(),
@@ -162,13 +152,8 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
     }
     if let Some(round) = open {
         let new = st.takes_note(&note)?;
-        // A bound helper is polled, not asked anew: its turn is the old one.
-        let bound = st.roster(round).iter().any(|p| {
-            let call = st.open_call(round, &format!("participant-{p}"));
-            call.is_some_and(|(_, handle)| handle.is_some())
-        });
-        let asked = bound || !st.round_contributions(round).is_empty();
-        if new && round >= c.max_rounds && asked {
+        let driver = checked_driver(&c, log, env)?;
+        if new && round >= c.max_rounds && driver.already_asked(&st, round)? {
             // That voice did not read it, so the round cannot report, and
             // there is no other: tokens spent for a certain escalation.
             return Err(format!(
@@ -179,7 +164,6 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
                 c.max_rounds
             ));
         }
-        let driver = checked_driver(&c, log, env)?;
         let mut notes = st.notes.clone();
         if new {
             notes.push(OwnerNote {
@@ -200,7 +184,7 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
             c.max_rounds
         );
         let rounds = c.max_rounds.saturating_sub(round) + 1;
-        let floor = floor(&c, round, &cx);
+        let floor = driver.floor(&c, round, &cx);
         let plan = plan_text(&head, &note, floor, left, c.budget_tokens, rounds);
         return Ok(Planned {
             driver,
@@ -252,7 +236,7 @@ fn planned(id: &str, note: &str, env: &Env<'_>) -> Result<Planned, String> {
         notes: &shown,
         continues: Some(&continues),
     };
-    let floor = floor(&contract, 1, &cx);
+    let floor = driver.floor(&contract, 1, &cx);
     if left < floor {
         // A closed discussion is continued once, so a continuation that could
         // not run a round would only use that up.
@@ -329,7 +313,60 @@ pub fn resume(id: &str, note: &str, env: &Env<'_>) -> Result<String, String> {
     ))
 }
 
+/// Whether a helper was started for `call`, though a crash kept its handle
+/// out of the ledger.
+fn started(st: &State, call: &str, runner: &dyn Independent) -> Result<bool, String> {
+    let id = st.contract.as_ref().map_or("", |c| c.id.as_str());
+    Ok(runner.find(&format!("{id}-{call}"))?.is_some())
+}
+
 impl Driver {
+    /// Whether a note recorded now would go unheard in `round`: somebody
+    /// spoke or was answered, or a helper is at work. A helper that was
+    /// started is polled, not asked anew, so its turn is the old one.
+    fn already_asked(&self, st: &State, round: u32) -> Result<bool, String> {
+        if st.spoken_in(round) {
+            return Ok(true);
+        }
+        for p in st.roster(round) {
+            match st.open_call(round, &format!("participant-{p}")) {
+                Some((_, Some(_))) => return Ok(true),
+                Some((call, None)) => {
+                    if let Some(runner) = self.independent.get(&p) {
+                        if started(st, &call, runner.as_ref())? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                None => {}
+            }
+        }
+        Ok(false)
+    }
+
+    /// Least tokens one round reserves with `cx`: the calls of inline voices,
+    /// or the turns of independent helpers (#1039), who read the background
+    /// files themselves, and the claim-checker.
+    fn floor(&self, c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
+        if c.tools.is_empty() {
+            return host::round_floor_in(c, round, cx);
+        }
+        let cx = Context {
+            background: &[],
+            ..*cx
+        };
+        let turns: u64 = c
+            .participants
+            .iter()
+            .map(|p| {
+                let mut req = participant_request_in(c, round, p, None, None, &cx);
+                self.add_persona(p, &mut req);
+                helper_tools::task(&req, &c.tools).1
+            })
+            .sum();
+        turns + host::checker_floor(c, &cx)
+    }
+
     /// Records an owner note on this driver's open discussion (#1078).
     pub fn note_from_owner(&self, text: &str) -> Result<bool, String> {
         self.log.note(text, (self.now)())
@@ -348,8 +385,7 @@ impl Driver {
         let Some((call, None)) = &open else {
             return Ok(open);
         };
-        let id = st.contract.as_ref().map_or("", |c| c.id.as_str());
-        if !st.before_note(call) || runner.find(&format!("{id}-{call}"))?.is_some() {
+        if !st.before_note(call) || started(st, call, runner)? {
             return Ok(open);
         }
         self.log.settle_unsent(call, (self.now)())?;

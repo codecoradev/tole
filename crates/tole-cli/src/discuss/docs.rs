@@ -87,10 +87,6 @@ pub fn goal_doc(st: &State) -> Option<(String, String)> {
         md.push(String::new());
         md.push(format!("Continues: goal-{}", k.id));
     }
-    for n in &st.notes {
-        md.push(String::new());
-        md.push(format!("Owner note (round {}): {}", n.round, n.text));
-    }
     md.push(String::new());
     md.push(format!(
         "Participants: {}. Budget: {} tokens, {} used. Max rounds: {}.",
@@ -122,6 +118,11 @@ pub fn goal_doc(st: &State) -> Option<(String, String)> {
     }
     md.push(String::new());
     md.push("Raw contributions stay in the tole discussion ledger.".into());
+    // Last: a document is cut at its cap, and the notes may be longer than it.
+    for n in &st.notes {
+        md.push(String::new());
+        md.push(format!("Owner note (round {}): {}", n.round, n.text));
+    }
     Some((slug, md.join("\n")))
 }
 

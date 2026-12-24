@@ -3,7 +3,10 @@
 
 use crate::discussion_notes::{finish_round, go, log};
 use tole_core::discussion::log::DiscussionLog;
-use tole_core::discussion::Gate;
+use tole_core::discussion::{
+    parse_digest, Contribution, CriterionVerdict, Gate, Reason, RoundSummary,
+};
+use tole_core::secrets::SecretSet;
 
 /// Which calls make a turn one that may not have heard the note. `who` is
 /// always coder; ops is asked after the note.
@@ -101,4 +104,73 @@ fn the_newest_note_of_a_round_is_the_one_to_hear() {
         l.contribute(1, "ops", "sqlite", 5).unwrap();
         assert_eq!(l.state().unwrap().note_unheard(1), !asked_after_both);
     }
+}
+
+/// In the last round a note may only come while everybody can still hear it:
+/// what [`State::spoken_in`](tole_core::discussion::log::State::spoken_in)
+/// says before the note is what the gate says after it.
+#[test]
+fn a_round_somebody_was_answered_in_cannot_hear_a_new_note() {
+    let what = "participant-coder";
+    let check = |tag: &str, before: &dyn Fn(&DiscussionLog, &str)| {
+        let (l, _d) = log(tag, 100_000, Some(1));
+        before(&l, &go(l.reserve(1, what, 100, 2).unwrap()));
+        let spoken = l.state().unwrap().spoken_in(1);
+        l.note("consider the cost", 3).unwrap();
+        for who in ["coder", "ops"] {
+            if who == "ops" || l.state().unwrap().round_contributions(1).is_empty() {
+                let c = go(l.reserve(1, &format!("participant-{who}"), 9, 4).unwrap());
+                l.settle(&c, 9, 4).unwrap();
+                l.contribute(1, who, "sqlite", 5).unwrap();
+            }
+        }
+        let gate = finish_round(&l, 1);
+        let lost = Gate::Escalate(Reason::MaxRounds);
+        assert_eq!(gate, if spoken { lost } else { Gate::Report }, "{tag}");
+        spoken
+    };
+    // Answered, then the host died before the turn was written.
+    assert!(check("answered", &|l, c| l.settle(c, 50, 2).unwrap()));
+    assert!(check("answered-free", &|l, c| l.settle(c, 0, 2).unwrap()));
+    assert!(check("spoke", &|l, c| {
+        l.settle(c, 50, 2).unwrap();
+        l.contribute(1, "coder", "sqlite", 2).unwrap();
+    }));
+    // No reply: the turn is asked for anew.
+    assert!(!check("open", &|_, _| {}));
+    assert!(!check("late", &|l, c| {
+        l.settle_charged(c, "timeout", 2).unwrap();
+    }));
+    assert!(!check("not-sent", &|l, c| l.settle_unsent(c, 2).unwrap()));
+}
+
+/// A round that did not hear the note does not count towards the stall limit,
+/// in its own gate or in the next one's.
+#[test]
+fn an_unheard_round_is_no_part_of_a_later_stall() {
+    let (l, _d) = log("stall", 1_000_000, Some(9));
+    // Coder speaks before the note, ops after it; then nobody has any news.
+    let silent = |round: u32| {
+        l.contribute(round, "coder", "same", 2).unwrap();
+        if round == 1 {
+            l.note("consider the cost", 3).unwrap();
+        }
+        l.contribute(round, "ops", "same", 4).unwrap();
+        let cs = l.state().unwrap().round_contributions(round);
+        let claim = |c: &Contribution| serde_json::json!({"text": "same", "by": c.participant, "entry": c.entry});
+        let claims: Vec<_> = cs.iter().map(claim).collect();
+        let raw = serde_json::json!({"claims": claims, "delta": []}).to_string();
+        let d = parse_digest(&raw, round, &cs, &SecretSet::default()).unwrap();
+        l.summarize(RoundSummary::Digest(d), 5).unwrap();
+        let no = CriterionVerdict {
+            met: false,
+            evidence: vec![],
+        };
+        l.check(round, vec![no], 6).unwrap();
+        let stalled = l.state().unwrap().stalled_rounds();
+        (stalled, l.decide(round, 7).unwrap())
+    };
+    assert_eq!(silent(1), (0, Gate::Continue));
+    assert_eq!(silent(2), (1, Gate::Continue), "the first silent round");
+    assert_eq!(silent(3), (2, Gate::Escalate(Reason::Stalled)));
 }

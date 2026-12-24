@@ -33,6 +33,11 @@ pub struct State {
     pub last_seq: u64, // seq of the last ledger line: where a follower resumes
 }
 
+/// The ledger line a call or entry id (`c12`, `e12`) names.
+fn line_of(id: &str) -> Option<u64> {
+    id.get(1..).and_then(|n| n.parse().ok())
+}
+
 impl State {
     pub(super) fn fold(events: impl IntoIterator<Item = Event>) -> Self {
         let mut s = State::default();
@@ -228,7 +233,7 @@ impl State {
         self.reservations
             .iter()
             .filter(|(_, r)| r.round == round && r.what == what && r.settled.is_none())
-            .max_by_key(|(id, _)| id.get(1..).and_then(|n| n.parse::<u64>().ok()))
+            .max_by_key(|(id, _)| line_of(id))
             .map(|(id, r)| (id.clone(), r.handle.clone()))
     }
 
@@ -244,11 +249,12 @@ impl State {
     }
 
     /// Rounds in a row, ending at the latest summarized one, whose digest
-    /// added nothing.
+    /// added nothing. A round that did not hear the newest owner note ends
+    /// the count: its silence says nothing about the note.
     pub fn stalled_rounds(&self) -> u32 {
         let mut n = 0;
-        for (_, s) in self.summaries.iter().rev() {
-            if s.delta_empty() {
+        for (round, s) in self.summaries.iter().rev() {
+            if s.delta_empty() && !self.note_unheard(*round) {
                 n += 1;
             } else {
                 break;
@@ -272,29 +278,45 @@ impl State {
         let Some(note) = self.notes.last().map(|n| n.seq) else {
             return false;
         };
-        let seq = |id: &str| id.get(1..).and_then(|n| n.parse::<u64>().ok());
         self.contributions
             .iter()
             .filter(|c| c.round == round)
             .any(|c| {
-                let landed = seq(&c.entry).unwrap_or(0);
-                let what = format!("participant-{}", c.participant);
-                let mut calls = self
-                    .reservations
-                    .iter()
-                    .filter(|(_, r)| r.round == round && r.what == what);
+                let landed = line_of(&c.entry).unwrap_or(0);
                 landed < note
-                    || calls.any(|(id, r)| {
-                        let first = r.retry_of.as_deref().unwrap_or(id);
-                        seq(first).is_some_and(|asked| asked < note)
-                            && self.replies.get(id).is_some_and(|end| *end < landed)
-                    })
+                    || self
+                        .answered(round, &c.participant)
+                        .any(|(asked, end)| asked < note && end < landed)
             })
+    }
+
+    /// The calls of `who` in `round` that had, or may have had, a reply: the
+    /// ledger line each was first asked at and the one it was settled at.
+    fn answered(&self, round: u32, who: &str) -> impl Iterator<Item = (u64, u64)> + '_ {
+        let what = format!("participant-{who}");
+        let calls = self.reservations.iter();
+        calls
+            .filter(move |(_, r)| r.round == round && r.what == what)
+            .filter_map(|(id, r)| {
+                let first = r.retry_of.as_deref().unwrap_or(id);
+                Some((line_of(first)?, *self.replies.get(id)?))
+            })
+    }
+
+    /// Whether an owner note recorded now would go unheard in `round`
+    /// ([`State::note_unheard`]): somebody spoke in it, or was answered and
+    /// the host died before the turn was written.
+    pub fn spoken_in(&self, round: u32) -> bool {
+        self.contributions.iter().any(|c| c.round == round)
+            || self
+                .roster(round)
+                .iter()
+                .any(|p| self.answered(round, p).next().is_some())
     }
 
     /// Whether `call` was reserved before the newest owner note.
     pub fn before_note(&self, call: &str) -> bool {
-        let asked = call.get(1..).and_then(|n| n.parse::<u64>().ok());
+        let asked = line_of(call);
         let note = self.notes.last().map(|n| n.seq);
         asked.zip(note).is_some_and(|(asked, note)| asked < note)
     }
@@ -318,7 +340,7 @@ impl State {
         let c = self.contract.as_ref()?;
         let (owner, pending) = self.flags.get(&round).copied().unwrap_or((false, false));
         // A round somebody spoke in without the owner's latest note cannot
-        // report, and its silence is no stall: the note is news.
+        // report.
         let unheard = self.note_unheard(round);
         Some(GateInput {
             round,
@@ -330,7 +352,7 @@ impl State {
                 .get(&round)
                 .filter(|_| !unheard)
                 .map(Vec::as_slice),
-            stalled_rounds: if unheard { 0 } else { self.stalled_rounds() },
+            stalled_rounds: self.stalled_rounds(),
             owner_only_disagreement: owner,
             pending_approval: pending,
         })

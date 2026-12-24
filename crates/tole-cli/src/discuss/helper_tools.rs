@@ -131,6 +131,39 @@ pub fn scope(st: &State, c: &Contract) -> DiscussionScope {
     }
 }
 
+/// Least tokens carved for an independent participant (a child mission
+/// takes several provider steps).
+pub const INDEPENDENT_MIN_TOKENS: u64 = 20_000;
+
+const INDEPENDENT_NOTE: &str = "You take part in this discussion as an independent, read-only \
+reviewer. Do not change anything. Hand in your contribution with delegate_report: its summary is \
+your contribution, its risks your objections.";
+
+/// The task of an independent participant asked `req` that may use `tools`,
+/// and the tokens its turn reserves.
+pub(super) fn task(req: &[(&'static str, String)], tools: &[String]) -> (String, u64) {
+    let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
+    if !tools.is_empty() {
+        task = format!("{task}\n\n{}", task_note(tools));
+    }
+    let need = (task.len() as u64 / 4).max(INDEPENDENT_MIN_TOKENS);
+    (task, need)
+}
+
+impl Driver {
+    /// The owner's description of `who`, at the end of its system prompt.
+    pub(super) fn add_persona(&self, who: &str, req: &mut [(&'static str, String)]) {
+        let Some(persona) = self.voices.get(who).and_then(|v| v.persona.as_ref()) else {
+            return;
+        };
+        req[0].1 = format!(
+            "{}\n\nYour role, `{who}`, as the owner describes it:\n{}",
+            req[0].1,
+            self.secrets.redact(persona)
+        );
+    }
+}
+
 /// The line added to a helper's task: which connected tools it may use, and
 /// that the owner decides.
 pub fn task_note(tools: &[String]) -> String {

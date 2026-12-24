@@ -123,13 +123,7 @@ impl Driver {
             st.own_previous(who, round),
             &context(st, &background),
         );
-        if let Some(persona) = &voice.persona {
-            req[0].1 = format!(
-                "{}\n\nYour role, `{who}`, as the owner describes it:\n{}",
-                req[0].1,
-                self.secrets.redact(persona)
-            );
-        }
+        self.add_persona(who, &mut req);
         Ok((req, voice.model.as_deref()))
     }
 

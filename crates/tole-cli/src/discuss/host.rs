@@ -51,6 +51,7 @@ use tole_core::secrets::SecretSet;
 pub use super::docs::UtekeDocs;
 pub use super::docs::{goal_doc, round_doc, RoundDocs, DOCS_OFF_NOTE, MAX_DOC_CHARS};
 use super::docs::{uteke_available, uteke_docs};
+pub use super::helper_tools::INDEPENDENT_MIN_TOKENS;
 use super::helper_tools::{self, ToolDecision};
 use crate::config::Config;
 use crate::discussion_roles::{self, Role};
@@ -145,20 +146,22 @@ pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
 /// [`round_floor`] of round `round` when its calls also carry `cx`: the
 /// owner's notes (#1078) are in every call, so each one counts them.
 pub fn round_floor_in(c: &Contract, round: u32, cx: &Context<'_>) -> u64 {
-    let tokens = |req: Vec<(&'static str, String)>, reply: u64| {
-        (req.iter().map(|(_, s)| s.len()).sum::<usize>() / 4) as u64 + reply
-    };
     let voices: u64 = c
         .participants
         .iter()
         .map(|p| {
-            tokens(
-                participant_request_in(c, round, p, None, None, cx),
+            estimate(
+                &participant_request_in(c, round, p, None, None, cx),
                 PARTICIPANT_REPLY_TOKENS,
             )
         })
         .sum();
-    voices + tokens(checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
+    voices + checker_floor(c, cx)
+}
+
+/// Least tokens the claim-checker's call reserves with `cx`.
+pub(super) fn checker_floor(c: &Contract, cx: &Context<'_>) -> u64 {
+    estimate(&checker_request_in(c, &[], cx), CHECKER_REPLY_TOKENS)
 }
 
 /// What the calls of `st` carry besides the contract and the round.
@@ -313,14 +316,6 @@ impl Independent for DelegateIndependent {
 fn call_marker(key: &str) -> String {
     format!("{}{key}]", crate::delegate::PARTICIPANT_MARKER)
 }
-
-/// Least tokens carved for an independent participant (a child mission
-/// takes several provider steps).
-pub const INDEPENDENT_MIN_TOKENS: u64 = 20_000;
-
-const INDEPENDENT_NOTE: &str = "You take part in this discussion as an independent, read-only \
-reviewer. Do not change anything. Hand in your contribution with delegate_report: its summary is \
-your contribution, its risks your objections.";
 
 /// One discussion's driver.
 pub struct Driver {
@@ -765,17 +760,14 @@ impl Driver {
         let (call, handle) = match self.usable(st, st.open_call(round, &what), runner)? {
             Some((call, Some(handle))) => (call, handle),
             open => {
-                let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
-                if let Some(s) = &scope {
-                    task = format!("{task}\n\n{}", helper_tools::task_note(&s.tools));
-                }
+                let tools = scope.as_ref().map_or(&[][..], |s| &s.tools);
+                let (task, need) = helper_tools::task(req, tools);
                 let (call, need) = match open {
                     Some((call, None)) => {
                         let need = st.reservations.get(&call).map_or(0, |r| r.tokens);
                         (call, need)
                     }
                     _ => {
-                        let need = (task.len() as u64 / 4).max(INDEPENDENT_MIN_TOKENS);
                         let Some(call) = self.admit(round, &what, need, None)? else {
                             return Ok(None);
                         };
