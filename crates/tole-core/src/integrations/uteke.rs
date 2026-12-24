@@ -112,7 +112,7 @@ impl Tool for UtekeRecallTool {
             "type": "object",
             "properties": {
                 "query": { "type": "string", "description": "Semantic query for the uteke memory index" },
-                "room": { "type": "string", "description": "Optional room id to scope the recall (uteke room recall <room> \"<query>\")" }
+                "room": { "type": "string", "description": "Optional room id to scope the recall" }
             },
             "required": ["query"]
         }))

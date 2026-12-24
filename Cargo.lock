@@ -7375,6 +7375,7 @@ dependencies = [
  "ratatui",
  "serde_json",
  "tole-core",
+ "unicode-width",
 ]
 
 [[package]]
