@@ -17,6 +17,7 @@ macro_rules! wire {
         $item
     )*};
 }
+pub(crate) use wire;
 
 wire! {
     /// `GET /health`: `status`, and since serve reports its protocol and
@@ -458,94 +459,6 @@ wire! {
         pub cancelled: bool,
     }
 
-    /// One row of `GET /discussions`. A ledger that cannot be read is a row
-    /// with `status` `unreadable` and an `error` instead of the figures.
-    pub struct DiscussionRow {
-        pub id: String,
-        /// `open`, `closed (<gate>)` or `unreadable`.
-        pub status: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub rounds: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub tokens_used: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub budget: Option<u64>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub question: Option<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub error: Option<String>,
-    }
-
-    /// `GET /discussions`.
-    pub struct DiscussionList {
-        pub discussions: Vec<DiscussionRow>,
-    }
-
-    /// One round of a discussion. `summary` is the scribe's digest (decisions,
-    /// claims, `disagreements`, open questions, actions) or the list of
-    /// speakers when it was passed on as written; `checklist` is the
-    /// claim-checker's verdict per criterion. Both stay as the server's JSON.
-    pub struct DiscussionRound {
-        pub round: u32,
-        pub speakers: Vec<String>,
-        pub summary: Option<Value>,
-        pub checklist: Option<Vec<Value>>,
-        pub gate: Option<String>,
-        pub tokens: u64,
-        pub retries: u64,
-        pub charged: Vec<Value>,
-    }
-
-    /// How a closed discussion ended: the gate's decision and the report text.
-    pub struct DiscussionOutcome {
-        pub gate: String,
-        pub why: String,
-        pub text: String,
-    }
-
-    /// The owner's decision about a helper's first call of an allowed tool
-    /// (#1039): `verdict` is `allow`, `deny` or `expired`.
-    pub struct DiscussionToolApproval {
-        pub request: String,
-        pub tool: String,
-        pub verdict: String,
-    }
-
-    /// `GET /discussions/{id}`.
-    pub struct Discussion {
-        pub id: String,
-        pub status: String,
-        pub question: String,
-        pub criteria: Vec<String>,
-        pub participants: Vec<String>,
-        pub budget: u64,
-        pub max_rounds: u32,
-        /// The connected tools the owner allowed the helpers (#1039); left
-        /// out when none.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub tools: Vec<String>,
-        /// The owner's decisions about those tools, in ledger order; left out
-        /// when none.
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub tool_approvals: Vec<DiscussionToolApproval>,
-        pub tokens_used: u64,
-        pub open_calls: u64,
-        pub rounds: Vec<DiscussionRound>,
-        pub outcome: Option<DiscussionOutcome>,
-        /// `running` (a thread of this server drives it), `closed`, or
-        /// `interrupted` (open and nobody drives it: resume it).
-        pub state: String,
-    }
-
-    /// The answer to `POST /discussions`: the contract is recorded and the
-    /// discussion runs.
-    pub struct DiscussionStarted {
-        pub id: String,
-        pub status: String,
-        pub plan: String,
-        pub advice: Vec<String>,
-    }
-
     /// One job of `GET /cron/jobs`. `created_by` is `cli` (its owner) or
     /// `agent`; `awaiting_review` is true for an agent's job the owner has not
     /// enabled, which cannot be resumed over serve.
@@ -703,50 +616,6 @@ wire! {
         pub servers: Vec<ToolServer>,
         pub notes: Vec<String>,
         pub probed: bool,
-    }
-
-    /// The answer to `POST /discussions/{id}/resume`.
-    pub struct DiscussionResumed {
-        pub id: String,
-        pub status: String,
-    }
-
-    /// The answer to `POST /discussions/{id}/stop`. `state` is `closed` once
-    /// the report is written, `running` while its thread is still closing it.
-    pub struct DiscussionStopped {
-        pub id: String,
-        pub outcome: String,
-        pub state: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub note: Option<String>,
-    }
-
-    /// The body of `POST /discussions/estimate`: what the owner types for
-    /// `tole discuss start`. Participants are profile names of the server
-    /// owner's user config; `files` are paths inside the server's workspace.
-    pub struct DiscussionRequest {
-        pub question: String,
-        pub criteria: Vec<String>,
-        pub participants: Vec<String>,
-        pub budget_tokens: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub max_rounds: Option<u32>,
-        #[serde(default, skip_serializing_if = "Vec::is_empty")]
-        pub files: Vec<String>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        pub id: Option<String>,
-    }
-
-    /// The answer to the estimate: the cost plan as text and as numbers.
-    pub struct DiscussionEstimate {
-        pub plan: String,
-        pub advice: Vec<String>,
-        pub participants: Vec<String>,
-        pub max_rounds: u32,
-        pub max_calls: u64,
-        pub budget_tokens: u64,
-        pub round_floor_tokens: u64,
-        pub files: Vec<String>,
     }
 }
 

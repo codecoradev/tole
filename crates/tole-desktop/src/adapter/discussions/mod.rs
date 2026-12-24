@@ -77,6 +77,7 @@ pub fn discussion_request(req: &StartRequest) -> DiscussionRequest {
         max_rounds: Some(req.max_rounds),
         files: Vec::new(),
         id: req.id.clone(),
+        parallel: false,
     }
 }
 
