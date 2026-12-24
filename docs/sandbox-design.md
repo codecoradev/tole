@@ -1237,8 +1237,6 @@ writable ABSOLUTE `PATH` directory is still trusted, as for every mode.
 At startup tole resolves the backend once: `bwrap` on `PATH`, version
 ≥ 0.8, then a self-test spawn of `true` (~8 ms) with the namespace, mount
 and capability steps every real launch takes, to catch kernels or containers that refuse
-≥ 0.8, then a self-test spawn of `true` (~8 ms) with every namespace, mount
-and capability step of a real launch, to catch kernels or containers that refuse
 one of them (Docker's default seccomp profile, a masked `/proc`, Ubuntu's
 AppArmor userns restriction without bwrap's profile). Until #1016 the self-test
 was only `--ro-bind / / true`, so a container that allowed namespaces but masked
