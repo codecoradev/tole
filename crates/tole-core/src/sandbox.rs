@@ -27,6 +27,8 @@ mod container;
 pub mod flags;
 pub mod identity;
 pub mod report;
+// Compiled where it is used (Linux) and where its tests run, like the retry
+// below; never as dead code elsewhere.
 #[cfg(any(target_os = "linux", test))]
 mod transient;
 
@@ -285,9 +287,6 @@ fn is_executable_file(p: &Path) -> bool {
 fn is_executable_file(p: &Path) -> bool {
     p.is_file()
 }
-
-// The pure probe logic below compiles on Linux (where it is used) and in any
-// test build (where its tests run), never as dead code elsewhere.
 
 /// Checks the backend: `bwrap --version`, then a smoke run ([`container`]).
 #[cfg(target_os = "linux")]

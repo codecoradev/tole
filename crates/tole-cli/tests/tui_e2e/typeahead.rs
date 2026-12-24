@@ -5,7 +5,7 @@
 use crate::common::WorkDir;
 use crate::mock::spawn_mock;
 use crate::pty::{printed, workdir, Pty};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// `tole <args>` on a pty, with the built-in routine defaults off.
 fn start(args: &[&str]) -> (WorkDir, Pty) {
@@ -21,6 +21,12 @@ fn still_asks(t: &mut Pty, dir: &WorkDir) {
     std::thread::sleep(Duration::from_millis(500));
     assert!(!printed(t).contains("WROTE-OK"), "{}", printed(t));
     assert!(!dir.join("Makefile").exists());
+}
+
+/// The run ended by itself (a hang is `None`), and not with success.
+fn refused(t: &mut Pty) {
+    let code = t.wait_exit();
+    assert!(code.is_some_and(|c| c != 0), "{code:?}: {}", printed(t));
 }
 
 #[test]
@@ -42,7 +48,7 @@ fn a_typed_ahead_y_without_enter_does_not_turn_enter_into_a_yes() {
     t.send("y");
     still_asks(&mut t, &dir);
     t.send("\n");
-    assert_ne!(t.wait_exit(), Some(0));
+    refused(&mut t);
     assert!(!dir.join("Makefile").exists());
 }
 
@@ -59,16 +65,37 @@ fn the_rest_of_a_pasted_message_does_not_answer_in_chat() {
 
 #[test]
 fn a_paste_that_is_still_arriving_does_not_answer() {
-    let (dir, mut t) = start(&["run", "write it"]);
-    // The request is on the screen, the question is not yet.
-    t.expect("input: ");
-    for _ in 0..3 {
-        t.send("y\n");
-        std::thread::sleep(Duration::from_millis(50));
+    // A machine that stalls for the quiet time (400 ms) makes a later line a
+    // real answer: such a try shows nothing and is made again.
+    for _ in 0..5 {
+        let (dir, mut t) = start(&["run", "write it"]);
+        t.expect("tool:  ");
+        let shown = Instant::now();
+        for _ in 0..3 {
+            t.send("y\n");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if shown.elapsed() > Duration::from_millis(300) {
+            continue;
+        }
+        still_asks(&mut t, &dir);
+        t.send("\n");
+        refused(&mut t);
+        assert!(!dir.join("Makefile").exists());
+        return;
     }
+    panic!("the machine stalled at every try");
+}
+
+/// More than the kernel's line buffer (4 KiB) holds: the rest flows in only
+/// while the waiting lines are read.
+#[test]
+fn a_long_paste_does_not_answer() {
+    let (dir, mut t) = start(&["run", "write it"]);
+    t.send(&"y\n".repeat(6000));
     still_asks(&mut t, &dir);
     t.send("\n");
-    assert_ne!(t.wait_exit(), Some(0));
+    refused(&mut t);
     assert!(!dir.join("Makefile").exists());
 }
 
@@ -76,7 +103,7 @@ fn a_paste_that_is_still_arriving_does_not_answer() {
 fn a_denial_before_the_question_shows_the_request_and_says_why() {
     let (dir, mut t) = start(&["run", "write it"]);
     t.send("y\n\x04");
-    assert_ne!(t.wait_exit(), Some(0));
+    refused(&mut t);
     let text = printed(&t);
     assert!(text.contains("tool:  write_file"), "{text}");
     assert!(text.contains("denied: end of input"), "{text}");

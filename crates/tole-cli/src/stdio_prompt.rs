@@ -9,7 +9,14 @@ use tole_core::secrets::process_secrets;
 
 use crate::approver::{Offer, PromptAnswer, PromptFn};
 use crate::config_trust::sanitize;
-use crate::typed_ahead::Terminal;
+#[cfg(unix)]
+use crate::typed_ahead::settle;
+
+/// No such terminal calls in std on Windows: typed-ahead input stays.
+#[cfg(not(unix))]
+fn settle(_: &mut impl BufRead) -> Result<usize, &'static str> {
+    Ok(0)
+}
 
 /// Preview of the tool input shown in the approval prompt. HEAD **and**
 /// TAIL are kept (cora MAJOR, 2026-09-19): a head-only cut could hide a
@@ -102,13 +109,13 @@ pub fn ask_offer(
     input: &mut impl BufRead,
     out: &mut impl Write,
 ) -> PromptAnswer {
-    ask_at(None, req, offer, input, out)
+    ask_at(false, req, offer, input, out)
 }
 
-/// [`ask_offer`]; at a terminal what was typed before the question is dropped
-/// between the request and the question ([`crate::typed_ahead`]).
+/// [`ask_offer`]; with `terminal` (`input` is stdin, at a terminal) what was
+/// typed so far is dropped between the request and the question.
 fn ask_at(
-    terminal: Option<Terminal>,
+    terminal: bool,
     req: &ToolRequest<'_>,
     offer: Option<&Offer>,
     input: &mut impl BufRead,
@@ -119,7 +126,7 @@ fn ask_at(
         return PromptAnswer::Deny;
     }
     // The blank line keeps the echo of dropped keys away from the question.
-    let note = match terminal.map(Terminal::settle) {
+    let note = match terminal.then(|| settle(input)) {
         None => String::new(),
         Some(Ok(0)) => "\n".into(),
         Some(Ok(n)) => format!("\n(dropped {n} line(s) typed before this question)\n"),
@@ -159,11 +166,8 @@ impl PromptFn for StdioPrompt {
         // `a` is just a denial (the prompt reads `[y/N]`, never `[y/a/N]`).
         // Stdin stays locked, so no other prompt reads or drops this answer.
         let mut input = io::stdin().lock();
-        let terminal = Terminal::at_stdin();
-        let offer = offer.filter(|_| {
-            terminal.as_ref().is_some_and(Terminal::may_offer)
-                && io::IsTerminal::is_terminal(&io::stdout())
-        });
+        let terminal = io::IsTerminal::is_terminal(&input);
+        let offer = offer.filter(|_| terminal && io::IsTerminal::is_terminal(&io::stdout()));
         ask_at(terminal, req, offer, &mut input, &mut io::stdout())
     }
 

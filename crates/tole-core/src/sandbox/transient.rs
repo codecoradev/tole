@@ -10,8 +10,8 @@ pub(super) fn spawn_error(e: &std::io::Error) -> bool {
         || matches!(e.raw_os_error(), Some(libc::EMFILE | libc::ENFILE))
 }
 
-/// bwrap's own message for a failure that may pass (EAGAIN, ENOMEM, EINTR:
-/// momentary process or memory pressure while it creates the namespace), as
+/// bwrap's own message for a failure that may pass (EAGAIN, ENOMEM, EINTR, EMFILE:
+/// momentary process, memory or descriptor pressure while it creates the namespace), as
 /// opposed to a clean refusal ("user namespaces not permitted"). The strerror
 /// texts, which bwrap prints verbatim.
 pub(super) fn bwrap_message(stderr: &str) -> bool {
@@ -19,6 +19,7 @@ pub(super) fn bwrap_message(stderr: &str) -> bool {
         "Resource temporarily unavailable",
         "Cannot allocate memory",
         "Interrupted system call",
+        "Too many open files",
     ]
     .iter()
     .any(|m| stderr.contains(m))
