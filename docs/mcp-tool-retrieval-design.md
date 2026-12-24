@@ -1,10 +1,12 @@
 # MCP tool retrieval by meaning (shared seam with skills) — design note
 
-Status: **research + proposal; not implemented.** Parked (label `pending`,
-#875) until the owner unparks it. Split out of #601 and #750 (owner
+Status: **phase 1 is built, opt-in and off by default**
+(`TOLE_TOOL_DEF_INDEX=local`); what the code does, and where it differs from
+the proposal, is in "Implementation status" at the end. Phases 2 and 3 are
+proposals (#875). Split out of #601 and #750 (owner
 decision, 2026-11-16): everything else in those issues is built — the
 external-wrapper sandbox for third-party stdio servers, opt-in lazy
-start, unattended-run rules. Only this feature is missing. Part of the
+start, unattended-run rules. Part of the
 integration/plugin track (scope order decided 2026-11-11: **own
 integrations first, third-party second**). Related:
 [skills-registry-design.md](skills-registry-design.md) (the sibling
@@ -328,23 +330,74 @@ implementer): `crates/tole-core/src/skills/index.rs` (seam shape),
 
 ## Implementation status (phase 1)
 
-Shipped (develop, #875 phase 1):
+What the code does with `TOLE_TOOL_DEF_INDEX=local` (#875, #1553, #1554).
+With the variable unset (the default) none of this runs and the request is
+byte for byte what it was. Where this section and the design above differ,
+this section describes the code.
 
-- The shared `ToolDefIndex` seam and the `LocalToolDefIndex` lexical
-  adapter in tole-core (candidates are `(server, tool, manifest_hash,
-  score)` only — the index is never a load path).
-- CLI wiring in `crates/tole-cli/src/tool_def_recall.rs`: the lock and
-  lazy snapshot populate the index, server revoke clears it, and the
-  ReadOnly `search_tools` tool exposes candidates (default k=5, max
-  10) behind `TOLE_TOOL_DEF_INDEX` (`local` to enable; default off, in
-  which case the roster behaves exactly as before). Discovered
-  definitions join as conversation-level entries; the base prefix
-  stays stable (prompt-cache preservation).
-- Unit tests for the flag-off zero-change, ids-only output, k clamps,
-  empty-result-as-empty-set, and server-scoped removal.
+**Seam.** `tole-core::tools_def_index`: the `ToolDefIndex` trait and the
+lexical `LocalToolDefIndex`. A candidate is `(server, tool, manifest_hash,
+score)`; the index never supplies text.
 
-Still open: the uteke/remote adapter, third-party server indexing,
-and the K + floor calibration on a real roster. This phase helps
-once a roster reaches roughly ten tools or ten thousand tokens of
-definitions; below that, plain loading wins (Anthropic Tool Search
-evidence, §2).
+**What is deferred.** At the end of the roster build
+(`tool_def_recall::defer_tools`, so every face) the registered MCP tools of
+first-party servers that have a tool list in their lock entry are indexed and
+marked deferred. It starts from what registered: a refused, revoked or
+filtered-out tool cannot be suggested. Not deferred, and sent as before:
+
+- third-party servers, and entries whose lock holds only a hash;
+- `mcp_cora_cora_review_prepare` and `mcp_cora_cora_review_finalize`: the
+  system prompt and the review gate name them;
+- the connected tools a discussion's owner allowed its helpers;
+- everything, when filling the index fails.
+
+**Requests.** A deferred tool is left out of the `tools` array and named in the
+description of `search_tools`: names only, not the one-line stubs of §3.3, and
+at most 1,024 bytes, so names past that are counted ("and N more").
+There is no automatic top-K at task start and no `pinned` setting; the model
+searches (default 5 results, at most 10; every exact name in the query is
+returned, even past the limit). The result carries each match's definition and is also the
+selection: `provider::tool_specs` reads it from the transcript and appends
+those tools, in selection order, from the next request of the same turn. A
+deferred tool called by name without a search is selected too. When a search
+fails because of the index, the result selects every deferred tool.
+
+**Definitions.** A selected tool is sent with the input schema its server
+declared, from the admitted manifest (eager) or the locked snapshot (lazy
+start, nothing is started), nested under `arguments`, the shape the call has.
+The schema is at most 8 KiB and 16 levels deep, its descriptions, titles
+and comments are cleaned and cut at 400 characters, a `default` or `examples`
+value that cleaning would change is left out, and `$defs` move to the root so
+references resolve. A schema that is larger, deeper, not an object, refers
+outside itself or to a missing definition, or has a name or value that cleaning would change is replaced
+by the generic object. The tool description is still the approval-line text,
+cut at 200 characters. Tools sent without a selection keep the generic object.
+
+**Trust.** A deferred tool stays registered, so lookup, risk (`Write`), allow
+and deny patterns, the approval text and the lock checks are the same code on
+the same data. Only a result of `search_tools` or a call by name selects, and
+a selection can only show a definition the owner approved.
+
+**Resume and compaction.** Nothing is stored: the selection is computed from
+the transcript, so a resumed session sends the same list. Compaction drops the
+summarized part from the request, and with it selections made only there; the
+model searches again.
+
+**Prompt cache.** The `tools` array comes before the messages in the prefix a
+provider caches. Until something is selected the prefix is as stable as before.
+A selection appends to the array, so the tool definitions before it are
+unchanged, but everything after the array (system prompt, conversation) is at a
+new position: the next request reads it uncached, once per search that selects
+something new. With a long conversation that can cost more than the definitions
+saved, so searching early and for several tools at once is cheaper. The retry
+of an unexpected cache miss (#1474) does not fire for this one.
+
+**Size.** `crates/tole-cli/tests/tool_def_deferral.rs` measures the serialized
+`tools` array, built-in tools included, for one server with 33 tools: 20,918
+bytes with the index off, 9,360 with it on. The `search_tools` definition costs
+several hundred bytes plus the names, so with a few tools it can be larger than
+what it replaces.
+
+Still open: the uteke/remote adapter, third-party servers, pinned tools and
+top-K at task start, a longer description for selected tools, and the K and
+floor calibration on a real roster.

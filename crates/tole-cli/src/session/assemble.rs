@@ -127,14 +127,14 @@ the returned instructions and response_schema, then call \
 mcp_cora_cora_review_finalize with the SAME diff and your findings (a JSON \
 array, [] when none) and report its verdict, including should_block.";
 
+/// The two tools that section and the review gate name.
+pub const CORA_REVIEW_TOOLS: [&str; 2] = [
+    "mcp_cora_cora_review_prepare",
+    "mcp_cora_cora_review_finalize",
+];
+
 pub fn review_section(registry: &ToolRegistry) -> &'static str {
-    let attached = [
-        "mcp_cora_cora_review_prepare",
-        "mcp_cora_cora_review_finalize",
-    ]
-    .iter()
-    .all(|name| registry.get(name).is_some());
-    if attached {
+    if CORA_REVIEW_TOOLS.iter().all(|n| registry.get(n).is_some()) {
         CORA_REVIEW_SECTION
     } else {
         ""

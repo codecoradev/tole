@@ -28,6 +28,8 @@
 
 mod lazy;
 mod probe;
+mod prompt_command;
+pub mod schema;
 mod stderr;
 mod url_check;
 use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
@@ -35,6 +37,7 @@ use crate::subprocess::SUBPROCESS_TIMEOUT;
 use crate::tool::{Risk, Tool};
 pub use lazy::{lazy_tools, register_server_tools_lazy, LazyGuard, LazyServer};
 pub use probe::{probe_manifest, probe_manifest_within};
+pub use prompt_command::{parse_prompt_command, PromptCommand};
 use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::sync::OnceLock;
@@ -989,6 +992,8 @@ pub struct McpTool {
     /// A lazily registered server (#750): its first call starts it and runs
     /// the lock checks; no call reaches the server before they pass.
     lazy: Option<std::sync::Arc<LazyServer>>,
+    /// The declared input schema, ready to send ([`schema`], #1553).
+    parameters: Option<Value>,
 }
 
 impl McpTool {
@@ -1001,7 +1006,15 @@ impl McpTool {
             description,
             secrets: crate::secrets::SecretSet::default(),
             lazy: None,
+            parameters: None,
         }
+    }
+
+    /// Keeps the input schema the admitted (or locked) manifest declares.
+    /// Known secrets in it are redacted ([`McpTool::with_secrets`] first).
+    pub fn with_schema(mut self, declared: &Value) -> Self {
+        self.parameters = schema::wire_parameters(&self.secrets.redact_value(declared));
+        self
     }
 
     /// Marks this tool as one of a lazily registered server (#750).
@@ -1113,6 +1126,14 @@ impl Tool for McpTool {
         }))
     }
 
+    fn declared(&self) -> Option<crate::tool::Declared> {
+        Some(crate::tool::Declared {
+            server: self.server.clone(),
+            tool: self.server_tool.clone(),
+            parameters: self.parameters.clone(),
+        })
+    }
+
     fn execute(&self, input: Value) -> Result<Value, String> {
         // #750: a lazy server starts here, after the same checks an eager
         // start runs; a refusal never reaches the server.
@@ -1221,34 +1242,6 @@ pub fn get_server_prompt_in(
         },
         Duration::from_secs(CALL_TIMEOUT.as_secs() + 5),
     )
-}
-
-/// `(server, prompt, args)` of a parsed `/mcp:` chat command.
-pub type PromptCommand = (String, String, std::collections::BTreeMap<String, String>);
-
-/// Parse a chat line `/mcp:<server>:<prompt> [key=value ...]`. `None` =
-/// not a prompt command; `Some(Err)` = malformed. Values cannot contain
-/// whitespace (no quoting yet; add when a real prompt needs it).
-pub fn parse_prompt_command(line: &str) -> Option<Result<PromptCommand, String>> {
-    let rest = line.strip_prefix("/mcp:")?;
-    let mut tokens = rest.split_whitespace();
-    let parsed = (|| {
-        let (server, prompt) = tokens
-            .next()
-            .and_then(|t| t.split_once(':'))
-            .filter(|(s, p)| !s.is_empty() && !p.is_empty())
-            .ok_or("usage: /mcp:<server>:<prompt> [key=value ...]")?;
-        let mut args = std::collections::BTreeMap::new();
-        for t in tokens {
-            let (k, v) = t
-                .split_once('=')
-                .filter(|(k, _)| !k.is_empty())
-                .ok_or_else(|| format!("argument {t:?} must be key=value"))?;
-            args.insert(k.to_string(), v.to_string());
-        }
-        Ok((server.to_string(), prompt.to_string(), args))
-    })();
-    Some(parsed.map_err(|e: String| e))
 }
 
 /// `mcp_read`: `resources/read` on a server that advertised resources.
@@ -1365,14 +1358,14 @@ pub fn list_manifest(cfg: &McpServerConfig) -> Result<Listed, String> {
 pub type Admit<'a> =
     &'a dyn Fn(&str, &str, &[crate::plugin_lock::ManifestTool]) -> Result<(), String>;
 
-/// Registers `tools` (server-side name, description) of `cfg` into `reg`,
+/// Registers `tools` (as the server declares them) of `cfg` into `reg`,
 /// capped per server, and returns the registry-facing names. Shared by the
 /// eager path (live manifest) and the lazy one (locked snapshot, #750).
 pub(crate) fn register_tools(
     reg: &mut crate::tool::ToolRegistry,
     cfg: &McpServerConfig,
     secrets: &crate::secrets::SecretSet,
-    tools: impl IntoIterator<Item = (String, String)>,
+    tools: impl IntoIterator<Item = crate::plugin_lock::ManifestTool>,
     lazy: Option<&std::sync::Arc<LazyServer>>,
 ) -> Vec<String> {
     let mut registered = Vec::new();
@@ -1388,11 +1381,12 @@ pub(crate) fn register_tools(
     const MAX_TOOLS_PER_SERVER: usize = 64;
     let mut tools: Vec<_> = tools.into_iter().collect();
     if let Some(keep) = &cfg.tools {
-        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.0) {
+        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.name) {
             eprintln!("tole: mcp[{}]: no tool named {k:?} to expose", cfg.name);
         }
     }
-    for (server_tool, description) in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
+    for t in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
+        let server_tool = t.name;
         // Sanitize the registry-facing name (CodeCora): provider
         // APIs enforce ^[a-zA-Z0-9_-]{1,64}$ on function names —
         // one bad server name must not break every completion. The same
@@ -1402,9 +1396,10 @@ pub(crate) fn register_tools(
             cfg.name.clone(),
             mcp_name.clone(),
             server_tool.clone(),
-            description,
+            t.description,
         )
         .with_secrets(secrets)
+        .with_schema(&t.input_schema)
         .with_key(cfg.conn_key());
         if let Some(l) = lazy {
             tool = tool.with_lazy(std::sync::Arc::clone(l));
@@ -1450,8 +1445,7 @@ pub fn register_server_tools(
             if let Some(l) = lease {
                 reg.hold(l);
             }
-            let tools = manifest.into_iter().map(|t| (t.name, t.description));
-            registered = register_tools(reg, cfg, secrets, tools, None);
+            registered = register_tools(reg, cfg, secrets, manifest, None);
             eprintln!(
                 "tole: mcp[{}]: {} tool(s) registered in {:?}",
                 cfg.name,

@@ -10,6 +10,7 @@
 
 use crate::cancel::CancelToken;
 use crate::provider::failure::FailureKind;
+use crate::provider::tool_specs::ToolSpecs;
 use crate::provider::{Provider, ProviderError, ProviderOutput};
 use crate::secrets::SecretSet;
 use serde_json::{json, Value};
@@ -167,7 +168,7 @@ pub struct OpenAiProvider {
     /// opt-in: absent by default, never invented by the provider itself.
     system_prompt: Option<String>,
     /// OpenAI `tools` array (E4.5). Empty = text-only turn, no tool use.
-    tool_specs: Vec<Value>,
+    tool_specs: ToolSpecs,
     /// Provider-reported `usage` object from the last response (status
     /// command previously showed 0/0 because it was never captured).
     last_usage_obj: Option<Value>,
@@ -235,7 +236,7 @@ impl std::fmt::Debug for OpenAiProvider {
         f.debug_struct("OpenAiProvider")
             .field("cfg", &self.cfg.safe_description())
             .field("timeout", &self.timeout)
-            .field("tool_specs", &self.tool_specs.len())
+            .field("tool_specs", &self.tool_specs.count())
             .field("streaming", &self.streaming)
             .field("text_sink", &self.on_text_delta.is_some())
             .field("reasoning_sink", &self.on_reasoning_delta.is_some())
@@ -264,7 +265,7 @@ impl OpenAiProvider {
             timeout,
             agent,
             system_prompt: None,
-            tool_specs: Vec::new(),
+            tool_specs: ToolSpecs::default(),
             last_usage_obj: None,
             last_reasoning_obj: None,
             last_wire_stats_obj: None,
@@ -406,10 +407,10 @@ impl OpenAiProvider {
         self
     }
 
-    /// Inject tool specs (from `ToolRegistry::specs()`). Non-empty specs
-    /// enable tool-calling on the wire (E4.5).
-    pub fn with_tool_specs(mut self, specs: Vec<Value>) -> Self {
-        self.tool_specs = specs;
+    /// Inject tool specs (from `ToolRegistry::wire_specs()`). Non-empty
+    /// specs enable tool-calling on the wire (E4.5).
+    pub fn with_tool_specs(mut self, specs: impl Into<ToolSpecs>) -> Self {
+        self.tool_specs = specs.into();
         self
     }
 
@@ -563,8 +564,9 @@ impl OpenAiProvider {
             "model": self.cfg.model,
             "messages": messages,
         });
-        if !self.tool_specs.is_empty() {
-            body["tools"] = json!(self.tool_specs);
+        let tools = self.tool_specs.for_transcript(transcript);
+        if !tools.is_empty() {
+            body["tools"] = json!(tools);
         }
         if let (Some(effort), false) = (&self.reasoning_effort, self.effort_rejected) {
             body["reasoning_effort"] = json!(effort);
@@ -1172,6 +1174,9 @@ impl Provider for OpenAiProvider {
     /// the turn loop's transient classification (#474/#478).
     fn complete(&mut self, transcript: &[Entry]) -> Result<ProviderOutput, ProviderError> {
         self.last_degraded_obj = None;
+        if self.tool_specs.changed(transcript) {
+            self.last_step_cached = None;
+        }
         let first = self.complete_once(transcript);
         let res = match first {
             Err(rejection) if self.effort_named_in_400 && !self.effort_rejected => {
@@ -1388,609 +1393,5 @@ mod system_prompt_tests;
 mod http_error_tests;
 
 #[cfg(test)]
-mod streaming_tests {
-    use super::*;
-    use crate::entry::{Entry, EntryType};
-    use std::sync::{Arc, Mutex};
-
-    /// One-shot SSE mock: serves the given pre-built stream body and
-    /// captures the raw request for envelope assertions.
-    fn serve_stream(body: String, capture: Arc<Mutex<String>>) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            if let Ok((mut s, _)) = listener.accept() {
-                use std::io::Read;
-                // Read until the full content-length body has arrived —
-                // a single read can return headers only.
-                let mut buf: Vec<u8> = Vec::new();
-                let mut chunk = [0u8; 8192];
-                loop {
-                    let n = s.read(&mut chunk).unwrap_or(0);
-                    if n == 0 {
-                        break;
-                    }
-                    buf.extend_from_slice(&chunk[..n]);
-                    if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                        let head = String::from_utf8_lossy(&buf[..h]).to_string();
-                        let clen: usize = head
-                            .lines()
-                            .find_map(|l| {
-                                let (k, v) = l.split_once(':')?;
-                                if k.eq_ignore_ascii_case("content-length") {
-                                    v.trim().parse().ok()
-                                } else {
-                                    None
-                                }
-                            })
-                            .unwrap_or(0);
-                        if buf.len() >= h + 4 + clen {
-                            break;
-                        }
-                    }
-                }
-                *capture.lock().unwrap() = String::from_utf8_lossy(&buf).to_string();
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = std::io::Write::write_all(&mut s, resp.as_bytes());
-            }
-        });
-        format!("http://{addr}/v1")
-    }
-
-    #[test]
-    fn streaming_builds_tool_call_from_fragments_and_captures_usage() {
-        let capture = Arc::new(Mutex::new(String::new()));
-        let url = serve_stream(
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"role\":\"assistant\",\"reasoning\":\"I will \"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"write the file\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"write_file\",\"arguments\":\"{\\\"pa\"}}]}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"th\\\":\\\"a.txt\\\"}\"}}]}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"tool_calls\"}]}\n\n",
-                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":9,\"completion_tokens\":4,\"total_tokens\":13}}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            Arc::clone(&capture),
-        );
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"));
-        let fired: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let t_sink = Arc::clone(&fired);
-        let r_sink = Arc::clone(&fired);
-        p = p.with_delta_sinks(
-            Some(Arc::new(move |t: &str| {
-                t_sink.lock().unwrap().push(format!("text:{t}"))
-            })),
-            Some(Arc::new(move |r: &str| {
-                r_sink.lock().unwrap().push(format!("think:{r}"))
-            })),
-        );
-        let out = p.complete(&[]).unwrap();
-        // Envelope asserted on the wire: stream fields ride the request.
-        {
-            // Compact: send_json may serialize with spaces after colons.
-            let req: String = capture
-                .lock()
-                .unwrap()
-                .chars()
-                .filter(|c| !c.is_whitespace())
-                .collect();
-            assert!(req.contains("\"stream\":true"), "{}", req);
-            assert!(req.contains("include_usage"), "{}", req);
-        }
-        match out {
-            ProviderOutput::ToolCall { tool, input } => {
-                assert_eq!(tool, "write_file");
-                assert_eq!(input, json!({"path": "a.txt"}), "fragments concatenate");
-            }
-            other => panic!("expected tool call, got {other:?}"),
-        }
-        assert_eq!(
-            *fired.lock().unwrap(),
-            vec!["think:I will ", "think:write the file"],
-            "sinks fire per burst, in stream order"
-        );
-        // Usage from the final chunk feeds the durable ledger.
-        assert_eq!(p.last_usage().unwrap()["prompt_tokens"], json!(9));
-        // The reasoning sink already delivered the thought: no replay.
-        assert!(p.last_reasoning().is_none());
-    }
-
-    /// Reader that yields `data` then fails, like a dropped connection.
-    struct CutReader {
-        data: std::io::Cursor<Vec<u8>>,
-    }
-    impl std::io::Read for CutReader {
-        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
-            let n = std::io::Read::read(&mut self.data, buf)?;
-            if n == 0 {
-                return Err(std::io::Error::new(
-                    std::io::ErrorKind::ConnectionReset,
-                    "connection reset by peer",
-                ));
-            }
-            Ok(n)
-        }
-    }
-
-    fn cut_stream(body: &str) -> std::io::BufReader<CutReader> {
-        std::io::BufReader::new(CutReader {
-            data: std::io::Cursor::new(body.as_bytes().to_vec()),
-        })
-    }
-
-    #[test]
-    fn a_stream_cut_after_live_output_is_not_a_failover_error() {
-        let seen = Arc::new(Mutex::new(String::new()));
-        let sink_seen = Arc::clone(&seen);
-        let sink: DeltaSink = Arc::new(move |t: &str| sink_seen.lock().unwrap().push_str(t));
-        let mut p = OpenAiProvider::new(OpenAiConfig::new("http://unused", "m", "sk-test"))
-            .with_delta_sinks(Some(sink), None);
-        let e = p
-            .complete_streaming(cut_stream(
-                "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n",
-            ))
-            .unwrap_err()
-            .0;
-        assert_eq!(*seen.lock().unwrap(), "hel");
-        assert!(
-            e.starts_with(crate::failover::STREAM_CUT_AFTER_OUTPUT),
-            "{e}"
-        );
-        assert!(!crate::failover::is_failover_error(&e), "{e}");
-    }
-
-    #[test]
-    fn a_stream_cut_before_any_output_still_fails_over() {
-        let seen = Arc::new(Mutex::new(String::new()));
-        let sink_seen = Arc::clone(&seen);
-        let sink: DeltaSink = Arc::new(move |t: &str| sink_seen.lock().unwrap().push_str(t));
-        let mut p = OpenAiProvider::new(OpenAiConfig::new("http://unused", "m", "sk-test"))
-            .with_delta_sinks(Some(sink), None);
-        let e = p
-            .complete_streaming(cut_stream(": keep-alive\n\n"))
-            .unwrap_err()
-            .0;
-        assert!(e.starts_with("stream read: "), "{e}");
-        assert!(crate::failover::is_failover_error(&e), "{e}");
-    }
-
-    #[test]
-    fn streaming_text_final_without_sinks_keeps_turn_end_reasoning() {
-        let capture = Arc::new(Mutex::new(String::new()));
-        let url = serve_stream(
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"thinking\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\"hel\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\"lo\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            Arc::clone(&capture),
-        );
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"));
-        let out = p.complete(&[]).unwrap();
-        match out {
-            ProviderOutput::Final { text } => assert_eq!(text, "hello"),
-            other => panic!("expected final, got {other:?}"),
-        }
-        // No sink: the accumulated thought surfaces once, turn-end.
-        assert_eq!(p.last_reasoning().unwrap(), "thinking");
-    }
-
-    /// One-shot SSE mock that serves the given bodies on SEQUENTIAL
-    /// connections over ONE port — so a single provider instance can
-    /// make several complete() calls (issue #232 stale-state coverage
-    /// requires the SAME provider across responses).
-    fn serve_stream_seq(bodies: Vec<String>) -> String {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let addr = listener.local_addr().unwrap();
-        std::thread::spawn(move || {
-            for body in bodies {
-                let Ok((mut s, _)) = listener.accept() else {
-                    break;
-                };
-                use std::io::Read;
-                let mut buf = [0u8; 8192];
-                let _ = s.read(&mut buf);
-                let resp = format!(
-                    "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
-                    body.len(),
-                    body
-                );
-                let _ = std::io::Write::write_all(&mut s, resp.as_bytes());
-            }
-        });
-        format!("http://{addr}/v1")
-    }
-
-    /// Keep-alive SSE mock for connection-reuse tests (issue #479).
-    /// Serves a chunked `[DONE]` stream per request on each connection.
-    /// `hold` = never send the chunked terminator (the body stays open
-    /// until `release`); otherwise the terminator follows at once.
-    struct KeepAliveMock {
-        url: String,
-        /// Accepted TCP connections. Every one is a chat connection:
-        /// there is no side channel, the counters are read in process.
-        conns: Arc<std::sync::atomic::AtomicUsize>,
-        /// Connections the client closed while the mock still held them.
-        closed: Arc<std::sync::atomic::AtomicUsize>,
-        release: Arc<std::sync::atomic::AtomicBool>,
-    }
-
-    fn serve_keepalive(body: &'static str, hold: bool) -> KeepAliveMock {
-        use std::io::{Read, Write};
-        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let url = format!("http://{}/v1", listener.local_addr().unwrap());
-        let conns = Arc::new(AtomicUsize::new(0));
-        let closed = Arc::new(AtomicUsize::new(0));
-        let release = Arc::new(AtomicBool::new(false));
-        let (c, cl, rel) = (conns.clone(), closed.clone(), release.clone());
-        std::thread::spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut s) = stream else { break };
-                c.fetch_add(1, SeqCst);
-                let (cl, rel) = (cl.clone(), rel.clone());
-                std::thread::spawn(move || {
-                    s.set_read_timeout(Some(Duration::from_millis(20))).unwrap();
-                    let mut buf: Vec<u8> = Vec::new();
-                    let mut chunk = [0u8; 8192];
-                    loop {
-                        // One full request (headers + content-length body).
-                        loop {
-                            if let Some(h) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
-                                let head = String::from_utf8_lossy(&buf[..h]).to_string();
-                                let clen: usize = head
-                                    .lines()
-                                    .find_map(|l| {
-                                        let (k, v) = l.split_once(':')?;
-                                        k.eq_ignore_ascii_case("content-length")
-                                            .then(|| v.trim().parse().ok())?
-                                    })
-                                    .unwrap_or(0);
-                                if buf.len() >= h + 4 + clen {
-                                    buf.drain(..h + 4 + clen);
-                                    break;
-                                }
-                            }
-                            match s.read(&mut chunk) {
-                                Ok(0) => return,
-                                Ok(n) => buf.extend_from_slice(&chunk[..n]),
-                                Err(e)
-                                    if e.kind() == std::io::ErrorKind::WouldBlock
-                                        || e.kind() == std::io::ErrorKind::TimedOut =>
-                                {
-                                    if rel.load(SeqCst) {
-                                        return;
-                                    }
-                                }
-                                Err(_) => return,
-                            }
-                        }
-                        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n";
-                        let mut resp = format!("{head}{:x}\r\n{body}\r\n", body.len());
-                        if !hold {
-                            resp.push_str("0\r\n\r\n");
-                        }
-                        if s.write_all(resp.as_bytes()).is_err() {
-                            return;
-                        }
-                        if hold {
-                            // Body never ends: wait for the client to close.
-                            loop {
-                                match s.read(&mut chunk) {
-                                    Ok(0) => {
-                                        cl.fetch_add(1, SeqCst);
-                                        return;
-                                    }
-                                    Ok(_) => {}
-                                    Err(_) if rel.load(SeqCst) => return,
-                                    Err(_) => {}
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-        });
-        KeepAliveMock {
-            url,
-            conns,
-            closed,
-            release,
-        }
-    }
-
-    const DONE_BODY: &str = concat!(
-        "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n",
-        "data: [DONE]\n\n",
-    );
-    /// Valid stream that ends in `Err` (empty answer) with the body open.
-    const EMPTY_BODY: &str = "data: [DONE]\n\n";
-
-    fn count(a: &Arc<std::sync::atomic::AtomicUsize>) -> usize {
-        a.load(std::sync::atomic::Ordering::SeqCst)
-    }
-
-    /// Poll until `cond` holds (up to the shared 60 s bound: only a failing
-    /// run waits for it, a starved machine must not fail a true condition).
-    fn wait_for(cond: impl Fn() -> bool) -> bool {
-        crate::test_dir::poll_until(crate::test_dir::WAIT, || cond().then_some(())).is_some()
-    }
-
-    #[test]
-    fn streamed_requests_reuse_one_connection() {
-        let mock = serve_keepalive(DONE_BODY, false);
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(mock.url.clone(), "m", "sk-test"));
-        for _ in 0..9 {
-            let out = p.complete(&[]).unwrap();
-            assert!(matches!(out, ProviderOutput::Final { ref text } if text == "hi"));
-            // The drain reads the terminator off-thread: wait until it has
-            // finished, so the next request finds the connection back in
-            // the pool (not after a guessed beat).
-            assert!(
-                wait_for(|| count(&p.drain_live) == 0),
-                "the drain never finished"
-            );
-        }
-        assert_eq!(count(&mock.conns), 1, "9 streamed requests, 1 connection");
-    }
-
-    #[test]
-    fn a_held_open_body_does_not_delay_the_turn() {
-        let mock = serve_keepalive(DONE_BODY, true);
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(mock.url.clone(), "m", "sk-test"));
-        let t = std::time::Instant::now();
-        p.complete(&[]).unwrap();
-        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
-        mock.release
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[test]
-    fn drain_threads_are_bounded_and_the_overflow_closes() {
-        let mock = serve_keepalive(DONE_BODY, true);
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(mock.url.clone(), "m", "sk-test"));
-        for _ in 0..3 {
-            p.complete(&[]).unwrap();
-        }
-        assert_eq!(count(&mock.conns), 3);
-        // The 3rd request is over the cap: its connection closes at once.
-        assert!(wait_for(|| count(&mock.closed) >= 1), "overflow not closed");
-        std::thread::sleep(Duration::from_millis(200));
-        assert_eq!(count(&mock.closed), 1, "2 drains stay parked, 1 closed");
-        mock.release
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    #[test]
-    fn a_failed_stream_is_not_drained() {
-        let mock = serve_keepalive(EMPTY_BODY, true);
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(mock.url.clone(), "m", "sk-test"));
-        assert!(p.complete(&[]).is_err());
-        assert!(wait_for(|| count(&mock.closed) == 1), "connection kept");
-        mock.release
-            .store(true, std::sync::atomic::Ordering::SeqCst);
-    }
-
-    /// Issue #232 regression: each response's usage/reasoning stand
-    /// alone ON THE SAME PROVIDER. A tool-call step (early return) must
-    /// not inherit the previous response's values, and a step whose
-    /// gateway omits the usage chunk must CLEAR it (the durable ledger
-    /// gets nothing for that step, not the previous step's numbers).
-    #[test]
-    fn tool_call_step_sets_fresh_reasoning_and_usage_per_response() {
-        let url = serve_stream_seq(vec![
-            // Response 1: text final — reasoning + usage recorded.
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"first thought\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"content\":\"hi\"}}]}\n\n",
-                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":1,\"completion_tokens\":2,\"total_tokens\":3}}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            // Response 2: tool-call step — its own reasoning + usage.
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"second thought\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{}\"}}]}}]}\n\n",
-                "data: {\"choices\":[],\"usage\":{\"prompt_tokens\":5,\"completion_tokens\":6,\"total_tokens\":11}}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            // Response 3: gateway omits the usage chunk → ledger cleared.
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}]}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-        ]);
-        // ONE provider for all three responses: the stale-state carry-
-        // over under test only exists between calls on the same
-        // instance (cora review: fresh providers made the old version
-        // of this test pass even without the fix).
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"));
-
-        assert!(matches!(
-            p.complete(&[]).unwrap(),
-            ProviderOutput::Final { .. }
-        ));
-        assert_eq!(p.last_reasoning().unwrap(), "first thought");
-        assert_eq!(p.last_usage().unwrap()["prompt_tokens"], json!(1));
-
-        assert!(matches!(
-            p.complete(&[]).unwrap(),
-            ProviderOutput::ToolCall { .. }
-        ));
-        assert_eq!(
-            p.last_reasoning().unwrap(),
-            "second thought",
-            "the tool-call step's OWN reasoning is surfaced (no sink attached)"
-        );
-        assert_eq!(
-            p.last_usage().unwrap()["prompt_tokens"],
-            json!(5),
-            "usage is this step's, not the previous response's"
-        );
-
-        assert!(matches!(
-            p.complete(&[]).unwrap(),
-            ProviderOutput::Final { .. }
-        ));
-        assert!(
-            p.last_usage().is_none(),
-            "omitted usage must reset, not leak the previous response's"
-        );
-        assert!(
-            p.last_reasoning().is_none(),
-            "no reasoning in this response — must not show the previous one"
-        );
-    }
-
-    /// Issue #232: with a reasoning sink attached, the deltas WERE the
-    /// emission — a tool-call step leaves last_reasoning None (no
-    /// double emission), mirroring the text path.
-    #[test]
-    fn tool_call_step_with_reasoning_sink_leaves_reasoning_none() {
-        let capture = Arc::new(Mutex::new(String::new()));
-        let url = serve_stream(
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"reasoning\":\"think part\"}}]}\n\n",
-                "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_1\",\"function\":{\"name\":\"echo\",\"arguments\":\"{}\"}}]}}]}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            Arc::clone(&capture),
-        );
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"));
-        let fired: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(Vec::new()));
-        let r_sink = Arc::clone(&fired);
-        p = p.with_delta_sinks(
-            None,
-            Some(Arc::new(move |r: &str| {
-                r_sink.lock().unwrap().push(format!("think:{r}"))
-            })),
-        );
-        assert!(matches!(
-            p.complete(&[]).unwrap(),
-            ProviderOutput::ToolCall { .. }
-        ));
-        assert_eq!(*fired.lock().unwrap(), vec!["think:think part"]);
-        assert!(p.last_reasoning().is_none(), "deltas already delivered");
-    }
-
-    // ---- Issue #211: wire stats --------------------------------------
-
-    fn user_entry(id: &str, text: &str) -> Entry {
-        Entry {
-            id: id.into(),
-            parent_id: None,
-            seq: 0,
-            kind: EntryType::new(EntryType::MESSAGE),
-            payload: json!({ "role": "user", "text": text }),
-            timestamp: 0,
-        }
-    }
-
-    fn two_tool_specs() -> Vec<Value> {
-        vec![
-            json!({"type":"function","function":{"name":"a","description":"d","parameters":{}}}),
-            json!({"type":"function","function":{"name":"b","description":"d","parameters":{}}}),
-        ]
-    }
-
-    #[test]
-    fn wire_stats_known_transcript_has_exact_numbers() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
-            .with_system_prompt("You are tole.")
-            .with_tool_specs(two_tool_specs());
-        let body = p.request_body(&[user_entry("e1", "hi")]);
-        let w = wire_stats(&body);
-        let tools_literal = r#"[{"function":{"description":"d","name":"a","parameters":{}},"type":"function"},{"function":{"description":"d","name":"b","parameters":{}},"type":"function"}]"#;
-        assert_eq!(w.system_chars, 13);
-        assert_eq!(w.tools_chars, tools_literal.chars().count() as u64);
-        assert_eq!(w.history_chars, 30);
-        assert_eq!(w.messages, 2);
-        assert_eq!(
-            w.to_value(),
-            json!({"system_chars": 13, "tools_chars": tools_literal.chars().count(),
-                   "history_chars": 30, "messages": 2})
-        );
-    }
-
-    #[test]
-    fn wire_stats_does_not_touch_the_body() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
-            .with_system_prompt("s")
-            .with_tool_specs(two_tool_specs());
-        let body = p.request_body(&[user_entry("e1", "hi")]);
-        let before = body.to_string();
-        let _ = wire_stats(&body);
-        assert_eq!(body.to_string(), before);
-    }
-
-    /// Wire unchanged (#211): the body that really goes over the socket,
-    /// minus the streaming envelope, is byte-identical to `request_body`;
-    /// and the stored stats equal `wire_stats` of that same body.
-    #[test]
-    fn complete_sends_request_body_unchanged_and_reports_its_stats() {
-        let capture = Arc::new(Mutex::new(String::new()));
-        let url = serve_stream(
-            concat!(
-                "data: {\"choices\":[{\"delta\":{\"content\":\"ok\"}}]}\n\n",
-                "data: [DONE]\n\n",
-            )
-            .to_string(),
-            Arc::clone(&capture),
-        );
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"))
-            .with_streaming(true)
-            .with_system_prompt("You are tole.")
-            .with_tool_specs(two_tool_specs());
-        let transcript = vec![user_entry("e1", "hi")];
-        let expected = p.request_body(&transcript);
-        p.complete(&transcript).unwrap();
-        let raw = capture.lock().unwrap().clone();
-        let sent = raw.split_once("\r\n\r\n").unwrap().1;
-        let mut sent: Value = serde_json::from_str(sent).unwrap();
-        let obj = sent.as_object_mut().unwrap();
-        assert_eq!(obj.remove("stream"), Some(json!(true)));
-        assert!(obj.remove("stream_options").is_some());
-        assert_eq!(
-            sent.to_string(),
-            expected.to_string(),
-            "wire body must be unchanged"
-        );
-        assert_eq!(
-            p.last_wire_stats().unwrap(),
-            wire_stats(&expected).to_value()
-        );
-    }
-
-    /// Per-call semantics: each call reports ITS request's numbers, and
-    /// a call that fails leaves no stale numbers from the previous one
-    /// reachable as this step's.
-    #[test]
-    fn wire_stats_are_per_call_not_carried_over() {
-        let url = serve_stream_seq(vec![
-            "data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\ndata: [DONE]\n\n".to_string(),
-            "data: {\"choices\":[{\"delta\":{\"content\":\"b\"}}]}\n\ndata: [DONE]\n\n".to_string(),
-        ]);
-        let mut p = OpenAiProvider::new(OpenAiConfig::new(url, "m", "sk-test"));
-        assert!(p.last_wire_stats().is_none(), "nothing before any call");
-        p.complete(&[user_entry("e1", "hi")]).unwrap();
-        let first = p.last_wire_stats().unwrap();
-        p.complete(&[user_entry("e1", "hi"), user_entry("e2", "more text here")])
-            .unwrap();
-        let second = p.last_wire_stats().unwrap();
-        assert_eq!(first["messages"], json!(1));
-        assert_eq!(second["messages"], json!(2));
-        assert!(second["history_chars"].as_u64() > first["history_chars"].as_u64());
-    }
-}
+#[path = "../../tests/unit/openai_streaming_tests.rs"]
+mod streaming_tests;

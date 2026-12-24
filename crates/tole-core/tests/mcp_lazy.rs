@@ -31,8 +31,8 @@ fn manifest(desc: &str) -> Vec<ManifestTool> {
 struct Fixture {
     dir: TestDir,
     cfg: McpServerConfig,
-    /// What the lock stored: `(name, description)` pairs and the hash.
-    locked: Vec<(String, String)>,
+    /// What the lock stored: the approved tools and the manifest hash.
+    locked: Vec<ManifestTool>,
     hash: String,
 }
 
@@ -238,4 +238,25 @@ fn process_running(needle: &str) -> bool {
                 .is_ok_and(|b| String::from_utf8_lossy(&b).contains(needle))
         })
     })
+}
+
+/// #1553: the locked snapshot's schema is on the tool without a start, for a
+/// deferred definition; the plain spec stays the generic object.
+#[test]
+fn a_lazy_tool_carries_the_locked_schema() {
+    let f = Fixture::new("lz-schema", DESC);
+    let (reg, tool) = register(&f, &Counts::default(), false);
+    let t = reg.get(&tool).unwrap();
+    let declared = t.declared().expect("a connected tool");
+    assert_eq!((&*declared.server, &*declared.tool), ("lz-schema", "echo"));
+    assert_eq!(
+        declared.parameters.unwrap()["properties"]["arguments"],
+        manifest(DESC)[0].input_schema
+    );
+    assert!(t
+        .spec()
+        .unwrap()
+        .to_string()
+        .contains("per its JSON schema"));
+    assert!(!f.started());
 }

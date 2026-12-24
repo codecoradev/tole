@@ -236,7 +236,7 @@ fn drive(
         let mut provider = OpenAiProvider::new(cfg.clone())
             .with_streaming(streaming)
             .with_timeout(FULL_CALL_TIMEOUT)
-            .with_tool_specs(registry.specs());
+            .with_tool_specs(registry.wire_specs());
         let cancel = tole_core::cancel::CancelToken::default();
         let plan = crate::turn_runner::TurnPlan::new(cfg.clone(), registry, &cancel);
         crate::turn_runner::run_turn_with(&mut storage, &mut provider, &plan, prompt)
