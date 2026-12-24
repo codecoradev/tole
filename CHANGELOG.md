@@ -16,6 +16,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Native tool definitions are shorter (#1555): a default session outside a GitHub checkout sends 15,811 bytes of them with every request instead of 17,179 (1,368 fewer, about 340 tokens at 4 bytes per token). Text that repeated the schema, the tool's own summary or another tool is gone; the deprecated `agent_start` alias keeps every parameter but no longer repeats the field descriptions of `delegate`. No tool name, parameter, risk or approval text changed, and a test now holds that total under 16,000 bytes (without the `gh`, `uteke` and `cora` tools, which depend on the machine).
+
 ### Security
 
 - **TUI: wide characters can no longer hide part of an approval prompt** (#1540). The TUI measured text in chars, not terminal cells, so a request full of wide characters (CJK, most emoji) had the tail of each wrapped row cut by the terminal (`echo 日日… ; rm -rf ~` showed without `; rm`), and an "always" pattern that did not fit on screen still let `a` answer. Wrapping, clipping and the live stream's tail now count cells (a wide char that does not fit moves whole to the next row), and `a` is offered only when every row of the pattern fits. `tole-tui` uses `unicode-width` directly (already in the lockfile through ratatui, same version).
