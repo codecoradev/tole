@@ -1,3 +1,5 @@
+//! Unit tests of `config/profile.rs`.
+
 use super::*;
 
 fn tmp(tag: &str) -> crate::test_dir::TestDir {
@@ -70,8 +72,8 @@ fn a_minimal_profile_has_defaults_and_no_model() {
 #[test]
 fn the_advisor_is_declared_per_profile_with_a_use_cap() {
     let src = "[profiles.a]\nadvisor_max_uses = 5\n[profiles.a.models]\nstandard = \"m\"\n\
-               advisor = \"wise\"\n[profiles.b.models]\nstandard = \"m\"\nadvisor = \"wise\"\n\
-               [profiles.c.models]\nstandard = \"m\"\n";
+                   advisor = \"wise\"\n[profiles.b.models]\nstandard = \"m\"\nadvisor = \"wise\"\n\
+                   [profiles.c.models]\nstandard = \"m\"\n";
     let c = cfg(src);
     let a = Profile::resolve(&c, "a", None, None).unwrap();
     assert_eq!(
@@ -115,8 +117,8 @@ fn the_advisor_is_declared_per_profile_with_a_use_cap() {
 fn doctor_names_the_profiles_with_an_advisor_never_the_model() {
     let c = cfg(
         "[profiles.a]\nadvisor_max_uses = 5\n[profiles.a.models]\nstandard = \"m\"\n\
-         advisor = \"wise-model\"\n[profiles.z.models]\nstandard = \"m\"\n\
-         advisor = \"wise-model\"\n[profiles.n]\n",
+             advisor = \"wise-model\"\n[profiles.z.models]\nstandard = \"m\"\n\
+             advisor = \"wise-model\"\n[profiles.n]\n",
     );
     let text = advisor_doctor_lines(&c).join("\n");
     assert!(
@@ -135,8 +137,8 @@ fn doctor_names_the_profiles_with_an_advisor_never_the_model() {
 fn doctor_lists_serve_profiles_by_name_never_their_contents() {
     let c = cfg(
         "[profiles.kai]\nsystem_prompt_file = \"SECRET-PERSONA.md\"\n\
-         allow = [\"write_file\", \"run_command\"]\nmemory_room = \"room.k\"\n\
-         [profiles.kai.models]\nstandard = \"hidden-model\"\n[profiles.ana]\n",
+             allow = [\"write_file\", \"run_command\"]\nmemory_room = \"room.k\"\n\
+             [profiles.kai.models]\nstandard = \"hidden-model\"\n[profiles.ana]\n",
     );
     let line = serve_profiles_doctor_line(&c).unwrap();
     assert_eq!(

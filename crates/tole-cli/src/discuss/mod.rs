@@ -183,6 +183,7 @@ pub fn plan(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
     check_participants(&c, env, log)?;
     if !c.tools.is_empty() {
         helper_tools::need_approvals(env.cfg)?;
+        helper_tools::tools_reach(&c.participants, &c.tools, env.cfg)?;
     }
     web::need(&c, env.web.as_ref())?;
     Ok(format!("{}\n", cost_plan_with(&c, &bg)))

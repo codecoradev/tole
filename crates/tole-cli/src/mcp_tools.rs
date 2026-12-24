@@ -55,6 +55,49 @@ pub fn check(lists: &Exposed) -> Result<(), String> {
     Ok(())
 }
 
+/// The server name of a `name=command` spec.
+fn server_of(spec: &str) -> &str {
+    spec.split('=').next().unwrap_or_default()
+}
+
+/// The specs a session of a profile attaches: those its `mcp_servers` names
+/// (`None`: all). A name adds nothing, it only keeps a configured server.
+pub fn kept(specs: &[String], keep: Option<&[String]>) -> Vec<String> {
+    let on = |s: &&String| keep.is_none_or(|k| k.iter().any(|n| n == server_of(s)));
+    specs.iter().filter(on).cloned().collect()
+}
+
+/// [`kept`] for the profile of this process, saying on stderr what it leaves
+/// out and which name is no configured server.
+pub fn for_profile(specs: Vec<String>, p: Option<&crate::profile::Profile>) -> Vec<String> {
+    let Some((p, keep)) = p.and_then(|p| Some((p, p.mcp_servers.as_deref()?))) else {
+        return specs;
+    };
+    for n in keep
+        .iter()
+        .filter(|n| !specs.iter().any(|s| server_of(s) == **n))
+    {
+        eprintln!(
+            "tole: profile `{}`: no MCP server `{n}` is configured",
+            p.name
+        );
+    }
+    let on = kept(&specs, Some(keep));
+    let off: Vec<&str> = specs
+        .iter()
+        .filter(|s| !on.contains(s))
+        .map(|s| server_of(s))
+        .collect();
+    if !off.is_empty() {
+        eprintln!(
+            "tole: profile `{}` leaves out MCP server(s): {}",
+            p.name,
+            off.join(", ")
+        );
+    }
+    on
+}
+
 /// The warning printed when a project config carries `[mcp_tools]`.
 pub fn ignored_warning(shown: &str) -> String {
     format!(
