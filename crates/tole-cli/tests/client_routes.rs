@@ -132,7 +132,7 @@ fn routing_code() -> String {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/serve.rs");
     let src = std::fs::read_to_string(&path).unwrap();
     let end = src
-        .find("#[cfg(test)]\nmod tests {")
+        .find("#[cfg(test)]\nmod tests;")
         .expect("the unit tests of serve.rs start with `#[cfg(test)] mod tests`");
     src[..end]
         .lines()
