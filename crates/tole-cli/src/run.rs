@@ -105,7 +105,7 @@ pub(crate) fn run_command(
     let mut provider = tole_cli::turn_runner::session_provider(
         cfg,
         &storage,
-        registry.specs(),
+        registry.wire_specs(),
         system_prompt.as_deref(),
         None,
     )
@@ -279,7 +279,7 @@ pub(crate) fn resume_command(
     let mut provider = tole_cli::turn_runner::session_provider(
         cfg,
         &storage,
-        registry.specs(),
+        registry.wire_specs(),
         pinned.as_deref(),
         None,
     )

@@ -13,6 +13,7 @@ pub mod image;
 pub mod mock;
 pub mod openai;
 pub mod replay;
+pub mod tool_specs;
 pub mod wire_stats;
 
 use crate::cancel::CancelToken;

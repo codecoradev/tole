@@ -10,6 +10,7 @@
 
 use crate::cancel::CancelToken;
 use crate::provider::failure::FailureKind;
+use crate::provider::tool_specs::ToolSpecs;
 use crate::provider::{Provider, ProviderError, ProviderOutput};
 use crate::secrets::SecretSet;
 use serde_json::{json, Value};
@@ -167,7 +168,7 @@ pub struct OpenAiProvider {
     /// opt-in: absent by default, never invented by the provider itself.
     system_prompt: Option<String>,
     /// OpenAI `tools` array (E4.5). Empty = text-only turn, no tool use.
-    tool_specs: Vec<Value>,
+    tool_specs: ToolSpecs,
     /// Provider-reported `usage` object from the last response (status
     /// command previously showed 0/0 because it was never captured).
     last_usage_obj: Option<Value>,
@@ -233,7 +234,7 @@ impl std::fmt::Debug for OpenAiProvider {
         f.debug_struct("OpenAiProvider")
             .field("cfg", &self.cfg.safe_description())
             .field("timeout", &self.timeout)
-            .field("tool_specs", &self.tool_specs.len())
+            .field("tool_specs", &self.tool_specs.count())
             .field("streaming", &self.streaming)
             .field("text_sink", &self.on_text_delta.is_some())
             .field("reasoning_sink", &self.on_reasoning_delta.is_some())
@@ -262,7 +263,7 @@ impl OpenAiProvider {
             timeout,
             agent,
             system_prompt: None,
-            tool_specs: Vec::new(),
+            tool_specs: ToolSpecs::default(),
             last_usage_obj: None,
             last_reasoning_obj: None,
             last_wire_stats_obj: None,
@@ -396,10 +397,10 @@ impl OpenAiProvider {
         self
     }
 
-    /// Inject tool specs (from `ToolRegistry::specs()`). Non-empty specs
-    /// enable tool-calling on the wire (E4.5).
-    pub fn with_tool_specs(mut self, specs: Vec<Value>) -> Self {
-        self.tool_specs = specs;
+    /// Inject tool specs (from `ToolRegistry::wire_specs()`). Non-empty
+    /// specs enable tool-calling on the wire (E4.5).
+    pub fn with_tool_specs(mut self, specs: impl Into<ToolSpecs>) -> Self {
+        self.tool_specs = specs.into();
         self
     }
 
@@ -553,8 +554,9 @@ impl OpenAiProvider {
             "model": self.cfg.model,
             "messages": messages,
         });
-        if !self.tool_specs.is_empty() {
-            body["tools"] = json!(self.tool_specs);
+        let tools = self.tool_specs.for_transcript(transcript);
+        if !tools.is_empty() {
+            body["tools"] = json!(tools);
         }
         if let (Some(effort), false) = (&self.reasoning_effort, self.effort_rejected) {
             body["reasoning_effort"] = json!(effort);
@@ -1159,6 +1161,9 @@ impl Provider for OpenAiProvider {
     /// the turn loop's transient classification (#474/#478).
     fn complete(&mut self, transcript: &[Entry]) -> Result<ProviderOutput, ProviderError> {
         self.last_degraded_obj = None;
+        if self.tool_specs.changed(transcript) {
+            self.last_step_cached = None;
+        }
         let first = self.complete_once(transcript);
         let res = match first {
             Err(rejection) if self.effort_named_in_400 && !self.effort_rejected => {
@@ -1870,42 +1875,8 @@ mod transcript_tests {
 }
 
 #[cfg(test)]
-mod system_prompt_tests {
-    use super::*;
-    use crate::entry::{Entry, EntryType};
-    use serde_json::json;
-
-    fn msg(role: &str, text: &str) -> Entry {
-        Entry {
-            id: "e".into(),
-            parent_id: None,
-            seq: 0,
-            kind: EntryType::new(EntryType::MESSAGE),
-            payload: json!({ "role": role, "text": text }),
-            timestamp: 0,
-        }
-    }
-
-    #[test]
-    fn system_prompt_prepended_when_set() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"))
-            .with_system_prompt("you are cora");
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 2);
-        assert_eq!(msgs[0]["role"], json!("system"));
-        assert_eq!(msgs[0]["content"], json!("you are cora"));
-    }
-
-    #[test]
-    fn no_system_message_when_unset() {
-        let p = OpenAiProvider::new(OpenAiConfig::new("https://x/v1", "m", "k"));
-        let body = p.request_body(&[msg("user", "hi")]);
-        let msgs = body["messages"].as_array().unwrap();
-        assert_eq!(msgs.len(), 1);
-        assert_eq!(msgs[0]["role"], json!("user"));
-    }
-}
+#[path = "../../tests/unit/openai_system_prompt_tests.rs"]
+mod system_prompt_tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/openai_http_error_tests.rs"]

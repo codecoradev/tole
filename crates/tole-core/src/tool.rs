@@ -37,6 +37,17 @@ impl Risk {
     }
 }
 
+/// What the server of a connected tool declared about it (#1553).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Declared {
+    pub server: String,
+    /// The server-side tool name.
+    pub tool: String,
+    /// The declared schema in this tool's `parameters` shape, bounded and
+    /// cleaned; `None` when it could not be used.
+    pub parameters: Option<Value>,
+}
+
 /// A capability the agent may call. Phase 1: synchronous, in-process.
 pub trait Tool: Send + Sync {
     /// Stable name the provider refers to in a `ToolCall`.
@@ -80,6 +91,11 @@ pub trait Tool: Send + Sync {
     /// tool's `parameters` (E4.5). `None` (the default) means "object
     /// with no declared properties" — still callable, just untyped.
     fn spec(&self) -> Option<Value> {
+        None
+    }
+    /// Set by a connected (MCP) tool only: its definition can be deferred
+    /// and sent with the declared schema once selected (#1554).
+    fn declared(&self) -> Option<Declared> {
         None
     }
     /// Where this call would write, as a path RELATIVE to the tool's
@@ -133,6 +149,8 @@ pub struct ToolRegistry {
     holds: Vec<std::sync::Arc<dyn std::any::Any + Send + Sync>>,
     /// The session this registry serves, and its scratch directory (#1491).
     scope: std::sync::Arc<crate::scratch::SessionScope>,
+    /// Tools whose definition waits for a selection (`wire_specs`, #1554).
+    pub(crate) deferred: std::collections::BTreeSet<String>,
 }
 
 impl ToolRegistry {
@@ -146,15 +164,8 @@ impl ToolRegistry {
     /// additionally require an interactive approver.
     pub fn with_approver(approver: impl Approver + 'static) -> Self {
         Self {
-            tools: HashMap::new(),
             approver: Some(Box::new(approver)),
-            #[cfg(feature = "shell-tools")]
-            hooks: None,
-            taint: None,
-            history: None,
-            mcp_admitted: Default::default(),
-            holds: Vec::new(),
-            scope: Default::default(),
+            ..Self::default()
         }
     }
 

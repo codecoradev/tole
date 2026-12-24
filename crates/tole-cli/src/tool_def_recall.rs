@@ -12,18 +12,17 @@
 //!   Any other value (including `uteke`, a later phase) is a startup
 //!   error.
 //!
-//! The index is populated where MCP servers register
-//! (`crate::tool_roster`): for each FIRST-PARTY server
-//! (`[plugins] first_party` + the built-in names), every tool of its
-//! locked snapshot is upserted as `(server, tool)` with the lock
-//! entry's `manifest_hash`; an unapproved, revoked or moved server
-//! removes its entries (`remove_server`). Third-party servers are not
-//! indexed in phase 1 (design §5): their definitions stay
+//! With the index on, [`defer_tools`] runs once the roster is complete: the
+//! tools of FIRST-PARTY servers (`[plugins] first_party` + the built-in
+//! names) are indexed from their lock entry, left out of the requests and
+//! named by `search_tools`, whose results select them (#1554). It starts from
+//! what registered, so a refused, revoked or filtered tool is never offered.
+//! Third-party servers are not indexed (design §5): their definitions stay
 //! always-full-load.
 
 use std::sync::Arc;
 use tole_core::tools_def_index::{
-    LocalToolDefIndex, SearchToolsTool, ToolDefEntry, ToolDefFilter, ToolDefIndex,
+    LocalToolDefIndex, SearchToolsTool, ToolDefEntry, ToolDefFilter, ToolDefIndex, ToolDefinition,
 };
 
 pub const INDEX_ENV: &str = "TOLE_TOOL_DEF_INDEX";
@@ -109,17 +108,96 @@ pub fn remove_server(index: &dyn ToolDefIndex, server: &str) -> Result<(), Strin
 }
 
 /// Register the ReadOnly `search_tools` tool (`skill_search` pattern,
-/// design §4.3). Only called in `local` mode.
+/// design §4.3) over the deferred tools `defs`.
 pub fn register_search_tools(
     index: Arc<dyn ToolDefIndex>,
+    defs: Vec<ToolDefinition>,
     registry: &mut tole_core::tool::ToolRegistry,
 ) -> Result<(), String> {
     registry
         .register(Box::new(SearchToolsTool::new(
             index,
             ToolDefFilter::default(),
+            defs,
         )))
         .map_err(|e| format!("registering search_tools: {e}"))
+}
+
+/// The end of the roster build (#1554): with the index on, defer the
+/// first-party MCP tools of `reg`. A bad setting is a startup error; an index
+/// failure is a warning and every definition is sent, as with the index off.
+#[cfg(feature = "mcp")]
+pub fn defer_tools(
+    reg: &mut tole_core::tool::ToolRegistry,
+    lock: &std::collections::BTreeMap<String, tole_core::plugin_lock::LockEntry>,
+    env: &dyn Fn(&str) -> Option<String>,
+) -> Result<(), String> {
+    let Some(index) = ToolDefSettings::from_env(env)?.index() else {
+        return Ok(());
+    };
+    if let Err(e) = defer_into(index, reg, lock, &always_sent(env)) {
+        eprintln!("tole: tool index: {e}; every tool definition is sent");
+    }
+    Ok(())
+}
+
+/// Tools a prompt or the owner names, so the model must find them in its
+/// list: the review pair (the system prompt and the review gate name both)
+/// and the connected tools a discussion's owner allowed its helpers.
+#[cfg(feature = "mcp")]
+fn always_sent(env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+    let mut names = crate::session::assemble::CORA_REVIEW_TOOLS
+        .map(str::to_string)
+        .to_vec();
+    names.extend(
+        tole_core::child_env::discussion_scope(env)
+            .map(|s| s.tools)
+            .unwrap_or_default(),
+    );
+    names
+}
+
+/// All or nothing: on an error no tool of `reg` is deferred.
+#[cfg(feature = "mcp")]
+fn defer_into(
+    index: Arc<dyn ToolDefIndex>,
+    reg: &mut tole_core::tool::ToolRegistry,
+    lock: &std::collections::BTreeMap<String, tole_core::plugin_lock::LockEntry>,
+    always_sent: &[String],
+) -> Result<(), String> {
+    let first_party = crate::plugin_gate::first_party_names();
+    let mut defs = Vec::new();
+    for spec in reg.specs() {
+        let name = spec["function"]["name"].as_str().unwrap_or_default();
+        let Some(d) = reg.get(name).and_then(|t| t.declared()) else {
+            continue;
+        };
+        if !first_party.contains(&d.server) || always_sent.iter().any(|n| n == name) {
+            continue;
+        }
+        // Nothing locked, or a version-1 entry (only its hash is known).
+        let Some((entry, tool)) = lock
+            .get(&d.server)
+            .and_then(|e| Some((e, e.manifest.iter().find(|t| t.name == d.tool)?)))
+        else {
+            continue;
+        };
+        let hash = &entry.manifest_hash;
+        index_server(index.as_ref(), &d.server, std::slice::from_ref(tool), hash)?;
+        defs.push(ToolDefinition {
+            server: d.server,
+            tool: d.tool,
+            manifest_hash: hash.clone(),
+            spec: tole_core::tools_def_index::selected_spec(spec, d.parameters),
+        });
+    }
+    if defs.is_empty() {
+        return Ok(());
+    }
+    let names: Vec<String> = defs.iter().map(|d| d.name().to_string()).collect();
+    register_search_tools(index, defs, reg)?;
+    names.iter().for_each(|n| reg.defer(n));
+    Ok(())
 }
 
 #[cfg(test)]

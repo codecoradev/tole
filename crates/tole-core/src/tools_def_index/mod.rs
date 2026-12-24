@@ -15,6 +15,9 @@
 //!   returns ids; only the LOCKED manifest supplies bytes" (§4.2), so
 //!   an index entry can never inject text into the prompt.
 //!
+//! [`SearchToolsTool`] turns ids into definitions and selects them for the
+//! next request ([`crate::provider::tool_specs`]).
+//!
 //! The index is downstream of the plugin lock: `upsert` runs at
 //! registration from the locked manifest only, the entry records the
 //! `manifest_hash` it was built from, and any mismatch with the lock
@@ -22,9 +25,12 @@
 //! tampered index can at worst *hide* a tool, never show unapproved
 //! bytes.
 
+mod search_tool;
+
+pub use search_tool::{selected_spec, SearchToolsTool, ToolDefinition};
+
 use crate::plugin_lock::SnapshotTool;
-use serde_json::{json, Value};
-use std::sync::Arc;
+use serde_json::Value;
 
 /// Default top-K retrieved per task (design §3.3: K = 5 default, max 10).
 pub const DEFAULT_RECALL_K: usize = 5;
@@ -202,97 +208,6 @@ impl ToolDefIndex for LocalToolDefIndex {
             .map_err(|_| "the local tool index is poisoned".to_string())?;
         entries.retain(|e| e.server != server);
         Ok(())
-    }
-}
-
-/// The `search_tools` ReadOnly tool (design §4.3, the `skill_search`
-/// pattern): candidates only — `server`, `tool`, `score` — never
-/// description or schema text; the definitions still load from the
-/// locked manifest (§4.2). Default k=5, max 10. Empty result = empty
-/// expansion + one ledger note (the `notes` counter), never an error.
-#[derive(Clone)]
-pub struct SearchToolsTool {
-    index: Arc<dyn ToolDefIndex>,
-    filter: ToolDefFilter,
-}
-
-impl SearchToolsTool {
-    pub fn new(index: Arc<dyn ToolDefIndex>, filter: ToolDefFilter) -> Self {
-        Self { index, filter }
-    }
-}
-
-impl crate::tool::Tool for SearchToolsTool {
-    fn name(&self) -> &str {
-        "search_tools"
-    }
-
-    fn risk(&self) -> crate::tool::Risk {
-        crate::tool::Risk::ReadOnly
-    }
-
-    fn summary(&self) -> String {
-        "Search the registered MCP tool definitions by meaning; returns server and tool names with a score; definitions load through the locked manifest.".into()
-    }
-
-    fn describe(&self, input: &Value) -> String {
-        let q = input.get("query").and_then(Value::as_str).unwrap_or("?");
-        format!("search tools ({}): {q:?}", self.index.label())
-    }
-
-    fn spec(&self) -> Option<Value> {
-        Some(json!({
-            "type": "object",
-            "properties": {
-                "query": { "type": "string", "description": "What the tool should help with" },
-                "limit": { "type": "integer", "description": "Max results (default 5, max 10)" }
-            },
-            "required": ["query"]
-        }))
-    }
-
-    fn execute(&self, input: Value) -> Result<Value, String> {
-        let query = input
-            .get("query")
-            .and_then(Value::as_str)
-            .ok_or_else(|| "input must be {\"query\": \"...\"}".to_string())?;
-        let query = clean_query(query)?;
-        let limit = input
-            .get("limit")
-            .and_then(Value::as_u64)
-            .map_or(DEFAULT_RECALL_K, |n| n as usize)
-            .clamp(1, MAX_RECALL_K);
-        // An error from a bad query is the model's error; anything the
-        // index itself fails on (poisoned, unavailable) is a warning:
-        // empty expansion, never an error.
-        let cands = match self.index.search(&query, &self.filter, limit) {
-            Ok(c) => c,
-            Err(e) => {
-                return Ok(json!({
-                    "index": self.index.label(),
-                    "tools": [],
-                    "note": format!("tool index unavailable: {e}")
-                }))
-            }
-        };
-        let tools: Vec<Value> = cands
-            .iter()
-            .map(|c| {
-                json!({
-                    "server": c.server,
-                    "tool": c.tool,
-                    "score": c.score,
-                })
-            })
-            .collect();
-        let note = (tools.is_empty()).then(|| {
-            "no tool matched above the floor; use the roster stubs or a different query".to_string()
-        });
-        Ok(json!({
-            "index": self.index.label(),
-            "tools": tools,
-            "note": note,
-        }))
     }
 }
 

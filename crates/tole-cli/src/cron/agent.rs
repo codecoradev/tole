@@ -322,7 +322,7 @@ pub fn run_agent(
     let provider = crate::turn_runner::session_provider(
         cfg,
         &storage,
-        reg.specs(),
+        reg.wire_specs(),
         system_prompt.as_deref(),
         Some(&observer),
     );

@@ -381,3 +381,29 @@ fn failed_cache_miss_retry_keeps_valid_first_response() {
     assert_eq!(p.last_usage().unwrap()["prompt_tokens"], json!(7000));
     assert_eq!(bodies.lock().unwrap().len(), 3);
 }
+
+/// #1554: a selected tool joins the front of the prompt, so the cache miss
+/// it causes is expected and is not paid for twice.
+#[test]
+fn a_miss_caused_by_a_tool_selection_is_not_retried() {
+    use tole_core::provider::tool_specs::ToolSpecs;
+    let (url, bodies) = serve_script(vec![
+        json_reply("step1", 5000, 3200),
+        json_reply("step2", 7200, 0),
+    ]);
+    let spec = |n: &str| json!({"type": "function", "function": {"name": n}});
+    let specs = ToolSpecs::new(vec![spec("search_tools")], vec![spec("mcp_a_b")]);
+    let mut p = provider(&url, false).with_tool_specs(specs);
+
+    let mut t = vec![msg("e1", "first")];
+    p.complete(&t).unwrap();
+    let mut call = msg("e2", "");
+    call.kind = EntryType::new("intent");
+    call.payload = json!({"tool": "mcp_a_b", "input": {}});
+    t.push(call);
+    p.complete(&t).unwrap();
+    assert_eq!(p.retried_misses(), 0);
+    let sent = bodies.lock().unwrap();
+    assert_eq!(sent.len(), 2);
+    assert!(!sent[0].contains("mcp_a_b") && sent[1].contains("mcp_a_b"));
+}

@@ -640,15 +640,6 @@ fn build_with_data_dir(
         tole_core::plugin_lock::Lockfile::user_path(),
         &roster.workspace,
     ));
-    // Tool-def index (#875 phase 1 slice 2, the skills seam's wiring
-    // #590): `TOLE_TOOL_DEF_INDEX=local` populates the index from the
-    // FIRST-PARTY lock manifest at registration and registers the
-    // ReadOnly `search_tools` tool. Off (default): zero behaviour
-    // change. Third-party servers are not indexed in phase 1 (design
-    // §5). Startup-degrading: an index failure is a warning.
-    #[cfg(feature = "mcp")]
-    let tool_def_index =
-        tool_def_index_setup(&mut reg).map_err(|e| anyhow::anyhow!("tole: {e}"))?;
     #[cfg(feature = "mcp")]
     if !roster.mcp_servers.is_empty() {
         for n in &plugin_gate.notes {
@@ -676,13 +667,6 @@ fn build_with_data_dir(
             eprintln!("tole: mcp[{}]: {note}", cfg.name);
             eprintln!("tole: mcp[{}]: no tools registered", cfg.name);
             notice(note);
-            // #875: an unapproved, revoked or moved server clears its
-            // index entries.
-            if let Some(idx) = tool_def_index.as_ref() {
-                if let Err(e) = crate::tool_def_recall::remove_server(idx.as_ref(), &cfg.name) {
-                    eprintln!("tole: tool index: {e}");
-                }
-            }
             continue;
         }
         // The refusal of the connect-time check, kept for the notice.
@@ -718,22 +702,9 @@ fn build_with_data_dir(
                     }),
                     admit: Box::new(move |s, v, t| post.check(s, &source, v, t)),
                 };
-                let names = tole_core::mcp::register_server_tools_lazy(
-                    &mut reg, cfg, &secrets, tools, guard,
-                );
-                // #875: the lazy snapshot IS the locked manifest — index
-                // it (first-party only, phase 1).
-                index_locked_server(&tool_def_index, &plugin_gate, cfg);
-                names
+                tole_core::mcp::register_server_tools_lazy(&mut reg, cfg, &secrets, tools, guard)
             }
-            None => {
-                let names = tole_core::mcp::register_server_tools(&mut reg, cfg, &secrets, &admit);
-                // #875: the eager path has no live snapshot in hand; the
-                // lock entry's stored snapshot is the index source
-                // (first-party only, phase 1).
-                index_locked_server(&tool_def_index, &plugin_gate, cfg);
-                names
-            }
+            None => tole_core::mcp::register_server_tools(&mut reg, cfg, &secrets, &admit),
         };
         if !plan {
             // Plan mode drops MCP tools below, so they cost nothing there.
@@ -809,78 +780,11 @@ fn build_with_data_dir(
     if plan {
         keep_read_only(&mut reg, env)?;
     }
+    // Last, so only tools that really registered are deferred (#1554).
+    #[cfg(feature = "mcp")]
+    crate::tool_def_recall::defer_tools(&mut reg, plugin_gate.entries(), env)
+        .map_err(|e| anyhow::anyhow!("tole: {e}"))?;
     Ok(reg)
-}
-
-/// #875 phase 1 slice 2: build the tool-def index from the environment
-/// (`TOLE_TOOL_DEF_INDEX`, the `TOLE_SKILL_INDEX` precedent) and
-/// register the ReadOnly `search_tools` tool when it is on. Off (the
-/// default): `Ok(None)`, zero behaviour change. A bad value is a
-/// startup error (propagated, never a panic); an index failure is not
-/// (startup-degrading: logged, treated as off).
-#[cfg(feature = "mcp")]
-fn tool_def_index_setup(
-    reg: &mut ToolRegistry,
-) -> Result<Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>>, String> {
-    let settings = crate::tool_def_recall::ToolDefSettings::real()?;
-    let Some(index) = settings.index() else {
-        return Ok(None);
-    };
-    match crate::tool_def_recall::register_search_tools(index.clone(), reg) {
-        Ok(()) => Ok(Some(index)),
-        Err(e) => {
-            eprintln!("tole: tool index: {e}");
-            Ok(None)
-        }
-    }
-}
-
-/// #875: index one server from its LOCKED manifest (§4.2 step 3),
-/// first-party only in phase 1 (design §5: third-party entries are
-/// simply not indexed). The lock entry's stored snapshot is the source;
-/// the entry's `manifest_hash` is recorded with every tool. A revoked
-/// entry or a lock change clears first (the caller removes on refusal;
-/// a changed hash replaces the entries through upsert). Startup-
-/// degrading: any failure is a warning.
-#[cfg(feature = "mcp")]
-fn index_locked_server(
-    index: &Option<std::sync::Arc<dyn tole_core::tools_def_index::ToolDefIndex>>,
-    gate: &crate::plugin_gate::Gate,
-    cfg: &tole_core::mcp::McpServerConfig,
-) {
-    let Some(index) = index else {
-        return;
-    };
-    let first_party = crate::plugin_gate::first_party_names();
-    if !first_party.iter().any(|f| f == &cfg.name) {
-        return; // phase 1: first-party servers only
-    }
-    let Some(entry) = gate.entries().get(&cfg.name) else {
-        return; // nothing locked: nothing to index
-    };
-    if entry.revoked {
-        // A revoked entry is never connected again: clear its entries.
-        if let Err(e) = crate::tool_def_recall::remove_server(index.as_ref(), &cfg.name) {
-            eprintln!("tole: tool index: {e}");
-        }
-        return;
-    }
-    if entry.manifest.is_empty() {
-        return; // a version-1 entry: only the hash is known
-    }
-    // Never suggest a tool the owner did not expose (#1552).
-    let mut listed = entry.manifest.clone();
-    if let Some(keep) = &cfg.tools {
-        tole_core::mcp::retain_listed(&cfg.name, keep, &mut listed, |t| &t.name);
-    }
-    if let Err(e) = crate::tool_def_recall::index_server(
-        index.as_ref(),
-        &cfg.name,
-        &listed,
-        &entry.manifest_hash,
-    ) {
-        eprintln!("tole: tool index: {e}");
-    }
 }
 
 /// The snapshot a server registers from when lazy start applies (#750):
@@ -891,7 +795,7 @@ fn index_locked_server(
 fn lazy_snapshot(
     cfg: &tole_core::mcp::McpServerConfig,
     gate: &crate::plugin_gate::Gate,
-) -> Option<Vec<(String, String)>> {
+) -> Option<Vec<tole_core::plugin_lock::ManifestTool>> {
     if !tole_core::sandbox::lazy_start()
         || !matches!(cfg.transport, tole_core::mcp::McpTransport::Stdio { .. })
         || !cfg.conn_key().contains('@')

@@ -408,11 +408,11 @@ Bot and Nakama; BMAD for collaboration). Design notes:
     done), the profile hash in the startup line, the `sandbox_fallback`
     ledger line of an `optional` fallback, `TOLE_VERBOSE=1` launch logging and
     the wider credential list of the doctor listing (#750, done), and lazy start
-    with tool retrieval by meaning (parked under #875, no slice issue);
+    with tool retrieval by meaning (#875: phase 1 built, opt-in, #1553 and #1554);
 
 Order that was followed: E4 #595 first (other epics reuse it), then E1,
-E2 and E3. The remaining pieces are parked or deferred: tool retrieval by
-meaning (#875) and the #748 cgroup limits (evaluated and deferred).
+E2 and E3. The remaining pieces are parked or deferred: phases 2 and 3 of tool
+retrieval by meaning (#875) and the #748 cgroup limits (evaluated and deferred).
 Cross-repo in uteke OSS: document similarity (codecoradev/uteke#1730), personal
 skill library (codecoradev/uteke#1731), shared secret-detector crate
 (codecoradev/uteke#1732, closed).
@@ -424,7 +424,7 @@ states re-checked one by one.
 
 | Area | Open issues |
 |------|-------------|
-| Secrets and plugins (epic #594, closed 2026-12-02) | every phase is built and closed: #595, #596, #598, #599, #600, #601, and #597 (the shared uteke-privacy shape detector, closed 2026-11-17 once uteke published the crate); #875 (retrieval by meaning) stays parked |
+| Secrets and plugins (epic #594, closed 2026-12-02) | every phase is built and closed: #595, #596, #598, #599, #600, #601, and #597 (the shared uteke-privacy shape detector, closed 2026-11-17 once uteke published the crate); #875 (retrieval by meaning): phase 1 is built and opt-in (#1553, #1554), the later phases stay parked |
 | Security follow-ups | none open (#813 decided 2026-11-15 and closed) |
 | Collaboration (epic #583) | epic closed (2026-11) |
 | Serve for graphical clients | none open (#571 to #575 closed) |
