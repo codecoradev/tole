@@ -106,15 +106,29 @@ fn a_paste_that_is_still_arriving_does_not_answer() {
 /// after 3 seconds the prompt denies.
 #[test]
 fn input_that_does_not_stop_denies() {
-    let (dir, mut t) = start(&["run", "write it"]);
-    let sent = Instant::now();
-    while !printed(&t).contains("denied: ") && sent.elapsed() < Duration::from_secs(20) {
-        t.send("y\n");
-        std::thread::sleep(Duration::from_millis(50));
+    // As above: a stall of the quiet time lets the question appear, which
+    // proves nothing, so the try is made again.
+    for _ in 0..5 {
+        let (dir, mut t) = start(&["run", "write it"]);
+        let (sent, mut last, mut gap) = (Instant::now(), Instant::now(), Duration::ZERO);
+        while !printed(&t).contains("denied: ") && sent.elapsed() < Duration::from_secs(20) {
+            gap = gap.max(last.elapsed());
+            if gap > Duration::from_millis(300) {
+                break;
+            }
+            last = Instant::now();
+            t.send("y\n");
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        if gap > Duration::from_millis(300) {
+            continue;
+        }
+        t.expect("denied: input kept arriving");
+        refused(&mut t);
+        assert!(!dir.join("Makefile").exists());
+        return;
     }
-    t.expect("denied: input kept arriving");
-    refused(&mut t);
-    assert!(!dir.join("Makefile").exists());
+    panic!("the machine stalled at every try");
 }
 
 /// More than the kernel's line buffer (4 KiB) holds: the rest flows in only
