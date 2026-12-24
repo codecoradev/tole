@@ -1,7 +1,7 @@
 //! The one-shot grants of an allow: given in the transition that settles an entry, spent
 //! once by the replayed call (split out of `approvals.rs`, #1251 size ratchet).
 
-use super::ApprovalQueue;
+use super::{now_ms, ApprovalQueue, PendingApproval};
 
 /// A granted one-shot.
 pub(super) struct OneShot {
@@ -12,6 +12,20 @@ pub(super) struct OneShot {
 }
 
 impl ApprovalQueue {
+    /// Store the one-shot of an approved entry. The caller holds the entries lock.
+    pub(super) fn grant(&self, e: &PendingApproval) {
+        self.one_shot
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(
+                (e.session_id.clone(), e.fingerprint),
+                OneShot {
+                    granted: now_ms(),
+                    digest: e.call_digest.clone(),
+                },
+            );
+    }
+
     /// Consume a one-shot approval for a replayed call (exactly once,
     /// and only for the SAME session that queued it), only when `digest`
     /// equals the approved call's own (#1548); a mismatch leaves it.

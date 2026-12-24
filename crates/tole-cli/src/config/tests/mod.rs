@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 mod sandbox_keys;
 mod table_keys;
+#[path = "../../../tests/unit/config_validation_tests.rs"]
 mod validation;
 
 fn tmpdir() -> TestDir {
