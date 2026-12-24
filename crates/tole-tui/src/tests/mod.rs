@@ -17,6 +17,7 @@ use tole_core::tool::Risk;
 use tole_core::turn::TurnObserver;
 
 mod approval;
+mod arm;
 mod commands;
 mod event_loop;
 mod host;
@@ -26,6 +27,7 @@ mod output;
 mod paste;
 mod queue;
 mod replay;
+mod wide;
 
 fn key(c: KeyCode) -> KeyEvent {
     KeyEvent::new(c, KeyModifiers::NONE)
@@ -159,6 +161,19 @@ fn running_app() -> App {
     assert!(app.running());
     app
 }
+/// The screen text of `app` drawn at `width` columns.
+fn drawn(app: &App, width: u16) -> String {
+    let mut term = Terminal::with_options(
+        TestBackend::new(width, 12),
+        TerminalOptions {
+            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
+        },
+    )
+    .unwrap();
+    term.draw(|f| app.draw(f)).unwrap();
+    format!("{}", term.backend())
+}
+
 fn texts(app: &mut App) -> Vec<String> {
     app.take_out().into_iter().map(|o| o.text).collect()
 }

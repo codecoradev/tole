@@ -24,7 +24,7 @@ pub struct Footer {
 }
 
 impl Footer {
-    /// One line, parts joined with ` · `, cut to `width` chars with `…`.
+    /// One line, parts joined with ` · `, cut to `width` cells with `…`.
     pub fn render(&self, width: usize) -> String {
         let parts = [
             self.folder.clone(),
@@ -34,12 +34,7 @@ impl Footer {
             self.context.clone(),
             self.tokens.clone(),
         ];
-        let line = one_line(&parts.join(" · "));
-        if line.chars().count() <= width {
-            return line;
-        }
-        let cut: String = line.chars().take(width.saturating_sub(1)).collect();
-        format!("{cut}…")
+        crate::clip(&one_line(&parts.join(" · ")), width)
     }
 }
 

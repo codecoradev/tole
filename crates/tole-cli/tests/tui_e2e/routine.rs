@@ -19,7 +19,7 @@ fn the_tui_writes_a_source_file_unasked_and_still_asks_for_a_guarded_one() {
     t.send("write it\r");
     t.expect("create the file Makefile");
     assert!(!dir.join("Makefile").exists(), "a guarded path still asks");
-    t.send("n");
+    t.answer("n");
     t.idle();
     assert!(!dir.join("Makefile").exists());
     t.send("/quit\r");
@@ -35,7 +35,7 @@ fn trust_none_turns_the_defaults_off_in_the_tui() {
     t.send("srcwrite\r");
     t.expect("create the file src/a.rs");
     assert!(!dir.join("src/a.rs").exists());
-    t.send("n");
+    t.answer("n");
     t.idle();
     t.send("/quit\r");
     assert_eq!(t.wait_exit(), Some(0));
