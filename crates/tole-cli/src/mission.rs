@@ -14,7 +14,9 @@
 //! 3. a budget trips — `--max-steps` (provider steps across turns, from
 //!    the durable usage ledger) or `--max-minutes` (wall clock), or
 //! 4. the verify gate has failed [`VERIFY_FAILURE_CAP`] times in total
-//!    (the count is cumulative across the mission, never reset by a pass).
+//!    (the count is cumulative across the mission, never reset by a pass), or
+//! 5. `turn_cap_trips` turns in a row hit the per-turn step cap without
+//!    progress, or the loop guard trips twice with none in between ([`progress`]).
 //!
 //! Exhaustion settles RESUMABLY (durable summary + pc=Final): a mission never
 //! leaves a dead session; `tole mission --resume <id>` (or `tole resume`)
@@ -32,6 +34,7 @@ use tole_core::tool::ToolRegistry;
 use tole_core::turn::TurnOutcome;
 
 pub mod budget;
+mod progress;
 pub mod status;
 mod verify;
 mod warn;
@@ -115,9 +118,8 @@ pub struct MissionConfig {
     /// The profile's advisor (#587): `(profile, model, max uses)`. `Some`
     /// registers `consult_advisor`, whose tokens come out of `max_tokens`.
     pub advisor: Option<(String, String, u32)>,
-    /// Consecutive capped turns tolerated before `exhausted_turn_cap`
-    /// (#1239): config `mission.turn_cap_trips`, default `3`
-    /// (the config key may raise or lower it).
+    /// Capped turns in a row WITHOUT progress tolerated before
+    /// `exhausted_turn_cap` (#1239, #1539): config `mission.turn_cap_trips`, default `3`.
     pub turn_cap_trips: u32,
     /// `+N` budget flags (#1494): N more than the session used.
     pub extend: budget::Extend,
@@ -201,16 +203,6 @@ fn validate_session_id(id: &str) -> Result<()> {
             "invalid mission session id {id:?}: expected letters, digits, '-' and '_' only"
         )
     }
-}
-
-/// `tole-core`'s poll budget (120 polls in one turn) also settles as
-/// `BudgetExhausted`; it is a wait, not a step cap, and its error entry says so.
-fn poll_budget_spent(s: &JsonlStorage) -> bool {
-    let detail = s
-        .entries()
-        .last()
-        .and_then(|e| e.payload["detail"].as_str());
-    detail.is_some_and(|d| d.starts_with("poll budget"))
 }
 
 /// Snapshot the durable usage ledger (provider steps so far).
@@ -390,6 +382,7 @@ pub fn run_mission_outcome(
     let mut turns: u64 = 0;
     let mut verify_failures: u32 = 0;
     let mut cap_trips: u32 = 0;
+    let mut loop_warned = false; // the one continuation after a loop trip is spent
     let mut continuation: Option<String> = match &first_prompt {
         Some(goal) => Some(format!(
             "MISSION GOAL: {goal}\n\nBegin the mission. Maintain the plan \
@@ -481,6 +474,7 @@ pub fn run_mission_outcome(
         }
         let cap = turn_left.min(tole_core::turn::MAX_STEPS as u64) as usize;
         let _turn_cap_guard = tole_core::turn::clamp_turn_steps(cap);
+        let turn_start = storage.entries().len();
         let first_images = if turns == 0 {
             cfg.images.as_slice()
         } else {
@@ -511,6 +505,12 @@ pub fn run_mission_outcome(
                 status = "error";
                 break;
             }
+        }
+        // Progress resets both patience counts (#1539); the budgets stay the bound.
+        let looped = matches!(outcome, TurnOutcome::LoopDetected { .. });
+        let progress = progress::made(storage.entries(), turn_start, looped);
+        if progress {
+            (cap_trips, loop_warned) = (0, false);
         }
         match &outcome {
             TurnOutcome::Final { text, .. } => {
@@ -585,24 +585,31 @@ pub fn run_mission_outcome(
                     }
                 }
             }
-            TurnOutcome::BudgetExhausted if !poll_budget_spent(&storage) => {
+            TurnOutcome::BudgetExhausted if !progress::poll_budget_spent(&storage) => {
                 // The per-turn step cap in force (#1239); the budgets are
                 // checked above.
-                cap_trips += 1;
+                cap_trips += u32::from(!progress);
                 eprintln!(
-                    "mission: turn hit the {cap}-step cap ({cap_trips}/{}); {}",
+                    "mission: turn hit the {cap}-step cap ({}{cap_trips}/{}); {}",
+                    if progress { "with progress, " } else { "" },
                     cfg.turn_cap_trips,
                     left(&storage)
                 );
-                continuation = Some(
-                    "Your last turn used its whole step limit without finishing. Stop \
-                     gathering information and produce the deliverable now, then verify \
-                     it if a verify gate exists."
-                        .into(),
+                continuation = Some(progress::capped_prompt(progress));
+            }
+            // A poll tool trips at the poll limit: that wait still stops the mission.
+            TurnOutcome::LoopDetected { tool, count }
+                if !loop_warned && *count < tole_core::turn::POLL_LOOP_TRIP_AFTER =>
+            {
+                loop_warned = true;
+                eprintln!(
+                    "mission: loop guard: `{tool}` repeated {count} times; one more try; {}",
+                    left(&storage)
                 );
+                continuation = Some(progress::loop_prompt(tool, *count));
             }
             other => {
-                // ApprovalRequired / loop guard / provider failure: every
+                // ApprovalRequired / a second loop trip / provider failure: every
                 // path settles pc=Final (#84) — the mission stops and reports;
                 // the session stays resumable for a later retry.
                 eprintln!(
@@ -620,20 +627,6 @@ pub fn run_mission_outcome(
     // turns, tokens, wall time and tool-call counts by risk tier (from the
     // durable intents, risk from the live registry); `tole status` renders it.
     let wall_secs = started.elapsed().as_secs();
-    let mut tool_calls = json!({"readonly": 0, "write": 0, "destructive": 0});
-    use tole_core::{entry::EntryType, tool::Risk};
-    let intents = storage
-        .entries()
-        .iter()
-        .filter(|e| e.kind.as_str() == EntryType::INTENT);
-    for tool in intents.filter_map(|e| e.payload.get("tool").and_then(Value::as_str)) {
-        let key = match registry.get(tool).map_or(Risk::ReadOnly, |t| t.risk()) {
-            Risk::ReadOnly => "readonly",
-            Risk::Write => "write",
-            Risk::Destructive => "destructive",
-        };
-        tool_calls[key] = json!(tool_calls[key].as_u64().unwrap_or(0) + 1);
-    }
     let summary = json!({
         "goal": cfg.goal,
         "status": status,
@@ -648,7 +641,8 @@ pub fn run_mission_outcome(
         "wall_seconds": wall_secs,
         "budget": {"max_steps": cfg.max_steps, "max_minutes": cfg.max_minutes,
                    "max_tokens": cfg.max_tokens},
-        "tool_calls": tool_calls,
+        "tool_calls": progress::tool_calls(storage.entries(), &registry),
+        "work": progress::work(storage.entries()),
     });
     {
         use tole_core::register::RegisterWrite;
