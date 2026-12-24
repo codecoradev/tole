@@ -893,6 +893,16 @@ applies the security-sensitive ones (`trust`, `allow`, `mcp_server`,
   for user-global skills and the update-check cache: empty = unset, a relative
   value is refused, and skills / the update check are skipped (never read from
   or written to the cwd) when it is unresolvable.
+- **One change at a time.** Trusting and untrusting read and write the store
+  under one lock (`trusted-configs.json.lock`, #1572), so a concurrent trust
+  cannot write back an entry that another `tole` just removed. When the lock
+  stays taken for 5 seconds the command fails and changes nothing. A change
+  of `plugins.lock`, the user's or a project's, holds `plugins.lock.lock` next
+  to the user lock, and a revoke that was confirmed on an entry that changed
+  meanwhile writes nothing. (A project lock, which only narrows, is changed with
+  a warning instead when the data directory cannot be written.) Skill approvals take no such lock: a skill revoke
+  is also a line in the append-only skill ledger, written first, which blocks an
+  approval that comes back.
 - **Terminal-safe prompt.** The path, the full content and the diff against the
   previously trusted version are attacker-controlled text shown to a human at
   the decision. Control characters (ESC, CR, NUL, DEL, C1), bidi
