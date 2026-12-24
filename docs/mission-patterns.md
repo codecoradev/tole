@@ -98,6 +98,11 @@ tole mission --workspace . --sessions-dir /path/to/sessions \
   tamper-proof gate in a system directory such as `/usr/local/bin`, or in the
   workspace's `.tole/` (bound read-only, but only while sandboxed), or set
   `verify = "off"` ([sandbox-design.md](sandbox-design.md) §9.4).
+- `--allow` takes **one pattern per flag**: `--allow gh --allow git --allow 'git_*'`.
+  In `--allow gh git 'git_*' ...` the second word is parsed as the goal and the
+  third is a usage error (exit 2, nothing runs); a `hint:` line then shows the
+  repeated form (#1538). With exactly two words and no other goal, `--allow gh git`
+  parses: it is a mission whose goal is `git`.
 - `--workspace` is the jail of the file tools. `run_command`, `git` and the
   `--verify` command run in the process's working directory, so start tole in
   the checkout you want changed. There is no `--worktree` flag.
@@ -111,7 +116,8 @@ tole mission --workspace . --sessions-dir /path/to/sessions \
   `run_command` or `job_start`) is refused until the staged diff has been
   reviewed. That is a tool refusal, not an approval stop, so the mission goes
   on and the model sees the refusal; if it repeats the identical commit three
-  times in a row the loop guard settles the mission `stopped`. The gate fails
+  times in a row the loop guard trips, and a second trip without progress settles
+  the mission `stopped`. The gate fails
   open on tooling trouble. Review before the commit, or pass `--review-gate off`
   (or `warn`) for the run (README, "Review gate before commit").
 - A mission refuses `--on-pretool`, `--on-posttool`, `--on-turnend` and
@@ -205,10 +211,10 @@ How a mission ended is its `status` (printed at the end, and in the
 |---|---|---|
 | `complete` | marker declared and, with `--verify`, the gate passed | review the diff |
 | `exhausted_steps`, `exhausted_tokens`, `exhausted_time` | `--max-steps`, `--max-tokens` or `--max-minutes` reached | resume with a larger `--max-steps` or `--max-tokens`; `--max-minutes` restarts per invocation anyway |
-| `exhausted_turn_cap` | three turns in a row used the per-turn step cap (32 steps) without finishing | look at the transcript, then resume |
+| `exhausted_turn_cap` | three turns in a row used the per-turn step cap (32 steps) without finishing and without progress | look at the transcript, then resume |
 | `verify_failed` | the gate failed three times | read the last failure, fix the gate or the goal |
 | `verify_refused` | the owner's sandbox could not run the gate | fix the sandbox setting |
-| `stopped` | a turn settled for a reason the mission does not continue from: a denied approval, the loop guard, a provider failure, an unknown tool, a blocked stop gate, a cancel, or the 120-poll budget | read the `mission: turn settled:` line on stderr |
+| `stopped` | a turn settled for a reason the mission does not continue from: a denied approval, a second loop-guard trip without progress, a provider failure, an unknown tool, a blocked stop gate, a cancel, or the 120-poll budget | read the `mission: turn settled:` line on stderr |
 | `error` | a storage failure or a loop error | the session file is the record |
 
 A ceiling does not arrive unannounced (#1336): before a turn starts, the
@@ -220,9 +226,20 @@ first turn. It changes no settlement and does not compact.
 
 A turn that hits the per-turn step cap does not end the mission: it gets a
 "produce the deliverable now" nudge and the mission goes on; only the third such
-turn in a row ends it as `exhausted_turn_cap`. A turn that ends in a final
-answer resets that count (`cap_trips = 0` in `mission.rs`); the count also
-starts again on `--resume`. The count is the `[mission] turn_cap_trips`
+turn in a row **without progress** ends it as `exhausted_turn_cap` (#1539).
+Progress is read from the session ledger entries of that turn
+(`mission/progress.rs`): a `write_file` or `edit_file` call that succeeded with
+something new (an edit that leaves the file as it was, or a write that brings
+back a text that an earlier write or edit of this session left or replaced
+there, does not count; a text only seen by `read_file`, or another spelling of
+the path such as an absolute one, is not recognised), or more
+completed todos at the end of the turn than before it. Reads, refused edits and
+`run_command` alone are not progress, and neither is an MCP tool, whose effect
+tole cannot know. A capped turn with progress is not counted and resets the
+count (stderr: `turn hit the 32-step cap (with progress, 0/3)`); a turn that
+ends in a final answer resets it too, and the count starts again on `--resume`.
+A mission that keeps writing is therefore bounded by its step, token and time
+budgets, not by the turn cap. The count is the `[mission] turn_cap_trips`
 config key (default 3, minimum 1, at most u32). The step budget is enforced
 inside the turn: before each turn, the per-turn step cap is clamped to the
 steps the mission has left (`--max-steps` minus the steps already used, at
@@ -233,8 +250,26 @@ token and time budgets are checked between turns, not inside one, so a turn
 that starts under them runs to its own end: the overshoot is bounded by one
 turn. The mission then ends as `exhausted_tokens` or `exhausted_time` at the
 next check, unless that turn ends the mission itself first: a final answer
-with `MISSION_COMPLETE` (`complete`), the poll budget or the loop guard
-(`stopped`).
+with `MISSION_COMPLETE` (`complete`), the poll budget or a second loop-guard
+trip (`stopped`).
+
+The loop guard ends a turn when the model makes the same call, same tool and
+identical input, three times **in a row**. Editing, compiling and editing again is
+not that, even with the same edit text, because another call comes between. A
+mission does not stop at the first trip (#1539): the model gets one continuation
+that names the call and tells it to re-read the target and change its approach
+(stderr: `loop guard: ... one more try`). A second trip with no progress since
+the first ends the mission as `stopped`; progress earns another try, but the
+repeated call itself is never progress, even when it is a write that succeeds.
+Identical polls of one job trip the guard at the poll limit (120), and that still
+stops the mission at once.
+
+The end of a mission also says what it did (#1539): `files written: 2 (src/a.rs,
+src/b.rs)  commands run: 5`, over the whole session. The same figures are
+`work.files_written`, `work.paths` (each path once as the model wrote it, at most 20) and
+`work.commands_run` in the `fact/mission` summary, so `POST /missions` clients
+read them in `summary`. Commands are the `run_command` and `job_start` calls that
+ran, whatever they exited with, except one that the timeout stopped; a file a command wrote is not listed.
 Every status reached inside the loop (`error` included) writes a summary to the
 session; a failure before the loop (provider config, creating or opening the
 session) returns an error and writes none. A stopped or exhausted mission can
@@ -272,8 +307,9 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   counter and the smallest value that leaves room: `mission: cannot resume
   <id>: 186/160 steps used; pass --max-steps >= 187`. Nothing is written to
   the session and the exit is nonzero. `--max-minutes` is the wall clock of
-  one invocation, not of the session (it restarts with each resume), and so
-  does the count of verify failures.
+  one invocation, not of the session: each resume gets the full N again, so it
+  needs no `+N` (`+7` reads as plain 7; #1518). The count of verify failures
+  restarts with each resume too.
 - **Extend instead of calculating** (#1494): `--max-steps +100` and
   `--max-tokens +2000000` mean 100 steps / 2,000,000 tokens MORE than the
   session already used, so a resume never needs the arithmetic against the
@@ -290,7 +326,7 @@ tole mission --resume <session-id> --sessions-dir /path/to/sessions \
   on one (for example the poll limit). The ceilings are those of the last
   run, from its summary; a session that never settled prints the used counts
   only. It needs no provider key. A goal that is literally the word `status`
-  must be passed with `--goal-file`. Give `-s` after the id (or before
+  is given after a double dash, `tole mission -- status`, or with `--goal-file`. Give `-s` after the id (or before
   `mission`), not between `mission` and `status`.
 - **What `--max-tokens` counts** (#1494): for every provider step recorded in
   the session ledger, the `prompt_tokens` the provider reports plus its
