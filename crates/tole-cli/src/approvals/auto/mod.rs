@@ -15,15 +15,19 @@
 use super::care::CareHandle;
 use crate::config::{self, Config};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod denied;
 pub mod eligibility;
 pub mod judge;
 pub mod paths;
 mod queue;
 
+pub(super) use denied::{marks, UNATTENDED};
+pub use denied::{off_write, sealed, writes as denial_writes};
 pub use eligibility::{AutoEligibility, Candidate, SessionAuto};
 pub(super) use queue::trim_retained;
 pub use queue::{Finished, JudgeJob};
@@ -123,6 +127,12 @@ struct Spent {
     last_hour: VecDeque<Instant>,
     /// `(session, call digest)` pairs a judge was already asked about (A9).
     judged: HashSet<(String, String)>,
+    /// `(session, key)` of what a person refused (`denied`).
+    denied: HashSet<(String, String)>,
+    /// Those of them that are not in the session's log yet.
+    owed: HashSet<(String, String)>,
+    /// Each session's one log (`None`: it had several) and whether it may be sealed.
+    tracked: HashMap<String, (Option<PathBuf>, bool)>,
 }
 
 impl AutoMode {
@@ -236,6 +246,8 @@ impl AutoReason {
 #[derive(Debug, Clone)]
 pub struct AutoEntry {
     pub eligibility: AutoEligibility,
+    /// The call's resolved target, eligible or not.
+    target: Option<String>,
     /// When the judge is due, for a candidate (unix milliseconds).
     due_at_ms: u64,
     /// The monotonic twin of `created_at_ms`.
@@ -250,9 +262,14 @@ pub struct AutoEntry {
 }
 
 impl AutoEntry {
-    fn new(eligibility: AutoEligibility, created_at_ms: u64, after: Duration) -> AutoEntry {
+    fn new(
+        (eligibility, target): (AutoEligibility, Option<String>),
+        created_at_ms: u64,
+        after: Duration,
+    ) -> AutoEntry {
         AutoEntry {
             eligibility,
+            target,
             due_at_ms: created_at_ms.saturating_add(after.as_millis() as u64),
             queued: Instant::now(),
             judging: false,
@@ -313,6 +330,10 @@ impl AutoEntry {
         }
     }
 }
+
+/// `fact/approval_auto`: the register that records that a request turned auto
+/// mode off for its session, so a later resume cannot turn it on again.
+pub const OFF_REGISTER: (&str, &str) = ("fact", "approval_auto");
 
 /// What a profile and a request say about auto mode for one session.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]

@@ -100,7 +100,7 @@ crate tole-cli 77037
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
 crate tole-core 61502
-file crates/tole-cli/src/approvals.rs 608
+file crates/tole-cli/src/approvals.rs 590
 file crates/tole-cli/src/config/apply.rs 1542
 file crates/tole-cli/src/config/project_trust.rs 587
 file crates/tole-cli/src/cron/mod.rs 1201
@@ -122,7 +122,6 @@ file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
 file crates/tole-cli/src/serve.rs 852
-file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
 file crates/tole-cli/src/session/assemble.rs 885
 file crates/tole-cli/src/session/host.rs 1305

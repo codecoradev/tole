@@ -5,6 +5,7 @@
 //! `Pending` -> `judging` (a mark, a person may still decide and wins) ->
 //! `committing` (one audit write, a person is told to wait) -> decided.
 
+use super::denied::keys;
 use super::{AutoEligibility, AutoEntry, AutoMode, AutoReason, Candidate, DecidedBy, MAX_RETAINED};
 use crate::approvals::{now_ms, ApprovalEvent, ApprovalQueue, ApprovalStatus, PendingApproval};
 use std::path::PathBuf;
@@ -64,7 +65,7 @@ impl ApprovalQueue {
     /// What a new entry carries; `None` without auto mode.
     pub(in crate::approvals) fn auto_entry(
         &self,
-        mut eligibility: AutoEligibility,
+        (mut eligibility, target): (AutoEligibility, Option<String>),
         created_at_ms: u64,
         (session_id, digest): (&str, Option<&str>),
     ) -> Option<Box<AutoEntry>> {
@@ -72,8 +73,15 @@ impl ApprovalQueue {
         if digest.is_none_or(|d| mode.was_judged(session_id, d)) {
             eligibility = AutoEligibility::Never("already_judged");
         }
+        if mode.is_refused(session_id, &keys(digest, target.as_deref())) {
+            eligibility = AutoEligibility::Never("denied_by_person");
+        }
         let after = mode.policy.after;
-        Some(Box::new(AutoEntry::new(eligibility, created_at_ms, after)))
+        Some(Box::new(AutoEntry::new(
+            (eligibility, target),
+            created_at_ms,
+            after,
+        )))
     }
 
     /// The entries whose wait is over, each marked so that no later call returns

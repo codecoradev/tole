@@ -73,36 +73,6 @@ pub struct PendingApproval {
     pub auto: Option<Box<auto::AutoEntry>>,
 }
 
-impl PendingApproval {
-    /// Is the hard expiry past? Never while an audited allow is being applied.
-    fn overdue(&self, now: u64) -> bool {
-        let late = now.saturating_sub(self.created_at_ms) > EXPIRY_SECS * 1000;
-        match &self.auto {
-            None => late,
-            Some(a) => a.overdue(late, now, self.created_at_ms),
-        }
-    }
-
-    /// The one place an entry leaves `Pending`; the caller holds the lock and
-    /// has checked that it is.
-    fn settle(&mut self, to: ApprovalStatus, by: DecidedBy, reason: Option<auto::AutoReason>) {
-        self.status = to;
-        if let Some(a) = &mut self.auto {
-            a.settle(by, reason);
-        }
-    }
-
-    fn outcome(&self, transitioned: bool) -> DecisionOutcome {
-        DecisionOutcome::Decided {
-            status: self.status,
-            session_id: self.session_id.clone(),
-            tool: self.tool.clone(),
-            transitioned,
-            decided_by: self.auto.as_ref().and_then(|a| a.decided_by),
-        }
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ApprovalStatus {
     Pending,
@@ -237,6 +207,10 @@ pub enum DecisionOutcome {
         transitioned: bool,
         /// How the entry was decided (#995); `None` without auto mode.
         decided_by: Option<DecidedBy>,
+        /// After a person's deny with auto mode, a late one too: what
+        /// [`auto::denial_writes`] records, so that no judge is asked about it after
+        /// a restart either.
+        deny_marks: Vec<String>,
     },
     /// An automatic verdict is being recorded right now (#995): a person's
     /// decision is refused for the moment, not taken.
@@ -356,7 +330,7 @@ impl ApprovalQueue {
         summary: Option<ActionSummary>,
     ) -> String {
         let call = (fingerprint, None);
-        let auto = AutoEligibility::Never("no_request");
+        let auto = (AutoEligibility::Never("no_request"), None);
         self.push_entry(
             session_id,
             tool,
@@ -377,8 +351,7 @@ impl ApprovalQueue {
         call: (u64, String),
         storage_path: std::path::PathBuf,
     ) -> String {
-        let never = AutoEligibility::Never("unattended_scope");
-        self.queue_call_for(session_id, req, call, storage_path, never)
+        self.queue_call_for(session_id, req, call, storage_path, auto::UNATTENDED)
     }
 
     /// [`Self::queue_call`], saying whether the judge may look at it (#995).
@@ -396,6 +369,7 @@ impl ApprovalQueue {
             Some(req.action_summary()),
         );
         let call = (call.0, Some(call.1));
+        let auto = (auto, req.target.clone());
         self.push_entry(session_id, t, d, call, storage_path, s, auto)
     }
 
@@ -408,7 +382,7 @@ impl ApprovalQueue {
         (fingerprint, call_digest): (u64, Option<String>),
         storage_path: std::path::PathBuf,
         summary: Option<ActionSummary>,
-        eligibility: AutoEligibility,
+        eligibility: (AutoEligibility, Option<String>),
     ) -> String {
         self.prune_expired();
         // Issue #255 (rescan #36): the id previously used only
@@ -570,13 +544,21 @@ impl ApprovalQueue {
                 return DecisionOutcome::Unknown;
             };
             if e.status != ApprovalStatus::Pending {
-                return e.outcome(false);
+                let e = e.clone();
+                return if allow {
+                    e.outcome(false)
+                } else {
+                    self.late_denial(&mut entries, &e)
+                };
             }
             if e.auto.as_ref().is_some_and(|a| a.committing()) {
                 return DecisionOutcome::Deciding;
             }
             self.leave_pending(e, allow, DecidedBy::Human, None);
-            (e.outcome(true), e.clone())
+            let settled = (e.outcome(true), e.clone());
+            let e = &settled.1;
+            self.note_refusal(&mut entries, &e.session_id, &auto::marks(e));
+            settled
         };
         // The entries lock is released: only the first decision is announced.
         self.notify(|| ApprovalEvent::Resolved {

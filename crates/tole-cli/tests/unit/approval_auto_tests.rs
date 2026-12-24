@@ -1,12 +1,13 @@
 //! #995: one entry is settled exactly once whoever comes first, and only a session
 //! with auto mode is ever judged.
 
-pub(super) use super::policy_tests::{edit, mode, mode_with, request, Folder};
+pub(super) use super::policy_tests::{edit, edit_text, mode, mode_with, request, Folder};
 use super::*;
 use crate::approvals::{
     approval_json, ApprovalEvent, ApprovalQueue, ApprovalStatus, DecisionOutcome, QueueApprover,
 };
-use serde_json::Value;
+use crate::test_dir::TestDir;
+use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
 use tole_core::approval::{Approver, Verdict};
 
@@ -146,3 +147,7 @@ pub(super) fn claimed(r: &Rig, input: &Value) -> JudgeJob {
 #[cfg(test)]
 #[path = "approval_auto_queue_tests.rs"]
 mod queue_tests;
+
+#[cfg(test)]
+#[path = "approval_auto_denied_tests.rs"]
+mod denied_tests;
