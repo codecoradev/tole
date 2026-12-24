@@ -192,6 +192,7 @@ fn approval<'a>(desc: &'a str) -> ApprovalRequest<'a> {
         description: desc,
         created_at: 100,
         expires_at: 1000,
+        auto_at: None,
     }
 }
 
@@ -243,6 +244,7 @@ fn a_bad_approval_id_is_refused() {
         tool: "t",
         resolution: Resolution::Denied,
         resolved_at: 1,
+        source: None,
     };
     assert_eq!(approval_resolved("g", 1, &o, &keep), Err(BuildError::BadId));
 }
@@ -260,6 +262,7 @@ fn a_resolution_carries_its_status_and_no_identity() {
             tool: "write_file",
             resolution: r,
             resolved_at: 500,
+            source: None,
         };
         let b = approval_resolved("gateway", 501, &o, &keep).unwrap();
         assert_eq!(b.id, "approval:apr-1a-2b:resolved");
@@ -284,4 +287,32 @@ fn the_destination_is_inside_the_signed_body() {
     let b = cron_run_finished("two", 7, &run("out"), &keep).unwrap();
     assert_eq!(a.id, b.id, "the same event id for every destination");
     assert_ne!(a.body, b.body);
+}
+
+/// #995: how an approval is decided is one closed word, and both keys are absent
+/// without auto mode, so the bodies above stay what they were.
+#[test]
+fn auto_mode_adds_one_key_to_each_approval_event() {
+    let mut a = approval("d");
+    let keys = |b: &Built| parse(b)["data"].as_object().unwrap().len();
+    let off = approval_requested("g", 1, &a, &keep).unwrap();
+    assert!(parse(&off)["data"].get("auto_at").is_none());
+    a.auto_at = Some(700);
+    let on = approval_requested("g", 1, &a, &keep).unwrap();
+    assert_eq!(parse(&on)["data"]["auto_at"], 700);
+    assert_eq!(keys(&on), keys(&off) + 1);
+    let mut o = ApprovalOutcome {
+        approval_id: "apr-1a-2b",
+        session_id: "s-1",
+        tool: "edit_file",
+        resolution: Resolution::Approved,
+        resolved_at: 1,
+        source: None,
+    };
+    let off = approval_resolved("g", 1, &o, &keep).unwrap();
+    assert!(parse(&off)["data"].get("source").is_none());
+    o.source = Some("auto");
+    let on = approval_resolved("g", 1, &o, &keep).unwrap();
+    assert_eq!(parse(&on)["data"]["source"], "auto");
+    assert_eq!(keys(&on), keys(&off) + 1);
 }

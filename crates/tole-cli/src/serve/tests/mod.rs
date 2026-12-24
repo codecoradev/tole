@@ -3,6 +3,7 @@
 #[path = "../../../tests/unit/serve_route_approvals_tests.rs"]
 mod approvals;
 mod care;
+#[path = "../../../tests/unit/serve_route_connection_tests.rs"]
 mod connection;
 #[path = "../../../tests/unit/serve_route_missions_tests.rs"]
 mod missions;
@@ -11,4 +12,5 @@ mod models;
 #[path = "../../../tests/unit/serve_route_profiles_tests.rs"]
 mod profiles;
 mod sessions;
+#[path = "../../../tests/unit/serve_route_support.rs"]
 mod support;

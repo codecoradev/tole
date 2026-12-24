@@ -181,8 +181,8 @@ pub fn view(entries: &[Entry]) -> Cow<'_, [Entry]> {
 }
 
 /// Prompt tokens of the most recent provider call made AFTER the last
-/// compaction (the summary call itself does not count: it saw the old,
-/// long transcript). `None` when no such call reported usage.
+/// compaction (neither the summary call, which saw the old transcript, nor an
+/// approval judge's, #995, counts). `None` when no such call reported usage.
 pub fn last_prompt_tokens(s: &dyn Storage) -> Option<u64> {
     let entries = s.entries();
     let after = last_compaction(entries);
@@ -190,7 +190,7 @@ pub fn last_prompt_tokens(s: &dyn Storage) -> Option<u64> {
     s.usages()
         .iter()
         .rev()
-        .filter(|u| transcript::reports_provider_usage(u))
+        .filter(|u| transcript::reports_provider_usage(u) && u.usage["role"] != "judge")
         .find(|u| match (after, index_of(&u.entry_id)) {
             (Some(ci), Some(i)) => i > ci,
             (Some(_), None) => false,
