@@ -895,5 +895,5 @@ pub fn preflight(
 }
 
 #[cfg(test)]
-#[path = "gate_tests.rs"]
+#[path = "../../tests/unit/plugin_gate_tests.rs"]
 mod tests;

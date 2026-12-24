@@ -43,6 +43,9 @@ pub fn approval_json(e: &PendingApproval) -> Value {
     if let Some(s) = &e.summary {
         row["summary"] = json!(s.finalized(&set));
     }
+    if let Some(a) = &e.auto {
+        a.add_to_row(&mut row, e.created_at_ms);
+    }
     row
 }
 

@@ -6,6 +6,7 @@ mod care;
 mod connection;
 #[path = "../../../tests/unit/serve_route_missions_tests.rs"]
 mod missions;
+#[path = "../../../tests/unit/serve_route_models_tests.rs"]
 mod models;
 #[path = "../../../tests/unit/serve_route_profiles_tests.rs"]
 mod profiles;

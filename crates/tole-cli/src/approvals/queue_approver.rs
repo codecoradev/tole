@@ -1,5 +1,6 @@
 //! The serve-face approver (moved out of `approvals.rs`, #1251 size ratchet).
 
+use super::auto::{AutoEligibility, SessionAuto};
 use super::{call_digest, call_fingerprint, ApprovalQueue};
 use crate::approvals::care::CareHandle;
 use std::sync::Arc;
@@ -24,6 +25,9 @@ pub struct QueueApprover {
     /// The session's care: at `Configured`, the allow list above is
     /// in force; stricter, it is not applied and every non-read-only call asks.
     care: CareHandle,
+    /// Set only for an opted-in serve session (#995). Without it (a mission, a
+    /// cron run, any other session) no call is ever judged automatically.
+    auto: Option<SessionAuto>,
 }
 
 impl QueueApprover {
@@ -40,7 +44,14 @@ impl QueueApprover {
             session_id: session_id.into(),
             storage_path,
             care: CareHandle::default(),
+            auto: None,
         }
+    }
+
+    /// Let the automatic reviewer look at this session's unanswered approvals.
+    pub fn with_auto(mut self, auto: Option<SessionAuto>) -> Self {
+        self.auto = auto;
+        self
     }
 
     /// Share the session's care level, so a route can tighten it while the
@@ -48,6 +59,16 @@ impl QueueApprover {
     pub fn with_care(mut self, care: CareHandle) -> Self {
         self.care = care;
         self
+    }
+}
+
+impl QueueApprover {
+    /// No pattern of the owner says deny or ask for this call.
+    fn no_rule_covers(&self, req: &ToolRequest<'_>) -> bool {
+        !matches!(
+            pattern_verdict(&self.patterns, req),
+            PatternVerdict::Deny | PatternVerdict::Ask
+        )
     }
 }
 
@@ -66,15 +87,26 @@ impl Approver for QueueApprover {
         }
         let fp = call_fingerprint(req.tool, req.input);
         let digest = call_digest(req.tool, req.input);
+        // A person's grant is spent as it is; the judge's only when the call is
+        // still in scope and still names the file it was judged for (#995).
+        let still_ok = |target: &str| {
+            let auto = self.auto.as_ref();
+            auto.is_some_and(|a| self.no_rule_covers(req) && a.still_eligible(req, target))
+        };
         if self
             .queue
-            .take_one_shot(&self.session_id, fp, Some(&digest))
+            .spend(&self.session_id, fp, Some(&digest), still_ok)
         {
             return Verdict::Allow;
         }
+        let eligibility = match &self.auto {
+            None => AutoEligibility::Never("unattended_scope"),
+            Some(_) if !self.no_rule_covers(req) => AutoEligibility::Never("allow_list_rule"),
+            Some(a) => a.classify(req),
+        };
         let path = self.storage_path.clone();
         self.queue
-            .queue_call(&self.session_id, req, (fp, digest), path);
+            .queue_call_for(&self.session_id, req, (fp, digest), path, eligibility);
         // Fail closed (#84): the turn settles ApprovalRequired — the
         // remote decision resumes it.
         Verdict::Deny

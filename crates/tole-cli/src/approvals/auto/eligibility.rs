@@ -51,6 +51,7 @@ pub struct Candidate {
     pub input: Arc<JudgeInput>,
     /// The profile's advisor model, the judge's default.
     pub advisor: Option<String>,
+    pub(super) session: SessionAuto,
 }
 
 /// Auto mode as one opted-in session has it. A mission, a cron run and a session
@@ -194,6 +195,7 @@ impl SessionAuto {
             target: target.to_string(),
             input: Arc::new(input),
             advisor: self.advisor.clone(),
+            session: self.clone(),
         })
     }
 }

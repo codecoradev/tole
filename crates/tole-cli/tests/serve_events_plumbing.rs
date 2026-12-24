@@ -197,6 +197,7 @@ fn pa(id: &str, status: ApprovalStatus) -> PendingApproval {
         storage_path: PathBuf::new(),
         seq: 0,
         summary: None,
+        auto: None,
     }
 }
 

@@ -84,6 +84,14 @@ pub(super) fn route(state: &State, p: &str, body: &str) -> (u16, serde_json::Val
             }
             (session_id, tool, status)
         }
+        // Not before auto mode is installed (#995).
+        tole_cli::approvals::DecisionOutcome::Deciding => {
+            return (
+                409,
+                json!({"error": "being decided automatically; list the approvals for the result",
+                       "id": id, "status": "pending"}),
+            );
+        }
         tole_cli::approvals::DecisionOutcome::Unknown => {
             return (404, json!({"error": "unknown approval id"}));
         }
