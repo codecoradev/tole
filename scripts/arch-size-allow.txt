@@ -90,7 +90,7 @@
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
 # 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
-crate tole-cli 75057
+crate tole-cli 75053
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -120,7 +120,7 @@ file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 899
 file crates/tole-cli/src/serve.rs 852
 file crates/tole-cli/src/serve_support/transport.rs 855
-file crates/tole-cli/src/session/assemble.rs 640
+file crates/tole-cli/src/session/assemble.rs 636
 file crates/tole-cli/src/session/host.rs 1064
 file crates/tole-cli/src/session/tools.rs 513
 file crates/tole-cli/src/skill/approve.rs 829

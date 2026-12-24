@@ -539,12 +539,8 @@ pub fn roster_for(policy: &FacePolicy, i: RosterInputs<'_>) -> Result<crate::too
 }
 
 #[cfg(test)]
-#[path = "../../tests/unit/assemble_default_prompt_tests.rs"]
-mod default_prompt_tests;
-
-#[cfg(test)]
-#[path = "../../tests/unit/assemble_workspace_tests.rs"]
-mod workspace_tests;
+#[path = "../../tests/unit/assemble_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[path = "../../tests/unit/assemble_skills_tests.rs"]
