@@ -22,6 +22,7 @@ decisions revalidate per request; auth failures are rate-limited per source IP).
 | Start a mission | `POST /sessions` `{cwd}` → `POST /sessions/{id}/prompt` `{text}` | the prompt is the mission goal (`tole mission` semantics chain turns; a serve prompt runs ONE turn; for chained turns use `POST /missions` below, #947) |
 | Mission status | `GET /sessions/{id}/status` | busy flag, entry count, model, effort, context window, name (#573), `usage_report` (tokens, cache-hit rate, request-size split; #211), mission cost report (`fact/mission` register, #201) |
 | **Pending approvals** | `GET /approvals` | queue entries: id, session, tool, status, and a `summary` (below); expires to denied after 15 min |
+| Turn automatic review off | `POST /approvals/auto` `{"enabled":false}` (#995) | only while the user config has it on, else `404`: no approval is decided by the automatic reviewer any more in this process, unspent automatic grants are withdrawn, and waiting entries stay for a person. `true` is a `400`; a restart brings the configured state back. A read-only device token gets `403` |
 | **Approve / deny** | `POST /approvals/{id}/decision` `{"decision":"allow"\|"deny"}` | allow = one-shot for exactly that (session, tool+input) + automatic resume; deny = recorded verdict. Only the first decision counts: the same verdict again answers `200` with `"resuming":false` and audits and resumes nothing; the opposite verdict, or any decision on an entry that already expired, answers `409` with the current `status`. An allow for a session this server no longer hosts (evicted from the 256-session live map, or the server restarted) with no cron run parked on it answers `409` with `"resuming":false` and an `error` saying the decision is recorded but nothing was resumed (reopen with `POST /sessions {"resume":"<id>"}` and send a new prompt); it never answers `202`. A session with a pending approval is never evicted, and eviction takes the least recently used idle session |
 | **Delegated children's approvals** | `GET /approvals` (entries with `source: "delegation"`), `POST /approvals/dap-…/decision` `{"decision":"allow","confirm":"<the same id>"\|"deny","fingerprint"?}` (#714) | the durable queue of delegated children, next to the list above: id, goal, node, tool, target, redacted `display`, age, seconds left, `fingerprint`, the `chain` of levels, and `text` (the whole request fenced as data, as `tole delegation approvals show` prints it). The same bearer token as every route. `allow` must repeat the id as `confirm` (no id, prefix or pattern means "all": `400`); only a pending request is decided (`409` with the reason for an expired, consumed, already decided or settled one, `404` unknown); the decision is bound to the request's fingerprint and recorded `via: serve`; the server refuses (`403`) when it runs under an agent session. No session is resumed (the child is already waiting). Requests exist only when `[delegation] approvals` is on. The children are those a server session's own `delegate` tool starts (#994: server sessions have `delegate` and `discuss` like the CLI; the start is an `apr-` approval of this list, a `--plan-mode` server or a plan-mode session has neither), so a client that follows `apr-` approvals also follows `dap-` ones. A read-only device token reads this list and gets `403` on the decision |
 | Prompt stops for an approval | `POST /sessions/{id}/prompt` answers `200 {"stopReason":"approval_required","approval":{"id","tool","status":"pending",…}}` (#571) | `approval` is the `GET /approvals` row (summary included) (`description` is sanitized to one line but not length-capped, as there) of the entry THIS turn queued for this session, found by a queue snapshot taken before the turn; its `id` is what `POST /approvals/{id}/decision` takes. If that entry expired or was decided before the lookup, `approval` is omitted: use `GET /approvals?session=<id>`. A stop that queued nothing (a pre-tool hook denial, a blocked stop gate, an unknown tool, a provider failure, a loop) stays `refusal` (its `problem` says which, see [Problem of a stopped turn](#problem-of-a-stopped-turn-1023)); ACP and the MCP session tool keep their own vocabulary (`refusal`) |
@@ -84,6 +85,22 @@ parameter or route. A `%` without two hex digits, or bytes that are not UTF-8, i
 (`%252F` is the text `%2F`) and `+` is a plus, not a space: encode a space as `%20`. The decoded value meets the
 same rules as before (a session id is `[A-Za-z0-9_-]`, 1 to 64), so an escaped form of a valid id is that id and
 nothing else becomes valid. `/hooks/<route>` is not part of this: it is for webhook senders, matched as written.
+
+## Automatic review (#995)
+
+Off unless the owner's user config turns it on ([approval-auto-mode.md](approval-auto-mode.md)); this
+version releases no class of call, so no approval is decided by it. While it is on, an approval row (the
+list, the prompt's `approval` and the event frames) has four more keys, and none of them without it:
+`expiresAtMs`; `autoResolvesAtMs`, only on a pending entry a reviewer will look at; `decidedBy` (`human`, `auto`
+or `timeout`), how it was decided and not who; and `autoReason`, a code such as `judge_refused`. A decision on an
+entry that was decided automatically answers `409` with `"decidedBy":"auto"`, also for the same verdict; a
+`deny` of an entry that was already decided or expired is recorded all the same, so the reviewer is not asked about that call or its file again in that session
+(`500` when that record could not be written: send it again; `"refusalRecorded":false` when a running turn
+holds the log: the refusal holds, and is recorded when the turn ends); during the
+one write that records a verdict it answers `409` with `"status":"pending"`. `POST /sessions` takes
+`"approval_auto": false` to keep a session out of it; `true` is a `400`. A session that is opened again has it only
+after a clean end of the server that left the session at rest. A decided or expired entry stays
+in the list for an hour after it was settled (the newest 256) instead of leaving it 15 minutes after it was made.
 
 ## Approval summary (#1041)
 

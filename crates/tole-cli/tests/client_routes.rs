@@ -48,6 +48,12 @@ const NOT_IN_CLIENT: &[(&str, &str, &str)] = &[
         "the inbound webhook: an outside sender calls it, authenticated by its own signature, \
          never a UI client with the serve token",
     ),
+    (
+        "POST",
+        "/approvals/auto",
+        "the owner's switch for automatic review (#995), served only while the user config turns \
+         that on, and no class of call is released: no client has a control for it yet",
+    ),
 ];
 
 fn pair(m: &str, p: &str) -> (String, String) {
@@ -109,10 +115,17 @@ fn client_and_serve_cover_the_same_routes() {
 /// Check 1: a real serve answers each listed route. The only answer an unknown
 /// route gets is `404 {"error": "not found"}`. The probes use ids that exist
 /// nowhere and an empty body, so none of them changes anything but
-/// `POST /sessions`, which opens one session.
+/// `POST /sessions`, which opens one session. The user config turns auto mode on
+/// (#995), because its switch is a route only then.
 #[test]
 fn every_listed_serve_route_is_served() {
-    let serve = Serve::spawn(&spawn_mock(0));
+    let dir = serve_harness::workspace_dir();
+    std::fs::create_dir_all(&dir).unwrap();
+    let config = serve_harness::home_of(&dir).join("tole/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let auto = "[approvals.auto]\nenabled = true\n[profiles.a.approvals_auto]\nenabled = true\n";
+    std::fs::write(&config, auto).unwrap();
+    let serve = Serve::spawn_in(&spawn_mock(0), dir, true);
     for (method, template) in SERVE_ROUTES {
         let path = template
             .replace("{id}", "nope")
