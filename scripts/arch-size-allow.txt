@@ -90,7 +90,7 @@
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
 # 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
-crate tole-cli 79470
+crate tole-cli 77083
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -99,7 +99,7 @@ crate tole-cli 79470
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
-crate tole-core 62800
+crate tole-core 61526
 file crates/tole-cli/src/approvals.rs 732
 file crates/tole-cli/src/config/apply.rs 1542
 file crates/tole-cli/src/config/project_trust.rs 587
@@ -121,16 +121,13 @@ file crates/tole-cli/src/plugin/cmd.rs 1658
 file crates/tole-cli/src/plugin/cmd_tests.rs 1989
 file crates/tole-cli/src/plugin/gate.rs 940
 file crates/tole-cli/src/plugin/gate_tests.rs 701
-file crates/tole-cli/src/review_gate.rs 942
 file crates/tole-cli/src/serve.rs 1030
 file crates/tole-cli/src/serve_support/auth.rs 545
 file crates/tole-cli/src/serve_support/transport.rs 855
 file crates/tole-cli/src/session/assemble.rs 885
-file crates/tole-cli/src/session/export.rs 546
 file crates/tole-cli/src/session/host.rs 1305
 file crates/tole-cli/src/session/tools.rs 513
-file crates/tole-cli/src/session/usage.rs 781
-file crates/tole-cli/src/skill/approve.rs 1274
+file crates/tole-cli/src/skill/approve.rs 829
 file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 file crates/tole-cli/src/skill/fetch.rs 517
@@ -176,10 +173,9 @@ file crates/tole-client/src/types.rs 784
 # tracked feature track; slices must offset later work in this crate.
 # 2026-12-15: 779 -> 784 (+5, #1480): the `window_assumed` field of SessionStatus
 # mirroring the serve route's additive `windowAssumed` wire key.
-file crates/tole-core/src/action_summary.rs 966
+file crates/tole-core/src/action_summary.rs 618
 file crates/tole-core/src/approval.rs 609
 file crates/tole-core/src/children/agents.rs 2316
-file crates/tole-core/src/children/memory.rs 682
 file crates/tole-core/src/delegation/approvals.rs 1038
 file crates/tole-core/src/delegation/approvals_tests.rs 1427
 file crates/tole-core/src/delegation/mod.rs 1301
@@ -189,12 +185,10 @@ file crates/tole-core/src/delegation/tests.rs 823
 file crates/tole-core/src/discussion/log.rs 1153
 file crates/tole-core/src/discussion/log_tests.rs 1062
 file crates/tole-core/src/discussion/mod.rs 998
-file crates/tole-core/src/integrations/gh.rs 657
 file crates/tole-core/src/integrations/git.rs 1336
 file crates/tole-core/src/integrations/gitea.rs 521
 file crates/tole-core/src/integrations/uteke.rs 699
 file crates/tole-core/src/integrations/verify_package.rs 667
-file crates/tole-core/src/jobs.rs 573
 file crates/tole-core/src/ledger/cron.rs 534
 file crates/tole-core/src/ledger/mod.rs 1211
 file crates/tole-core/src/ledger/tz.rs 634
