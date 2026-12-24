@@ -18,7 +18,7 @@
 //!
 //! The request carries what the owner types at the terminal and nothing else:
 //! `question`, `criteria`, `participants`, `budget_tokens`, `max_rounds`,
-//! `files` and `id`. Participants are the profiles of the OWNER's user config
+//! `files`, `id` and `parallel`. Participants are the profiles of the OWNER's user config
 //! (re-read per request); background files are named inside the serve
 //! workspace root, confined and read by the library like `--file`.
 
@@ -28,7 +28,7 @@ use super::State;
 use tole_cli::discuss::{self, Env, StartArgs};
 
 /// The only keys a discussion request may carry.
-const KEYS: [&str; 7] = [
+const KEYS: [&str; 8] = [
     "question",
     "criteria",
     "participants",
@@ -36,6 +36,7 @@ const KEYS: [&str; 7] = [
     "max_rounds",
     "files",
     "id",
+    "parallel",
 ];
 
 /// A library error as an answer: an unknown discussion is a 404, anything else
@@ -51,6 +52,9 @@ fn refused(e: &str) -> (u16, Value) {
     if e.contains("already has a contract")
         || e.contains("already running")
         || e.contains("is closed")
+        || e.contains("is finishing")
+        || e.contains("is in its last round")
+        || e.contains("owner notes, the most")
     {
         return (409, json!({"error": e}));
     }
@@ -106,6 +110,12 @@ pub(super) fn parse(body: &str) -> Result<StartArgs, (u16, Value)> {
                 .to_string(),
         ),
     };
+    let parallel = match req.get("parallel") {
+        None | Some(Value::Null) => false,
+        Some(v) => v
+            .as_bool()
+            .ok_or_else(|| bad("parallel must be true or false".into()))?,
+    };
     Ok(StartArgs {
         id,
         question,
@@ -118,6 +128,10 @@ pub(super) fn parse(body: &str) -> Result<StartArgs, (u16, Value)> {
         // A `tools` field is refused as unknown by the KEYS check above; this
         // stays empty.
         tools: Vec::new(),
+        parallel,
+        // Web searches are the owner's `--allow-web` on the command line
+        // (#902); a field for them is refused as unknown.
+        web_searches: 0,
     })
 }
 
@@ -161,6 +175,8 @@ pub(super) fn with_env<T>(
         // No host to start helper children here: a discussion that allows
         // tools is refused over serve, never run without them (#1039).
         delegator: None,
+        // Nor a search backend for web searches (#902).
+        web: None,
     };
     f(&env).map_err(|e| refused(&env.secrets.redact(&e)))
 }
@@ -241,17 +257,45 @@ pub(super) fn start(state: &State, body: &str) -> (u16, Value) {
     }
 }
 
+/// The owner note of a resume's body: `None` for no body, `{}` or a `null`
+/// note. Any other key is refused by name, so nothing that would widen the
+/// discussion can come with the note.
+fn note_of(body: &str) -> Result<Option<String>, String> {
+    if body.trim().is_empty() {
+        return Ok(None);
+    }
+    let req: Value = serde_json::from_str(body).map_err(|_| "invalid JSON body")?;
+    let obj = req.as_object().ok_or("the body must be a JSON object")?;
+    if let Some(k) = obj.keys().find(|k| *k != "note") {
+        return Err(format!("unknown field {k:?}: a resume takes only note"));
+    }
+    match obj.get("note") {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(s)) => Ok(Some(s.clone())),
+        Some(_) => Err("note must be a string".into()),
+    }
+}
+
 /// `POST /discussions/{id}/resume`: `tole discuss resume` for one that was
 /// interrupted (a crash, a failed call). `202`; `409` when it is closed or
-/// already running. Takes no body: there is nothing to change.
-pub(super) fn resume(state: &State, id: &str) -> (u16, Value) {
+/// already running. An empty body is that; `{"note": "..."}` is `--note`
+/// (#1078): an open discussion goes on with the note, a closed one is continued
+/// by a new discussion, whose id is the answer's. `note` is the only key.
+pub(super) fn resume(state: &State, id: &str, body: &str) -> (u16, Value) {
     if !tole_core::discussion::id_ok(id) {
         return (400, json!({"error": "invalid discussion id"}));
     }
     if let Err(e) = writable(state) {
         return e;
     }
-    match with_env(state, false, |env| state.discussions.resume(id, env)) {
+    let note = match note_of(body) {
+        Ok(n) => n,
+        Err(e) => return (400, json!({"error": e})),
+    };
+    match with_env(state, false, |env| match &note {
+        None => state.discussions.resume(id, env),
+        Some(n) => state.discussions.resume_with_note(id, n, env),
+    }) {
         Ok(v) => (202, v),
         Err(e) => e,
     }

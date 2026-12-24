@@ -192,7 +192,12 @@ pub fn cron_run_finished(
 ) -> Result<Built, BuildError> {
     let id = cron_event_id(run.fire_id);
     let redacted = redact(run.output);
-    let (summary, truncated) = cut_bytes(&redacted, MAX_CRON_SUMMARY);
+    let (mut summary, truncated) = cut_bytes(&redacted, MAX_CRON_SUMMARY);
+    // Control characters alone would show as an empty message (#1520); a run
+    // with no output at all keeps its empty summary.
+    if super::verification::unseen(run.output) && !run.output.trim().is_empty() {
+        summary = super::verification::NO_VISIBLE_TEXT;
+    }
     let field = |s: &str| cut_chars(&redact(s), MAX_FIELD_CHARS);
     let mut data = json!({
         "job": field(run.job_id),
