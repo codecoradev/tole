@@ -709,7 +709,10 @@ Here is the draft post ...
 - **Fields (all optional, nothing else is read):** `verified` (a list of
   `{claim, source?}`), `cut` (a list of `{claim, reason?}`), `score` and
   `threshold` (numbers on one scale the job picks). Unknown keys are ignored.
-  tole does not compare `score` with `threshold`; the gateway does.
+  tole does not compare `score` with `threshold`; the gateway does. The scale is
+  per job: a score means something only next to the `threshold` of the same job,
+  so scores of different jobs are not comparable and must not be ranked, averaged
+  or held to one shared threshold.
 - **Where it goes:** the `cron_run_finished` event gets an additive
   `data.verification` object (see
   [webhook-delivery-design.md](webhook-delivery-design.md)); a `command:`
@@ -730,7 +733,11 @@ Here is the draft post ...
   the longer list until it fits); control characters and every invisible or
   reordering one (bidi, zero-width, line/paragraph separators, variation
   selectors, the Unicode Tag block) become spaces; every text is redacted after
-  JSON unescaping, then cut. A cut sets `truncated: true` on the card so a
+  JSON unescaping, then cut. A `claim` made only of such characters is shown as
+  `(no visible text)` and the rest of the card stays (an empty or blank one is
+  still an entry without a `claim`); so is a webhook `summary` made only of them
+  (one that is empty or only whitespace is sent as it is).
+  A cut sets `truncated: true` on the card so a
   gateway never shows a clipped list as complete. The 3 KiB cap is structural:
   with the 4 KiB summary cap (8 KiB at worst once JSON-escaped) and the
   envelope fields, a card can never push the event over its 16 KiB body limit,
