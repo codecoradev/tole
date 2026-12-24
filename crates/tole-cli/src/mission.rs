@@ -173,7 +173,7 @@ fn fresh_mission_prompt(
     format!(
         "{}{}{}",
         persona.map_or_else(|| crate::default_prompt_for(false), str::to_string),
-        mission_prompt(goal, verify),
+        mission_prompt(goal, verify) + tole_cli::mission_goal::receipt_rule(registry),
         mission_review_section(registry)
     )
 }

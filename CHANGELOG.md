@@ -10,8 +10,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - First-party tool-definition recall (#875 phase 1): a shared `ToolDefIndex` seam in tole-core with a local lexical adapter, wired into the CLI as the ReadOnly `search_tools` tool behind `TOLE_TOOL_DEF_INDEX=local` (default off — the tool roster behaves exactly as before); candidates carry ids, tool and manifest hash only, never description or schema text, and the base context prefix stays stable with discovered definitions joining as conversation-level entries.
+- The mission prompt asks for receipts (#1519): when `verify_quote` is registered, a fresh mission gets one more rule (130 bytes) to end each claim that cites a web page with `[quote | URL]`, from a `verify_quote` call that returned `full`. Delegated children and the independent participants of a discussion are missions, so they get it too; inline discussion voices have no tools and are not asked. A session started before keeps the prompt pinned in its header.
 
-- `[mcp_tools]` in the user config limits which tools of a connected MCP server are offered to the model (#1552), e.g. `uteke = ["uteke_room_recall"]`. Unlisted tools do not register, so their definitions are no longer sent with every request; a server without a list keeps all its tools, and the plugin lock still checks the whole manifest. At start-up tole reports a server whose definitions add 2,000 tokens or more (approximate), and each tool's share with `TOLE_VERBOSE=1`. A project config cannot set it. Embedders: `McpServerConfig` has a new field `tools`.
+### Fixed
+
+- A cron self-check card is no longer lost to one unreadable entry (#1520): a `claim` made only of control or invisible characters was cleaned to empty and dropped the whole `verification` card; it now reads `(no visible text)`, in the `cron_run_finished` event and in `TOLE_CRON_VERIFICATION`. A webhook `summary` made only of such characters gets the same placeholder (a run without output keeps its empty summary). The docs now say that the `score` scale is per job, so scores of different jobs are not comparable. The unit tests of `sanitize.rs` and `config/session_settings.rs` moved to `tests/unit/` (still included by `#[path]`) to keep the size guard.
+- Test only: the delegated child that ignores SIGTERM says when its trap is set before the test signals it (#1396). The signal used to race the start of the child's shell, so a slow start (reported on macOS) failed the test.
+- Test only: the watch test over two file names that differ only in invalid UTF-8 states the platform fact on macOS, where creating such a name is refused (#1414); the Linux test is unchanged.
+- Docs: the self-authored `rm` exception does not cover `/tmp`, and the session scratch directory is the answer there; the window between its ownership check and the `rm` is written down as an accepted residual in the threat model (#1517). No behaviour change.
 
 ### Changed
 

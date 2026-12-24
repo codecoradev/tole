@@ -449,6 +449,16 @@ a pre-existing file, another session's file and a directory that holds anything
 else stay refused. On a file system that reports no
 birth time the exception never applies.
 
+The exception does not cover `/tmp` (unless the workspace itself is there): the
+file tools cannot write outside the workspace, so nothing out there is ever
+recorded as the session's own, and `rm -rf /tmp/x` stays refused. The scratch directory is the answer for
+temporary files, and it needs no `rm` at all.
+
+The exception is a check followed by a separate `rm`, not one atomic step. What
+another process puts into a covered directory between the two is deleted with
+it, so do not let a detached job write into a directory the agent is about to
+remove (the residual is in the RC-1 row of the threat model).
+
 ## See also
 
 - [approving-delegated-work.md](approving-delegated-work.md): a child that
