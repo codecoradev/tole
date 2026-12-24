@@ -5,6 +5,8 @@ use super::*;
 
 #[path = "note_tests.rs"]
 mod note;
+#[path = "note_helper_tests.rs"]
+mod note_helpers;
 
 const SEARCH: &str = "mcp_nginjen_search";
 
