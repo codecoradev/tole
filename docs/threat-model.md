@@ -467,11 +467,13 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
   every prompt, with or without `a` (#1516, #1591): the request is printed, the
   waiting lines are read away until none came for 400 ms, the line typed
   without Enter is cleared, and only then is the question printed. Input still
-  arriving after 3 seconds, a waiting Ctrl+D and a terminal that cannot be read
-  or cleared deny. This reads stdin itself, so it also holds for a terminal that
+  arriving after 3 seconds, a waiting Ctrl+D, a terminal that cannot be read
+  or cleared and one that is not in line mode (`stty -icanon`, where an earlier
+  read may have taken later lines too) deny. This reads stdin itself, so it also holds for a terminal that
   is not the controlling one. Not covered: the rest of a paste that pauses for
-  more than 400 ms, and Windows, where nothing is dropped. The y/N questions of owner commands and of the start (a
-  project config, a skill, `tole upgrade`, ...) do not have this guard.
+  more than 400 ms, and Windows, where nothing is dropped. The y/N questions of
+  owner commands and of the start (a project config, a skill, `tole upgrade`,
+  ...) do not have this guard.
 
 **`tole config onboard`.** Writes a comments-only template (no key, so it
 switches nothing on for any face), create-only (exclusive create, mode 0600;

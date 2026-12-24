@@ -63,6 +63,24 @@ fn the_rest_of_a_pasted_message_does_not_answer_in_chat() {
     assert!(!dir.join("Makefile").exists());
 }
 
+/// Without line mode the read of the message took the `y` lines too, where
+/// nothing can drop them: the prompt denies.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_terminal_that_is_not_in_line_mode_denies() {
+    let (dir, mut t) = start(&["chat"]);
+    t.expect("you>");
+    let stdin = format!("/proc/{}/fd/0", t.pid());
+    let mut stty = std::process::Command::new("stty");
+    let set = stty.args(["-F", &stdin, "-icanon"]).status().unwrap();
+    assert!(set.success());
+    t.send("write it\ny\ny\n");
+    t.expect("denied: the terminal is not in line mode");
+    // The buffered lines are the next messages, answers to nothing.
+    t.expect("you>");
+    assert!(!dir.join("Makefile").exists());
+}
+
 #[test]
 fn a_paste_that_is_still_arriving_does_not_answer() {
     // A machine that stalls for the quiet time (400 ms) makes a later line a

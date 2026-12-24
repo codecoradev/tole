@@ -23,27 +23,42 @@ enum Next {
 /// Clears the terminal at stdin, which `input` reads and the caller holds
 /// locked: the number of lines dropped, or why the call is denied.
 pub(crate) fn settle(input: &mut impl BufRead) -> Result<usize, &'static str> {
-    let dropped = drain(|| next(input), QUIET, LIMIT)?;
-    if !flush() {
-        return Err("the terminal could not be cleared of earlier input");
+    // Without line mode one read takes several lines, and those an earlier read
+    // left in the buffer of `input` can be neither seen nor dropped here.
+    if !line_mode() {
+        return Err("the terminal is not in line mode (stty icanon)");
     }
-    Ok(dropped)
+    let (start, mut dropped) = (Instant::now(), 0);
+    loop {
+        dropped += drain(|| next(input), QUIET, || start.elapsed() >= LIMIT)?;
+        if !flush() {
+            return Err("the terminal could not be cleared of earlier input");
+        }
+        // The flush drops what the kernel's line buffer holds (4 KiB on Linux).
+        // Input that came in just before it may be longer: then once more.
+        match ready() {
+            Some(false) => return Ok(dropped),
+            Some(true) => {}
+            None => return Err("the terminal could not be read"),
+        }
+    }
 }
 
-/// Takes lines until none came for `quiet`; the number of lines taken.
+/// Takes lines until none came for `quiet`; the number of lines taken. A line
+/// that comes when it is `late` denies.
 fn drain(
     mut next: impl FnMut() -> Next,
     quiet: Duration,
-    limit: Duration,
+    late: impl Fn() -> bool,
 ) -> Result<usize, &'static str> {
-    let (start, mut last, mut lines) = (Instant::now(), Instant::now(), 0);
+    let (mut last, mut lines) = (Instant::now(), 0);
     loop {
+        // Taken before the look: a stall after it must not count as quiet.
+        let was_quiet = last.elapsed() >= quiet;
         match next() {
-            Next::Line if start.elapsed() >= limit => {
-                return Err("input kept arriving before the question")
-            }
+            Next::Line if late() => return Err("input kept arriving before the question"),
             Next::Line => (last, lines) = (Instant::now(), lines + 1),
-            Next::Nothing if last.elapsed() >= quiet => return Ok(lines),
+            Next::Nothing if was_quiet => return Ok(lines),
             Next::Nothing => {}
             Next::End => return Err("end of input (Ctrl+D) before the question"),
             Next::Failed => return Err("the terminal could not be read"),
@@ -51,22 +66,13 @@ fn drain(
     }
 }
 
-/// Waits up to 10 ms for a line at stdin and takes it. A terminal is readable
-/// only once a whole line (or an end of input) waits, so the read never blocks.
-#[allow(unsafe_code)] // SAFETY: poll gets one valid pollfd that outlives the call.
+/// Takes the next line at stdin. In line mode a terminal is readable only once
+/// a whole line (or an end of input) waits, so the read does not block.
 fn next(input: &mut impl BufRead) -> Next {
-    let mut stdin = libc::pollfd {
-        fd: libc::STDIN_FILENO,
-        events: libc::POLLIN,
-        revents: 0,
-    };
-    // SAFETY: see above.
-    match unsafe { libc::poll(&mut stdin, 1, 10) } {
-        0 => return Next::Nothing,
-        -1 if interrupted() => return Next::Nothing,
-        -1 => return Next::Failed,
-        _ if stdin.revents & libc::POLLNVAL != 0 => return Next::Failed,
-        _ => {}
+    match ready() {
+        Some(true) => {}
+        Some(false) => return Next::Nothing,
+        None => return Next::Failed,
     }
     let read = input.fill_buf().map(<[u8]>::len);
     input.consume(*read.as_ref().unwrap_or(&0));
@@ -75,6 +81,38 @@ fn next(input: &mut impl BufRead) -> Next {
         Ok(_) => Next::Line,
         Err(e) if e.kind() == std::io::ErrorKind::Interrupted => Next::Nothing,
         Err(_) => Next::Failed,
+    }
+}
+
+/// Whether stdin is readable within 10 ms; `None` when that cannot be asked.
+/// `select`, since `poll` refuses `/dev/tty` on macOS.
+#[allow(unsafe_code)] // SAFETY: plain C structs, valid for the call; descriptor 0 fits an fd_set.
+fn ready() -> Option<bool> {
+    let mut wait = libc::timeval {
+        tv_sec: 0,
+        tv_usec: 10_000,
+    };
+    let none = std::ptr::null_mut();
+    // SAFETY: see above; an all-zero fd_set is the empty set.
+    let n = unsafe {
+        let mut set: libc::fd_set = std::mem::zeroed();
+        libc::FD_SET(libc::STDIN_FILENO, &mut set);
+        libc::select(libc::STDIN_FILENO + 1, &mut set, none, none, &mut wait)
+    };
+    match n {
+        -1 if interrupted() => Some(false),
+        -1 => None,
+        n => Some(n > 0),
+    }
+}
+
+/// Whether stdin's terminal hands out whole lines, one a read.
+#[allow(unsafe_code)] // SAFETY: tcgetattr fills one valid termios; all-zero is a valid one.
+fn line_mode() -> bool {
+    // SAFETY: see above.
+    unsafe {
+        let mut mode: libc::termios = std::mem::zeroed();
+        libc::tcgetattr(libc::STDIN_FILENO, &mut mode) == 0 && mode.c_lflag & libc::ICANON != 0
     }
 }
 
