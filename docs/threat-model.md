@@ -455,10 +455,16 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
 - The saved pattern reaches every face that reads the user config,
   `mission`, `serve`, `mcp` and cron included, not only the terminal where
   it was answered.
-- The config edit re-reads the file right before the atomic rename and gives
-  up if it changed, but there is no lock: an edit by another process in the
-  short window between that re-read and the rename is lost. The edit is the
-  owner's own interactive answer, so this was accepted rather than locked.
+- The config edit runs under an exclusive advisory lock on the sidecar
+  `config.toml.lock` (mode 0600, a symlink is refused, a 5 second bound),
+  which every `tole` command that edits the user config takes, so two `tole`
+  processes cannot lose each other's edit (#1516). A program that does not
+  take the lock (a text editor) can still lose a save made between the last
+  re-read and the rename; a change before that re-read makes the edit give up.
+- Complete lines typed before the plain prompt is shown are dropped when it
+  offers `a` (#1516), so they cannot accept it. Not covered: text typed without
+  Enter (it is in the line the human then submits), a prompt without an offer,
+  a terminal that is not the controlling one, and Windows.
 
 **`tole config onboard`.** Writes a comments-only template (no key, so it
 switches nothing on for any face), create-only (exclusive create, mode 0600;
@@ -1492,9 +1498,10 @@ the design does about it:
   the intended table only, and the result must stay within the 64 KiB `tole`
   loads. All of this is checked before the first file is written. The write goes
   through a uniquely named temporary file in the same directory (the old file's
-  mode, 0600 for a new one), a sync and a rename. A second writer between the
-  read and the rename can still lose its edit (the file has no lock), as with
-  the other config commands. A rename replaces the directory entry: a config
+  mode, 0600 for a new one), a sync and a rename. The read
+  and the rename happen under `config.toml.lock`, as with the other config
+  commands, so only a writer that does not take that lock (a text editor) can
+  still lose a save. A rename replaces the directory entry: a config
   with more than one hard link diverges from its other names, and ACLs and
   extended attributes of the old file are not carried over.
 - **Files and races.** The persona and skill files are created with mode 0600
@@ -1945,7 +1952,7 @@ serve credential is still approval authority.
 | **Token or provider key baked into an image, a compose file or an argument list** | The serve token is a Docker secret read with `--token-file`; the provider key is a secret file the entrypoint copies into `TOLE_API_KEY` for tole; nothing is in the image, the compose file, `docker inspect` or `ps`. tole is non-dumpable and scrubs secret-shaped variables from its children | The secret files are readable by the container user, so a command the model runs (approved by the owner) can `cat` the token and approve its own Writes, as in fleet-daemon.md "Sandbox decision". Not closed here; follow-up: root-start entrypoint with `--token-fd` |
 | **Lock-out of the owner from the internet** (the failed-auth limiter counts the proxy's address) | `Caddyfile`/`nginx.conf`: the nginx template rate-limits requests; the recommended deployment is a private network or an address allowlist at the proxy | Anyone who can reach the proxy can send ten wrong tokens a minute and make every request answer `429` (a denial of service, not a bypass); tole does not read `X-Forwarded-For` (follow-up: a trusted-proxy setting) |
 | **A proxy that buffers or times out the event stream** | The templates turn response buffering and compression off, set no read timeout below a turn (`POST .../prompt` answers when the turn ends) and pass `TOLE_SERVE_HEARTBEAT_SECS`; a dropped stream resumes losslessly with `?after=<seq>`; `scripts/container/stream_probe.py` checks both through a given URL | Ephemeral frames (`text_delta`) of a gap are lost by design. Run against Caddy 2.11.9 and nginx 1.27 on one Docker host with a stand-in provider (2026-11-28): frames arrive unbatched and the resume check passes; not run with a public certificate or a real provider. Caddy's `request_buffers` does not turn a chunked HTTP/1.1 request body into a `Content-Length` one (tole answers `400`; `tole-client` sends a length, nginx does it) |
-| **A command the model runs escapes the "container as sandbox"** | Non-root user, all capabilities dropped (the proxy too), `no-new-privileges`, read-only root filesystem, process cap, no published port, ledgers outside the file-tool jail (`--sessions-dir /data/sessions`) | The container is not the command sandbox of sandbox-design.md: commands run as the container user with open outbound network, can read `/data` and the secret files, and share the host kernel. bwrap is not installed and normally cannot run in a container without relaxing seccomp or AppArmor; an `optional` sandbox counts as `required` in serve |
+| **A command the model runs escapes the "container as sandbox"** | Non-root user, all capabilities dropped (the proxy too), `no-new-privileges`, read-only root filesystem, process cap, no published port, ledgers outside the file-tool jail (`--sessions-dir /data/sessions`) | The container is not the command sandbox of sandbox-design.md: commands run as the container user with open outbound network, can read `/data` and the secret files, and share the host kernel. bwrap is not installed and cannot run in a default container: it needs a wider seccomp profile and an unmasked `/proc`, which open the kernel's user namespace surface to every process in it (sandbox-design.md §13.1, #1016); an `optional` sandbox counts as `required` in serve |
 
 ### Approval auto mode (#995, proposed, design only)
 
