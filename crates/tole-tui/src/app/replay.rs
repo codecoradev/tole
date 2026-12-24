@@ -12,13 +12,15 @@ impl App {
         if lines.is_empty() {
             return;
         }
-        let mut out = self.transcript.line(
+        let mut out = self.transcript.flush();
+        self.transcript.end_answer();
+        out.extend(self.transcript.line(
             Kind::Note,
             &format!(
                 "(replay: the last {} line(s) of the session log)",
                 lines.len()
             ),
-        );
+        ));
         for l in lines {
             match l {
                 ReplayLine::User(t) => {
@@ -27,6 +29,7 @@ impl App {
                 ReplayLine::Text(t) => {
                     out.extend(self.transcript.push(Kind::Text, t));
                     out.extend(self.transcript.flush());
+                    self.transcript.end_answer();
                 }
                 ReplayLine::Tool { ok, summary } => {
                     let line = if *ok {
@@ -95,5 +98,28 @@ mod tests {
         // [0] is the replay note; the answer's two lines follow, and the
         // tail did not stay partial.
         assert_eq!(&texts[1..], ["one", "two"]);
+    }
+
+    /// #1544: an answer with an unclosed fence styles only itself; the next
+    /// replayed answer is text again, and so is one after a live answer
+    /// that left a fence open.
+    #[test]
+    fn an_unclosed_fence_does_not_style_the_next_replayed_answer() {
+        let mut app = App::default();
+        let _ = app.transcript.push(Kind::Text, "```\nlive code\n");
+        app.take_out();
+        app.replay(&[
+            ReplayLine::Text("first\n```\ncode".into()),
+            ReplayLine::Tool {
+                ok: true,
+                summary: "▸ read_file a.rs".into(),
+            },
+            ReplayLine::Text("second".into()),
+        ]);
+        let out = app.take_out();
+        let kind = |t: &str| out.iter().find(|o| o.text.trim() == t).unwrap().kind;
+        assert_eq!(kind("first"), Kind::Text, "{out:?}");
+        assert_eq!(kind("code"), Kind::Code, "{out:?}");
+        assert_eq!(kind("second"), Kind::Text, "{out:?}");
     }
 }
