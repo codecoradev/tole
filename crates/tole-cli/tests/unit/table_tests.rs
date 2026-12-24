@@ -200,6 +200,7 @@ fn run_with(template: Option<&str>) -> (String, usize) {
         make,
         workdir: &dir,
         delegator: None,
+        web: None,
     };
     let args = crate::discuss::StartArgs {
         id: Some("pick-db".into()),
@@ -210,6 +211,8 @@ fn run_with(template: Option<&str>) -> (String, usize) {
         max_rounds: Some(3),
         files: vec![],
         tools: vec![],
+        parallel: false,
+        web_searches: 0,
     };
     let out = crate::discuss::start(&args, &env).unwrap();
     let n = calls.lock().unwrap().len();

@@ -32,6 +32,16 @@ Unattended (background, CI, a script):
 const GOAL_OPEN: &str = "You are running an autonomous mission toward ONE goal:\n<goal>\n";
 const GOAL_CLOSE: &str = "\n</goal>\n\nRules:\n- Maintain your plan with the todo_write";
 
+/// The mission rule that asks for receipts (#1046, docs/receipts.md), given only
+/// when `verify_quote` is registered: a prompt never names a tool that is not there.
+pub fn receipt_rule(registry: &tole_core::tool::ToolRegistry) -> &'static str {
+    if registry.get("verify_quote").is_none() {
+        return "";
+    }
+    "- End each claim that cites a web page with `[quote | URL]`: the matched_quote and url of a \
+     verify_quote call that returned full.\n"
+}
+
 /// An empty `goal` (a `--resume` that was not given one) becomes the goal of
 /// the mission `id`, read back from its pinned prompt.
 pub fn fill(goal: &mut String, id: &str, system_prompt: Option<&str>) -> Result<()> {

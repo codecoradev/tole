@@ -24,3 +24,9 @@ serde_json = { workspace = true }
 # Display width of a char in terminal cells (#1540); the version ratatui
 # already uses, so the lockfile gains no new package.
 unicode-width = "0.2"
+
+# SIGTERM / SIGHUP restore the terminal (#1544) through its safe `flag` API:
+# no `unsafe` in this crate. Already in the lockfile through crossterm, same
+# version; without default features (no iterator thread).
+[target.'cfg(unix)'.dependencies]
+signal-hook = { version = "0.3.18", default-features = false }
