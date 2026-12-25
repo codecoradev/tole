@@ -143,8 +143,9 @@ Never merge on schedule or assumption:
    request to the provider failed or the review stopped early, it ends red and
    the comment says the review is incomplete, whatever the action wrote first
    (a fork's token cannot correct the comment; the job is still red). A PR of
-   lockfiles only stays green without a verdict, because Cora does not read
-   them: its summary says so, and the dependency change is checked by hand.
+   lockfiles only is always red, since Cora does not read them and a lockfile
+   does not go green without a verdict (#914): check the dependency change by
+   hand and say so in the PR.
 3. Code-scanning alerts on the PR head — investigate each one.
 4. Validate every finding against the code: real → fix with a regression
    test; false positive → dismiss **with evidence**.

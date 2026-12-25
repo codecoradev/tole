@@ -7,8 +7,6 @@ requests before it. This reads what the action left behind and decides again.
 
   cora-verdict.py check PROGRESS_LOG SARIF    exit 0: finished. Exit 1: not,
                                               with one reason a line on stdout.
-                                              Exit 3: not, and Cora stopped
-                                              before it read a diff.
   cora-verdict.py comment                     the action's comment on stdin, the
                                               corrected comment on stdout.
 
@@ -54,6 +52,10 @@ def reasons(progress, sarif):
         why.append(f"{failed} review request(s) failed")
     if "unreadable" in seen:
         why.append("a progress event could not be read")
+    if seen == ["started"] and not sarif.strip():
+        # Cora exits 0 and writes nothing when `review.exclude` leaves it no
+        # file. A PR of lockfiles gets here, since the #914 skip never takes one.
+        return ["Cora found no file it reads (lockfiles are left out): check them by hand"]
     if not seen:
         why.append("the review left no progress events")
     elif seen[-1] != "complete":
@@ -91,11 +93,8 @@ def read(path):
 
 def main(args):
     if len(args) == 3 and args[0] == "check":
-        progress, sarif = read(args[1]), read(args[2])
-        why = reasons(progress, sarif)
+        why = reasons(read(args[1]), read(args[2]))
         print("\n".join(why), end="\n" if why else "")
-        if why and events(progress) == ["started"] and not sarif.strip():
-            return 3
         return 1 if why else 0
     if args == ["comment"]:
         sys.stdout.write(corrected(sys.stdin.read()))

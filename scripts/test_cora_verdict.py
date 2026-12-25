@@ -66,8 +66,11 @@ class Check(unittest.TestCase):
 
     def test_a_killed_review_is_unfinished(self):
         self.unfinished(START + CALL, STAND_IN, "stopped before", "could not complete")
-        self.unfinished(START, "", "stopped before", "no readable result")
+        self.unfinished(START, STAND_IN, "stopped before", "could not complete")
         self.unfinished(START + DONE + '{"status":"comp', sarif(), "not be read", "stopped before")
+
+    def test_a_diff_without_a_file_cora_reads_has_no_verdict(self):
+        self.unfinished(START, "", "found no file it reads")
 
     def test_missing_or_odd_files_are_unfinished(self):
         self.unfinished("", "", "no progress events", "no readable result")
@@ -113,13 +116,6 @@ class Command(unittest.TestCase):
             done = self.run_script("check", str(log), str(result))
             self.assertEqual(done.returncode, 1)
             self.assertEqual(done.stdout, "1 review request(s) failed\n")
-            log.write_text(START)
-            result.write_text("")
-            done = self.run_script("check", str(log), str(result))
-            self.assertEqual(done.returncode, 3)
-            log.write_text(START + CALL)
-            done = self.run_script("check", str(log), str(result))
-            self.assertEqual(done.returncode, 1)
             done = self.run_script("check", str(log) + "x", str(result))
             self.assertEqual(done.returncode, 1)
         self.assertEqual(self.run_script("comment", stdin="a").returncode, 0)

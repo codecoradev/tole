@@ -243,19 +243,8 @@ jobs:
             || cp scripts/cora-verdict.py "$verdict"
           # The script needs no token, and may be the PR's own copy.
           judge() { env -u ACCESS_TOKEN -u GH_TOKEN python3 -I "$verdict" "$@"; }
-          code=0
-          why=$(judge check cora-progress.log cora-results.sarif) || code=$?
-          if [ "$code" -eq 0 ]; then
+          if why=$(judge check cora-progress.log cora-results.sarif); then
             echo "The review finished."
-            exit 0
-          fi
-          # Cora leaves lockfiles, docs and the changelog out (`review.exclude`),
-          # but a PR of lockfiles is not skipped above (#914). It then stops
-          # before it reads a diff, at every run: no verdict, and no failure.
-          if [ "$code" -eq 3 ] && files=$(git diff --name-only "origin/$BASE_REF...HEAD") && [ -n "$files" ] \
-            && ! printf '%s\n' "$files" | grep -qvE '(^|/)[^/]*\.lock$|^docs/|^CHANGELOG\.md$'; then
-            echo "::notice title=Cora Review::Nothing Cora reads: lockfiles only. There is no Cora verdict; check the dependency change by hand."
-            echo "Cora does not read lockfiles, so there is no Cora verdict for this PR. Check the dependency change by hand." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           why="${why:-the check itself failed}"
