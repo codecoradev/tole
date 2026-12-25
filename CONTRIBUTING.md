@@ -139,6 +139,9 @@ Never merge on schedule or assumption:
    issue comment — it must say "✅ No issues found" or list concrete
    findings. "Review could not complete" / LLM error = blocker → re-run
    until a real verdict (or consciously accept with documented justification).
+   The job checks this itself (`scripts/cora-verdict.py`, #1590): when a
+   request to the provider failed or the review stopped early, it ends red and
+   the comment says the review is incomplete, whatever the action wrote first.
 3. Code-scanning alerts on the PR head — investigate each one.
 4. Validate every finding against the code: real → fix with a regression
    test; false positive → dismiss **with evidence**.

@@ -206,6 +206,7 @@ jobs:
           fi
 
       - name: Run Cora AI Code Review
+        id: review
         if: steps.release_sync.outputs.skip != 'true' && steps.scope.outputs.all_excluded != 'true'
         uses: codecoradev/cora-review-action@v1
         with:
@@ -218,3 +219,44 @@ jobs:
 
           review-timeout-seconds: ${{ vars.CORA_REVIEW_TIMEOUT_SECONDS || secrets.CORA_REVIEW_TIMEOUT_SECONDS || '900' }}
           max-attempts: ${{ vars.CORA_MAX_ATTEMPTS || secrets.CORA_MAX_ATTEMPTS || '2' }}
+
+      # #1590: the action posts "No issues found" and ends green when the
+      # provider refused part of the review. Decide again from the files it
+      # left: an unfinished review ends red and its comment says so. The script
+      # comes from the base branch, so a PR cannot loosen the check it is judged
+      # by; a base that has none yet (this PR, or `main` before a release brings
+      # it there) uses the PR's own copy.
+      - name: Did the review finish?
+        if: ${{ !cancelled() && steps.review.outcome != 'skipped' }}
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          unset ACCESS_TOKEN
+          verdict="$RUNNER_TEMP/cora-verdict.py"
+          git show "origin/$BASE_REF:scripts/cora-verdict.py" > "$verdict" 2>/dev/null \
+            || cp scripts/cora-verdict.py "$verdict"
+          if why=$(python3 -I "$verdict" check cora-progress.log cora-results.sarif); then
+            echo "The review finished."
+            exit 0
+          fi
+          why="${why:-the check itself failed}"
+          {
+            echo "### Cora review: incomplete"
+            echo "Part of the change was not reviewed, so there is no Cora verdict:"
+            printf '%s\n' "$why" | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
+          # A fork's token cannot write comments; the red job still says it.
+          id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## 🔍 Cora AI Code Review"))) | .id' | head -1) || id=""
+          if [ -n "$id" ] && gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/comment" \
+            && python3 -I "$verdict" comment < "$RUNNER_TEMP/comment" > "$RUNNER_TEMP/corrected" \
+            && gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$RUNNER_TEMP/corrected" > /dev/null; then
+            echo "The Cora comment says that the review is incomplete."
+          else
+            echo "::warning::The Cora comment could not be corrected."
+          fi
+          echo "::error title=Cora Review::The review is incomplete: $(printf '%s' "$why" | paste -sd ';'). This is not a pass (#1590)."
+          exit 1
