@@ -57,10 +57,17 @@ class Check(unittest.TestCase):
         self.unfinished(log, sarif(), "1 review request(s) failed")
         self.unfinished(log, sarif("a bug"), "1 review request(s) failed")
 
+    def test_an_error_that_cannot_be_read_is_not_skipped(self):
+        for odd in ('{"status":"error","mess\n', "WARN retrying " + REFUSED):
+            self.unfinished(START + odd + ANSWER + DONE, sarif(), "could not be read")
+        # A line separator inside the message does not cut the event.
+        log = START + REFUSED.replace("limits", "limits\u2028\x85") + DONE
+        self.unfinished(log, sarif(), "1 review request(s) failed")
+
     def test_a_killed_review_is_unfinished(self):
         self.unfinished(START + CALL, STAND_IN, "stopped before", "could not complete")
         self.unfinished(START, "", "stopped before", "no readable result")
-        self.unfinished(START + DONE + '{"status":"comp', sarif(), "stopped before")
+        self.unfinished(START + DONE + '{"status":"comp', sarif(), "not be read", "stopped before")
 
     def test_missing_or_odd_files_are_unfinished(self):
         self.unfinished("", "", "no progress events", "no readable result")
@@ -83,6 +90,12 @@ class Comment(unittest.TestCase):
         for body in (HEAD + verdict.NOTE, HEAD + "⚠️ **Review could not complete.** x"):
             self.assertEqual(verdict.corrected(body), body)
 
+    def test_a_finding_that_quotes_the_texts_changes_nothing(self):
+        for quoted in (verdict.NOTE, verdict.CLEAN):
+            got = verdict.corrected(HEAD + f"| Error | the text `{quoted}` |\n")
+            self.assertTrue(got.startswith(HEAD + verdict.NOTE))
+            self.assertIn(f"`{quoted}`", got)
+
 
 class Command(unittest.TestCase):
     def run_script(self, *args, stdin=""):
@@ -100,6 +113,13 @@ class Command(unittest.TestCase):
             done = self.run_script("check", str(log), str(result))
             self.assertEqual(done.returncode, 1)
             self.assertEqual(done.stdout, "1 review request(s) failed\n")
+            log.write_text(START)
+            result.write_text("")
+            done = self.run_script("check", str(log), str(result))
+            self.assertEqual(done.returncode, 3)
+            log.write_text(START + CALL)
+            done = self.run_script("check", str(log), str(result))
+            self.assertEqual(done.returncode, 1)
             done = self.run_script("check", str(log) + "x", str(result))
             self.assertEqual(done.returncode, 1)
         self.assertEqual(self.run_script("comment", stdin="a").returncode, 0)

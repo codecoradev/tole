@@ -205,6 +205,10 @@ jobs:
             echo "all_excluded=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # The files the verdict below is read from: never the PR's own.
+      - name: Remove planted result files
+        run: rm -rf cora-progress.log cora-results.sarif
+
       - name: Run Cora AI Code Review
         id: review
         if: steps.release_sync.outputs.skip != 'true' && steps.scope.outputs.all_excluded != 'true'
@@ -234,12 +238,24 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          unset ACCESS_TOKEN
           verdict="$RUNNER_TEMP/cora-verdict.py"
           git show "origin/$BASE_REF:scripts/cora-verdict.py" > "$verdict" 2>/dev/null \
             || cp scripts/cora-verdict.py "$verdict"
-          if why=$(python3 -I "$verdict" check cora-progress.log cora-results.sarif); then
+          # The script needs no token, and may be the PR's own copy.
+          judge() { env -u ACCESS_TOKEN -u GH_TOKEN python3 -I "$verdict" "$@"; }
+          code=0
+          why=$(judge check cora-progress.log cora-results.sarif) || code=$?
+          if [ "$code" -eq 0 ]; then
             echo "The review finished."
+            exit 0
+          fi
+          # Cora leaves lockfiles, docs and the changelog out (`review.exclude`),
+          # but a PR of lockfiles is not skipped above (#914). It then stops
+          # before it reads a diff, at every run: no verdict, and no failure.
+          if [ "$code" -eq 3 ] && files=$(git diff --name-only "origin/$BASE_REF...HEAD") && [ -n "$files" ] \
+            && ! printf '%s\n' "$files" | grep -qvE '(^|/)[^/]*\.lock$|^docs/|^CHANGELOG\.md$'; then
+            echo "::notice title=Cora Review::Nothing Cora reads: lockfiles only. There is no Cora verdict; check the dependency change by hand."
+            echo "Cora does not read lockfiles, so there is no Cora verdict for this PR. Check the dependency change by hand." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
           why="${why:-the check itself failed}"
@@ -249,10 +265,13 @@ jobs:
             printf '%s\n' "$why" | sed 's/^/- /'
           } >> "$GITHUB_STEP_SUMMARY"
           # A fork's token cannot write comments; the red job still says it.
+          # The one written last: the action starts a new one when it does not
+          # find its old one among the first 30.
           id=$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" --paginate \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## 🔍 Cora AI Code Review"))) | .id' | head -1) || id=""
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("## 🔍 Cora AI Code Review"))) | "\(.updated_at) \(.id)"' \
+            | sort | tail -1 | cut -d' ' -f2) || id=""
           if [ -n "$id" ] && gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/comment" \
-            && python3 -I "$verdict" comment < "$RUNNER_TEMP/comment" > "$RUNNER_TEMP/corrected" \
+            && judge comment < "$RUNNER_TEMP/comment" > "$RUNNER_TEMP/corrected" \
             && gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$RUNNER_TEMP/corrected" > /dev/null; then
             echo "The Cora comment says that the review is incomplete."
           else

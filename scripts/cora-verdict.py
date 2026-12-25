@@ -7,6 +7,8 @@ requests before it. This reads what the action left behind and decides again.
 
   cora-verdict.py check PROGRESS_LOG SARIF    exit 0: finished. Exit 1: not,
                                               with one reason a line on stdout.
+                                              Exit 3: not, and Cora stopped
+                                              before it read a diff.
   cora-verdict.py comment                     the action's comment on stdin, the
                                               corrected comment on stdout.
 
@@ -27,14 +29,15 @@ CLEAN = "✅ **No issues found.** Code looks good!"
 
 
 def events(text):
-    """The progress events. Lines that are not JSON (warnings) are skipped."""
+    """The progress events. Lines that hold no event (warnings) are skipped."""
     found = []
-    for line in text.splitlines():
+    # Not splitlines(): a provider's message may hold U+2028 and the like.
+    for line in text.split("\n"):
         try:
             event = json.loads(line)
         except ValueError:
-            # A half-written event is no proof of anything: keep it as unknown.
-            if line.lstrip().startswith('{"status"'):
+            # Cut off, or glued to a warning: it may have been an error.
+            if '"status"' in line:
                 found.append("unreadable")
             continue
         if isinstance(event, dict) and "status" in event:
@@ -49,6 +52,8 @@ def reasons(progress, sarif):
     failed = seen.count("error")
     if failed:
         why.append(f"{failed} review request(s) failed")
+    if "unreadable" in seen:
+        why.append("a progress event could not be read")
     if not seen:
         why.append("the review left no progress events")
     elif seen[-1] != "complete":
@@ -66,12 +71,14 @@ def reasons(progress, sarif):
 
 def corrected(body):
     """The comment of an unfinished review: never clean, findings kept."""
-    if "**Review could not complete.**" in body:
+    # Only the line under the heading counts: a finding may quote these texts.
+    head, _, rest = body.partition("\n")
+    rest = rest.lstrip("\r\n")
+    if rest.startswith("⚠️ **Review could not complete.**"):
         return body
-    if CLEAN in body:
-        return body.replace(CLEAN, NOTE)
-    head, newline, rest = body.partition("\n")
-    return f"{head}{newline}\n{NOTE}\n{rest}"
+    if rest.startswith(CLEAN):
+        rest = rest[len(CLEAN) :].lstrip("\r\n")
+    return f"{head}\n\n{NOTE}\n\n{rest}"
 
 
 def read(path):
@@ -84,8 +91,11 @@ def read(path):
 
 def main(args):
     if len(args) == 3 and args[0] == "check":
-        why = reasons(read(args[1]), read(args[2]))
+        progress, sarif = read(args[1]), read(args[2])
+        why = reasons(progress, sarif)
         print("\n".join(why), end="\n" if why else "")
+        if why and events(progress) == ["started"] and not sarif.strip():
+            return 3
         return 1 if why else 0
     if args == ["comment"]:
         sys.stdout.write(corrected(sys.stdin.read()))

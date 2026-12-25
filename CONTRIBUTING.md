@@ -141,7 +141,10 @@ Never merge on schedule or assumption:
    until a real verdict (or consciously accept with documented justification).
    The job checks this itself (`scripts/cora-verdict.py`, #1590): when a
    request to the provider failed or the review stopped early, it ends red and
-   the comment says the review is incomplete, whatever the action wrote first.
+   the comment says the review is incomplete, whatever the action wrote first
+   (a fork's token cannot correct the comment; the job is still red). A PR of
+   lockfiles only stays green without a verdict, because Cora does not read
+   them: its summary says so, and the dependency change is checked by hand.
 3. Code-scanning alerts on the PR head — investigate each one.
 4. Validate every finding against the code: real → fix with a regression
    test; false positive → dismiss **with evidence**.
