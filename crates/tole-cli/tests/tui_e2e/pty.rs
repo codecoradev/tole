@@ -208,6 +208,16 @@ impl Pty {
         self.child.id()
     }
 
+    /// Runs `stty <arg>` on the terminal, through the master: `/proc/<pid>/fd`
+    /// of `tole` is closed to anyone but root (`process_guard`).
+    #[cfg(target_os = "linux")]
+    pub fn stty(&self, arg: &str) {
+        let master = self.master.as_ref().expect("the pty was hung up");
+        let mut stty = std::process::Command::new("stty");
+        let on = stty.arg(arg).stdin(master.try_clone().unwrap());
+        assert!(on.status().unwrap().success(), "stty {arg}");
+    }
+
     pub fn send(&mut self, s: &str) {
         let master = self.master.as_mut().expect("the pty was hung up");
         master.write_all(s.as_bytes()).unwrap();

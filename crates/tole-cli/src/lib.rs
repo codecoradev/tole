@@ -34,6 +34,8 @@ pub mod approval_grant;
 pub mod approver;
 pub mod serve_support;
 pub mod stdio_prompt;
+#[cfg(unix)]
+pub mod typed_ahead;
 // `serve_support/` holds these modules; the re-exports keep the old top-level paths working.
 #[doc(inline)]
 pub use serve_support::auth;

@@ -463,10 +463,19 @@ seeded from the top-level list so the save cannot drop it. Residual risks:
   processes cannot lose each other's edit (#1516). A program that does not
   take the lock (a text editor) can still lose a save made between the last
   re-read and the rename; a change before that re-read makes the edit give up.
-- Complete lines typed before the plain prompt is shown are dropped when it
-  offers `a` (#1516), so they cannot accept it. Not covered: text typed without
-  Enter (it is in the line the human then submits), a prompt without an offer,
-  a terminal that is not the controlling one, and Windows.
+- What was typed or pasted before the plain prompt's question is dropped at
+  every prompt, with or without `a` (#1516, #1591): the request is printed, the
+  waiting lines are read away until none came for 400 ms, the line typed
+  without Enter is cleared, and only then is the question printed. Input still
+  arriving after 3 seconds, a waiting Ctrl+D, a terminal that cannot be read
+  or cleared and one that is not in line mode (`stty -icanon`, where an earlier
+  read may have taken later lines too) deny. This reads stdin itself, so it also holds for a terminal that
+  is not the controlling one. Not covered: the rest of a paste that pauses for
+  more than 400 ms, a terminal that was out of line mode when `chat` read a
+  paste and is back in it at the prompt, and Windows, where nothing is dropped.
+  The y/N questions of
+  owner commands and of the start (a project config, a skill, `tole upgrade`,
+  ...) do not have this guard.
 
 **`tole config onboard`.** Writes a comments-only template (no key, so it
 switches nothing on for any face), create-only (exclusive create, mode 0600;
