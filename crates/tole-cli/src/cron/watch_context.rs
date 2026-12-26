@@ -100,10 +100,8 @@ fn clean(name: &str) -> String {
         .chars()
         .filter(|c| !c.is_control() && !is_format(*c))
         .collect();
-    hook_filter::neutralize(&shown)
-        .chars()
-        .take(MAX_NAME_CHARS)
-        .collect()
+    let shown = shown.replace("<<<", "‹‹‹").replace(">>>", "›››");
+    shown.chars().take(MAX_NAME_CHARS).collect()
 }
 
 fn names(label: &str, list: &[&String]) -> String {

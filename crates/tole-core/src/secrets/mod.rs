@@ -30,10 +30,12 @@
 //! Platform-agnostic: pure std + `base64` + `uteke-privacy`, no I/O beyond [`SecretSet::from_env`]
 //! reading the process environment.
 
+pub mod fence;
 pub mod release;
 pub mod sensitive;
 pub mod shape;
 
+use crate::invisible::{has_invisible, is_invisible};
 use base64::Engine;
 use std::borrow::Cow;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -384,7 +386,7 @@ impl SecretSet {
     /// UTF-8, so a match starts and ends on character boundaries).
     ///
     /// Text that holds invisible format characters (zero-width space,
-    /// joiners, bidi controls, soft hyphen: [`is_invisible`]) is scanned a
+    /// joiners, bidi controls, fillers: [`is_invisible`]) is scanned a
     /// second time with those characters removed, and the matches are
     /// mapped back onto the original, so a value split by one is still
     /// found (#681). Text without any is scanned once.
@@ -639,46 +641,6 @@ fn emit(
         out.push_str(&markers[n]);
     }
     end
-}
-
-/// Characters that render as nothing (or only reorder text) and that a
-/// command or an encoder can insert inside a value without changing what a
-/// reader sees: soft hyphen, Arabic letter mark, Mongolian vowel separator,
-/// zero-width space and joiners, the bidi marks, overrides and isolates, the
-/// word joiner and invisible operators, and the byte order mark.
-fn is_invisible(c: char) -> bool {
-    matches!(
-        c,
-        '\u{00AD}'
-            | '\u{061C}'
-            | '\u{180E}'
-            | '\u{200B}'..='\u{200F}'
-            | '\u{202A}'..='\u{202E}'
-            | '\u{2060}'..='\u{2064}'
-            | '\u{2066}'..='\u{206F}'
-            | '\u{FEFF}'
-    )
-}
-
-/// Whether `text` holds an invisible character, decided on the UTF-8 bytes
-/// of each one in [`is_invisible`] (no decoding: the common text has none).
-fn has_invisible(text: &str) -> bool {
-    let b = text.as_bytes();
-    b.iter().enumerate().any(|(i, &lead)| {
-        let at = |n: usize| b.get(i + n).copied().unwrap_or(0);
-        match lead {
-            0xC2 => at(1) == 0xAD,
-            0xD8 => at(1) == 0x9C,
-            0xE1 => at(1) == 0xA0 && at(2) == 0x8E,
-            0xE2 => match at(1) {
-                0x80 => matches!(at(2), 0x8B..=0x8F | 0xAA..=0xAE),
-                0x81 => matches!(at(2), 0xA0..=0xA4 | 0xA6..=0xAF),
-                _ => false,
-            },
-            0xEF => at(1) == 0xBB && at(2) == 0xBF,
-            _ => false,
-        }
-    })
 }
 
 type Span = (usize, usize, Vec<usize>);
@@ -1232,9 +1194,8 @@ mod tests {
     #[test]
     fn a_secret_split_by_an_invisible_character_is_redacted() {
         let s = set(&[("GITHUB_TOKEN", GH)]);
-        for zw in [
-            '\u{200b}', '\u{200d}', '\u{feff}', '\u{00ad}', '\u{202e}', '\u{2060}',
-        ] {
+        let all: Vec<char> = ('\0'..=char::MAX).filter(|c| is_invisible(*c)).collect();
+        for zw in all.chunks(200).map(|c| c.iter().collect::<String>()) {
             let split = format!("{}{zw}{}", &GH[..10], &GH[10..]);
             assert_eq!(
                 s.redact(&format!("x={split};")),
@@ -1264,14 +1225,6 @@ mod tests {
             s.redact("<11112222\u{200b}xx33334444>"),
             "<«A_TOKEN»«B_TOKEN»>"
         );
-    }
-
-    #[test]
-    fn the_byte_check_for_invisible_characters_agrees_with_the_char_check() {
-        for c in (0..=0xFFFFu32).filter_map(char::from_u32) {
-            let text = format!("a{c}b");
-            assert_eq!(has_invisible(&text), is_invisible(c), "U+{:04X}", c as u32);
-        }
     }
 
     #[test]

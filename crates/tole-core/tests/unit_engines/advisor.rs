@@ -221,3 +221,10 @@ fn clean_redacts_a_secret_split_by_invisible_characters() {
         10
     );
 }
+
+/// #1583: the same order as the discussion sanitizer.
+#[test]
+fn a_secret_behind_a_fence_marker_is_masked() {
+    let out = clean("--password <<<hunter2pass", &SecretSet::default(), 200);
+    assert!(!out.contains("hunter2"), "{out}");
+}
