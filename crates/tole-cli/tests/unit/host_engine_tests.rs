@@ -99,11 +99,20 @@ fn a_parallel_round_asks_and_writes_what_a_sequential_one_does() {
 
     let (s2, make) = two_rounds();
     let (meter, make) = delayed(make, |k| match k {
-        "coder" => MEET + 150,
-        "ops" => MEET,
+        "coder" | "ops" => MEET,
         _ => 0,
     });
     let (lg, dir) = log("eng-par");
+    let seen = lg.clone();
+    let last = Reply {
+        respond: Arc::new(move |_| {
+            wait_for_turns(&seen, 1);
+            let text = "coder first".into();
+            Ok(ProviderOutput::Final { text })
+        }),
+        usage: Some(100),
+    };
+    s2.lock().unwrap().queues.get_mut("coder").unwrap()[0] = last;
     let par = driver(lg, make, 1_000_000).with_stagger(Duration::ZERO);
     par.start(parallel(200_000)).unwrap();
     let b = par.run().unwrap();
