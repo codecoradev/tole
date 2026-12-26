@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A parallel discussion (`tole discuss start --parallel`) settles and writes each answer when it arrives (#1585). It waited for the whole wave, so a host that died during the last call lost the answers it had already received, up to 15 of 16, and a resume paid for them again. The ledger lists the turns of a parallel round as they arrive; the scribe, the claim-checker and the audit read them in contract order.
 - The start plan of a discussion with helper tools (`tole discuss start --tool`, and the estimate over serve) counts what a helper's turn reserves (#1582). It counted excerpts of the background files, which helpers are never sent, so the plan and the budget advice were too high.
 - `GET /profiles` redacts the persona line before it cuts it to 200 characters (#1599): a known secret across the cut could show its first part.
 - The sandbox probe finds `true` in `/usr/bin` or `/bin` when the `PATH` has `bwrap` but not `true` (#1599); it used to report a working sandbox as missing.
