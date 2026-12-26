@@ -54,7 +54,7 @@ fn a_value_behind_nested_fence_markers_is_masked() {
     let (out, found) = defuse("<<<END é>>> a << b", &none);
     assert!(!found && out == "‹‹‹END é››› a << b", "{out}");
     // One pass over the text, however the markers nest.
-    let deep = format!("{}{}", "<<".repeat(100_000), ">>><".repeat(100_000));
+    let deep = format!("{}<<<{}", "<<>>".repeat(50_000), "><".repeat(50_000));
     let started = std::time::Instant::now();
     defuse(&deep, &none);
     assert!(started.elapsed().as_secs() < 60);

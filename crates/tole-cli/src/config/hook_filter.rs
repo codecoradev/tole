@@ -16,6 +16,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
+use tole_core::invisible::is_invisible;
 use tole_core::secrets::{fence::defuse, SecretSet};
 
 /// Longest regex pattern, in bytes.
@@ -275,8 +276,8 @@ impl Template {
         Ok(Template(parts))
     }
 
-    /// Renders against `payload`: each scalar value without its control
-    /// characters, through [`defuse`] and capped; then the whole likewise.
+    /// Renders against `payload`: each value without its hidden characters,
+    /// through [`defuse`] and capped; then the whole, which can form a marker too.
     pub fn render(&self, payload: &Value, secrets: &SecretSet) -> String {
         let mut out = String::new();
         for part in &self.0 {
@@ -296,14 +297,13 @@ impl Template {
                 }
             }
         }
-        // Again: the template can also put a marker or a secret together.
         cap_bytes(defuse(&out, secrets).0, MAX_RENDERED)
     }
 }
 
-/// Drops control characters (newline and tab stay).
+/// Drops control characters (newline and tab stay) and invisible ones.
 fn without_controls(s: &str) -> String {
-    let keep = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    let keep = |c: &char| matches!(c, '\n' | '\t') || !c.is_control() && !is_invisible(*c);
     s.chars().filter(keep).collect()
 }
 
