@@ -275,8 +275,8 @@ impl Template {
         Ok(Template(parts))
     }
 
-    /// Renders against `payload`: each scalar value neutralized, redacted
-    /// with `secrets`, then capped; the whole capped after redaction too.
+    /// Renders against `payload`: each scalar value without its control
+    /// characters, through [`defuse`] and capped; then the whole likewise.
     pub fn render(&self, payload: &Value, secrets: &SecretSet) -> String {
         let mut out = String::new();
         for part in &self.0 {
@@ -291,24 +291,20 @@ impl Template {
                         Some(Value::Object(_)) => "[object]".into(),
                         Some(Value::Null) | None => String::new(),
                     };
-                    let safe = neutralize(&defuse(&raw, secrets).0);
-                    out.extend(secrets.redact(&safe).chars().take(MAX_VALUE));
+                    let safe = defuse(&without_controls(&raw), secrets).0;
+                    out.extend(safe.chars().take(MAX_VALUE));
                 }
             }
         }
-        let out = secrets.redact(&out).into_owned();
-        cap_bytes(out, MAX_RENDERED)
+        // Again: the template can also put a marker or a secret together.
+        cap_bytes(defuse(&out, secrets).0, MAX_RENDERED)
     }
 }
 
-/// Drops control characters (newline and tab stay) and breaks up the fence
-/// marker sequences.
-pub fn neutralize(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-        .collect::<String>()
-        .replace("<<<", "‹‹‹")
-        .replace(">>>", "›››")
+/// Drops control characters (newline and tab stay).
+fn without_controls(s: &str) -> String {
+    let keep = |c: &char| !c.is_control() || matches!(c, '\n' | '\t');
+    s.chars().filter(keep).collect()
 }
 
 fn cap_bytes(mut s: String, max: usize) -> String {

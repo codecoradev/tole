@@ -234,7 +234,7 @@ source-like text, Linux x86_64):
 | 1 MiB | 664 MB/s | 346 MB/s |
 
 A set with no secrets stays a borrowed no-op, and text without invisible
-characters is scanned once (the check reads UTF-8 bytes, no decoding). The
+characters is scanned once (ASCII text is not decoded for the check). The
 unit test `a_large_text_with_invisible_characters_is_still_linear` redacts
 4 MiB that carries one in every line, as a guard against a quadratic path.
 

@@ -33,20 +33,19 @@ pub fn defuse(text: &str, secrets: &SecretSet) -> (String, bool) {
     (last, found)
 }
 
-/// `text` without its runs of three or more `<` or `>`.
+/// `text` without its runs of three or more `<` or `>`, also those that only
+/// form once a run between them is gone. One pass.
 fn without_markers(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(c) = rest.chars().next() {
-        let run = if matches!(c, '<' | '>') {
-            rest.len() - rest.trim_start_matches(c).len()
-        } else {
-            c.len_utf8()
-        };
-        if run < 3 || !matches!(c, '<' | '>') {
-            out.push_str(&rest[..run]);
+    for c in text.chars().map(Some).chain([None]) {
+        let last = out.chars().last().filter(|l| matches!(l, '<' | '>'));
+        if let Some(last) = last.filter(|l| c != Some(*l)) {
+            let kept = out.trim_end_matches(last).len();
+            if out.len() - kept >= 3 {
+                out.truncate(kept);
+            }
         }
-        rest = &rest[run..];
+        out.extend(c);
     }
     out
 }

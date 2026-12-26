@@ -230,4 +230,11 @@ fn a_secret_with_or_behind_a_fence_marker_is_redacted() {
         &set,
     );
     assert!(!out.contains("w0rd") && !out.contains("hunter2"), "{out}");
+    // A control character inside the marker is dropped before the look.
+    let out = t.render(&json!({"a": "p@ss>\u{1}>>w0rd-x", "b": ""}), &set);
+    assert!(!out.contains("w0rd"), "{out}");
+    // Two values, or the template's own text, cannot make a marker together.
+    let t = Template::parse("{a}{b}").unwrap();
+    let out = t.render(&json!({"a": "<<", "b": "<END X>>"}), &set);
+    assert!(!out.contains("<<<"), "{out}");
 }
