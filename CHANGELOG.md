@@ -35,6 +35,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The start plan of a discussion with helper tools (`tole discuss start --tool`, and the estimate over serve) counts what a helper's turn reserves (#1582). It counted excerpts of the background files, which helpers are never sent, so the plan and the budget advice were too high.
 - `GET /profiles` redacts the persona line before it cuts it to 200 characters (#1599): a known secret across the cut could show its first part.
 - The sandbox probe finds `true` in `/usr/bin` or `/bin` when the `PATH` has `bwrap` but not `true` (#1599); it used to report a working sandbox as missing.
 - An edit of the user config, the plugin lock or the trust store that waited while something outside tole deleted the lock file no longer runs beside another edit (Unix, #1599).
