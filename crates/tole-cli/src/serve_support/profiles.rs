@@ -170,7 +170,10 @@ impl ProfileSource {
         let rows = names.into_iter().map(|name| {
             match Profile::resolve(&cfg, name, base.as_deref(), home.as_deref()) {
                 Ok(p) => {
-                    let persona = p.system_prompt.as_deref().unwrap_or("");
+                    let text = p.system_prompt.as_deref().unwrap_or("");
+                    // Redacted before it is cut: the part of a secret that a
+                    // cut leaves no longer matches.
+                    let persona = secrets.redact(text);
                     let first = persona.lines().map(str::trim).find(|l| !l.is_empty());
                     let tiers = [
                         ("light", &p.models.light),
@@ -188,7 +191,7 @@ impl ProfileSource {
                     serde_json::json!({
                         "name": p.name,
                         "persona": first.map(|l| l.chars().take(200).collect::<String>()),
-                        "persona_chars": persona.chars().count(),
+                        "persona_chars": text.chars().count(),
                         "models": models,
                         "memory_room": p.memory_room,
                         "may_use": p.allow,

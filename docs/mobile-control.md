@@ -398,7 +398,7 @@ sends every such verb to every such path: nothing changes.
 |---|---|---|
 | Profiles | `GET /profiles` | `{"profiles": [{"name", "persona", "persona_chars", "models", "memory_room", "may_use", "session_allow"}]}` from the user config (re-read per request; none under `--no-config`). `persona` is the first line of the persona file (200 characters at most); `models` has the tiers the profile sets (`light`, `standard`, `heavy`, `advisor`) and its `default` tier name; `may_use` is the profile's own allow list and `session_allow` what a session opened with it gets on this server (#740). Secret grants, skill paths and the rest of the persona are not shown. A profile that cannot be loaded is a row with `name` and `error` |
 | Skills | `GET /skills` | `{"skills", "drafts", "archived", "notes"}`. `skills`: every skill found from the serve workspace with `state` (`approved`, `changed` since its approval, `not_approved`, `refused` by the ledger, `unreadable`), its hash against the approved one, source and last ledger lines. `drafts`: skills the agent proposed that wait for review (`skill_propose`), with `tainted` when the session read untrusted text. `archived`: skills the curator moved to the archive. A part that cannot be read is a line in `notes` (`skills not read: ...`, `drafts not read: ...` for a draft store that cannot be listed or a draft that cannot be read, `archive not read: ...` for a curator ledger that cannot be read): a non-empty `notes` means the lists may be incomplete, so show unknown, not zero. A store or ledger that does not exist yet is empty, with no note |
-| Connected tools | `GET /tools` | `{"servers", "notes", "probed": false}`. The owner's `--mcp-server` list against the plugin lock: per server `trust` (`trusted`, `changed`, `not_trusted`, `removed` for revoked or no longer configured), `state` (the sentence `tole plugin list` prints), tier, source, version, approval time, granted secret names and sandbox. **No server is started to answer**, so a manifest that changed since approval is not found here: a server the lock admits reads `locked (not probed: ...)` and `tole plugin list` at a terminal does the live check |
+| Connected tools | `GET /tools` | `{"servers", "notes", "probed": false}`. The owner's `--mcp-server` list against the plugin lock: per server `trust` (`trusted`, `changed`, `not_trusted`, `removed` for revoked or no longer configured, `left_out` for approved and configured but left out by the `mcp_servers` of `tole serve --profile`), `state` (the sentence `tole plugin list` prints; for `left_out`, `approved (left out by the profile)`, from the lock alone), tier, source, version, approval time, granted secret names and sandbox. **No server is started to answer**, so a manifest that changed since approval is not found here: a server the lock admits reads `locked (not probed: ...)` and `tole plugin list` at a terminal does the live check |
 
 ## Resume by id (#524)
 
@@ -445,7 +445,8 @@ several personas. `profile` is optional and a session without it is exactly as b
   memory room (`memory_room`, default `profile-<name>`; only when the daemon runs with
   `--memory`, and a child's `TOLE_MEMORY_NAMESPACE` still wins), and which of the owner's
   MCP servers attach (`mcp_servers`, #1555; with `tole serve --profile` only those both
-  profiles keep). Skills, grants, the
+  profiles keep; a child the session delegates to without a profile of its own attaches
+  every server the config lists). Skills, grants, the
   advisor and the router stay process-wide on this face, and child agents, the advisor
   and the router use the daemon's model, not the profile's (they still read the global
   provider config). Profiles have no budget

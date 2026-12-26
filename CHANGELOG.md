@@ -35,6 +35,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `GET /profiles` redacts the persona line before it cuts it to 200 characters (#1599): a known secret across the cut could show its first part.
+- The sandbox probe finds `true` in `/usr/bin` or `/bin` when the `PATH` has `bwrap` but not `true` (#1599); it used to report a working sandbox as missing.
+- An edit of the user config, the plugin lock or the trust store that waited while something outside tole deleted the lock file no longer runs beside another edit (Unix, #1599).
+- An edit of the user config keeps its file mode under a strict umask, and its group (#1599): 0640 became 0600. When the group cannot be kept, the group bits are dropped.
+- `GET /tools` of `tole serve --profile` says `left_out`, not `removed`, for an approved server that the profile leaves out, and `tole --profile <name> plugin` manages every configured server (#1599).
 - A sandbox probe that fails because the process has no free file descriptor, or whose `bwrap` was killed by a signal, is retried and no longer remembered as "no sandbox here" for the life of the process (#1591).
 - A cron self-check card is no longer lost to one unreadable entry (#1520): a `claim` made only of control or invisible characters was cleaned to empty and dropped the whole `verification` card; it now reads `(no visible text)`, in the `cron_run_finished` event and in `TOLE_CRON_VERIFICATION`. A webhook `summary` made only of such characters gets the same placeholder (a run without output keeps its empty summary). The docs now say that the `score` scale is per job, so scores of different jobs are not comparable. The unit tests of `sanitize.rs` and `config/session_settings.rs` moved to `tests/unit/` (still included by `#[path]`) to keep the size guard.
 - Test only: the delegated child that ignores SIGTERM says when its trap is set before the test signals it (#1396). The signal used to race the start of the child's shell, so a slow start (reported on macOS) failed the test.

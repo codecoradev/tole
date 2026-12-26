@@ -129,28 +129,8 @@ fn shlex_quote(s: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn classified_readonly() {
-        let t = CoraSearchTool::new();
-        assert_eq!(t.risk(), Risk::ReadOnly);
-    }
-
-    #[test]
-    fn rejects_empty_query() {
-        let t = CoraSearchTool::new();
-        let err = t.execute(json!({"query": "   "})).unwrap_err();
-        assert!(err.contains("empty"));
-    }
-
-    #[test]
-    fn rejects_missing_query_field() {
-        let t = CoraSearchTool::new();
-        assert!(t.execute(json!({"q": "x"})).is_err());
-    }
-}
+#[path = "../../tests/unit/cora_search_tests.rs"]
+mod tests;
 
 #[cfg(test)]
 #[cfg(unix)] // `sleep`/`true` fixtures are unix-only (CodeCora scan 2026-09-18)

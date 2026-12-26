@@ -198,3 +198,72 @@ fn an_edit_keeps_the_mode_of_the_config() {
     let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
     assert_eq!(mode, 0o600);
 }
+
+/// #1599: 0640 stayed 0600 under a strict umask. The umask belongs to the whole
+/// process, so the edit runs in one of its own.
+#[cfg(unix)]
+#[test]
+fn an_edit_keeps_the_mode_under_a_strict_umask() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = TestDir::new("config-lock-umask");
+    let home = d.path().join("home");
+    let p = home.join("tole/config.toml");
+    std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+    std::fs::write(&p, "").unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
+    let out = common::hermetic_command("/bin/sh", &home, &[])
+        .args([
+            "-c",
+            "umask 077; exec \"$0\" sandbox set srv --profile strict",
+        ])
+        .arg(env!("CARGO_BIN_EXE_tole"))
+        .current_dir(d.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    assert!(read(&p).contains("srv"), "{}", read(&p));
+    let mode = std::fs::metadata(&p).unwrap().permissions().mode() & 0o777;
+    assert_eq!(mode, 0o640);
+}
+
+/// The new file keeps the group of the old one, so its group bits still mean the
+/// same group. Needs a second group: root has every one, others may have none.
+#[cfg(unix)]
+#[test]
+fn an_edit_keeps_the_group_of_the_config() {
+    use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
+    let d = TestDir::new("config-lock-group");
+    let p = d.path().join("config.toml");
+    std::fs::write(&p, "").unwrap();
+    let other = std::fs::metadata(&p).unwrap().gid() + 1;
+    if chown(&p, None, Some(other)).is_err() {
+        return;
+    }
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
+    tole_cli::sandbox_cmd::set(&p, "srv", "strict").unwrap();
+    let m = std::fs::metadata(&p).unwrap();
+    assert_eq!((m.gid(), m.mode() & 0o777), (other, 0o640));
+}
+
+/// #1599: a waiter whose lock file was deleted does not take the orphan while
+/// another process holds the file now at the path.
+#[cfg(unix)]
+#[test]
+fn a_deleted_lock_file_does_not_let_two_edits_in() {
+    let d = TestDir::new("config-lock-deleted");
+    let p = d.path().join("config.toml");
+    let first = UserConfigLock::acquire(&p).unwrap();
+    std::thread::scope(|s| {
+        let waiter = s.spawn(|| UserConfigLock::acquire_within(&p, Duration::from_millis(900)));
+        // Long enough for the waiter to have opened the first file. When it has
+        // not, it waits on the new one, and the outcome is the same.
+        std::thread::sleep(Duration::from_millis(200));
+        std::fs::remove_file(UserConfigLock::path_for(&p)).unwrap();
+        let second = UserConfigLock::acquire(&p).unwrap();
+        drop(first);
+        let got = waiter.join().unwrap();
+        assert!(got.is_err(), "two holders at once");
+        drop(second);
+    });
+    UserConfigLock::acquire_within(&p, Duration::from_millis(100)).unwrap();
+}

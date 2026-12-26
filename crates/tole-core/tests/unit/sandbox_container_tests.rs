@@ -43,9 +43,10 @@ fn the_smoke_run_is_neither_weaker_nor_stricter_than_a_launch() {
 
 #[test]
 fn true_is_never_looked_up_in_a_relative_path_entry() {
-    let got = absolute_entries(Some(".::bin:/usr/bin:./x:/bin".into()));
-    assert_eq!(got, std::ffi::OsString::from("/usr/bin:/bin"));
-    assert_eq!(absolute_entries(None), std::ffi::OsString::new());
+    let got = smoke_path(Some(".::bin:/opt/a:./x:/opt/b".into()));
+    assert_eq!(got, std::ffi::OsString::from("/opt/a:/opt/b:/usr/bin:/bin"));
+    // #1599: `true` is found without a `PATH`, or with one that lacks it.
+    assert_eq!(smoke_path(None), std::ffi::OsString::from("/usr/bin:/bin"));
 }
 
 /// A planted `true` in the working directory cannot turn a working sandbox off.

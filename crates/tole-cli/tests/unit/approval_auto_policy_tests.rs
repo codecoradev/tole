@@ -16,7 +16,9 @@ pub(super) fn mode() -> Arc<AutoMode> {
 pub(super) fn mode_with(change: impl FnOnce(&mut AutoPolicy)) -> Arc<AutoMode> {
     let mut p = AutoPolicy {
         after: Duration::from_secs(600),
-        judge_timeout: Duration::from_secs(5),
+        // Long: a stalled CI runner once took over 5 s to get an answer back, and
+        // a test about something else then read `judge_timeout`.
+        judge_timeout: Duration::from_secs(120),
         model: None,
         paths: vec!["docs/**/*.md".into(), "notes.txt".into()],
         classes: vec![AutoClass::WorkspaceEdit],

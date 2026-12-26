@@ -19,6 +19,28 @@ fn state_with_user_config(root: &std::path::Path, sessions_dir: &std::path::Path
     st
 }
 
+/// #1599: a secret across the 200th character is cut after it is redacted.
+#[test]
+fn a_secret_across_the_cut_of_the_persona_line_does_not_leak_its_start() {
+    let root = temp("cut");
+    let secret = "zq7Hc2LmX9vRt4Kp";
+    let line = format!("{} {secret} tail", "x".repeat(190));
+    std::fs::write(root.join("coder.md"), &line).unwrap();
+    std::fs::write(
+        root.join("user.toml"),
+        "[profiles.coder]\nsystem_prompt_file = \"coder.md\"\n",
+    )
+    .unwrap();
+    let st = state_with_user_config(&root, &root);
+    let secrets = tole_core::secrets::SecretSet::default().with("MY_TOKEN", secret);
+    let rows = st.profiles.list(&secrets).map_err(|_| "list").unwrap();
+    let shown = rows[0]["persona"].as_str().unwrap();
+    assert_eq!(shown.chars().count(), 200, "{shown}");
+    assert!(!shown.contains(&secret[..4]), "{shown}");
+    assert_eq!(rows[0]["persona_chars"], line.chars().count());
+    std::fs::remove_dir_all(&root).ok();
+}
+
 #[test]
 fn lists_the_user_config_profiles_with_their_persona_first_line() {
     let root = temp("rows");
