@@ -132,25 +132,23 @@ pub fn round_floor(c: &Contract) -> u64 {
     round_floor_with(c, &[])
 }
 
-/// [`round_floor`] when every inline voice also reads `background` (#1038):
-/// the excerpts are part of each participant's request, so they are counted
-/// once per participant.
+/// [`round_floor`] when every inline voice also reads `background` (#1038): the
+/// excerpts are in each participant's request. A helper with tools is not sent
+/// them, and its turn reserves what [`super::helper_tools::task`] says (#1582).
 pub fn round_floor_with(c: &Contract, background: &[Background]) -> u64 {
+    let helpers = !c.tools.is_empty();
     let cx = Context {
-        background,
+        background: if helpers { &[] } else { background },
         ..Context::default()
     };
-    let voices: u64 = c
-        .participants
-        .iter()
-        .map(|p| {
-            estimate(
-                &participant_request_in(c, 1, p, None, None, &cx),
-                PARTICIPANT_REPLY_TOKENS,
-            ) + super::web::offer_tokens(c.web_searches)
-        })
-        .sum();
-    voices + checker_floor(c, &cx)
+    let turn = |p: &String| {
+        let req = participant_request_in(c, 1, p, None, None, &cx);
+        if helpers {
+            return super::helper_tools::task(&req, &c.tools).1;
+        }
+        estimate(&req, PARTICIPANT_REPLY_TOKENS) + super::web::offer_tokens(c.web_searches)
+    };
+    c.participants.iter().map(turn).sum::<u64>() + checker_floor(c, &cx)
 }
 
 /// Least tokens the claim-checker's call reserves with `cx`.

@@ -540,45 +540,6 @@ fn the_cost_plan_scales_with_the_voices_and_a_tiny_budget_is_warned_about_first(
 }
 
 #[test]
-fn the_estimate_grows_with_the_question_and_says_how_long_it_is() {
-    // #1038: a question of 12 000 characters travels with every call, so the
-    // dry run's floor and the plan text both carry it.
-    let s = SecretSet::default();
-    let with = |q: &str| StartArgs {
-        question: q.into(),
-        ..args(500_000)
-    };
-    let short = contract(&with("Which database?"), Path::new("."), 1, &s).unwrap();
-    let long_q = "q".repeat(tole_core::discussion::MAX_QUESTION_CHARS);
-    let long = contract(&with(&long_q), Path::new("."), 1, &s).unwrap();
-    let (a, b) = (host::round_floor(&short), host::round_floor(&long));
-    // Two participants and the checker each read the question once: about
-    // 3 000 tokens apiece on top of the short question's floor.
-    assert!(
-        b >= a + 3 * 2_900,
-        "the floor grows with the question: {a} -> {b}"
-    );
-    let (pa, pb) = (cost_plan(&short), cost_plan(&long));
-    assert!(pa.contains("Question: 15 characters"), "{pa}");
-    assert!(
-        pb.contains("Question: 12000 characters (about 3000 tokens)"),
-        "{pb}"
-    );
-    assert!(
-        pb.contains(&format!("a round reserves at least {b} tokens")),
-        "{pb}"
-    );
-    // The dry run passes a 12 000-character question and writes nothing.
-    let dir = tmp("long-dry");
-    let cfg = config();
-    let (calls, make) = factory(100, agreeable());
-    let out = plan(&with(&long_q), &env(&dir, &cfg, make)).unwrap();
-    assert!(out.contains("Question: 12000 characters"), "{out}");
-    assert!(calls.lock().unwrap().is_empty());
-    assert!(!dir.join("pick-db.jsonl").exists());
-}
-
-#[test]
 fn a_twelve_thousand_character_question_runs_and_the_closing_text_stays_readable() {
     let dir = tmp("long-run");
     let cfg = config();
@@ -1052,5 +1013,7 @@ fn a_round_one_budget_escalation_says_why() {
     assert!(state(&dir).tokens_used <= 300);
 }
 
+#[path = "../../tests/unit/discuss_plan_tests.rs"]
+mod plan_tests;
 #[path = "../../tests/unit/start_tools_tests.rs"]
 mod tools;

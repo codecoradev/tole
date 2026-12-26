@@ -99,11 +99,20 @@ fn a_parallel_round_asks_and_writes_what_a_sequential_one_does() {
 
     let (s2, make) = two_rounds();
     let (meter, make) = delayed(make, |k| match k {
-        "coder" => MEET + 150,
-        "ops" => MEET,
+        "coder" | "ops" => MEET,
         _ => 0,
     });
     let (lg, dir) = log("eng-par");
+    let seen = lg.clone();
+    let last = Reply {
+        respond: Arc::new(move |_| {
+            wait_for_turns(&seen, 1);
+            let text = "coder first".into();
+            Ok(ProviderOutput::Final { text })
+        }),
+        usage: Some(100),
+    };
+    s2.lock().unwrap().queues.get_mut("coder").unwrap()[0] = last;
     let par = driver(lg, make, 1_000_000).with_stagger(Duration::ZERO);
     par.start(parallel(200_000)).unwrap();
     let b = par.run().unwrap();
@@ -152,7 +161,8 @@ fn a_parallel_round_asks_and_writes_what_a_sequential_one_does() {
             assert!(!c.user.contains("coder first"), "{}", c.user);
         }
     }
-    // The ledger: both reservations, both settles, then both turns.
+    // The ledger: both reservations, then each answer settled and written as it
+    // came, ops first; the state above has them in contract order.
     let raw = std::fs::read_to_string(dir.join("pick-db.jsonl")).unwrap();
     let events: Vec<String> = raw
         .lines()
@@ -166,8 +176,8 @@ fn a_parallel_round_asks_and_writes_what_a_sequential_one_does() {
             "reserve",
             "reserve",
             "settle",
-            "settle",
             "contribution",
+            "settle",
             "contribution"
         ]
     );
@@ -218,6 +228,95 @@ fn a_crash_in_the_fan_out_keeps_the_calls_counted() {
     assert_eq!(out.gate, Gate::Report);
     assert_eq!(out.tokens_used, 6_000 + 100 + 100 + 50);
     assert_eq!(kinds(&s).len(), 3);
+}
+
+/// A driver of `names`, all asked at once.
+fn crowd(lg: DiscussionLog, names: &[String], make: Factory) -> Driver {
+    let voices = names.iter().map(|n| {
+        let v = Voice {
+            persona: None,
+            model: None,
+        };
+        (n.clone(), v)
+    });
+    let pot = Arc::new(Budget::new(1_000_000));
+    Driver::new(lg, secrets(), voices.collect(), (None, None), make, pot)
+        .with_clock(|| 1)
+        .with_stagger(Duration::ZERO)
+}
+
+/// Waits until `log` holds `n` turns.
+fn wait_for_turns(log: &DiscussionLog, n: usize) {
+    let end = Instant::now() + Duration::from_secs(60);
+    while log.state().unwrap().contributions.len() < n {
+        assert!(Instant::now() < end, "the other answers are not written");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// The host dies during the last call of a wave (#1585): the answers that were
+/// there are written, and a resume asks only for the one that was not.
+#[test]
+fn a_crash_in_the_last_call_of_a_wave_loses_no_other_answer() {
+    let names: Vec<String> = (1..=6).map(|i| format!("voice-{i}")).collect();
+    let (left, left_dir) = log("eng-dead");
+    let (lg, dir) = log("eng-dies");
+    let (file, copy) = (dir.join("pick-db.jsonl"), left_dir.join("pick-db.jsonl"));
+    let seen = lg.clone();
+    // The first in contract order answers last; the copy is what a crash leaves.
+    let dies = Reply {
+        respond: Arc::new(move |_| {
+            wait_for_turns(&seen, 5);
+            std::fs::copy(&file, &copy).unwrap();
+            Ok(ProviderOutput::Final { text: "ok".into() })
+        }),
+        usage: Some(10),
+    };
+    let (_, make) = script(&[("voice-1", vec![dies]), ("checker", vec![checker_met(1)])]);
+    let d = crowd(lg, &names, make);
+    d.start(Contract {
+        participants: names.clone(),
+        ..parallel(200_000)
+    })
+    .unwrap();
+    assert_eq!(d.run().unwrap().gate, Gate::Report);
+
+    let st = left.state().unwrap();
+    assert_eq!(st.contributions.len(), 5);
+    let open = st.reservations.values().filter(|r| r.settled.is_none());
+    assert_eq!(open.count(), 1, "the five that answered are settled");
+    let (s, make) = script(&[("checker", vec![checker_met(1)])]);
+    let d = crowd(left, &names, make);
+    assert_eq!(d.run().unwrap().gate, Gate::Report);
+    assert_eq!(kinds(&s), ["voice-1", "checker"]);
+    let st = d.log.state().unwrap();
+    let who: Vec<&String> = st.contributions.iter().map(|c| &c.participant).collect();
+    assert_eq!(who, names.iter().collect::<Vec<_>>(), "contract order");
+}
+
+/// The owner's stop in the middle of a wave: the turn that was written stays,
+/// the call in flight is settled and its answer not taken.
+#[test]
+fn a_stop_in_the_middle_of_a_wave_keeps_what_is_written() {
+    let (lg, _d) = log("eng-stop-mid");
+    let seen = lg.clone();
+    let stops = Reply {
+        respond: Arc::new(move |_| {
+            wait_for_turns(&seen, 1);
+            seen.stop(1).unwrap();
+            Ok(ProviderOutput::Final { text: "ok".into() })
+        }),
+        usage: Some(70),
+    };
+    let (_, make) = script(&[("coder", vec![stops]), ("ops", vec![text("mine", 100)])]);
+    let d = driver(lg, make, 1_000_000).with_stagger(Duration::ZERO);
+    d.start(parallel(100_000)).unwrap();
+    let out = d.run().unwrap();
+    assert_eq!(out.gate, Gate::Escalate(Reason::Stopped));
+    assert_eq!(out.tokens_used, 170);
+    let st = d.log.state().unwrap();
+    assert_eq!(st.contributions.len(), 1);
+    assert_eq!(st.contributions[0].participant, "ops");
 }
 
 /// A budget that covers one of the two calls starts neither.

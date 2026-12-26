@@ -366,8 +366,8 @@ fn a_stop_between_two_searches_of_a_wave_closes() {
 }
 
 /// A turn that is done is written before the others go on searching, so a stop
-/// there keeps it, and so does a crash: a resume asks only for the rest. A turn
-/// behind an unfinished one still waits for it.
+/// there keeps it, and so does a crash: a resume asks only for the rest. Also a
+/// turn that comes after an unfinished one (#1585).
 #[test]
 fn a_finished_turn_is_written_while_a_later_one_searches() {
     let stops = |q: &str| {
@@ -381,7 +381,7 @@ fn a_finished_turn_is_written_while_a_later_one_searches() {
         let who = st.contributions.iter().map(|c| c.participant.clone());
         who.collect()
     };
-    for (first, second, kept) in [("coder", "ops", 1), ("ops", "coder", 0)] {
+    for (first, second) in [("coder", "ops"), ("ops", "coder")] {
         let queues = [
             (first, vec![text("sqlite", 100)]),
             (second, vec![wants("one"), text("never asked", 100)]),
@@ -389,7 +389,7 @@ fn a_finished_turn_is_written_while_a_later_one_searches() {
         let b = bench("web-kept", (3, true), &queues, stops);
         STOPS.with(|s| *s.borrow_mut() = Some(b.d.log.clone()));
         assert_eq!(b.d.run().unwrap().gate, Gate::Escalate(Reason::Stopped));
-        assert_eq!(said(&b).len(), kept, "{first} was done");
+        assert_eq!(said(&b), [first], "it was done");
     }
 
     // The ledger as a host leaves it that dies in the call after the search.

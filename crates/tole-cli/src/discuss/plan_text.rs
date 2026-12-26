@@ -23,7 +23,8 @@ pub fn cost_plan(c: &Contract) -> String {
 
 /// [`cost_plan`] for a contract whose inline voices also read `background`:
 /// the excerpts are in every participant's request, so they are in the
-/// estimate and listed.
+/// estimate and listed. Helpers with tools read the files themselves, so for
+/// them the files are only named (#1582).
 pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
     let n = c.participants.len();
     let floor = host::round_floor_with(c, background);
@@ -53,6 +54,14 @@ pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
     let engine = web::plan_lines(c);
     let files = if background.is_empty() {
         String::new()
+    } else if !c.tools.is_empty() {
+        let list: Vec<&str> = background.iter().map(|b| b.path.as_str()).collect();
+        format!(
+            "Background files, which every participant reads itself: {}. They are not sent with \
+             its task and not counted in the estimate below; a file it reads goes to its \
+             provider, so name only files you would paste into the question.\n",
+            list.join("; ")
+        )
     } else {
         let list: Vec<String> = background
             .iter()
@@ -111,9 +120,9 @@ pub fn advice_with(c: &Contract, background: &[Background]) -> Vec<String> {
     let mut out: Vec<String> = discussion::participants_advice(c.participants.len())
         .into_iter()
         .collect();
-    // A helper child is reserved at least this many tokens a turn (#1039), a
-    // floor the inline estimate below does not see.
+    // A helper child is reserved at least this many tokens a turn (#1039).
     let helpers = c.participants.len() as u64 * host::INDEPENDENT_MIN_TOKENS;
+    let warned = out.len();
     if !c.tools.is_empty() && c.budget_tokens < helpers {
         out.push(format!(
             "helpers with tools are independent children, each reserved at least {} tokens a \
@@ -125,7 +134,8 @@ pub fn advice_with(c: &Contract, background: &[Background]) -> Vec<String> {
         ));
     }
     let floor = host::round_floor_with(c, background);
-    if c.budget_tokens < floor {
+    // One warning is enough when the helpers' turns alone do not fit.
+    if out.len() == warned && c.budget_tokens < floor {
         out.push(format!(
             "the budget ({} tokens) does not fit one round of {} participants (about {floor} \
              reserved): the discussion will probably stop with a budget escalation in round 1",
