@@ -594,8 +594,8 @@ wire! {
     }
 
     /// One server of `GET /tools`. `trust`: `trusted`, `changed`, `not_trusted`,
-    /// `removed` (revoked or no longer configured) or `left_out` (approved, not in
-    /// this server's profile); `state`: the sentence of `tole plugin list`.
+    /// `removed` (revoked or no longer configured) or `left_out` (approved, not in this
+    /// server's profile); `state`: the sentence of `tole plugin list`, or that it is left out.
     pub struct ToolServer {
         pub trust: String,
         pub name: String,

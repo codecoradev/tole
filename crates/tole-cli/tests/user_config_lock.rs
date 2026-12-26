@@ -226,6 +226,25 @@ fn an_edit_keeps_the_mode_under_a_strict_umask() {
     assert_eq!(mode, 0o640);
 }
 
+/// The new file keeps the group of the old one, so its group bits still mean the
+/// same group. Needs a second group: root has every one, others may have none.
+#[cfg(unix)]
+#[test]
+fn an_edit_keeps_the_group_of_the_config() {
+    use std::os::unix::fs::{chown, MetadataExt, PermissionsExt};
+    let d = TestDir::new("config-lock-group");
+    let p = d.path().join("config.toml");
+    std::fs::write(&p, "").unwrap();
+    let other = std::fs::metadata(&p).unwrap().gid() + 1;
+    if chown(&p, None, Some(other)).is_err() {
+        return;
+    }
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o640)).unwrap();
+    tole_cli::sandbox_cmd::set(&p, "srv", "strict").unwrap();
+    let m = std::fs::metadata(&p).unwrap();
+    assert_eq!((m.gid(), m.mode() & 0o777), (other, 0o640));
+}
+
 /// #1599: a waiter whose lock file was deleted does not take the orphan while
 /// another process holds the file now at the path.
 #[cfg(unix)]

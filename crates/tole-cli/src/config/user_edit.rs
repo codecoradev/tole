@@ -89,7 +89,10 @@ impl UserConfigLock {
         loop {
             match file.try_lock() {
                 Ok(()) if still_at(&file, &lock) => return Ok(Self(file)),
-                Ok(()) if Instant::now() < until => file = open()?,
+                Ok(()) if Instant::now() < until => {
+                    std::thread::sleep(LOCK_STEP);
+                    file = open()?;
+                }
                 Ok(()) => bail!("the lock file {} keeps being replaced", lock.display()),
                 Err(TryLockError::WouldBlock) if Instant::now() < until => {
                     std::thread::sleep(LOCK_STEP);
@@ -209,17 +212,13 @@ pub fn replace_config(path: &Path, text: &str) -> anyhow::Result<()> {
         .parent()
         .ok_or_else(|| anyhow!("no parent for {}", path.display()))?;
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
-    #[cfg(unix)]
-    let mode = {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::symlink_metadata(path)
-            .map(|m| m.permissions().mode() & 0o777)
-            .ok()
+    let old = std::fs::symlink_metadata(path).ok();
+    let fill = |f: &mut File, text: &str| {
+        old.iter().for_each(|old| keep_access(f, old));
+        plain(f, text)
     };
-    #[cfg(not(unix))]
-    let mode = None;
     let tmp = tmp_name(dir, path);
-    let done = write_synced(&tmp, text, mode.or(Some(0o600)), &plain)
+    let done = write_synced(&tmp, text, Some(0o600), &fill)
         .with_context(|| format!("writing {}", tmp.display()))
         .and_then(|()| {
             std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))
@@ -235,6 +234,22 @@ pub fn replace_config(path: &Path, text: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Gives the new file the group and the mode of the `old` one, whatever the
+/// umask. Without its group the group bits go too: they would let another group
+/// in. What the file system refuses leaves the file private (0600), which is no
+/// reason to lose the edit.
+#[cfg(unix)]
+fn keep_access(f: &File, old: &std::fs::Metadata) {
+    use std::os::unix::fs::{fchown, MetadataExt, PermissionsExt};
+    let same = f.metadata().is_ok_and(|m| m.gid() == old.gid())
+        || fchown(f, None, Some(old.gid())).is_ok();
+    let mode = old.mode() & if same { 0o777 } else { 0o707 };
+    let _ = f.set_permissions(std::fs::Permissions::from_mode(mode));
+}
+
+#[cfg(not(unix))]
+fn keep_access(_: &File, _: &std::fs::Metadata) {}
+
 pub(crate) fn tmp_name(dir: &Path, path: &Path) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -245,7 +260,7 @@ pub(crate) fn tmp_name(dir: &Path, path: &Path) -> std::path::PathBuf {
     dir.join(format!(".{name}.pack-{}-{nanos:x}", std::process::id()))
 }
 
-/// Exclusive create of `path` (mode `mode`, whatever the umask), then `fill` and a sync. When the
+/// Exclusive create of `path` (mode `mode`), then `fill` and a sync. When the
 /// write or the sync fails, the file this call created is removed.
 #[cfg_attr(not(unix), allow(unused_variables))]
 pub(crate) fn write_synced(
@@ -262,13 +277,6 @@ pub(crate) fn write_synced(
         opts.mode(m);
     }
     let mut f = opts.open(path)?;
-    #[cfg(unix)]
-    if let Some(m) = mode {
-        use std::os::unix::fs::PermissionsExt;
-        // The umask took bits off. A file system that refuses this leaves the
-        // narrower mode, which is no reason to lose the edit.
-        let _ = f.set_permissions(std::fs::Permissions::from_mode(m));
-    }
     let done = fill(&mut f, text).and_then(|()| f.sync_all());
     if done.is_err() {
         drop(f);
