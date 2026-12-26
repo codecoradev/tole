@@ -38,6 +38,7 @@ fn a_secret_across_the_cut_of_the_persona_line_does_not_leak_its_start() {
     assert_eq!(shown.chars().count(), 200, "{shown}");
     assert!(!shown.contains(&secret[..4]), "{shown}");
     assert_eq!(rows[0]["persona_chars"], line.chars().count());
+    std::fs::remove_dir_all(&root).ok();
 }
 
 #[test]
