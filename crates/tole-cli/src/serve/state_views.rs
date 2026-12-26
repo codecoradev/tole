@@ -37,8 +37,8 @@ pub(super) fn skills(state: &State) -> (u16, Value) {
 /// from the plugin lock. Starts no server.
 #[cfg(feature = "mcp")]
 pub(super) fn tools(state: &State) -> (u16, Value) {
-    let specs = tole_cli::session::owner_mcp::specs();
-    match tole_cli::plugin::view::state_json(specs, state.workspace_root.clone()) {
+    use tole_cli::session::owner_mcp::{left_out, specs};
+    match tole_cli::plugin::view::state_json(specs(), left_out(), state.workspace_root.clone()) {
         Ok(v) => (200, v),
         Err(e) => (500, json!({"error": e})),
     }

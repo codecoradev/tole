@@ -77,7 +77,11 @@ pub(crate) fn install_owner_setup(
     let mut specs = owner_mcp_specs(face, settings)?;
     // A `--profile` of the process already narrowed the host's list (#1555).
     #[cfg(feature = "mcp")]
-    specs.retain(|s| host.mcp_server.contains(s));
+    {
+        let (kept, off) = specs.into_iter().partition(|s| host.mcp_server.contains(s));
+        specs = kept;
+        tole_cli::session::owner_mcp::set_left_out(tole_cli::mcp_tools::names(&off));
+    }
     tole_cli::session::owner_mcp::set(specs).map_err(anyhow::Error::msg)?;
     tole_cli::session::owner_delegation::set(host.delegation.clone());
     Ok(())

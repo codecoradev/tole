@@ -593,9 +593,9 @@ wire! {
         pub notes: Vec<String>,
     }
 
-    /// One connected tool server of `GET /tools`. `trust` is `trusted`,
-    /// `changed`, `not_trusted` or `removed` (revoked, or approved but no
-    /// longer configured); `state` is the sentence `tole plugin list` prints.
+    /// One server of `GET /tools`. `trust`: `trusted`, `changed`, `not_trusted`,
+    /// `removed` (revoked or no longer configured) or `left_out` (approved, not in
+    /// this server's profile); `state`: the sentence of `tole plugin list`.
     pub struct ToolServer {
         pub trust: String,
         pub name: String,

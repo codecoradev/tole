@@ -60,6 +60,11 @@ fn server_of(spec: &str) -> &str {
     spec.split('=').next().unwrap_or_default()
 }
 
+/// The server names of `specs`.
+pub fn names(specs: &[String]) -> Vec<String> {
+    specs.iter().map(|s| server_of(s).to_string()).collect()
+}
+
 /// The specs a session of a profile attaches: those its `mcp_servers` names
 /// (`None`: all). A name adds nothing, it only keeps a configured server.
 pub fn kept(specs: &[String], keep: Option<&[String]>) -> Vec<String> {

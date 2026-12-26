@@ -15,6 +15,7 @@
 use std::sync::OnceLock;
 
 static OWNER: OnceLock<Vec<String>> = OnceLock::new();
+static LEFT_OUT: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Installs the owner's server specs (`name=command args`), once at startup;
 /// an empty list is a choice too ("none configured"). Each spec is parsed here
@@ -35,6 +36,18 @@ pub fn set(specs: Vec<String>) -> Result<(), String> {
         Err(_) if OWNER.get() == Some(&specs) => Ok(()),
         Err(_) => Err("the owner's MCP servers were already set".to_string()),
     }
+}
+
+/// Records the names of the configured servers that the profile of the process
+/// leaves out of [`set`]'s list (`tole serve --profile`), once at startup. Only
+/// for a reader that reports: no session attaches one of them.
+pub fn set_left_out(names: Vec<String>) {
+    let _ = LEFT_OUT.set(names);
+}
+
+/// The names given to [`set_left_out`], empty when unset.
+pub fn left_out() -> &'static [String] {
+    LEFT_OUT.get().map_or(&[], Vec::as_slice)
 }
 
 /// The owner's server specs, or `None` when the entrypoint never called

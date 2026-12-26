@@ -6,7 +6,9 @@
 //! exclusive advisory lock from the read to the rename. The lock is on a
 //! sidecar, `config.toml.lock`, because the rename replaces the config's inode;
 //! the sidecar stays empty and is never deleted (removing a lock file others
-//! may have open is a race).
+//! may have open is a race). When something else deletes it, a waiting process
+//! locks the file now at that path, not the one that is gone (Unix; the holder
+//! at the time of the deletion cannot be protected).
 //!
 //! What the lock does not cover: a program that does not take it, such as a
 //! text editor. The file is read again right before the rename and the edit is
@@ -73,16 +75,22 @@ impl UserConfigLock {
             // (then refused as not a regular file).
             opts.custom_flags(0x0020_0000);
         }
-        let file = opts
-            .open(&lock)
-            .with_context(|| format!("opening the lock file {}", lock.display()))?;
-        if !file.metadata()?.is_file() {
-            bail!("the lock file {} is not a regular file", lock.display());
-        }
+        let open = || {
+            let file = opts
+                .open(&lock)
+                .with_context(|| format!("opening the lock file {}", lock.display()))?;
+            if !file.metadata()?.is_file() {
+                bail!("the lock file {} is not a regular file", lock.display());
+            }
+            Ok(file)
+        };
+        let mut file = open()?;
         let until = Instant::now() + wait;
         loop {
             match file.try_lock() {
-                Ok(()) => return Ok(Self(file)),
+                Ok(()) if still_at(&file, &lock) => return Ok(Self(file)),
+                Ok(()) if Instant::now() < until => file = open()?,
+                Ok(()) => bail!("the lock file {} keeps being replaced", lock.display()),
                 Err(TryLockError::WouldBlock) if Instant::now() < until => {
                     std::thread::sleep(LOCK_STEP);
                 }
@@ -98,6 +106,24 @@ impl UserConfigLock {
             }
         }
     }
+}
+
+/// Whether `path` still names the open `file`. Its lock means nothing to a
+/// process that opens the path after the file was deleted (#1599).
+#[cfg(unix)]
+fn still_at(file: &File, path: &Path) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    let id = |m: std::fs::Metadata| (m.dev(), m.ino());
+    match (file.metadata(), std::fs::symlink_metadata(path)) {
+        (Ok(held), Ok(named)) => id(held) == id(named),
+        _ => false,
+    }
+}
+
+/// std has no stable file identity here.
+#[cfg(not(unix))]
+fn still_at(_: &File, _: &Path) -> bool {
+    true
 }
 
 impl Drop for UserConfigLock {
@@ -219,7 +245,7 @@ pub(crate) fn tmp_name(dir: &Path, path: &Path) -> std::path::PathBuf {
     dir.join(format!(".{name}.pack-{}-{nanos:x}", std::process::id()))
 }
 
-/// Exclusive create of `path` (mode `mode`), then `fill` and a sync. When the
+/// Exclusive create of `path` (mode `mode`, whatever the umask), then `fill` and a sync. When the
 /// write or the sync fails, the file this call created is removed.
 #[cfg_attr(not(unix), allow(unused_variables))]
 pub(crate) fn write_synced(
@@ -236,6 +262,13 @@ pub(crate) fn write_synced(
         opts.mode(m);
     }
     let mut f = opts.open(path)?;
+    #[cfg(unix)]
+    if let Some(m) = mode {
+        use std::os::unix::fs::PermissionsExt;
+        // The umask took bits off. A file system that refuses this leaves the
+        // narrower mode, which is no reason to lose the edit.
+        let _ = f.set_permissions(std::fs::Permissions::from_mode(m));
+    }
     let done = fill(&mut f, text).and_then(|()| f.sync_all());
     if done.is_err() {
         drop(f);

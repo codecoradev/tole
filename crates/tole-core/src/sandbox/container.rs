@@ -36,19 +36,22 @@ const SMOKE_ARGS: &[&str] = &[
 
 /// The smoke run. `true` is looked up in the absolute `PATH` entries only: a
 /// relative one is the working directory, where a planted `./true` that fails
-/// would turn the sandbox off.
+/// would turn the sandbox off. `/usr/bin` and `/bin` come last, for a `PATH`
+/// that holds `bwrap` and not `true`: a launch does not need `true` (#1599).
 #[cfg(target_os = "linux")]
 pub(super) fn smoke(bwrap: &Path) -> std::process::Command {
     let mut c = std::process::Command::new(bwrap);
     c.args(SMOKE_ARGS)
-        .env("PATH", absolute_entries(std::env::var_os("PATH")));
+        .env("PATH", smoke_path(std::env::var_os("PATH")));
     c
 }
 
 #[cfg(any(target_os = "linux", test))]
-fn absolute_entries(path: Option<std::ffi::OsString>) -> std::ffi::OsString {
+fn smoke_path(path: Option<std::ffi::OsString>) -> std::ffi::OsString {
     let path = path.unwrap_or_default();
-    let kept = std::env::split_paths(&path).filter(|p| p.is_absolute());
+    let kept = std::env::split_paths(&path)
+        .filter(|p| p.is_absolute())
+        .chain(["/usr/bin".into(), "/bin".into()]);
     std::env::join_paths(kept).unwrap_or_default()
 }
 

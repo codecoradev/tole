@@ -1272,21 +1272,21 @@ fn dispatch(cli: Cli) -> Result<()> {
         }
     }
     #[cfg(feature = "mcp")]
-    let mcp_specs = merge_mcp_specs(
-        &config_apply::values(&settings.mcp_server),
-        settings.no_auto_mcp.value,
-        auto_mcp_specs(),
-    );
-    #[cfg(feature = "mcp")]
-    let mcp_specs = tole_cli::mcp_tools::for_profile(mcp_specs, profile.as_ref());
-    // Explicit servers only (flag or config): `mcp_specs` also holds the cora
-    // auto-preset, which must NOT trigger the server-face refusal below.
-    // Always false without the `mcp` feature (the key is refused there).
+    let mcp_specs = {
+        let all = merge_mcp_specs(
+            &config_apply::values(&settings.mcp_server),
+            settings.no_auto_mcp.value,
+            auto_mcp_specs(),
+        );
+        // `tole plugin` manages every server, also one a profile leaves out (#1599).
+        let p = profile.as_ref();
+        let p = p.filter(|_| !matches!(cli.command, Command::Plugin { .. }));
+        tole_cli::mcp_tools::for_profile(all, p)
+    };
+    // Explicit servers only (flag or config; false without the `mcp` feature): the
+    // cora auto-preset must NOT trigger the server-face refusal below.
     let explicit_mcp = settings.mcp_server.is_some();
-    // scan-3 finding fix: the global --workspace/--memory flags now flow
-    // into the host, so `tole serve/acp/mcp` honor them as fallbacks when
-    // the subcommand-level flags are absent (previously they were
-    // silently ignored by those subcommands).
+    // The global --workspace/--memory flags are the fallbacks of `tole serve/acp/mcp`.
     // Trust presets (#159), expanded once: --trust > TOLE_TRUST > config `trust`; the interactive
     // faces add the built-in `routine` unless it has `none` (#1490); a child never inherits it.
     let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
