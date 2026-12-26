@@ -8,8 +8,8 @@
 //!   `regex-lite`: no backtracking, search in `O(pattern × input)`, with a
 //!   capped pattern, a capped compiled size and a capped input.
 //! - A template is literal text with `{dot.path}` placeholders. Only scalar
-//!   values are rendered. Each value is neutralized (control characters
-//!   and fence markers), redacted with the process secrets and then capped,
+//!   values are rendered. Each value is neutralized (control and invisible
+//!   characters, fence markers), redacted with the process secrets, then capped,
 //!   so a cap can never cut a secret into an unrecognizable prefix.
 //! - [`fenced`] wraps the rendering as one JSON string between markers the
 //!   payload cannot produce, labelled as data, not instructions.
