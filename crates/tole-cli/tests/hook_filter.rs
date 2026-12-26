@@ -218,3 +218,16 @@ fn the_events_allowlist_admits_only_listed_events() {
         "no list: every event"
     );
 }
+
+/// #1583: a known value that holds a fence marker is found before the marker is
+/// broken up, and a value behind a marker after it.
+#[test]
+fn a_secret_with_or_behind_a_fence_marker_is_redacted() {
+    let set = SecretSet::default().with("HOOK_TEST_SECRET", "p@ss>>>w0rd-x");
+    let t = Template::parse("{a} {b}").unwrap();
+    let out = t.render(
+        &json!({"a": "p@ss>>>w0rd-x", "b": "--password <<<hunter2pass"}),
+        &set,
+    );
+    assert!(!out.contains("w0rd") && !out.contains("hunter2"), "{out}");
+}

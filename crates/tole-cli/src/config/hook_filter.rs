@@ -16,7 +16,7 @@
 
 use serde::Deserialize;
 use serde_json::Value;
-use tole_core::secrets::SecretSet;
+use tole_core::secrets::{fence::defuse, SecretSet};
 
 /// Longest regex pattern, in bytes.
 pub const MAX_PATTERN: usize = 256;
@@ -291,8 +291,8 @@ impl Template {
                         Some(Value::Object(_)) => "[object]".into(),
                         Some(Value::Null) | None => String::new(),
                     };
-                    let redacted = secrets.redact(&neutralize(&raw)).into_owned();
-                    out.extend(redacted.chars().take(MAX_VALUE));
+                    let safe = neutralize(&defuse(&raw, secrets).0);
+                    out.extend(secrets.redact(&safe).chars().take(MAX_VALUE));
                 }
             }
         }

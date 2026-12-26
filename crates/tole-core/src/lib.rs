@@ -108,6 +108,7 @@ pub mod discussion;
 pub use discussion::log as discussion_log;
 pub(crate) mod gate;
 pub mod interrupt;
+pub mod invisible;
 pub mod ledger;
 // `ledger/` holds the modules below; these re-exports keep the old top-level paths working.
 #[doc(inline)]

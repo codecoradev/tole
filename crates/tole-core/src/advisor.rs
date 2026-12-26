@@ -84,18 +84,13 @@ fn strip_invisible(s: &str) -> String {
         .collect()
 }
 
-/// Fence markers cannot pass through a fenced field.
-fn neutralize_fences(s: &str) -> String {
-    s.replace("<<<", "‹‹‹").replace(">>>", "›››")
-}
-
 /// `s` with control and invisible characters stripped, then secrets
 /// redacted, then fence markers neutralized, then capped at `max`
 /// characters. The strip comes first: a secret split by a zero-width or
 /// control character would otherwise dodge the redaction and re-form once
 /// the character is removed.
 pub fn clean(s: &str, secrets: &SecretSet, max: usize) -> String {
-    let safe = neutralize_fences(&secrets.redact(&strip_invisible(s)));
+    let (safe, _) = crate::secrets::fence::defuse(&strip_invisible(s), secrets);
     if safe.chars().count() <= max {
         return safe;
     }
