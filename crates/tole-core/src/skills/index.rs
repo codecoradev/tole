@@ -237,7 +237,7 @@ impl SkillIndex for LocalIndex {
             .filter_map(|s| {
                 let text = words(&format!("{} {}", s.name, s.description));
                 let hits = qw.iter().filter(|w| text.contains(w)).count();
-                (hits > 0).then(|| Candidate {
+                (hits > 0).then_some(Candidate {
                     name: s.name,
                     score: hits as f32 / qw.len() as f32,
                 })
