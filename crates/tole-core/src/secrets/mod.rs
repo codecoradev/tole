@@ -811,6 +811,7 @@ fn url_password(url: &str) -> Option<&str> {
 }
 
 #[cfg(test)]
+#[path = "../../tests/unit/secret_cache_tests.rs"]
 mod cache_tests;
 
 #[cfg(test)]
@@ -818,10 +819,8 @@ mod tests {
     use super::*;
 
     fn set(pairs: &[(&str, &str)]) -> SecretSet {
-        SecretSet::collect(
-            pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())),
-            std::iter::empty(),
-        )
+        let env = pairs.iter().map(|(k, v)| (k.to_string(), v.to_string()));
+        SecretSet::collect(env, std::iter::empty())
     }
 
     /// #682: a variable is a secret by its value too: a URL password under

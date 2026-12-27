@@ -8,7 +8,7 @@ use crate::discussion_host::{DelegateIndependent, Independent};
 use tole_core::discussion_log::Reserve;
 
 /// A host that can start helpers; each is `/bin/true`.
-fn helpers(root: &Path, cfg: &str) -> Arc<Delegator> {
+pub(in crate::discuss) fn helpers(root: &Path, cfg: &str) -> Arc<Delegator> {
     let data = root.join("data");
     std::fs::create_dir_all(&data).unwrap();
     let setup = Setup {
@@ -31,7 +31,8 @@ fn helpers(root: &Path, cfg: &str) -> Arc<Delegator> {
     Arc::new(d.unwrap())
 }
 
-const CONFIG: &str = "[delegation]\ngoal_budget = 1000000\napprovals = \"owner\"\n\
+pub(in crate::discuss) const CONFIG: &str =
+    "[delegation]\ngoal_budget = 1000000\napprovals = \"owner\"\n\
     [profiles.coder]\n[profiles.ops]\n";
 
 /// The ledger `id` of a discussion that allows a tool, not yet begun.

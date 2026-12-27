@@ -8,7 +8,7 @@ mod engine;
 #[path = "note_tests.rs"]
 mod note;
 #[path = "note_helper_tests.rs"]
-mod note_helpers;
+pub(super) mod note_helpers;
 
 const SEARCH: &str = "mcp_nginjen_search";
 
@@ -24,7 +24,7 @@ fn cfg_with(approvals: &str) -> Config {
     crate::config::parse(&src, Path::new("user.toml")).unwrap()
 }
 
-fn tool_args() -> StartArgs {
+pub(super) fn tool_args() -> StartArgs {
     StartArgs {
         tools: vec![SEARCH.into()],
         ..args(1_000_000)

@@ -4,9 +4,9 @@
 //!   and written before the next one is asked.
 //! - **Parallel** (`Contract::parallel`): every missing inline participant is
 //!   asked at the same time. All calls are reserved together, or none is; at
-//!   most [`MAX_IN_FLIGHT`] run at once and they start [`STAGGER`] apart. The
-//!   turns are written in contract order: when the calls in flight are back,
-//!   each one that is done and has no unfinished one before it.
+//!   most [`MAX_IN_FLIGHT`] run at once and they start [`STAGGER`] apart. Each
+//!   call is settled, and its turn written, when its answer arrives (#1585);
+//!   the state puts the turns of a round in contract order.
 //!
 //! Both are [`Driver::turns`], over one turn or over all of them, so budget,
 //! retry, web searches and sanitizer are the same code. A participant is asked
@@ -15,20 +15,15 @@
 //!
 //! A crash while calls are in flight leaves their reservations counted at the
 //! estimate; a resume asks only the participants whose turn is not written.
-//! Two kinds of answers can be lost that way, asked and paid for again:
-//! - Calls are settled when all of them are back ([`in_flight`]). A host that
-//!   dies before that loses every answer it has received, all but one at worst.
-//! - A turn that is done waits for one before it which still searches the web
-//!   or retries: a crash, a stop or a ledger error in that time loses it.
 
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use tole_core::discussion_log::{Ask, Next, State};
-use tole_core::provider::ProviderOutput;
+use tole_core::provider::{ProviderError, ProviderOutput};
 
-use super::host::{context, estimate, send, Driver, Sent, PARTICIPANT_REPLY_TOKENS};
+use super::host::{context, estimate, send, Driver, PARTICIPANT_REPLY_TOKENS};
 use super::web::{offer_tokens, Search, Web};
 
 /// Most provider calls the parallel engine has in flight at once.
@@ -53,8 +48,18 @@ struct Turn<'a> {
     search: Search,
     /// The tool call it answered with, until it is looked at.
     wants: Option<ProviderOutput>,
-    /// What the turn came to: its text, or why there is none.
-    end: Option<Result<String, String>>,
+    /// What the turn came to: written, or why there is none.
+    end: Option<Result<(), String>>,
+}
+
+/// What came of one call of a wave, once it is settled.
+enum Came {
+    /// Not made: the discussion ended, or its ledger failed, before.
+    Held,
+    /// It was the turn's text, which is written.
+    Written,
+    Wants(ProviderOutput),
+    Failed(ProviderError),
 }
 
 impl Turn<'_> {
@@ -128,23 +133,20 @@ impl Driver {
         Ok((req, voice.model.as_deref()))
     }
 
-    /// Runs `turns` to their ends and writes them in the order given. Calls go
-    /// out in waves: one for every turn that still needs one (its first, the
-    /// retry of a timeout, the one after a web search). A wave is reserved as
-    /// a whole, sent, joined and settled before anything else happens.
+    /// Runs `turns` to their ends. Calls go out in waves: one for every turn
+    /// that still needs one (its first, the retry of a timeout, the one after
+    /// a web search). A wave is reserved as a whole; each of its calls is
+    /// settled, and the turn it ends written, when its answer is there (#1585).
+    /// Retries and searches wait for the whole wave.
     ///
     /// The requests hold the notes of `st`. When there are more, the open
     /// turns are asked anew with them, keeping what they found on the web
-    /// (#1078). After each wave the turns that can be are written
-    /// ([`Driver::write_ready`]). When a wave does not fit the budget, the
-    /// others that ended are written before the escalation is recorded.
+    /// (#1078).
     ///
-    /// A turn that failed is an error after the others are written, so a
-    /// resume asks only for what is missing.
+    /// A turn that failed is an error once the others are done ([`failed`]).
     fn turns(&self, st: &State, round: u32, mut turns: Vec<Turn<'_>>) -> Result<(), String> {
         let mut held = st.notes.len();
         loop {
-            self.write_ready(round, &mut turns)?;
             let st = self.log.state()?;
             if stopped(&st) {
                 return Ok(());
@@ -152,7 +154,7 @@ impl Driver {
             let mut open: Vec<&mut Turn<'_>> =
                 turns.iter_mut().filter(|t| t.end.is_none()).collect();
             if open.is_empty() {
-                return self.write(round, &mut turns);
+                return failed(round, &turns);
             }
             if st.notes.len() != held {
                 held = st.notes.len();
@@ -180,7 +182,6 @@ impl Driver {
                 self.log.try_reserve_all(round, &asks, (self.now)())?
             };
             let Some(calls) = calls else {
-                let written = self.write(round, &mut turns);
                 // More than any budget, so that the escalation is recorded
                 // also when it is the pot that cannot fit the wave.
                 let asks = [Ask {
@@ -189,7 +190,7 @@ impl Driver {
                     ..asks[0].clone()
                 }];
                 let _ = self.log.reserve_all(round, &asks, (self.now)())?;
-                if let Err(e) = written {
+                if let Err(e) = failed(round, &turns) {
                     self.note(e);
                 }
                 return Ok(());
@@ -207,41 +208,48 @@ impl Driver {
                 .iter()
                 .map(|left| self.web.as_ref().filter(|_| *left > 0))
                 .collect();
-            let sent = {
-                let jobs: Vec<_> = open.iter().zip(&webs).collect();
-                in_flight(jobs.len(), self.stagger, |i| {
-                    // The owner's stop holds back every call not yet started.
-                    if self.log.state().is_ok_and(|st| stopped(&st)) {
-                        return None;
-                    }
-                    let (t, web) = &jobs[i];
-                    let make = web.map_or(&self.make, |w| &w.make);
-                    Some(send(make, t.model, &t.asked()))
-                })
-            };
-            // Every call is settled, also when one cannot be: a call that ran
-            // and is not settled would stay counted at its estimate.
-            let mut first = None;
-            let mut outs = Vec::with_capacity(open.len());
-            for ((call, ask), sent) in calls.iter().zip(&asks).zip(sent) {
-                let done = match sent {
-                    Some(sent) => self.settle(call, ask.tokens, sent).map(|r| outs.push(r)),
-                    None => self.log.settle_unsent(call, (self.now)()),
-                };
-                if let Err(e) = done {
-                    first.get_or_insert(e);
+            let broken = AtomicBool::new(false);
+            let came = in_flight(open.len(), self.stagger, |i| {
+                let (t, call) = (&open[i], &calls[i]);
+                // The owner's stop, or a ledger that takes no more, holds back
+                // every call not yet started.
+                if broken.load(Ordering::SeqCst) || self.log.state().is_ok_and(|st| stopped(&st)) {
+                    return self
+                        .log
+                        .settle_unsent(call, (self.now)())
+                        .map(|()| Came::Held);
                 }
-            }
-            if let Some(e) = first {
-                return Err(e);
-            }
+                let make = webs[i].map_or(&self.make, |w| &w.make);
+                let sent = send(make, t.model, &t.asked());
+                let came = self
+                    .settle(call, asks[i].tokens, sent)
+                    .and_then(|out| match out {
+                        Ok(ProviderOutput::Final { text }) => {
+                            let text = t.search.signed(text, contract, &self.secrets);
+                            self.keep(round, t.who, &text).map(|()| Came::Written)
+                        }
+                        Ok(call) => Ok(Came::Wants(call)),
+                        Err(e) => Ok(Came::Failed(e)),
+                    });
+                broken.fetch_or(came.is_err(), Ordering::SeqCst);
+                came
+            });
+            // By now every call is settled that can be: one that ran and is
+            // not would stay counted at its estimate.
+            let came = came.into_iter().collect::<Result<Vec<Came>, String>>()?;
             if stopped(&self.log.state()?) {
                 // The ledger takes no turn after a stop; the caller closes.
                 return Ok(());
             }
-            for ((t, call), out) in open.iter_mut().zip(calls).zip(outs) {
-                match out {
-                    Err(e)
+            for ((t, call), came) in open.iter_mut().zip(calls).zip(came) {
+                match came {
+                    Came::Held => {}
+                    Came::Written => t.end = Some(Ok(())),
+                    Came::Wants(call) => {
+                        t.retry_of = None;
+                        t.wants = Some(call);
+                    }
+                    Came::Failed(e)
                         if t.retry_of.is_none() && tole_core::failover::is_timeout_error(&e.0) =>
                     {
                         self.note(format!(
@@ -252,18 +260,9 @@ impl Driver {
                     }
                     // A turn the model cannot give is a hard error for a voice:
                     // the round needs it. The ledger stays resumable.
-                    Err(e) => t.end = Some(Err(self.failure(&e))),
-                    Ok(ProviderOutput::Final { text }) => {
-                        t.end = Some(Ok(t.search.signed(text, contract, &self.secrets)));
-                    }
-                    Ok(call) => {
-                        t.retry_of = None;
-                        t.wants = Some(call);
-                    }
+                    Came::Failed(e) => t.end = Some(Err(self.failure(&e))),
                 }
             }
-            // Before the searches: they take time too.
-            self.write_ready(round, &mut turns)?;
             for t in &mut turns {
                 let Some(call) = t.wants.take() else {
                     continue;
@@ -283,49 +282,32 @@ impl Driver {
                     Some(block) => t.found.push_str(&format!("\n\n{block}")),
                     None => {
                         let text = t.search.gave_up();
-                        t.end = Some(Ok(t.search.signed(text, contract, &self.secrets)));
+                        let text = t.search.signed(text, contract, &self.secrets);
+                        self.keep(round, t.who, &text)?;
+                        t.end = Some(Ok(()));
                     }
                 }
             }
         }
     }
 
-    /// Writes the turns that ended and have no unfinished one before them, and
-    /// drops them from `turns`. A failed one is no obstacle: it is written when
-    /// a resume has its turn, after the others.
-    fn write_ready(&self, round: u32, turns: &mut Vec<Turn<'_>>) -> Result<(), String> {
-        let mut i = 0;
-        while let Some(t) = turns.get(i) {
-            match &t.end {
-                None => break,
-                Some(Err(_)) => i += 1,
-                Some(Ok(text)) => {
-                    match self.record(round, t.who, text) {
-                        Err(_) if stopped(&self.log.state()?) => return Ok(()),
-                        done => done?,
-                    }
-                    turns.remove(i);
-                }
-            }
+    /// Writes a turn that ended. After a stop the ledger takes none, which is
+    /// no error: the caller closes.
+    fn keep(&self, round: u32, who: &str, text: &str) -> Result<(), String> {
+        match self.record(round, who, text) {
+            Err(_) if stopped(&self.log.state()?) => Ok(()),
+            done => done,
         }
-        Ok(())
     }
+}
 
-    /// Writes the turns that ended, in order; the first that failed is the
-    /// error.
-    fn write(&self, round: u32, turns: &mut [Turn<'_>]) -> Result<(), String> {
-        let mut first = None;
-        for t in turns {
-            match t.end.take() {
-                Some(Ok(text)) => self.record(round, t.who, &text)?,
-                Some(Err(e)) => {
-                    first.get_or_insert(format!("{}'s turn in round {round}: {e}", t.who));
-                }
-                None => {}
-            }
-        }
-        first.map_or(Ok(()), Err)
-    }
+/// The first turn that failed, as the error of the round. The others are
+/// written, so a resume asks only for what is missing.
+fn failed(round: u32, turns: &[Turn<'_>]) -> Result<(), String> {
+    turns.iter().try_for_each(|t| match &t.end {
+        Some(Err(e)) => Err(format!("{}'s turn in round {round}: {e}", t.who)),
+        _ => Ok(()),
+    })
 }
 
 /// Whether the outcome is decided, by the owner's stop above all: no call
@@ -335,19 +317,14 @@ fn stopped(st: &State) -> bool {
 }
 
 /// Runs `call(0..n)`, at most [`MAX_IN_FLIGHT`] at once, each started `stagger`
-/// after the one before, and returns the answers in order once all are back:
-/// `None` for a call that was not made.
-fn in_flight(
-    n: usize,
-    stagger: Duration,
-    call: impl Fn(usize) -> Option<Sent> + Sync,
-) -> Vec<Option<Sent>> {
+/// after the one before, and returns what they gave, in order.
+fn in_flight<T: Send>(n: usize, stagger: Duration, call: impl Fn(usize) -> T + Sync) -> Vec<T> {
     if n == 1 {
         return vec![call(0)];
     }
     let next = AtomicUsize::new(0);
     let gate = Mutex::new(());
-    let answers: Vec<Mutex<Option<Sent>>> = (0..n).map(|_| Mutex::new(None)).collect();
+    let answers: Vec<Mutex<Option<T>>> = (0..n).map(|_| Mutex::new(None)).collect();
     std::thread::scope(|s| {
         for _ in 0..n.min(MAX_IN_FLIGHT) {
             s.spawn(|| loop {
@@ -363,13 +340,13 @@ fn in_flight(
                     }
                     i
                 };
-                let sent = call(i);
-                *answers[i].lock().unwrap_or_else(|e| e.into_inner()) = sent;
+                let came = call(i);
+                *answers[i].lock().unwrap_or_else(|e| e.into_inner()) = Some(came);
             });
         }
     });
     answers
         .into_iter()
-        .map(|a| a.into_inner().unwrap_or_else(|e| e.into_inner()))
+        .filter_map(|a| a.into_inner().unwrap_or_else(|e| e.into_inner()))
         .collect()
 }

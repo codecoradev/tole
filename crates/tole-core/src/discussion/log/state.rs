@@ -78,7 +78,21 @@ impl State {
             } => {
                 self.rosters.insert(round, participants);
             }
-            Event::Contribution(c) => self.contributions.push(c),
+            Event::Contribution(c) => {
+                // By round, then contract order: a parallel round writes its
+                // turns as they arrive (#1585).
+                let who = self.contract.as_ref().map(|k| &k.participants);
+                let place = |c: &Contribution| {
+                    (
+                        c.round,
+                        who.and_then(|w| w.iter().position(|p| *p == c.participant)),
+                    )
+                };
+                let at = self
+                    .contributions
+                    .partition_point(|o| place(o) <= place(&c));
+                self.contributions.insert(at, c);
+            }
             Event::Summary(s) => {
                 self.summaries.insert(s.round(), s);
             }

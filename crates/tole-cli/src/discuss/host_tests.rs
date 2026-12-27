@@ -116,14 +116,14 @@ impl Provider for Fake {
     fn complete(&mut self, transcript: &[Entry]) -> Result<ProviderOutput, ProviderError> {
         let user = transcript[0].payload["text"].as_str().unwrap().to_string();
         let kind = kind_of(&self.system, &user);
-        let mut s = self.script.lock().unwrap();
-        s.seen.push(Seen {
+        self.script.lock().unwrap().seen.push(Seen {
             kind: kind.clone(),
             model: self.model.clone(),
             system: self.system.clone(),
             user: user.clone(),
         });
-        let reply = s.queues.get_mut(&kind).and_then(VecDeque::pop_front);
+        let next = |s: &mut Script| s.queues.get_mut(&kind)?.pop_front();
+        let reply = next(&mut self.script.lock().unwrap());
         let reply = reply.unwrap_or_else(|| match kind.as_str() {
             "checker" => text(r#"[{"met": false, "evidence": []}]"#, 50),
             "scribe" => text("not json", 300),
