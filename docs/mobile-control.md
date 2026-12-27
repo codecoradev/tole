@@ -493,7 +493,7 @@ Two kinds of frames, deliberately separate:
 | Marker | `ready` | none | no | `{id, after, lastSeq, busy}`, sent once the replay is complete (withheld while the log cannot be read, so `ready` always follows the full replay) |
 | Ephemeral | `text_delta`, `reasoning` | none | no | `{text}` |
 | Ephemeral | `tool_started` | none | no | `{tool, input}` |
-| Ephemeral | `tool_finished` | none | no | `{tool, ok, preview}` |
+| Ephemeral | `tool_finished` | none | no | `{tool, ok, preview}`; `preview` is the start of the redacted output (200 characters), or the text a tool makes of it, up to 1,000 characters and several lines (`verify_quote`, [receipts.md](receipts.md)) |
 | Ephemeral | `approval_requested`, `approval_resolved` | none | no | the `GET /approvals` row (`id`, `tool`, `status`, …) |
 | Ephemeral | `resync` | none | no | `{dropped}`: this client was too slow and `dropped` frames were skipped |
 | Ephemeral | `closed` | none | no | `{id}`: the session left the live map; the stream ends |

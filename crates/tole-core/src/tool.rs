@@ -115,6 +115,13 @@ pub trait Tool: Send + Sync {
     fn action_summary(&self, _input: &Value) -> Option<ActionSummary> {
         None
     }
+    /// A successful result as display text for every live view (TUI, serve
+    /// events, ACP), in place of the first characters of its JSON (#1519).
+    /// Display only: the session log keeps the whole output. `output` is
+    /// already redacted. Decorators must forward it. Default: `None`.
+    fn result_preview(&self, _output: &Value) -> Option<String> {
+        None
+    }
     /// Called once when the tool joins a registry, with the registry's
     /// session scope (#1491). Tools that need the session's scratch directory
     /// keep it; decorators must forward it. Default: nothing.

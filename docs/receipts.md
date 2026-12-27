@@ -32,6 +32,24 @@ cut, a `none` says the quote may lie beyond the cut: `web_fetch` returns at
 most 20,000 characters of a page, so a quote deep in a long page can be a
 false `none`.
 
+### How a face shows it
+
+Every live view (the TUI, the `tool_finished` event of `tole serve`, the
+`tool_call_update` of ACP) gets the same text instead of the start of the JSON:
+
+```
+full: the page says this
+“revenue grew 14% in 2023, driven by the new Atlas product”
+https://example.com/report
+```
+
+`partial` says how alike the passage is, and `none` gives the reason. The page's
+words stay on their own line, cut at 175 characters with a `…`, with control and invisible
+characters made visible, so a page cannot write the verdict or the URL. The TUI
+shows the first line and folds the rest (Ctrl+O). The session log keeps the
+whole JSON. The desktop client draws its tool cards from the session log, not
+from this event, so it does not show this text yet.
+
 ## What the matcher decides
 
 `tole_core::receipts::match_quote` (pure, no network) normalises the quote
@@ -91,8 +109,8 @@ page ends with one receipt: `[quote | URL]`, where the quote is the tool's
 `matched_quote` (not the model's paraphrase) and the URL is its `url`. Cite
 only a `full` result that way. A `partial` result may be cited with the
 passage the page actually says, and a `none` is not a citation: drop the claim
-or say it is unverified. Rendering one clickable link per receipt is up to the
-face.
+or say it is unverified. Each face prints the answer's text as it is: the URL is
+in it, and making it clickable is up to the terminal or editor.
 
 Who is asked for it: a fresh `tole mission` whose registry has `verify_quote`
 gets one rule in its pinned prompt, and no mission without the tool does. An

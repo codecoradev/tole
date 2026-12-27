@@ -8,6 +8,7 @@
 //! the E5 golden-file test at loop level).
 
 pub mod compaction;
+mod preview;
 mod settle;
 mod step;
 pub mod transcript;
@@ -21,6 +22,7 @@ pub use user_turn::{run_user_turn, UserTurn};
 use crate::cancel::CancelToken;
 use crate::entry::{EntryType, NewEntry};
 use crate::gate::{self, Denied};
+use preview::{result_preview, short_preview};
 use serde_json::{json, Value};
 
 use crate::machine::{
@@ -516,19 +518,6 @@ pub fn call_fingerprint(tool: &str, input: &Value) -> u64 {
     h.finish()
 }
 
-/// Bounded display excerpt for observer events (issue #196): the first
-/// ~200 chars of a tool output/error. Display only — the durable
-/// settlement always carries the full value. `raw` is already redacted
-/// (#677): redact first, then cut, so the cut never leaves part of a
-/// secret.
-fn short_preview(raw: &str) -> String {
-    let mut out: String = raw.chars().take(200).collect();
-    if raw.chars().count() > 200 {
-        out.push('…');
-    }
-    out
-}
-
 /// The planning loop shared by [`run_turn`] and [`resume_turn`]:
 /// provider step → (tool sandwich)* → Final, under the step budget.
 /// Per-turn cap on stop-gate denials (issue #145): after this many
@@ -1012,8 +1001,8 @@ fn drive(
                         record_wrote(s)?;
                     }
                     if let (Some(o), Some(set)) = (observer, &live_secrets) {
-                        let shown = set.redact_value(&out).to_string();
-                        o.tool_finished(&tool, true, &short_preview(&shown));
+                        let shown = result_preview(registry.get(&tool), &set.redact_value(&out));
+                        o.tool_finished(&tool, true, &shown);
                     }
                     // #483: settlement fsync deferred to `finish`'s durable
                     // commit; nothing but the observer callback runs between.
