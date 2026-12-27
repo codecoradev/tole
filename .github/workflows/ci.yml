@@ -51,6 +51,15 @@ jobs:
       # examples, each disguise; part of this job so no required check name changes.
       - run: sh scripts/ci/test-message-patterns.sh
       - run: scripts/arch-check.sh
+      # `desktop/` is a second workspace that takes four crates of this one by
+      # path, so a version bump or a dependency change here makes its lockfile
+      # stale, and every `--locked` command of the Rune Desktop workflow then
+      # fails (#1610). This only resolves (index and git sources, no crate
+      # download, no build) and fails instead of writing the file. The last
+      # step, so a failed fetch hides no other result of this job.
+      - name: desktop/Cargo.lock is up to date
+        working-directory: desktop
+        run: cargo update --workspace --locked
 
   # Issue #175: the embedder/mobile checks only cover tole-core's
   # --no-default-features profile, so the tole-cli no-mcp host profile
