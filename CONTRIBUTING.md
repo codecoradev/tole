@@ -457,6 +457,10 @@ result is recorded in the coverage ledger (`tole doctor --summary`).
 Release checklist, also before tagging: the latest push-to-`develop` CI run
 is green (and the release PR's own run), and no merged PR left `develop` red.
 
+The version bump also refreshes the lockfile of the second workspace, in the
+same PR: `(cd desktop && cargo update --workspace)`. The `Check` job fails on a
+stale `desktop/Cargo.lock` (#1610).
+
 The release sync PR (`chore/release-*` into `main`, one commit, the tree of
 `develop`) is not reviewed again by Cora when the job runs on it: it is skipped
 by tree identity (see "Release sync PRs (#1022)" under the merge gate for the

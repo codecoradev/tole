@@ -174,6 +174,8 @@ scripts/container/test-image-tags.sh   # self-test of the image tag rules (night
 # only when you touch crates/tole-desktop or crates/tole-desktop-model (#1028; run `cargo fetch` once first):
 scripts/test-desktop-check.sh # self-test of the guardrail script
 scripts/desktop-check.sh      # exits 1 on: dependency graph (no toolkit in the model, no session host in the desktop, toolkit optional and exactly pinned), size caps (500 lines per file, 60,000 per crate). ADVISORY (warns only): literals in the ui layer
+# only when you change a version or a dependency of crates/tole-core, tole-client, tole-desktop or tole-desktop-model (#1610):
+(cd desktop && cargo update --workspace)   # refreshes desktop/Cargo.lock; commit it in the same PR. The `Check` job runs it with `--locked` and fails when the file is stale
 # only when you touch desktop/ (the second workspace; F1.3 condition 6; not part of `arch-check.sh all`; self-test: scripts/test_arch_desktop.py, run by test_arch_lint.py):
 scripts/arch-check.sh desktop # exits 1 on: a desktop crate without a kind, a dependency that points upward, a toolkit (crossterm, ratatui, gpui*, zed*, the Rune crates) below a ui, feature-ui or bin crate, tole-rune-ui that is not kind ui or depends on more than tole-desktop-model and the toolkit, a session host dependency, a file over 500 lines or a crate src/ over 60,000 (no allow-list: split), a cargo target outside src/tests/examples/benches/build.rs, a Cargo.toml outside `members` (exit 2 when cargo or python3 is missing or a file cannot be read)
 scripts/desktop-render.sh <dir> # a desktop UI change: render the real window offscreen, one PNG per screen and state, and compare with the board (not a gate; see docs/design/desktop/README.md)
