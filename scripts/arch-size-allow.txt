@@ -90,7 +90,7 @@
 # annotation, no new logic. Measured sizes after the fix, exact per the
 # exact-match rule.
 # 2026-12-20: raise, the #875 phase-1 slice-2 wiring: `tool_def_recall.rs` (the registry/lazy upsert, the ReadOnly `search_tools` tool) and the recall unit tests (+223 measured; the follow-up error-propagation fix removed one line).
-crate tole-cli 74764
+crate tole-cli 74755
 # 2026-12-18: raised for #1046 2/2 (verify_quote tool): the receipts
 # module's tool wiring adds 4 lines over the 1/2 raise (62337). Owner-
 # tracked feature track.
@@ -99,7 +99,7 @@ crate tole-cli 74764
 # 62337). Bugfix raise; later slices must offset their growth in this
 # crate.
 # 2026-12-20: raise, the #875 phase-1 slice-2 CLI-side snapshot helper grows the core module (+161 measured; the per-file split of tools_def_index kept both files under the 500 cap).
-crate tole-core 59873
+crate tole-core 59737
 file crates/tole-cli/src/approvals.rs 590
 file crates/tole-cli/src/config/apply.rs 1542
 file crates/tole-cli/src/cron/mod.rs 1201
@@ -112,7 +112,7 @@ file crates/tole-cli/src/discuss/host_tests.rs 1308
 file crates/tole-cli/src/discuss/tests.rs 1019
 file crates/tole-cli/src/discuss/tool.rs 634
 file crates/tole-cli/src/discuss/tool_tests.rs 612
-file crates/tole-cli/src/doctor.rs 1561
+file crates/tole-cli/src/doctor.rs 1503
 file crates/tole-cli/src/main.rs 2189
 file crates/tole-cli/src/mission.rs 683
 file crates/tole-cli/src/plugin/cmd.rs 1511
@@ -127,7 +127,7 @@ file crates/tole-cli/src/skill/approve.rs 829
 file crates/tole-cli/src/skill/curator.rs 736
 file crates/tole-cli/src/skill/drafts.rs 532
 # 2026-12-20: raise, the #875 phase-1 slice-2: `search_tools` registration and the recall plumbing in tool_roster.rs (+96 measured).
-file crates/tole-cli/src/tool_roster.rs 1081
+file crates/tole-cli/src/tool_roster.rs 1072
 file crates/tole-cli/tests/client_contract.rs 812
 file crates/tole-cli/tests/config_apply.rs 741
 file crates/tole-cli/tests/config_sensitive.rs 1141
@@ -202,7 +202,7 @@ file crates/tole-core/src/skills/mod.rs 658
 file crates/tole-core/src/subprocess.rs 545
 file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1205
-file crates/tole-core/src/web.rs 2348
+file crates/tole-core/src/web.rs 2174
 file crates/tole-core/tests/action_summary.rs 683
 file crates/tole-core/tests/command_sandbox.rs 1305
 file crates/tole-core/tests/gate_characterization.rs 854

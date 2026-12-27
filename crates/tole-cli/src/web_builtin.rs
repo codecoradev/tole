@@ -272,6 +272,7 @@ impl Tool for BuiltinSearchTool {
 pub struct BuiltinFetchTool {
     http: Arc<TolHttp>,
     robots: RobotsChecker<Arc<TolHttp>>,
+    whole_text: bool,
 }
 
 impl BuiltinFetchTool {
@@ -279,7 +280,16 @@ impl BuiltinFetchTool {
         BuiltinFetchTool {
             robots: RobotsChecker::new(Arc::clone(&http), USER_AGENT),
             http,
+            whole_text: false,
         }
+    }
+
+    /// `true`: return the page's whole text (up to [`FETCH_CAP_BYTES`] of
+    /// body), for `verify_quote`, which searches it (#1519). The output is not
+    /// meant for a model.
+    pub fn with_whole_text(mut self, whole: bool) -> Self {
+        self.whole_text = whole;
+        self
     }
 }
 
@@ -407,8 +417,13 @@ impl Tool for BuiltinFetchTool {
         } else {
             body
         };
-        out["truncated"] = json!(truncated.get() || text.chars().count() > TEXT_CAP_CHARS);
-        out["text"] = json!(cap(&text, TEXT_CAP_CHARS));
+        let cut = !self.whole_text && text.chars().count() > TEXT_CAP_CHARS;
+        out["truncated"] = json!(truncated.get() || cut);
+        out["text"] = json!(if cut {
+            cap(&text, TEXT_CAP_CHARS)
+        } else {
+            text
+        });
         Ok(out)
     }
 }

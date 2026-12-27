@@ -24,13 +24,13 @@ It returns:
 | `similarity` | 1000 for `full`; for `partial` the alignment score in per mille (750 or more); 0 for `none` |
 | `url` | the page the text came from, after redirects |
 | `fetched_at` | when it was fetched (UTC, RFC 3339); `null` when the fetch failed |
-| `truncated` | the page text may have been cut: the lane said so, the text is within 100 characters of the 20,000-character cap `web_fetch` applies (the direct lane cuts there without saying so), or it passed the 2 MiB matcher cap |
+| `truncated` | the page text was cut: the lane said so (a page over 512 KiB), or it passed the 2 MiB matcher cap |
 | `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage` (with a note that the quote may lie beyond the cut when `truncated`), or `fetch failed: <cause>`; on a `full` it is `null`, or a note that the page text is flattened (below) |
 
 A failed fetch is a `none` that says so, never a guess. When the page text was
-cut, a `none` says the quote may lie beyond the cut: `web_fetch` returns at
-most 20,000 characters of a page, so a quote deep in a long page can be a
-false `none`.
+cut, a `none` says the quote may lie beyond the cut. The tool searches the
+page's whole text, not the first 20,000 characters `web_fetch` returns to the
+model (#1519); only the matched passage reaches the model.
 
 The tool is on by default. `verify_quote = false` in the **user** config leaves
 it out of every session, on every face (#1519); a project config cannot turn it
@@ -96,8 +96,12 @@ flattened; ..."`; the verdict is unchanged, and a shorter match can still
 span blocks without a note. Read `matched_quote` before relying on a `full`
 from these lanes.
 
-The text a lane returns is cut at 20,000 characters (`web_fetch`), so a `none`
-on a long page can be a false negative; the result says so (`truncated`).
+The instance of the lane inside `verify_quote` returns the page's whole text
+(`with_whole_text`), bounded by what the lane reads: 512 KiB of page body
+(direct, built-in), 512 KiB of text (generic backend), a 1 MiB answer (nginjen
+backend; a larger one is an error). A page over 512 KiB is cut there, so a
+`none` on it can be a false negative; the result says so (`truncated`). A
+backend that shortens a page itself and does not tell tole is not visible here.
 
 The page text and the quote are matched as they are: redacting first could make
 two different secret values look alike. The returned `matched_quote`, `url` and

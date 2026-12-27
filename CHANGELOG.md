@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`verify_quote` finds a quote deep in a long page** (#1519). It searches the page's whole text (up to 512 KiB of page) instead of the first 20,000 characters, so a quote further down is no longer reported as `none`. `web_fetch` still returns 20,000 characters to the model, and the direct lane now sets `truncated` when it cuts there. Embedders: build the `web_fetch` tool given to `VerifyQuoteTool` with `with_whole_text(true)`.
 - `desktop/Cargo.lock` was stale since the 0.14.0 bump, so every `--locked` command in the Rune workspace failed (#1610). It is refreshed, and the `Check` job now fails when it is stale.
 - The approval summary of `job_start` keeps `STARTS A BACKGROUND JOB: it keeps running after this turn` for a command of 12 lines or more (#1606). The line was added after the preview was already full, so it was cut, and for a longer command the count of lines left out was wrong; it is now the first line of the preview.
 - A parallel discussion (`tole discuss start --parallel`) settles and writes each answer when it arrives (#1585). It waited for the whole wave, so a host that died during the last call lost the answers it had already received, up to 15 of 16, and a resume paid for them again. The ledger lists the turns of a parallel round as they arrive; the scribe, the claim-checker and the audit read them in contract order.
