@@ -137,8 +137,9 @@ pub(crate) fn display_command(line: &str) -> Result<String, String> {
 /// it (same quoting), the preview is `$ ` plus the same text. A line that does
 /// not split is flagged `<unparsable command: ...>` and shown as sent. Never
 /// inside the workspace for the summary's purposes: a program is not confined
-/// by the jail.
-pub(crate) fn command_summary(input: &Value) -> ActionSummary {
+/// by the jail. A `note` is the first preview line; bounded with the rest, once,
+/// so the count of lines left out is the true one.
+pub(crate) fn command_summary(input: &Value, note: Option<&str>) -> ActionSummary {
     let line = input
         .get("command")
         .and_then(Value::as_str)
@@ -160,7 +161,11 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
         ActionEffect::RunsProgram,
         false,
     )
-    .with_preview(preview.split('\n'))
+    .with_preview(
+        note.map(str::trim_end)
+            .into_iter()
+            .chain(preview.split('\n')),
+    )
 }
 
 impl RunCommandTool {
@@ -204,13 +209,7 @@ impl Tool for RunCommandTool {
     }
 
     fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
-        let s = command_summary(input);
-        let Some(note) = self.own_files_note(input) else {
-            return Some(s);
-        };
-        let mut lines = vec![note.trim_end().to_string()];
-        lines.extend(s.preview.iter().cloned());
-        Some(s.with_preview(lines))
+        Some(command_summary(input, self.own_files_note(input)))
     }
 
     fn summary(&self) -> String {

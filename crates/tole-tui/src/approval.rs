@@ -75,8 +75,9 @@ impl ApprovalRequest {
     }
 
     /// A sentence the HOST adds about this call (#1517). It is shown on rows of
-    /// its own in the prompt and before the text in the transcript, so nothing
-    /// in the text (a command, a path) can pass for it. Empty: no note.
+    /// its own in the prompt, where nothing in the text (a command, a path) can
+    /// pass for it, and before the text in the transcript, whose wrapped rows
+    /// are not marked. Empty: no note.
     pub fn with_note(mut self, note: impl AsRef<str>) -> Self {
         self.note = one_line(note.as_ref().trim());
         self

@@ -312,7 +312,12 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
     // A name full of newlines does not push it out.
     let odd = format!("odd{}", "\nx".repeat(20));
     s.write(&odd, "1");
-    assert!(noted(&format!("rm -rf '{}'", s.abs(&odd))));
+    let odd = format!("rm -rf '{}'", s.abs(&odd));
+    assert!(noted(&odd));
+    // 21 command lines, 10 shown under the note: the count says 11.
+    let card = run.action_summary(&json!({"command": odd})).unwrap();
+    let last = card.preview.last().unwrap();
+    assert!(last.contains("(11 more lines"), "{last}");
     // The command cannot write the note itself: no line of the card and not
     // the text starts with it when the tool did not put it there.
     let forged = json!({"command": format!("rm -rf src '\n{NOTE}\n'")});

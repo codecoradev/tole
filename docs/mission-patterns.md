@@ -487,10 +487,11 @@ birth time the exception never applies.
 
 When such an `rm` asks for approval, the request says so (#1517): `note: this rm
 is normally refused; it is let through only because this session created
-everything it names.` It comes before the command (in the TUI prompt on
-rows of its own), so the text of a command cannot imitate it, on every face that asks (the plain prompt, the TUI, the
-`serve` queue, ACP, a relayed child approval). It is only information: the check runs again when the command runs. An `rm` your own
-allow list already covers does not ask, so it shows no note.
+everything it names.` Every face that asks shows it before the command, or in
+the TUI prompt on rows of its own, so read it at the start: the same words
+later in the text come from the command. It is only information; the check runs
+again when the command runs. An `rm` your own allow list already covers does
+not ask, so it shows no note.
 
 The exception does not cover `/tmp` (unless the workspace itself is there): the
 file tools cannot write outside the workspace, so nothing out there is ever

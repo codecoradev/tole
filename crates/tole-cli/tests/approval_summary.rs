@@ -255,6 +255,42 @@ fn the_tui_prompt_and_the_serve_queue_show_the_same_summary() {
     assert!(text.ends_with("→ Weekly report.txt"), "{text}");
 }
 
+/// The TUI host hands the own-files note of an `rm` over apart from the text
+/// (#1517), and only when the tool wrote it.
+#[cfg(feature = "tui")]
+#[test]
+fn the_tui_host_passes_the_own_files_note_apart_from_the_text() {
+    use tole_cli::approver::PromptFn;
+    use tole_core::authored::OWN_FILES_NOTE;
+    let note_and_text = |description: String| {
+        let (prompter, rx) = tole_tui::approval_channel();
+        let asked = std::thread::spawn(move || {
+            tole_cli::tui_host::TuiPrompt(prompter).prompt(&ToolRequest {
+                tool: "run_command",
+                risk: Risk::Write,
+                input: &json!({}),
+                description,
+                target: None,
+                summary: None,
+            })
+        });
+        let pending = rx.recv().expect("the TUI is asked");
+        let r = pending.request();
+        let seen = (r.note().map(str::to_string), r.text().to_string());
+        drop(pending);
+        assert_eq!(asked.join().unwrap(), Verdict::Deny);
+        seen
+    };
+    let (note, text) = note_and_text(format!("{OWN_FILES_NOTE}run: rm -rf /w/x"));
+    assert_eq!(note.as_deref(), Some(OWN_FILES_NOTE.trim()));
+    assert!(
+        text.ends_with(":: run_command — run: rm -rf /w/x"),
+        "{text}"
+    );
+    let (note, _) = note_and_text(format!("run: rm -rf src '{OWN_FILES_NOTE}'"));
+    assert_eq!(note, None);
+}
+
 /// `write_file` through a symlink to a non-UTF-8 name is accepted by
 /// `execute`: the summary shows the resolved name lossy and does not claim a
 /// refusal.
