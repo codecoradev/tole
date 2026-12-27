@@ -37,6 +37,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `desktop/Cargo.lock` was stale since the 0.14.0 bump, so every `--locked` command in the Rune workspace failed (#1610). It is refreshed, and the `Check` job now fails when it is stale.
 - The approval summary of `job_start` keeps `STARTS A BACKGROUND JOB: it keeps running after this turn` for a command of 12 lines or more (#1606). The line was added after the preview was already full, so it was cut, and for a longer command the count of lines left out was wrong; it is now the first line of the preview.
 - A parallel discussion (`tole discuss start --parallel`) settles and writes each answer when it arrives (#1585). It waited for the whole wave, so a host that died during the last call lost the answers it had already received, up to 15 of 16, and a resume paid for them again. The ledger lists the turns of a parallel round as they arrive; the scribe, the claim-checker and the audit read them in contract order.
 - The start plan of a discussion with helper tools (`tole discuss start --tool`) counts what a helper's turn reserves, at least 20,000 tokens (#1582). It counted an inline participant's request with excerpts of the background files, which helpers are never sent: usually too low, and too high with large files of non-ASCII text.
