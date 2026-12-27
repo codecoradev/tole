@@ -37,3 +37,22 @@ fn cap_tiny_budget_falls_back_to_head() {
     assert_eq!(cap_output("abcdef", 3), ("abc".to_owned(), true));
     assert_eq!(cap_output("abcdef", 0), (String::new(), true));
 }
+
+/// #1606: the line that tells a job from a command survives a command longer
+/// than the preview, also after `finalized` bounds it again, and the count of
+/// the lines left out is the true one.
+#[test]
+fn a_long_command_does_not_push_out_the_background_job_line() {
+    use crate::action_summary::MAX_PREVIEW_LINES;
+    let tool = crate::jobs::JobStartTool::new(std::env::temp_dir());
+    let script: Vec<String> = (1..=20).map(|n| format!("step{n}")).collect();
+    let input = json!({"command": format!("bash -c '{}'", script.join("\n"))});
+    let s = tool.action_summary(&input).unwrap();
+    let s = s.finalized(&crate::secrets::SecretSet::default());
+    assert_eq!(s.preview.len(), MAX_PREVIEW_LINES);
+    let first = "STARTS A BACKGROUND JOB: it keeps running after this turn";
+    assert_eq!(s.preview[0], first);
+    assert_eq!(s.preview[10], "> step10");
+    assert!(s.preview[11].contains("(10 more lines"), "{:?}", s.preview);
+    assert!(s.preview_truncated);
+}
