@@ -13,7 +13,8 @@
 //! escapes inside), double quotes (backslash-escapes `"` `\` `$` and
 //! backtick), and backslash-escaping of the next char outside quotes.
 
-use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
+use crate::action_summary::{redacted_text, ActionEffect, ActionKind, ActionSummary};
+use crate::sanitize::sanitize_one_line;
 use crate::subprocess::{run_with_timeout, SUBPROCESS_TIMEOUT};
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
@@ -150,6 +151,10 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
             format!("$ {line}"),
         ),
     };
+    // One command is one line: a newline inside a quoted token must not start a
+    // preview line of its own (it could imitate a note of the tool). Redacted
+    // first, so a secret that spans lines is still found.
+    let preview = sanitize_one_line(&redacted_text(&preview));
     ActionSummary::new(
         ActionKind::RunProgram,
         target,
@@ -158,11 +163,6 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
     )
     .with_preview([preview])
 }
-
-/// Shown to whoever approves an `rm` that only the #1491 exception lets
-/// through (#1517): without it the prompt looks like any other command.
-const OWN_FILES_NOTE: &str = "note: this rm is normally refused; it is let through only because \
-                              this session created everything it names";
 
 impl RunCommandTool {
     /// RC-1 with its one exception (#1491): the refusal of `argv`, or the
@@ -178,12 +178,16 @@ impl RunCommandTool {
             .ok_or(refusal)
     }
 
-    /// [`OWN_FILES_NOTE`] when `execute` would run `input` only through the
-    /// exception. Display only: `execute` checks again.
+    /// The note when `execute` would run `input` only through the exception.
+    /// Display only: `execute` checks again. It goes BEFORE the command, where
+    /// no command text can imitate it and no cut can drop it.
     fn own_files_note(&self, input: &Value) -> Option<&'static str> {
         let argv = Self::split_argv(input.get("command")?.as_str()?).ok()?;
         let cleared = self.clear(&argv).ok()?;
-        (!cleared.is_empty()).then_some(OWN_FILES_NOTE)
+        if self.child_agent_mode {
+            crate::agents::check_child_agent_argv(&argv).ok()?;
+        }
+        (!cleared.is_empty()).then_some(crate::authored::OWN_FILES_NOTE)
     }
 }
 
@@ -204,7 +208,8 @@ impl Tool for RunCommandTool {
         let Some(note) = self.own_files_note(input) else {
             return Some(s);
         };
-        let lines: Vec<String> = s.preview.iter().cloned().chain([note.into()]).collect();
+        let mut lines = vec![note.trim_end().to_string()];
+        lines.extend(s.preview.iter().cloned());
         Some(s.with_preview(lines))
     }
 
@@ -232,7 +237,7 @@ impl Tool for RunCommandTool {
             // full-scan #16): `printf 'a b'` and `printf a b` (two args)
             // must render differently.
             Ok(shown) => match self.own_files_note(input) {
-                Some(note) => format!("run: {shown} ({note})"),
+                Some(note) => format!("{note}run: {shown}"),
                 None => format!("run: {shown}"),
             },
             Err(e) => format!("run: <unparsable command: {e}>"),

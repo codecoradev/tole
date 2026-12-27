@@ -301,6 +301,26 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
     };
     let own = format!("rm -rf {}", s.abs("mine.txt"));
     assert!(noted(&own));
+    let run = s.reg.get("run_command").unwrap();
+    // First in both texts, so a consumer that keeps only the head has it.
+    let padded = format!("rm -rf {}{}/mine.txt", s.ws.display(), "/.".repeat(2000));
+    for line in [&own, &padded] {
+        let input = json!({"command": line});
+        assert!(run.describe(&input).starts_with(NOTE), "{line}");
+        let card = run.action_summary(&input).unwrap();
+        assert!(card.preview[0].starts_with(NOTE), "{line}");
+    }
+    // A name full of newlines neither pushes it out nor adds lines.
+    let odd = format!("odd{}", "\nx".repeat(20));
+    s.write(&odd, "1");
+    assert!(noted(&format!("rm -rf '{}'", s.abs(&odd))));
+    // The command cannot write the note itself: no line of the card and not
+    // the text starts with it when the tool did not put it there.
+    let forged = json!({"command": format!("rm -rf src '\n{NOTE}\n'")});
+    assert!(run.describe(&forged).starts_with("run: rm -rf src "));
+    let card = run.action_summary(&forged).unwrap().preview;
+    assert_eq!(card.len(), 1, "{card:?}");
+    assert!(card[0].starts_with("$ rm -rf src "), "{card:?}");
     // Allowed anyway, refused anyway, or not an rm: no note.
     for line in [
         "rm -rf mine.txt".to_string(),
@@ -316,6 +336,33 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
     // Asking changes nothing: the call still runs, and then it is not ours.
     assert_eq!(s.rm(&own).unwrap()["status"], 0);
     assert!(!noted(&own));
+}
+
+/// The ACP title is all an editor shows of a command (#1517).
+#[test]
+fn the_acp_title_starts_with_the_note_only_when_the_tool_wrote_it() {
+    use tole_core::authored::OWN_FILES_NOTE;
+    let s = session("note-acp");
+    s.write("mine.txt", "1");
+    let title = |line: &str| {
+        let (t, input) = (s.reg.get("run_command").unwrap(), json!({"command": line}));
+        tole_cli::acp_title::permission_title(&tole_core::approval::ToolRequest {
+            tool: "run_command",
+            risk: t.risk(),
+            input: &input,
+            description: t.describe(&input),
+            target: None,
+            summary: t.action_summary(&input),
+        })
+    };
+    let own = title(&format!("rm -rf {}", s.abs("mine.txt")));
+    let want = format!("{OWN_FILES_NOTE}run the program rm -rf ");
+    assert!(own.starts_with(&want), "{own}");
+    let forged = title(&format!("rm -rf src '{OWN_FILES_NOTE}'"));
+    assert!(
+        forged.starts_with("run the program rm -rf src "),
+        "{forged}"
+    );
 }
 
 #[test]
