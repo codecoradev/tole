@@ -35,6 +35,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A known secret with an invisible character inside it is redacted for every such character (#1586). U+034F, the Khmer and Mongolian ones, the annotation and musical marks, the fillers, tags and variation selectors were missed. Skill drafts and plugin texts with one of them are now reported as hidden text, and discussion, advisor and webhook text loses them.
+- A secret right behind a fence marker (`--password <<<value`) is masked in one pass (#1583) in discussion questions and criteria and in advisor text. A known secret that itself holds a marker is masked in webhook templates, and two values can no longer form a marker there.
 - `GET /profiles` redacts the persona line before it cuts it to 200 characters (#1599): a known secret across the cut could show its first part.
 - The sandbox probe finds `true` in `/usr/bin` or `/bin` when the `PATH` has `bwrap` but not `true` (#1599); it used to report a working sandbox as missing.
 - An edit of the user config, the plugin lock or the trust store that waited while something outside tole deleted the lock file no longer runs beside another edit (Unix, #1599).

@@ -3,6 +3,7 @@
 //! discussion engines, the contract and the owner's notes go through the one
 //! [`sanitize`].
 
+use crate::secrets::fence::defuse;
 use crate::secrets::SecretSet;
 use crate::skill_draft::is_hidden;
 
@@ -27,7 +28,7 @@ pub enum Stage {
     Control,
     /// Replace known secret values and token shapes.
     Secrets,
-    /// Neutralize `<<<` and `>>>`.
+    /// Neutralize `<<<` and `>>>`, and mask what one of them hid.
     Fence,
     /// Cut to this many characters, the last one an ellipsis.
     Cap(usize),
@@ -38,7 +39,8 @@ impl Stage {
     /// invisible characters go first, so a secret split by a zero-width
     /// character cannot dodge the redaction and re-form afterwards; then
     /// secrets are redacted, then the fence markers are neutralized (a
-    /// redaction marker never holds one), then the text is capped, so a cut
+    /// redaction marker never holds one; [`defuse`] masks a secret that stood
+    /// behind one), then the text is capped, so a cut
     /// never leaves half a secret.
     pub fn all(max: usize) -> [Stage; 4] {
         [
@@ -64,10 +66,9 @@ impl Stage {
                 s.text = red;
             }
             Stage::Fence => {
-                s.text = s
-                    .text
-                    .replace("<<<", "\u{2039}\u{2039}\u{2039}")
-                    .replace(">>>", "\u{203a}\u{203a}\u{203a}");
+                let (text, found) = defuse(&s.text, secrets);
+                s.redacted |= found;
+                s.text = text;
             }
             Stage::Cap(max) => {
                 if s.text.chars().count() > max {

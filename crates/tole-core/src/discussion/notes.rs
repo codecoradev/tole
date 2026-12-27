@@ -49,10 +49,9 @@ const CLEAN_PASSES: usize = 8;
 /// An owner note through the question's sanitizer: refused when it is empty
 /// or over [`MAX_NOTE_CHARS`], never cut.
 ///
-/// The sanitizer runs until it changes nothing: a neutralized fence marker can
-/// uncover a secret (`--password <<<value`), which the next pass masks. The
-/// ledger's own check, which knows no secret by value, is part of each pass,
-/// so what this returns is always recorded.
+/// The sanitizer runs until it changes nothing. The ledger's own check, which
+/// knows no secret by value, is part of each pass, so what this returns is
+/// always recorded.
 pub fn clean_note(raw: &str, secrets: &SecretSet) -> Result<String, String> {
     let pass = |text: &str| {
         let known = sanitize(text, secrets, usize::MAX).text;

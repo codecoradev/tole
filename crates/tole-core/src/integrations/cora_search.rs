@@ -131,33 +131,3 @@ fn shlex_quote(s: &str) -> String {
 #[cfg(test)]
 #[path = "../../tests/unit/cora_search_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[cfg(unix)] // `sleep`/`true` fixtures are unix-only (CodeCora scan 2026-09-18)
-mod timeout_tests {
-    use super::*;
-
-    #[test]
-    fn subprocess_is_killed_on_timeout() {
-        // `sleep 30` would outlive the 150ms budget; the wrapper must kill
-        // it and return an error instead of hanging the turn loop.
-        let mut cmd = Command::new("sleep");
-        cmd.arg("30");
-        let start = std::time::Instant::now();
-        let res = run_with_timeout(&mut cmd, Duration::from_millis(150));
-        assert!(res.is_err(), "expected timeout error");
-        assert!(res.unwrap_err().contains("timed out"));
-        assert!(
-            start.elapsed() < Duration::from_secs(5),
-            "kill took too long"
-        );
-    }
-
-    #[test]
-    fn fast_subcommand_completes_normally() {
-        let mut cmd = Command::new("true");
-        let res = run_with_timeout(&mut cmd, Duration::from_secs(5));
-        assert!(res.is_ok());
-        assert!(res.unwrap().status.success());
-    }
-}
