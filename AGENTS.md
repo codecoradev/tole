@@ -346,7 +346,9 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   decision, never an agent's: do not widen `allow` or add an `exceptions` entry
   to make CI green. Name the crate and the licence in the PR, and give each
   non-permissive entry a comment (why, which crates). Advisories stay with
-  `cargo audit`.
+  `cargo audit`; an advisory with no usable upgrade is ignored in
+  `.cargo/audit.toml` only by an OWNER decision, with the reason and the
+  condition that removes it (#1609).
 - `unsafe` is denied workspace-wide (standard rule D4, #1252):
   `[workspace.lints.rust] unsafe_code = "deny"` in the root `Cargo.toml` and
   `[lints] workspace = true` in every crate, so an `unsafe` block, fn, impl or
