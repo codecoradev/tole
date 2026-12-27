@@ -378,7 +378,6 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/src/serve_support/token_fd.rs`: the `--token-fd` reader moved out of transport.rs (fcntl validity, isatty, poll)
 - `crates/tole-cli/src/serve_support/windows_pipe/ffi.rs`: Windows named-pipe, event and overlapped-IO FFI (kernel32 wrappers)
 - `crates/tole-cli/src/serve_support/windows_pipe/conn.rs`: `unsafe impl Send` of the pipe connection (one kernel-handle owner moved to one request thread)
-- `crates/tole-cli/src/session/assemble.rs`: test; `mkfifo`
 - `crates/tole-cli/src/typed_ahead.rs`: `select`, `tcgetattr` and `tcflush` of the terminal before the plain approval prompt
 - `crates/tole-cli/tests/common/test_dir.rs`: test helper; `fcntl` write lease
 - `crates/tole-cli/tests/cron_webhook_send.rs`: test; `mkfifo`
@@ -387,6 +386,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/tests/serve_socket.rs`: test; `geteuid`, `pipe`
 - `crates/tole-cli/tests/test_dir_helper.rs`: test; `pre_exec` to force a real fork
 - `crates/tole-cli/tests/tui_e2e/pty.rs`: test; pty (`openpty`, `ioctl`)
+- `crates/tole-cli/tests/unit/assemble_server_skill_tests.rs`: test; `mkfifo` (moved from `src/session/assemble.rs` with #1519, included by `#[path]`)
 - `crates/tole-cli/tests/unit/store_tests.rs`: test; `mkfifo` (moved from `src/webhook_out/` with #1394, included by `#[path]`)
 - `crates/tole-client/src/unix.rs`: local socket (euid, `poll`)
 - `crates/tole-core/src/children/agents.rs`: `flock` of the agents root lock

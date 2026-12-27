@@ -423,6 +423,9 @@ impl Tool for Gated {
     fn action_summary(&self, input: &Value) -> Option<tole_core::action_summary::ActionSummary> {
         self.inner.action_summary(input)
     }
+    fn result_preview(&self, output: &Value) -> Option<String> {
+        self.inner.result_preview(output)
+    }
     fn summary(&self) -> String {
         self.inner.summary()
     }

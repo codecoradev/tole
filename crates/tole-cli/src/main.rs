@@ -1057,7 +1057,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     {
         eprintln!("tole: warning: {e}");
     }
-    tole_cli::mcp_tools::set_from(cfg.as_ref());
+    tole_cli::tool_config::set_from(cfg.as_ref());
     // Sandbox of the commands a model makes the host run (#748): off unless
     // `[sandbox.consumers]` says so; validated at load, user layer only.
     if let Err(e) = tole_core::sandbox::command::set_consumers(

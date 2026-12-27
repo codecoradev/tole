@@ -36,6 +36,10 @@ pub const PROFILES_IGNORED_NOTE: &str =
 pub const MCP_TOOLS_IGNORED_NOTE: &str =
     "  IGNORED: a project config cannot limit MCP tools (user config only)";
 
+/// Suffix of a project config's `verify_quote` line in `config check` (#1519).
+pub const VERIFY_QUOTE_IGNORED_NOTE: &str =
+    "  IGNORED: a project config cannot set verify_quote (user config only)";
+
 /// Suffix of a project config's `secrets` lines in `config check` (#598).
 pub const SECRETS_PROJECT_NOTE: &str =
     "  a project config can only narrow a secret's tools (widening is ignored)";
@@ -183,10 +187,14 @@ pub fn consumer_defaults(out: &str) {
 pub fn project_ignored(config: &Config, shown: &str) -> Vec<String> {
     let shown = crate::config_trust::sanitize(shown);
     type Ignored = (bool, fn(&str) -> String);
-    let tables: [Ignored; 3] = [
+    let tables: [Ignored; 4] = [
         (config.hooks.is_some(), hooks_ignored_warning),
         (config.webhook_out.is_some(), webhook_out_ignored_warning),
         (config.approvals.is_some(), approvals_ignored_warning),
+        (
+            config.verify_quote.is_some(),
+            crate::tool_config::verify_quote_ignored_warning,
+        ),
     ];
     let set = tables.iter().filter(|(set, _)| *set);
     set.map(|(_, warning)| warning(&shown)).collect()

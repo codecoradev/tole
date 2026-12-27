@@ -3,7 +3,7 @@
 use super::report::{
     CRON_IGNORED_NOTE, CURATOR_IGNORED_NOTE, DELEGATION_IGNORED_NOTE, DISCUSSIONS_IGNORED_NOTE,
     MCP_TOOLS_IGNORED_NOTE, PROFILES_IGNORED_NOTE, PROVIDER_IGNORED_NOTE, SANDBOX_IGNORED_NOTE,
-    SECRETS_PROJECT_NOTE, TUI_IGNORED_NOTE,
+    SECRETS_PROJECT_NOTE, TUI_IGNORED_NOTE, VERIFY_QUOTE_IGNORED_NOTE,
 };
 use super::{Config, TzSource};
 
@@ -59,6 +59,9 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
         if tag == PROJECT_TAG && key.starts_with("mcp_tools.") {
             return MCP_TOOLS_IGNORED_NOTE;
         }
+        if tag == PROJECT_TAG && key == "verify_quote" {
+            return VERIFY_QUOTE_IGNORED_NOTE;
+        }
         if tag == PROJECT_TAG && key == "profiles" {
             return PROFILES_IGNORED_NOTE;
         }
@@ -102,6 +105,8 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
     for (name, tools) in cfg.mcp_tools.iter().flatten() {
         list(&mut out, &format!("mcp_tools.{name}"), &Some(tools.clone()));
     }
+    let vq = cfg.verify_quote.map(|b| b.to_string());
+    scalar(&mut out, "verify_quote", vq);
     list(&mut out, "on_pretool", &cfg.on_pretool);
     list(&mut out, "on_posttool", &cfg.on_posttool);
     list(&mut out, "on_turnend", &cfg.on_turnend);
