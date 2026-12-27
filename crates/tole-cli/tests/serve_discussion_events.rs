@@ -327,9 +327,22 @@ fn a_closed_connection_frees_its_stream_slot_at_once() {
         .unwrap();
     let serve = Serve::spawn_in(&discussion_mock(0), dir, true);
     // The cap is 8 streams. A quiet one writes nothing for 15 s, so only a
-    // look at the peer frees a slot sooner.
+    // look at the peer frees a slot sooner. The look is the server's to make: on
+    // one busy CPU it comes a moment after the close, so a 429 is asked again
+    // for a time well below those 15 s (#1597).
+    let path = "/discussions/quiet-one/events";
     for _round in 0..3 {
-        let open: Vec<Sse> = (0..8).map(|_| open(&serve, "quiet-one", None)).collect();
+        let closed = std::time::Instant::now();
+        let again = || loop {
+            match Sse::open(&serve, path, "", true) {
+                Ok(s) => break s,
+                Err((429, _)) if closed.elapsed() < Duration::from_secs(8) => {
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+                Err(e) => panic!("the slots stayed taken: {e:?}"),
+            }
+        };
+        let open: Vec<Sse> = (0..8).map(|_| again()).collect();
         for s in &open {
             s.until(WITHIN, |f| f.event == "ready");
             s.close();

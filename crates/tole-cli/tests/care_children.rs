@@ -76,17 +76,17 @@ fn kill_children(dir: &Path) {
         .status();
 }
 
-/// End the stand-in children and wait until none is left, so that a write lease
-/// a child held cannot refuse the next one (the host settles a child whose
-/// process is gone before it starts another).
-fn stop_children(dir: &Path) {
+/// End the stand-in child `started` and wait until the host would call it gone,
+/// so that a write lease it held cannot refuse the next one (the host settles a
+/// child whose process is gone before it starts another). It asks what the host
+/// asks: an exiting process loses its command line before it is a zombie, so
+/// `pgrep -f` finds nothing while the lease still holds (#1592).
+fn stop_child(dir: &Path, started: &Value) {
+    let pid = started["pid"].as_u64().expect("a started child has a pid");
+    let lease = tole_cli::ledger_file::lease_of(pid as u32);
     kill_children(dir);
-    common::wait_until(common::WAIT, "the stand-in children to end", || {
-        !std::process::Command::new("pgrep")
-            .args(["-f", "--"])
-            .arg(dir.join("fake-tole"))
-            .status()
-            .is_ok_and(|s| s.success())
+    common::wait_until(common::WAIT, "the stand-in child to end", || {
+        !tole_cli::ledger_file::lease_alive(&lease)
     });
 }
 
@@ -113,7 +113,7 @@ fn a_child_of_an_ask_first_session_gets_no_allow_entry_only_the_denies() {
     ] {
         let out = delegate(&h, input.clone());
         assert_eq!(out["allow"], json!(["!run_command rm*"]), "{input}: {out}");
-        stop_children(&dir);
+        stop_child(&dir, &out);
     }
     kill_children(&dir);
 }
@@ -130,7 +130,7 @@ fn a_child_started_after_the_tightening_asks_and_one_started_before_is_seen() {
     let before = delegate(&h, json!({"task": "before"}));
     assert_eq!(before["allow"], json!(OWNER));
     assert!(care.children_unsettled(), "a child is running or queued");
-    stop_children(&dir);
+    stop_child(&dir, &before);
     care.narrow(Care::AskFirst).unwrap();
     let after = delegate(&h, json!({"task": "after"}));
     assert_eq!(after["allow"], json!(["!run_command rm*"]), "{after}");
@@ -156,7 +156,7 @@ fn a_resumed_session_still_sees_the_helper_it_started_before() {
         resumed.children_unsettled(),
         "a resumed session must read the helper it started as running"
     );
-    stop_children(&dir);
+    stop_child(&dir, &out);
     assert!(
         !resumed.children_unsettled(),
         "a helper whose process is gone does not refuse for ever"
