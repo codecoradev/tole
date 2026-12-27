@@ -43,6 +43,20 @@ const MAX_DEPTH: usize = 16;
 #[cfg(feature = "shell-tools")]
 const MAX_TARGETS: usize = 64;
 
+/// What an approval of an `rm` that only this exception lets through says
+/// first (#1517): without it the prompt looks like any other command.
+pub const OWN_FILES_NOTE: &str = "note: this rm is normally refused; it is let through only \
+                                  because this session created everything it names. ";
+
+/// [`OWN_FILES_NOTE`] when `description` (a tool's own text) starts with it,
+/// else nothing: for a face that shows the summary and not the description.
+pub fn note_of(description: &str) -> &'static str {
+    match description.starts_with(OWN_FILES_NOTE) {
+        true => OWN_FILES_NOTE,
+        false => "",
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(unix), allow(dead_code))]
 struct Id {

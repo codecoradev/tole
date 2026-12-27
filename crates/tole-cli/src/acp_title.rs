@@ -19,16 +19,14 @@ fn line(text: &str, see: &str) -> String {
 /// text (destination, argv) after ` :: `, tail cut (counted) to fit the cap.
 /// No summary at all: that text alone, as before.
 pub fn permission_title(req: &ToolRequest<'_>) -> String {
-    let s = req
-        .summary
-        .as_ref()
-        .map(|s| s.finalized(&process_secrets()));
-    let Some(s) = s else {
+    let Some(s) = &req.summary else {
         return line(&req.description, "not shown");
     };
+    let s = s.finalized(&process_secrets());
+    let note = tole_core::authored::note_of(&req.description);
     let target = line(&s.target, "see rawInput");
     let what = s.kind.text().replace("{target}", &target);
-    let mut title = format!("{what} — {}", s.effect.text());
+    let mut title = format!("{note}{what} — {}", s.effect.text());
     if s.kind == ActionKind::Unknown {
         let detail = line(&req.description, "not shown");
         let room = TITLE_CHARS.saturating_sub(title.chars().count() + 4);

@@ -291,6 +291,41 @@ fn no_skills_leaves_the_skill_section_out() {
     assert_case(&o, &format!("{BASE}{CONTEXT}"), ALL_TOOLS);
 }
 
+/// What the rest of the prompt costs (#1555): the default prompt, and the list
+/// of discovered skills, which is a fixed head plus one line per skill and
+/// never a body. The numbers are in `docs/perf.md`, "Request size".
+#[test]
+fn the_skill_list_costs_a_head_and_one_line_per_skill() {
+    const HEAD: &str =
+        "\n\n# Skills available\nCall the load_skill tool with a name to load one:\n";
+    let desc = "d".repeat(120);
+    let o = observe("skills", &[("TOLE_SKILL_APPROVAL", "off")], |b| {
+        for i in 0..10 {
+            let dir = b.join(format!("w/skills/skill-{i}"));
+            std::fs::create_dir_all(&dir).unwrap();
+            let text = format!(
+                "---\nname: skill-{i}\ndescription: {desc}\n---\n{}",
+                "body ".repeat(400)
+            );
+            std::fs::write(dir.join("SKILL.md"), text).unwrap();
+        }
+        vec![]
+    });
+    let lines: String = (0..10).map(|i| format!("- skill-{i} — {desc}\n")).collect();
+    assert_eq!(o.system, format!("{BASE}{CONTEXT}{HEAD}{lines}"));
+    let load = o.defs.iter().find(|t| tool_name(t) == "load_skill");
+    println!(
+        "MEASURED load_skill definition: {} bytes",
+        load.expect("offered with skills").to_string().len()
+    );
+    println!(
+        "MEASURED prompt: base {} bytes, skill head {}, 10 skills {}",
+        BASE.len(),
+        HEAD.len(),
+        lines.len()
+    );
+}
+
 /// Ceiling on the native tool definitions a default session sends with every
 /// request (#1555): compact-JSON bytes, summed over the real roster. Measured
 /// 15,811 for 25 tools (17,179 before #1555). A raise needs a written reason in

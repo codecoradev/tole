@@ -39,13 +39,15 @@ impl PromptFn for TuiPrompt {
         // (not cut: the structured summary is bounded, this is not); the tier
         // stays the request's own.
         let target = req.target.as_deref().map(|t| format!(" → {t}"));
+        let note = tole_core::authored::note_of(&req.description);
         let detail = format!(
             "{} — {}{}",
             req.tool,
-            req.description,
+            &req.description[note.len()..],
             target.unwrap_or_default()
         );
-        let mut request = ApprovalRequest::from_summary(req.action_summary(), &detail, req.risk);
+        let mut request =
+            ApprovalRequest::from_summary(req.action_summary(), &detail, req.risk).with_note(note);
         if let Some(o) = offer {
             // The pattern and where it is saved, both on screen before `a`
             // can answer (#1544), as the stdio prompt shows them.

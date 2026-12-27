@@ -78,6 +78,10 @@ impl App {
             ))),
             None => {}
         }
+        if let Some(n) = p.request.note() {
+            let room = (LIVE_ROWS as usize).saturating_sub(lines.len());
+            lines.extend(width::rows(n, w).into_iter().take(room).map(Line::from));
+        }
         lines
     }
 

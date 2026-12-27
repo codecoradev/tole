@@ -13,7 +13,7 @@
 //! escapes inside), double quotes (backslash-escapes `"` `\` `$` and
 //! backtick), and backslash-escaping of the next char outside quotes.
 
-use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
+use crate::action_summary::{redacted_text, ActionEffect, ActionKind, ActionSummary};
 use crate::subprocess::{run_with_timeout, SUBPROCESS_TIMEOUT};
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
@@ -137,8 +137,9 @@ pub(crate) fn display_command(line: &str) -> Result<String, String> {
 /// it (same quoting), the preview is `$ ` plus the same text. A line that does
 /// not split is flagged `<unparsable command: ...>` and shown as sent. Never
 /// inside the workspace for the summary's purposes: a program is not confined
-/// by the jail.
-pub(crate) fn command_summary(input: &Value) -> ActionSummary {
+/// by the jail. A `note` is the first preview line; bounded with the rest, once,
+/// so the count of lines left out is the true one.
+pub(crate) fn command_summary(input: &Value, note: Option<&str>) -> ActionSummary {
     let line = input
         .get("command")
         .and_then(Value::as_str)
@@ -150,13 +151,49 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
             format!("$ {line}"),
         ),
     };
+    // A newline inside a quoted token starts a marked line, so no line of the
+    // command can imitate a note of the tool. Redacted first: the mark must
+    // not split a secret that spans lines.
+    let preview = redacted_text(&preview).replace('\n', "\n> ");
     ActionSummary::new(
         ActionKind::RunProgram,
         target,
         ActionEffect::RunsProgram,
         false,
     )
-    .with_preview([preview])
+    .with_preview(
+        note.map(str::trim_end)
+            .into_iter()
+            .chain(preview.split('\n')),
+    )
+}
+
+impl RunCommandTool {
+    /// RC-1 with its one exception (#1491): the refusal of `argv`, or the
+    /// targets of a recursive `rm` of only what this session created (empty
+    /// for a command RC-1 does not refuse).
+    fn clear(&self, argv: &[String]) -> Result<Vec<std::path::PathBuf>, String> {
+        let Err(refusal) = crate::program_path::check_command_argv(argv, &self.cwd) else {
+            return Ok(Vec::new());
+        };
+        self.scope
+            .get()
+            .and_then(|s| crate::authored::rm_targets(argv, &self.cwd, s.ledger()))
+            .ok_or(refusal)
+    }
+
+    /// The note when `execute` would run `input` only through the exception.
+    /// Display only: `execute` checks again. It goes BEFORE the command, where
+    /// no command text can imitate it and no cut can drop it.
+    fn own_files_note(&self, input: &Value) -> Option<&'static str> {
+        let argv = Self::split_argv(input.get("command")?.as_str()?).ok()?;
+        let cleared = self.clear(&argv).ok()?;
+        if self.child_agent_mode {
+            crate::agents::check_child_agent_argv(&argv).ok()?;
+        }
+        crate::session_guard::check_session_argv(&argv, &self.cwd).ok()?;
+        (!cleared.is_empty()).then_some(crate::authored::OWN_FILES_NOTE)
+    }
 }
 
 impl Tool for RunCommandTool {
@@ -172,7 +209,7 @@ impl Tool for RunCommandTool {
     }
 
     fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
-        Some(command_summary(input))
+        Some(command_summary(input, self.own_files_note(input)))
     }
 
     fn summary(&self) -> String {
@@ -198,7 +235,10 @@ impl Tool for RunCommandTool {
             // the approval prompt preserves token boundaries (cora
             // full-scan #16): `printf 'a b'` and `printf a b` (two args)
             // must render differently.
-            Ok(shown) => format!("run: {shown}"),
+            Ok(shown) => match self.own_files_note(input) {
+                Some(note) => format!("{note}run: {shown}"),
+                None => format!("run: {shown}"),
+            },
             Err(e) => format!("run: <unparsable command: {e}>"),
         }
     }
@@ -240,14 +280,7 @@ impl Tool for RunCommandTool {
         // the shared helper (also applied by job_start); a program written
         // as a path passes only as an executable file it is no worse than
         // its name for (#1286).
-        let mut cleared = Vec::new();
-        if let Err(refusal) = crate::program_path::check_command_argv(&argv, &self.cwd) {
-            // #1491: a recursive rm of only what this session created.
-            let scope = self.scope.get();
-            cleared = scope
-                .and_then(|s| crate::authored::rm_targets(&argv, &self.cwd, s.ledger()))
-                .ok_or(refusal)?;
-        }
+        let cleared = self.clear(&argv)?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }

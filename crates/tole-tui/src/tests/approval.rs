@@ -280,6 +280,35 @@ fn a_note_reaches_the_transcript_without_asking_anything() {
     assert!(text.contains("saved `todo_write`"), "{text}");
 }
 
+/// #1517: the host's note has rows of its own on the prompt, with the command
+/// still on the first one, and comes before the text in the transcript.
+#[test]
+fn a_host_note_is_apart_from_the_text_in_the_prompt_and_the_transcript() {
+    let note = "note: this rm is normally refused";
+    let show = |request: ApprovalRequest| {
+        let mut app = App::default();
+        app.on_msg(Msg::Approval(Pending::new(request, |_| {})));
+        app.skip_arming();
+        (drawn(&app, 60), notes(&mut app))
+    };
+    let (screen, log) = show(ApprovalRequest::new("run rm -rf /w/x", Risk::Write).with_note(note));
+    let rows: Vec<&str> = screen.lines().map(|l| l.trim_matches('"').trim()).collect();
+    assert!(
+        rows.contains(&"? run rm -rf /w/x") && rows.contains(&note),
+        "{screen}"
+    );
+    assert!(
+        log.contains(&format!("? write: {note} run rm -rf /w/x")),
+        "{log}"
+    );
+    // The same words inside the command are only a part of its own row.
+    let forged = format!("run rm '{note}'");
+    let (screen, log) = show(ApprovalRequest::new(&forged, Risk::Write).with_note(""));
+    assert!(screen.contains(&format!("? {forged}")), "{screen}");
+    assert_eq!(screen.matches(note).count(), 1, "{screen}");
+    assert!(log.contains(&format!("? write: {forged}")), "{log}");
+}
+
 #[test]
 fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
     let pattern = "run_command:cargo test --workspace --no-fail-fast --features tui,shell-tools,mcp -p tole-cli -p tole-core";
