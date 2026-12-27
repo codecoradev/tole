@@ -544,8 +544,8 @@ fn build_with_data_dir(
     };
     if let (Some(fetch), Some(inner)) = (make_fetch()?, make_fetch()?) {
         add(&mut reg, fetch)?;
-        let verify = tole_core::receipts::VerifyQuoteTool::new(inner);
-        add(&mut reg, Box::new(verify.with_secrets(&secrets)))?;
+        let verify = crate::tool_config::verify_quote(inner, &secrets);
+        verify.map(|v| add(&mut reg, v)).transpose()?;
     }
     match search_lane {
         // A malformed search config (#436) fails startup loudly.

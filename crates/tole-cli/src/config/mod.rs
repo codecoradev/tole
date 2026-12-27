@@ -67,6 +67,9 @@ pub struct Config {
     /// Tools a connected MCP server may offer (#1552); user layer only, see
     /// [`crate::mcp_tools`].
     pub mcp_tools: Option<crate::mcp_tools::Exposed>,
+    /// `false`: no `verify_quote` tool (#1519); user layer only, see
+    /// [`crate::tool_config`].
+    pub verify_quote: Option<bool>,
     pub on_pretool: Option<Vec<String>>,
     pub on_posttool: Option<Vec<String>>,
     pub on_turnend: Option<Vec<String>>,

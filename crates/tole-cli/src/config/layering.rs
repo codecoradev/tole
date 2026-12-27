@@ -97,6 +97,8 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         ),
         // A repository must not hide tools (#1552).
         mcp_tools: user.mcp_tools.clone(),
+        // Nor the check of what a page says (#1519).
+        verify_quote: user.verify_quote,
         on_pretool: pick("on_pretool", &project.on_pretool, &user.on_pretool, list, u),
         on_posttool: pick(
             "on_posttool",
@@ -190,6 +192,9 @@ pub fn layered(project: &Config, user: &Config) -> Config {
     };
     if user.mcp_tools.is_some() {
         from_user.insert("mcp_tools");
+    }
+    if user.verify_quote.is_some() {
+        from_user.insert("verify_quote");
     }
     if let Some(c) = &user.cron {
         if c.daily_token_cap.is_some() {

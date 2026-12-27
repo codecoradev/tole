@@ -32,6 +32,10 @@ cut, a `none` says the quote may lie beyond the cut: `web_fetch` returns at
 most 20,000 characters of a page, so a quote deep in a long page can be a
 false `none`.
 
+The tool is on by default. `verify_quote = false` in the **user** config leaves
+it out of every session, on every face (#1519); a project config cannot turn it
+off or on.
+
 ### How a face shows it
 
 Every live view (the TUI, the `tool_finished` event of `tole serve`, the
