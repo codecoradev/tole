@@ -204,7 +204,7 @@ file crates/tole-core/src/tools/read_file.rs 762
 file crates/tole-core/src/turn/mod.rs 1205
 file crates/tole-core/src/web.rs 2348
 file crates/tole-core/tests/action_summary.rs 683
-file crates/tole-core/tests/command_sandbox.rs 1306
+file crates/tole-core/tests/command_sandbox.rs 1305
 file crates/tole-core/tests/gate_characterization.rs 854
 file crates/tole-core/tests/git_tool_hardening.rs 651
 file crates/tole-core/tests/ledger_core.rs 959
