@@ -487,8 +487,8 @@ birth time the exception never applies.
 
 When such an `rm` asks for approval, the request says so (#1517): `note: this rm
 is normally refused; it is let through only because this session created
-everything it names.` It comes before the command, so the text of a command
-cannot imitate it, on every face that asks (the plain prompt, the TUI, the
+everything it names.` It comes before the command (in the TUI prompt on
+rows of its own), so the text of a command cannot imitate it, on every face that asks (the plain prompt, the TUI, the
 `serve` queue, ACP, a relayed child approval). It is only information: the check runs again when the command runs. An `rm` your own
 allow list already covers does not ask, so it shows no note.
 

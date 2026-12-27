@@ -46,10 +46,9 @@ impl App {
                 } else {
                     "write"
                 };
-                v.extend(
-                    self.transcript
-                        .line(Kind::Note, &format!("? {tag}: {}", p.request.text())),
-                );
+                let note = p.request.note().map_or(String::new(), |n| format!("{n} "));
+                let asked = format!("? {tag}: {note}{}", p.request.text());
+                v.extend(self.transcript.line(Kind::Note, &asked));
                 self.approval = Some(p);
                 // Only a frame that shows this request lets `a` answer it.
                 self.drawn_always.borrow_mut().take();

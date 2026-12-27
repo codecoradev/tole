@@ -25,6 +25,8 @@ pub struct ApprovalRequest {
     always: Option<String>,
     /// Where an "always" answer saves the pattern, when the source names it.
     saved_to: Option<String>,
+    /// See [`ApprovalRequest::with_note`]; empty for none.
+    note: String,
 }
 
 /// What the human chose: this call only, this call and every later one the
@@ -54,6 +56,7 @@ impl ApprovalRequest {
             summary: None,
             always: None,
             saved_to: None,
+            note: String::new(),
         }
     }
 
@@ -69,6 +72,19 @@ impl ApprovalRequest {
     pub fn saved_to(mut self, target: impl AsRef<str>) -> Self {
         self.saved_to = Some(one_line(target.as_ref()));
         self
+    }
+
+    /// A sentence the HOST adds about this call (#1517). It is shown on rows of
+    /// its own in the prompt and before the text in the transcript, so nothing
+    /// in the text (a command, a path) can pass for it. Empty: no note.
+    pub fn with_note(mut self, note: impl AsRef<str>) -> Self {
+        self.note = one_line(note.as_ref().trim());
+        self
+    }
+
+    /// The note of [`Self::with_note`], if there is one.
+    pub fn note(&self) -> Option<&str> {
+        (!self.note.is_empty()).then_some(self.note.as_str())
     }
 
     /// The label of the offered "always" answer, if there is one.
@@ -97,6 +113,7 @@ impl ApprovalRequest {
             summary: Some(summary),
             always: None,
             saved_to: None,
+            note: String::new(),
         }
     }
 

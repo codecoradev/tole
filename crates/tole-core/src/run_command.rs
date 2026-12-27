@@ -14,7 +14,6 @@
 //! backtick), and backslash-escaping of the next char outside quotes.
 
 use crate::action_summary::{redacted_text, ActionEffect, ActionKind, ActionSummary};
-use crate::sanitize::sanitize_one_line;
 use crate::subprocess::{run_with_timeout, SUBPROCESS_TIMEOUT};
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
@@ -151,17 +150,17 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
             format!("$ {line}"),
         ),
     };
-    // One command is one line: a newline inside a quoted token must not start a
-    // preview line of its own (it could imitate a note of the tool). Redacted
-    // first, so a secret that spans lines is still found.
-    let preview = sanitize_one_line(&redacted_text(&preview));
+    // A newline inside a quoted token starts a marked line, so no line of the
+    // command can imitate a note of the tool. Redacted first: the mark must
+    // not split a secret that spans lines.
+    let preview = redacted_text(&preview).replace('\n', "\n> ");
     ActionSummary::new(
         ActionKind::RunProgram,
         target,
         ActionEffect::RunsProgram,
         false,
     )
-    .with_preview([preview])
+    .with_preview(preview.split('\n'))
 }
 
 impl RunCommandTool {
@@ -187,6 +186,7 @@ impl RunCommandTool {
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv).ok()?;
         }
+        crate::session_guard::check_session_argv(&argv, &self.cwd).ok()?;
         (!cleared.is_empty()).then_some(crate::authored::OWN_FILES_NOTE)
     }
 }

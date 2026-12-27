@@ -296,7 +296,6 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
         let preview = t.action_summary(&input).unwrap().preview;
         let card = preview.iter().any(|l| l.contains(NOTE));
         assert_eq!(what, card, "both texts agree: {line}");
-        assert_eq!(preview.len(), 1 + usize::from(card), "{preview:?}");
         what
     };
     let own = format!("rm -rf {}", s.abs("mine.txt"));
@@ -310,7 +309,7 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
         let card = run.action_summary(&input).unwrap();
         assert!(card.preview[0].starts_with(NOTE), "{line}");
     }
-    // A name full of newlines neither pushes it out nor adds lines.
+    // A name full of newlines does not push it out.
     let odd = format!("odd{}", "\nx".repeat(20));
     s.write(&odd, "1");
     assert!(noted(&format!("rm -rf '{}'", s.abs(&odd))));
@@ -319,8 +318,11 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
     let forged = json!({"command": format!("rm -rf src '\n{NOTE}\n'")});
     assert!(run.describe(&forged).starts_with("run: rm -rf src "));
     let card = run.action_summary(&forged).unwrap().preview;
-    assert_eq!(card.len(), 1, "{card:?}");
     assert!(card[0].starts_with("$ rm -rf src "), "{card:?}");
+    assert_eq!(card.len(), 3, "the text itself is all there: {card:?}");
+    assert!(card[1..].iter().all(|l| l.starts_with("> ")), "{card:?}");
+    let job = s.reg.get("job_start").unwrap();
+    assert_eq!(job.action_summary(&forged).unwrap().preview[..3], card);
     // Allowed anyway, refused anyway, or not an rm: no note.
     for line in [
         "rm -rf mine.txt".to_string(),
