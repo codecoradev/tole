@@ -9,9 +9,11 @@ ignore = [
     # zbus 5.19.0 (owner decision 2026-12-27, #1609): a peer on the same D-Bus
     # can make the program stop reading from the bus (local denial of service,
     # CVSS 5.5). Fixed in 6.9.0 only; ashpd, oo7, accesskit_unix and atspi-*
-    # hold 5.x. It is in the lockfile only for the GPUI toolkit of
-    # `tole-desktop` (feature `gpui`, off by default), never in the published
-    # crates. An ignore covers every version, so keep zbus 6 at 6.9.0 or later.
-    # Remove it when `cargo tree -i zbus@5.19.0` finds nothing.
+    # hold 5.x. In the root Cargo.lock, the only one this check reads, it is
+    # there only for the GPUI toolkit of `tole-desktop` (feature `gpui`, off by
+    # default), never for the published crates. An ignore covers every version,
+    # so keep zbus 6 at 6.9.0 or later. Remove it when Cargo.lock holds no zbus
+    # older than 6.9.0 (who needs one: `cargo tree --all-features --target all
+    # -i zbus@<version>`).
     "RUSTSEC-2026-0724",
 ]
