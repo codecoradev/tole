@@ -27,6 +27,7 @@
 //! normalisation (a decomposed accent differs from the composed one) and a
 //! hyphen that ends a line joins its halves.
 
+mod preview;
 mod tool;
 pub use tool::VerifyQuoteTool;
 

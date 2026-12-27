@@ -358,8 +358,9 @@ Finished lines live in the terminal's own scrollback, so `Ctrl+O` / `Ctrl+T`
 cannot rewrite what is already printed: `Ctrl+O` prints the rows the last tool
 block left out and changes how later blocks are shown; `Ctrl+T` off drops
 reasoning that streams afterwards (it is not buffered). Both are UI state only;
-nothing is stored. The tool preview itself is capped at 200 characters by
-tole-core, so a long diff is cut there.
+nothing is stored. The tool preview itself is capped by tole-core at 200
+characters, so a long diff is cut there; a tool that words its own preview
+(`verify_quote`, [receipts.md](receipts.md)) may use 1,000 on several lines.
 
 ## Commands
 

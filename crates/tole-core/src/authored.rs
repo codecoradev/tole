@@ -272,6 +272,9 @@ impl Tool for Authored {
     fn action_summary(&self, input: &Value) -> Option<crate::action_summary::ActionSummary> {
         self.inner.action_summary(input)
     }
+    fn result_preview(&self, output: &Value) -> Option<String> {
+        self.inner.result_preview(output)
+    }
     fn summary(&self) -> String {
         self.inner.summary()
     }

@@ -88,6 +88,9 @@ impl Tool for VerifyQuoteTool {
             "required": ["quote", "url"]
         }))
     }
+    fn result_preview(&self, output: &Value) -> Option<String> {
+        super::preview::lines(output)
+    }
     fn execute(&self, input: Value) -> Result<Value, String> {
         let arg = |k: &str| input[k].as_str().map(str::trim).filter(|s| !s.is_empty());
         let quote = arg("quote").ok_or("verify_quote: 'quote' is required")?;
