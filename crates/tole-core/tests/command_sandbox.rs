@@ -770,8 +770,7 @@ fn a_job_runs_sandboxed_detached_and_logs() {
         .unwrap();
     let job = text(&out, "job");
     let pid = out["pid"].as_u64().unwrap();
-    let cmdline = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
-    let cmdline = String::from_utf8_lossy(&cmdline).into_owned();
+    let cmdline = test_dir::cmdline(pid);
     assert!(
         cmdline.contains("bwrap"),
         "the job is the bwrap process: {cmdline:?}"
