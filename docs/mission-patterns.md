@@ -485,6 +485,12 @@ a pre-existing file, another session's file and a directory that holds anything
 else stay refused. On a file system that reports no
 birth time the exception never applies.
 
+When such an `rm` asks for approval, the request says so (#1517): `note: this rm
+is normally refused; it is let through only because this session created
+everything it names`. The note is written by the tool, not by the model, and is
+only information: the check runs again when the command runs. An `rm` your own
+allow list already covers does not ask, so it shows no note.
+
 The exception does not cover `/tmp` (unless the workspace itself is there): the
 file tools cannot write outside the workspace, so nothing out there is ever
 recorded as the session's own, and `rm -rf /tmp/x` stays refused. The scratch directory is the answer for

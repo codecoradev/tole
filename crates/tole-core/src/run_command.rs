@@ -159,6 +159,34 @@ pub(crate) fn command_summary(input: &Value) -> ActionSummary {
     .with_preview([preview])
 }
 
+/// Shown to whoever approves an `rm` that only the #1491 exception lets
+/// through (#1517): without it the prompt looks like any other command.
+const OWN_FILES_NOTE: &str = "note: this rm is normally refused; it is let through only because \
+                              this session created everything it names";
+
+impl RunCommandTool {
+    /// RC-1 with its one exception (#1491): the refusal of `argv`, or the
+    /// targets of a recursive `rm` of only what this session created (empty
+    /// for a command RC-1 does not refuse).
+    fn clear(&self, argv: &[String]) -> Result<Vec<std::path::PathBuf>, String> {
+        let Err(refusal) = crate::program_path::check_command_argv(argv, &self.cwd) else {
+            return Ok(Vec::new());
+        };
+        self.scope
+            .get()
+            .and_then(|s| crate::authored::rm_targets(argv, &self.cwd, s.ledger()))
+            .ok_or(refusal)
+    }
+
+    /// [`OWN_FILES_NOTE`] when `execute` would run `input` only through the
+    /// exception. Display only: `execute` checks again.
+    fn own_files_note(&self, input: &Value) -> Option<&'static str> {
+        let argv = Self::split_argv(input.get("command")?.as_str()?).ok()?;
+        let cleared = self.clear(&argv).ok()?;
+        (!cleared.is_empty()).then_some(OWN_FILES_NOTE)
+    }
+}
+
 impl Tool for RunCommandTool {
     fn name(&self) -> &str {
         "run_command"
@@ -172,7 +200,12 @@ impl Tool for RunCommandTool {
     }
 
     fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
-        Some(command_summary(input))
+        let s = command_summary(input);
+        let Some(note) = self.own_files_note(input) else {
+            return Some(s);
+        };
+        let lines: Vec<String> = s.preview.iter().cloned().chain([note.into()]).collect();
+        Some(s.with_preview(lines))
     }
 
     fn summary(&self) -> String {
@@ -198,7 +231,10 @@ impl Tool for RunCommandTool {
             // the approval prompt preserves token boundaries (cora
             // full-scan #16): `printf 'a b'` and `printf a b` (two args)
             // must render differently.
-            Ok(shown) => format!("run: {shown}"),
+            Ok(shown) => match self.own_files_note(input) {
+                Some(note) => format!("run: {shown} ({note})"),
+                None => format!("run: {shown}"),
+            },
             Err(e) => format!("run: <unparsable command: {e}>"),
         }
     }
@@ -240,14 +276,7 @@ impl Tool for RunCommandTool {
         // the shared helper (also applied by job_start); a program written
         // as a path passes only as an executable file it is no worse than
         // its name for (#1286).
-        let mut cleared = Vec::new();
-        if let Err(refusal) = crate::program_path::check_command_argv(&argv, &self.cwd) {
-            // #1491: a recursive rm of only what this session created.
-            let scope = self.scope.get();
-            cleared = scope
-                .and_then(|s| crate::authored::rm_targets(&argv, &self.cwd, s.ledger()))
-                .ok_or(refusal)?;
-        }
+        let cleared = self.clear(&argv)?;
         if self.child_agent_mode {
             crate::agents::check_child_agent_argv(&argv)?;
         }

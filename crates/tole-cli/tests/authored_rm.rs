@@ -281,6 +281,43 @@ fn the_cleared_rm_is_a_write_call_at_the_normal_gate() {
     ));
 }
 
+/// The approver's text (#1517): the prompt's `what:` line and the preview of
+/// the cards say when only the exception lets an `rm` through, and nothing
+/// else ever carries the note.
+#[test]
+fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
+    const NOTE: &str = "note: this rm is normally refused";
+    let s = session("note");
+    s.write("mine.txt", "1");
+    std::fs::write(s.ws.join("theirs.txt"), "x").unwrap();
+    let noted = |line: &str| {
+        let (t, input) = (s.reg.get("run_command").unwrap(), json!({"command": line}));
+        let what = t.describe(&input).contains(NOTE);
+        let preview = t.action_summary(&input).unwrap().preview;
+        let card = preview.iter().any(|l| l.contains(NOTE));
+        assert_eq!(what, card, "both texts agree: {line}");
+        assert_eq!(preview.len(), 1 + usize::from(card), "{preview:?}");
+        what
+    };
+    let own = format!("rm -rf {}", s.abs("mine.txt"));
+    assert!(noted(&own));
+    // Allowed anyway, refused anyway, or not an rm: no note.
+    for line in [
+        "rm -rf mine.txt".to_string(),
+        format!("rm {}", s.abs("mine.txt")),
+        format!("rm -rf {}", s.abs("theirs.txt")),
+        format!("rm -rf {} {}", s.abs("mine.txt"), s.abs("theirs.txt")),
+        format!("echo {own}"),
+        "rm -rf '".to_string(),
+        String::new(),
+    ] {
+        assert!(!noted(&line), "{line}");
+    }
+    // Asking changes nothing: the call still runs, and then it is not ours.
+    assert_eq!(s.rm(&own).unwrap()["status"], 0);
+    assert!(!noted(&own));
+}
+
 #[test]
 fn a_stale_entry_is_pruned_once_its_path_held_something_else() {
     let s = session("prune");

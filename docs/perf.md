@@ -268,6 +268,33 @@ release build, 4-core Intel Xeon @ 2.1 GHz container, load average 2.2 to 2.6
 from other work): 4.10, 4.14 and 4.10 ms. In the second run one burst read
 6.94 ms between two of 4.09 and 4.14 ms and did not move the result.
 
+## Request size (#1555, 2026-12-27)
+
+What tole itself puts into the first request of a default `tole run`, read from
+the request a loopback provider received (`tests/assemble_golden.rs`, the
+`MEASURED` lines with `--nocapture`). Tokens are bytes divided by 4, an estimate:
+no tokenizer was run.
+
+| Part | Bytes | About |
+|---|---:|---:|
+| Tool definitions, 25 tools | 15,811 | 3,950 tokens |
+| Default prompt (the rules), without the line naming folder and date | 562 | 140 tokens |
+| Skill list: head, only when a skill is found | 71 | 18 tokens |
+| Skill list: each skill | 8 + name + description | 34 tokens at a 120-byte description |
+| `load_skill` definition, only when a skill is found | 277 | 69 tokens |
+
+- The definitions are the largest part, so they have the ceiling (16,000 bytes,
+  same test file). The five largest are `discuss` 1,469, `delegate` 1,212,
+  `cron_create` 1,136, `read_file` 1,089 and `search_history` 966.
+- A skill costs its line, never its body, until `load_skill` reads it. Ten
+  skills with 120-byte descriptions add 1,350 bytes for the lines. A long
+  description is paid on every request, so keep it to one sentence;
+  `TOLE_SKILL_INDEX=uteke` lists only the pinned and recalled skills.
+- Not in the table: `gh`, `uteke_*` and `cora_search`, which exist only on some
+  machines, connected MCP servers, a profile's persona and the message itself.
+- The "about 10k tokens" of the owner's benchmark in #1555 was not reproduced;
+  its skill list and tokenizer are not known.
+
 ## Install and first run (#921 B, 2026-12-23)
 
 `scripts/first_run_timing.py` times two phases apart: `install` (first install
