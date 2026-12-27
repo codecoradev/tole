@@ -88,3 +88,31 @@ fn sanitize_is_the_stages_one_after_the_other() {
     let plain = sanitize("plain", &SecretSet::default(), 5);
     assert_eq!(plain.text, "plain");
 }
+
+/// #1583: a fence marker in front of a value made it look like a placeholder, so
+/// one pass left it in. A known value that holds a marker is still found.
+#[test]
+fn a_secret_behind_a_fence_marker_is_masked_in_one_call() {
+    for text in [
+        "run --password <<<hunter2pass now",
+        "API_KEY=<<<hunter2q7Rz2Kx9LmP4vT8w now",
+        "API_KEY=<<<<<hunter2q7Rz2Kx9LmP4vT8w now",
+        "API_KEY=>>><<<hunter2q7Rz2Kx9LmP4vT8w>>> now",
+    ] {
+        let once = sanitize(text, &SecretSet::default(), 1_000);
+        assert!(!once.text.contains("hunter2"), "{}", once.text);
+        assert!(
+            once.redacted && once.text.ends_with(" now"),
+            "{}",
+            once.text
+        );
+        let twice = sanitize(&once.text, &SecretSet::default(), 1_000);
+        assert_eq!(twice.text, once.text);
+    }
+    let set = SecretSet::default().with("ODD_TOKEN", "p@ss>>>w0rd-x");
+    let s = sanitize("key p@ss>>>w0rd-x end", &set, 1_000);
+    assert_eq!(s.text, "key «ODD_TOKEN» end");
+    let plain = "compare a << b, then --password <value>";
+    let s = sanitize(plain, &SecretSet::default(), 1_000);
+    assert!(!s.redacted && s.text == plain, "{}", s.text);
+}

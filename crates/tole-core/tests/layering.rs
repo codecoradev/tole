@@ -29,7 +29,7 @@ use std::path::Path;
 #[rustfmt::skip]
 const KERNEL_MODULES: &[&str] = &[
     "session", "tools", "paths", "scratch", "authored", "secrets",
-    "sanitize", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
+    "sanitize", "invisible", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
     "ledger", "turn", "problem", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone", "tls",
 ];
 #[rustfmt::skip]

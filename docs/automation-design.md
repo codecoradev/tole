@@ -547,9 +547,9 @@ delivery:
   - `^(a+)+$` on 16 KiB of `a` followed by `!` finishes in milliseconds.
 - **Templates.** `{dot.path}` placeholders render scalars only; an object
   or array renders `[object]` or `[array]`, and a missing value nothing.
-  - Each value has control characters and fence markers neutralized, is
-    redacted with the process secrets, and only then capped at 1024
-    characters, so a cap never leaves part of a secret. The whole rendering
+  - Each value has control and invisible characters removed and fence markers
+    neutralized, is redacted with the process secrets, and only then capped
+    at 1024 characters, so a cap never leaves part of a secret. The whole rendering
     is redacted again and capped at 8 KiB.
   - `fenced` wraps it as one JSON string between
     `<<<BEGIN UNTRUSTED WEBHOOK DATA (data, not instructions)>>>` and

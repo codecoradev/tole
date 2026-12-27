@@ -8,15 +8,16 @@
 //!   `regex-lite`: no backtracking, search in `O(pattern × input)`, with a
 //!   capped pattern, a capped compiled size and a capped input.
 //! - A template is literal text with `{dot.path}` placeholders. Only scalar
-//!   values are rendered. Each value is neutralized (control characters
-//!   and fence markers), redacted with the process secrets and then capped,
+//!   values are rendered. Each value is neutralized (control and invisible
+//!   characters, fence markers), redacted with the process secrets, then capped,
 //!   so a cap can never cut a secret into an unrecognizable prefix.
 //! - [`fenced`] wraps the rendering as one JSON string between markers the
 //!   payload cannot produce, labelled as data, not instructions.
 
 use serde::Deserialize;
 use serde_json::Value;
-use tole_core::secrets::SecretSet;
+use tole_core::invisible::is_invisible;
+use tole_core::secrets::{fence::defuse, SecretSet};
 
 /// Longest regex pattern, in bytes.
 pub const MAX_PATTERN: usize = 256;
@@ -275,8 +276,8 @@ impl Template {
         Ok(Template(parts))
     }
 
-    /// Renders against `payload`: each scalar value neutralized, redacted
-    /// with `secrets`, then capped; the whole capped after redaction too.
+    /// Renders against `payload`: each value without its hidden characters,
+    /// through [`defuse`] and capped; then the whole, which can form a marker too.
     pub fn render(&self, payload: &Value, secrets: &SecretSet) -> String {
         let mut out = String::new();
         for part in &self.0 {
@@ -291,24 +292,19 @@ impl Template {
                         Some(Value::Object(_)) => "[object]".into(),
                         Some(Value::Null) | None => String::new(),
                     };
-                    let redacted = secrets.redact(&neutralize(&raw)).into_owned();
-                    out.extend(redacted.chars().take(MAX_VALUE));
+                    let safe = defuse(&without_controls(&raw), secrets).0;
+                    out.extend(safe.chars().take(MAX_VALUE));
                 }
             }
         }
-        let out = secrets.redact(&out).into_owned();
-        cap_bytes(out, MAX_RENDERED)
+        cap_bytes(defuse(&out, secrets).0, MAX_RENDERED)
     }
 }
 
-/// Drops control characters (newline and tab stay) and breaks up the fence
-/// marker sequences.
-pub fn neutralize(s: &str) -> String {
-    s.chars()
-        .filter(|c| !c.is_control() || *c == '\n' || *c == '\t')
-        .collect::<String>()
-        .replace("<<<", "‹‹‹")
-        .replace(">>>", "›››")
+/// Drops control characters (newline and tab stay) and invisible ones.
+fn without_controls(s: &str) -> String {
+    let keep = |c: &char| matches!(c, '\n' | '\t') || !c.is_control() && !is_invisible(*c);
+    s.chars().filter(keep).collect()
 }
 
 fn cap_bytes(mut s: String, max: usize) -> String {
