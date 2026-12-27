@@ -327,7 +327,7 @@ fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
     assert_eq!(card.len(), 3, "the text itself is all there: {card:?}");
     assert!(card[1..].iter().all(|l| l.starts_with("> ")), "{card:?}");
     let job = s.reg.get("job_start").unwrap();
-    assert_eq!(job.action_summary(&forged).unwrap().preview[..3], card);
+    assert_eq!(job.action_summary(&forged).unwrap().preview[1..], card);
     // Allowed anyway, refused anyway, or not an rm: no note.
     for line in [
         "rm -rf mine.txt".to_string(),

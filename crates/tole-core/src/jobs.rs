@@ -273,11 +273,10 @@ impl Tool for JobStartTool {
 
     fn action_summary(&self, input: &Value) -> Option<ActionSummary> {
         // The same program summary as `run_command`, plus the one fact that
-        // makes it different: it starts detached and outlives this turn.
-        let mut s = crate::run_command::command_summary(input, None);
-        s.preview
-            .push("STARTS A BACKGROUND JOB: it keeps running after this turn".into());
-        Some(s)
+        // makes it different: it starts detached and outlives this turn. First,
+        // so a long command cannot push it out of the bounded preview (#1606).
+        let note = "STARTS A BACKGROUND JOB: it keeps running after this turn";
+        Some(crate::run_command::command_summary(input, Some(note)))
     }
 
     fn summary(&self) -> String {
