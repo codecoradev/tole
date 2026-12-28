@@ -34,6 +34,7 @@ pub use tool::VerifyQuoteTool;
 use crate::sanitize::sanitize_one_line;
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Range;
 
 /// A quote needs at least this many word tokens ...
 pub const MIN_QUOTE_TOKENS: usize = 4;
@@ -275,11 +276,9 @@ fn align(a: &[u32], b: &[u32]) -> (usize, usize, usize) {
     (t[a.len() * w + b.len()] as usize, first, last)
 }
 
-fn span(text: &str, from: usize, to: usize) -> String {
-    let joined = text[from..to]
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+/// A passage as it is shown: one line, invisible characters visible.
+fn one_line(passage: &str) -> String {
+    let joined = passage.split_whitespace().collect::<Vec<_>>().join(" ");
     sanitize_one_line(&joined)
         .chars()
         .take(MAX_OUT_CHARS)
@@ -306,10 +305,19 @@ fn symbol_token(tok: &Tok, src: &str) -> bool {
     it.next().is_some_and(is_symbol) && it.next().is_none()
 }
 
-fn none(reason: &'static str, text_truncated: bool) -> QuoteMatch {
-    QuoteMatch {
+/// A verdict whose passage is still a byte range of the text.
+struct Found {
+    supported: Support,
+    passage: Option<Range<usize>>,
+    similarity: u16,
+    reason: Option<&'static str>,
+    text_truncated: bool,
+}
+
+fn none(reason: &'static str, text_truncated: bool) -> Found {
+    Found {
         supported: Support::None,
-        matched_quote: None,
+        passage: None,
         similarity: 0,
         reason: Some(reason),
         text_truncated,
@@ -319,6 +327,17 @@ fn none(reason: &'static str, text_truncated: bool) -> QuoteMatch {
 /// Match `quote` against `text` (see the module docs). Never panics, bounded
 /// in time and memory by the `MAX_*` limits.
 pub fn match_quote(quote: &str, text: &str) -> QuoteMatch {
+    let m = locate(quote, text);
+    QuoteMatch {
+        supported: m.supported,
+        matched_quote: m.passage.map(|p| one_line(&text[p])),
+        similarity: m.similarity,
+        reason: m.reason,
+        text_truncated: m.text_truncated,
+    }
+}
+
+fn locate(quote: &str, text: &str) -> Found {
     let mut cut = text.len().min(MAX_TEXT_BYTES);
     while !text.is_char_boundary(cut) {
         cut -= 1;
@@ -371,26 +390,26 @@ pub fn match_quote(quote: &str, text: &str) -> QuoteMatch {
                 },
             );
             let toks = qid.len() + usize::from(left) + usize::from(right);
-            return QuoteMatch {
+            return Found {
                 supported: Support::Partial,
-                matched_quote: Some(span(text, s, e)),
+                passage: Some(s..e),
                 similarity: (2000 * qid.len() / (qid.len() + toks)) as u16,
                 reason: None,
                 text_truncated: truncated,
             };
         }
-        return QuoteMatch {
+        return Found {
             supported: Support::Full,
-            matched_quote: Some(span(text, t[i].start, t[last].end)),
+            passage: Some(t[i].start..t[last].end),
             similarity: 1000,
             reason: None,
             text_truncated: truncated,
         };
     }
     match fuzzy(&qf, &t, &tid) {
-        Some((score, s, e)) => QuoteMatch {
+        Some((score, s, e)) => Found {
             supported: Support::Partial,
-            matched_quote: Some(span(text, s, e)),
+            passage: Some(s..e),
             similarity: score,
             reason: None,
             text_truncated: truncated,

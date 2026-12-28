@@ -39,6 +39,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`verify_quote` masks a secret that is named outside the quoted passage** (#1519). When a page says `API_KEY=<value> is required` and the quote starts at the value, the value was returned as it is; it is now masked by what the whole page shows. A receipt for a failed fetch now has the time it was tried in `fetched_at` instead of `null`.
 - **`verify_quote` finds a quote deep in a long page** (#1519). It searches the page's whole text (up to 512 KiB; 1 MiB through the nginjen backend) instead of the first 20,000 characters, so a quote further down is no longer reported as `none`. `web_fetch` still returns 20,000 characters to the model, and the direct lane now sets `truncated` when it cuts there. Embedders: build the `web_fetch` tool given to `VerifyQuoteTool` with `with_whole_text(true)`.
 - `desktop/Cargo.lock` was stale since the 0.14.0 bump, so every `--locked` command in the Rune workspace failed (#1610). It is refreshed, and the `Check` job now fails when it is stale.
 - The approval summary of `job_start` keeps `STARTS A BACKGROUND JOB: it keeps running after this turn` for a command of 12 lines or more (#1606). The line was added after the preview was already full, so it was cut, and for a longer command the count of lines left out was wrong; it is now the first line of the preview.

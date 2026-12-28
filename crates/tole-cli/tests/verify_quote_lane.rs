@@ -98,7 +98,7 @@ fn a_receipt_goes_through_the_web_fetch_lane_and_its_ssrf_guard() {
             .starts_with("fetch failed: "),
         "{out}"
     );
-    assert_eq!(out["fetched_at"], Value::Null);
+    assert!(out["fetched_at"].is_string(), "when it was tried: {out}");
 
     std::env::set_var("TOLE_WEB_ALLOW_PRIVATE", "1");
     let out = verify(&dir, quote, &url);
