@@ -14,11 +14,15 @@ type Lane<'a> = (&'a str, Box<dyn Tool>, Box<dyn Tool>, &'a str);
 
 const TAIL: &str = "the last words of the page";
 
+fn huge_text() -> String {
+    format!("{}{TAIL}", "pad ".repeat(140_000))
+}
+
 fn long_text() -> String {
     format!("{}{TAIL}", "pad ".repeat(10_000))
 }
 
-/// `/page` is plain text, `/short` a short one, anything else the JSON
+/// `/page` is plain text, `/short` a short one, `/huge` one over 512 KiB, anything else the JSON
 /// envelope of a fetch backend with the long text.
 fn serve() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -37,6 +41,13 @@ fn serve() -> String {
             }
             let (kind, body) = if head.starts_with(b"GET /page ") {
                 ("text/plain", long_text())
+            } else if head.starts_with(b"GET /huge ") {
+                ("text/plain", huge_text())
+            } else if head.starts_with(b"GET /huge-backend?") {
+                (
+                    "application/json",
+                    json!({"content": huge_text()}).to_string(),
+                )
             } else if head.starts_with(b"GET /short ") {
                 ("text/plain", TAIL.to_string())
             } else {
@@ -108,5 +119,17 @@ fn a_lane_cuts_and_says_so_unless_the_host_asks_for_the_whole_text() {
         .execute(json!({"url": format!("{base}/short")}))
         .unwrap();
     assert_eq!(shape(&short), (TAIL.len(), false, true));
+    // the whole text ends at the byte cap, and the lane says so: `verify_quote`
+    // has no other sign that a page was cut
+    let out = direct()
+        .with_whole_text(true)
+        .execute(json!({"url": format!("{base}/huge")}))
+        .unwrap();
+    assert_eq!(shape(&out), (512 * 1024, true, false));
+    let out = WebBackendFetchTool::new(format!("{base}/huge-backend"))
+        .with_whole_text(true)
+        .execute(json!({"url": "https://127.0.0.1/page"}))
+        .unwrap();
+    assert_eq!(shape(&out), (512 * 1024, true, false));
     std::env::remove_var("TOLE_WEB_ALLOW_PRIVATE");
 }

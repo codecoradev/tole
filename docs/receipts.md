@@ -24,7 +24,7 @@ It returns:
 | `similarity` | 1000 for `full`; for `partial` the alignment score in per mille (750 or more); 0 for `none` |
 | `url` | the page the text came from, after redirects |
 | `fetched_at` | when it was fetched (UTC, RFC 3339); `null` when the fetch failed |
-| `truncated` | the page text was cut: the lane said so (a page over 512 KiB), or it passed the 2 MiB matcher cap |
+| `truncated` | the page text was cut: the lane said so (over 512 KiB; the nginjen lane never cuts, it refuses an answer over 1 MiB), or it passed the 2 MiB matcher cap |
 | `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage` (with a note that the quote may lie beyond the cut when `truncated`), or `fetch failed: <cause>`; on a `full` it is `null`, or a note that the page text is flattened (below) |
 
 A failed fetch is a `none` that says so, never a guess. When the page text was
@@ -67,7 +67,10 @@ zero-width characters are ignored. Then:
 - **`partial`**: not verbatim, but a window of one paragraph lines up with the
   quote at 750 per mille or more (twice the longest common word sequence over
   the quote length plus the stretch it covers). A changed number or a dropped
-  "not" lands here, so read `matched_quote` before you rely on it.
+  "not" lands here, so read `matched_quote` before you rely on it. The search
+  for it has a work bound: windows that share the most words with the quote are
+  compared first, all of them for a usual quote, about 65 for one of 400 words,
+  so a very long quote on a page that repeats its words can miss its `partial`.
 - **`none`**: anything else. A quote under 4 words or 20 characters is refused
   (too short to prove anything), one over 400 words is refused, never cut.
 
@@ -99,8 +102,8 @@ from these lanes.
 The instance of the lane inside `verify_quote` returns the page's whole text
 (`with_whole_text`), bounded by what the lane reads: 512 KiB of page body
 (direct, built-in), 512 KiB of text (generic backend), a 1 MiB answer (nginjen
-backend; a larger one is an error). A page over 512 KiB is cut there, so a
-`none` on it can be a false negative; the result says so (`truncated`). A
+backend; a larger one is an error). The first three cut a page over 512 KiB, so
+a `none` on it can be a false negative; the result says so (`truncated`). A
 backend that shortens a page itself and does not tell tole is not visible here.
 
 The page text and the quote are matched as they are: redacting first could make

@@ -47,7 +47,9 @@ pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 pub const PARTIAL_MIN_PERMILLE: u16 = 750;
 const MAX_QUOTE_BYTES: usize = 8 * 1024;
 const MAX_OUT_CHARS: usize = 2 * MAX_QUOTE_BYTES;
-const MAX_CANDIDATES: usize = 4;
+/// Work bound of the `partial` search, in table cells (quote words x window
+/// words): every window for a usual quote, about 65 for a 400-word one.
+const MAX_ALIGN_CELLS: usize = 16_000_000;
 const PREFILTER_PERMILLE: usize = 600;
 const BOUNDARY: u32 = 0;
 const UNKNOWN: u32 = u32::MAX;
@@ -438,16 +440,20 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
         seg = end + 1;
     }
     cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut picked: Vec<(usize, usize)> = Vec::new();
+    let (mut picked, mut cells) = (std::collections::BTreeSet::new(), 0);
     let mut best: Option<(u16, usize, usize)> = None;
-    for (_, start, w) in cands {
-        if picked.len() >= MAX_CANDIDATES {
+    for (covered, start, w) in cands {
+        // no window from here on can score higher than this
+        let bound = (2000 * covered / (n + covered)) as u16;
+        if cells >= MAX_ALIGN_CELLS || best.is_some_and(|b| bound <= b.0) {
             break;
         }
-        if picked.iter().any(|&(s, _)| s.abs_diff(start) <= n / 2) {
+        let near = start.saturating_sub(n / 2)..=start + n / 2;
+        if picked.range(near).next().is_some() {
             continue;
         }
-        picked.push((start, w));
+        picked.insert(start);
+        cells += n * w;
         let (lcs, first, last) = align(qf, &tid[start..start + w]);
         if lcs == 0 {
             continue;

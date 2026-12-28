@@ -45,8 +45,8 @@ impl VerifyQuoteTool {
         }
     }
 
-    /// Redact the page text and the quote with these secrets before matching,
-    /// so a matched quote never holds a known secret.
+    /// Redact what is returned (the matched quote, the URL, an error) with
+    /// these secrets.
     pub fn with_secrets(mut self, secrets: &SecretSet) -> Self {
         self.secrets = secrets.clone();
         self

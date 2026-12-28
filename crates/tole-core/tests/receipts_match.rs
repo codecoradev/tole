@@ -438,3 +438,19 @@ fn every_line_break_style_can_be_a_paragraph_boundary() {
         );
     }
 }
+
+/// #1519: on a long page, passages with the quote's words in another order
+/// must not crowd out the one that lines up.
+#[test]
+fn shuffled_copies_of_the_words_do_not_hide_a_partial() {
+    let quote = "revenue at the northern plant grew 14 points in 2023 after the new line opened";
+    let shuffled: Vec<&str> = quote.split(' ').rev().collect();
+    let real = quote.replace("14", "17");
+    let copies = format!("{} filler ", shuffled.join(" ")).repeat(2_000);
+    let m = match_quote(
+        quote,
+        &format!("{real} and then more text follows. {copies}"),
+    );
+    assert_eq!(m.supported, Support::Partial, "{m:?}");
+    assert!(m.matched_quote.unwrap().contains("17 points"));
+}
