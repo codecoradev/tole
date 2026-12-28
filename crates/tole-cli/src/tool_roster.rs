@@ -522,27 +522,18 @@ fn build_with_data_dir(
     let allow_private = tole_core::web::allow_private_from_env();
     #[cfg(feature = "web-builtin")]
     let builtin = std::sync::Arc::new(crate::web_builtin::TolHttp::new(&secrets, allow_private));
-    // `verify_quote` (#1046) wraps a second instance of this same lane's fetch
-    // tool, so it has no fetch path of its own: same vetting, same caps.
-    let make_fetch = || -> anyhow::Result<Option<Box<dyn tole_core::tool::Tool>>> {
-        Ok(match &fetch_lane {
-            WebLane::Generic => tole_core::web::WebBackendFetchTool::from_env()
-                .map_err(anyhow::Error::msg)?
-                .map(|f| Box::new(f.with_secrets(&secrets)) as Box<dyn tole_core::tool::Tool>),
-            WebLane::Nginjen(base, key) => Some(Box::new(
-                tole_core::web::NginjenFetchTool::new(base, key, allow_private)
-                    .with_secrets(&secrets),
-            )),
+    // two instances of the lane's fetch tool, see [`crate::web_fetch_lane`]
+    let make_fetch = |whole_text: bool| {
+        crate::web_fetch_lane::fetch_tool(
+            &fetch_lane,
+            &secrets,
+            allow_private,
             #[cfg(feature = "web-builtin")]
-            WebLane::Builtin => Some(Box::new(crate::web_builtin::BuiltinFetchTool::new(
-                std::sync::Arc::clone(&builtin),
-            ))),
-            _ => Some(Box::new(
-                tole_core::web::WebFetchTool::default().with_secrets(&secrets),
-            )),
-        })
+            &builtin,
+            whole_text,
+        )
     };
-    if let (Some(fetch), Some(inner)) = (make_fetch()?, make_fetch()?) {
+    if let (Some(fetch), Some(inner)) = (make_fetch(false)?, make_fetch(true)?) {
         add(&mut reg, fetch)?;
         let verify = crate::tool_config::verify_quote(inner, &secrets);
         verify.map(|v| add(&mut reg, v)).transpose()?;

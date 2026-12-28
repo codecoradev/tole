@@ -8,9 +8,6 @@ use crate::secrets::SecretSet;
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
 
-/// Characters of text the lanes return at most (`web_fetch` cuts there).
-const LANE_TEXT_CAP: usize = 20_000;
-
 /// The `verify_quote` tool, wrapping a `web_fetch` tool of any lane.
 pub struct VerifyQuoteTool {
     fetch: Box<dyn Tool>,
@@ -37,7 +34,9 @@ fn rfc3339(secs: u64) -> String {
 }
 
 impl VerifyQuoteTool {
-    /// `fetch` must be the registered `web_fetch` tool of the session's lane.
+    /// `fetch` must be the session's `web_fetch` lane, built with
+    /// `with_whole_text(true)` so that a quote deep in a long page is found. A
+    /// lane that cuts its text must say so (`truncated`).
     pub fn new(fetch: Box<dyn Tool>) -> Self {
         Self {
             fetch,
@@ -46,8 +45,8 @@ impl VerifyQuoteTool {
         }
     }
 
-    /// Redact the page text and the quote with these secrets before matching,
-    /// so a matched quote never holds a known secret.
+    /// Redact what is returned (the matched quote, the URL, an error) with
+    /// these secrets.
     pub fn with_secrets(mut self, secrets: &SecretSet) -> Self {
         self.secrets = secrets.clone();
         self
@@ -112,10 +111,7 @@ impl Tool for VerifyQuoteTool {
         // secrets look alike); redact what is returned.
         let text = page["text"].as_str().unwrap_or("");
         let m = match_quote(quote, text);
-        // a lane cuts its text at LANE_TEXT_CAP, and the direct lane does not flag that cut
-        let cut = m.text_truncated
-            || page["truncated"].as_bool().unwrap_or(false)
-            || text.chars().count() >= LANE_TEXT_CAP - 100;
+        let cut = m.text_truncated || page["truncated"].as_bool().unwrap_or(false);
         let matched = m.matched_quote.as_deref().map(red);
         let flat = !text.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']);
         let long = matched

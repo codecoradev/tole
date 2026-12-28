@@ -20,7 +20,13 @@ impl tole_core::approval::Approver for Deny {
     }
 }
 
-/// A local server: `/page` is the report, anything else (robots.txt) is a 404.
+/// The report behind 60,000 characters of other text.
+fn long_page() -> String {
+    PAGE.replace("<body>", &format!("<body><p>{}</p>", "pad ".repeat(15_000)))
+}
+
+/// A local server: `/page` is the report, `/long` the same far down a long
+/// page, anything else (robots.txt) is a 404.
 fn serve() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -31,9 +37,11 @@ fn serve() -> String {
             let n = s.read(&mut buf).unwrap_or(0);
             let head = String::from_utf8_lossy(&buf[..n]);
             let (status, body) = if head.starts_with("GET /page ") {
-                ("200 OK", PAGE)
+                ("200 OK", PAGE.to_string())
+            } else if head.starts_with("GET /long ") {
+                ("200 OK", long_page())
             } else {
-                ("404 Not Found", "")
+                ("404 Not Found", String::new())
             };
             let _ = write!(
                 s,
@@ -44,6 +52,14 @@ fn serve() -> String {
         }
     });
     format!("http://{addr}/page")
+}
+
+/// What the model gets from `web_fetch` for the same URL.
+fn fetched(dir: &TestDir, url: &str) -> Value {
+    let roster = tole_cli::tool_roster::Roster::new(dir.to_path_buf());
+    let reg = tole_cli::tool_roster::build(Deny, roster).unwrap();
+    let tool = reg.get("web_fetch").expect("registered");
+    tool.execute(json!({"url": url})).unwrap()
 }
 
 fn verify(dir: &TestDir, quote: &str, url: &str) -> Value {
@@ -97,6 +113,17 @@ fn a_receipt_goes_through_the_web_fetch_lane_and_its_ssrf_guard() {
         at.len() == 20 && at.ends_with('Z') && at.contains('T'),
         "{at}"
     );
+
+    // #1519: a quote beyond the 20,000 characters the model gets is found
+    let long = url.replace("/page", "/long");
+    let model = fetched(&dir, &long);
+    assert_eq!(model["truncated"], true);
+    // (the direct lane adds its `…` after the cap, the built-in one within it)
+    let chars = model["text"].as_str().unwrap().chars().count();
+    assert!((20_000..=20_001).contains(&chars), "{chars}");
+    let out = verify(&dir, quote, &long);
+    assert_eq!(out["supported"], "full", "{out}");
+    assert_eq!(out["truncated"], false, "{out}");
 
     let out = verify(&dir, "the CEO said the company does plan layoffs", &url);
     assert_eq!(out["supported"], "partial", "{out}");

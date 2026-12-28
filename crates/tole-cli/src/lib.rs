@@ -144,3 +144,4 @@ pub mod tool_roster;
 pub mod tools;
 #[cfg(feature = "web-builtin")]
 pub mod web_builtin;
+pub mod web_fetch_lane;

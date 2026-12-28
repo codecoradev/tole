@@ -33,7 +33,7 @@ pub use tool::VerifyQuoteTool;
 
 use crate::sanitize::sanitize_one_line;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A quote needs at least this many word tokens ...
 pub const MIN_QUOTE_TOKENS: usize = 4;
@@ -47,7 +47,10 @@ pub const MAX_TEXT_BYTES: usize = 2 * 1024 * 1024;
 pub const PARTIAL_MIN_PERMILLE: u16 = 750;
 const MAX_QUOTE_BYTES: usize = 8 * 1024;
 const MAX_OUT_CHARS: usize = 2 * MAX_QUOTE_BYTES;
-const MAX_CANDIDATES: usize = 4;
+/// Work bound of the `partial` search, in table cells (quote words x window
+/// words): about 65 windows for a 400-word quote, tens of thousands for a
+/// 15-word one.
+const MAX_ALIGN_CELLS: usize = 16_000_000;
 const PREFILTER_PERMILLE: usize = 600;
 const BOUNDARY: u32 = 0;
 const UNKNOWN: u32 = u32::MAX;
@@ -411,7 +414,7 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
         .map(|x| local.get(x).copied().unwrap_or(usize::MAX))
         .collect();
     let width = n + n / 2 + 2;
-    let mut cands: Vec<(usize, usize, usize)> = Vec::new(); // (covered, start, width)
+    let mut cands: Vec<(usize, usize, usize, bool)> = Vec::new(); // (covered, start, width, edge)
     let mut seg = 0;
     while seg < t.len() {
         let end = (seg..t.len())
@@ -432,29 +435,44 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
                 }
             }
             if i + 1 >= seg + w && covered * 1000 >= n * PREFILTER_PERMILLE {
-                cands.push((covered, i + 1 - w, w));
+                let edge = i + 1 == seg + w || i + 1 == end;
+                cands.push((covered, i + 1 - w, w, edge));
             }
         }
         seg = end + 1;
     }
     cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let mut picked: Vec<(usize, usize)> = Vec::new();
+    let (mut picked, mut done) = (BTreeSet::new(), HashSet::new());
+    let mut cells = 0;
     let mut best: Option<(u16, usize, usize)> = None;
-    for (_, start, w) in cands {
-        if picked.len() >= MAX_CANDIDATES {
-            break;
-        }
-        if picked.iter().any(|&(s, _)| s.abs_diff(start) <= n / 2) {
-            continue;
-        }
-        picked.push((start, w));
-        let (lcs, first, last) = align(qf, &tid[start..start + w]);
-        if lcs == 0 {
-            continue;
-        }
-        let score = (2000 * lcs / (n + last - first + 1)) as u16;
-        if score >= PARTIAL_MIN_PERMILLE && best.is_none_or(|b| score > b.0) {
-            best = Some((score, t[start + first].start, t[start + last].end));
+    // First the best window of each stretch and each paragraph's edges (the
+    // only windows that hold a passage there), so that a long page is covered;
+    // then, with what is left of the work bound, all their neighbours.
+    for neighbours in [false, true] {
+        for &(covered, start, w, edge) in &cands {
+            // no window from here on can score higher than this
+            let bound = (2000 * covered / (n + covered)) as u16;
+            if cells >= MAX_ALIGN_CELLS || best.is_some_and(|b| bound <= b.0) {
+                break;
+            }
+            let near = start.saturating_sub(n / 2)..=start + n / 2;
+            if picked.range(near).next().is_none() {
+                picked.insert(start);
+            } else if !(neighbours || edge) {
+                continue;
+            }
+            if !done.insert(start) {
+                continue;
+            }
+            cells += n * w + 64; // and the fixed cost of a small table
+            let (lcs, first, last) = align(qf, &tid[start..start + w]);
+            if lcs == 0 {
+                continue;
+            }
+            let score = (2000 * lcs / (n + last - first + 1)) as u16;
+            if score >= PARTIAL_MIN_PERMILLE && best.is_none_or(|b| score > b.0) {
+                best = Some((score, t[start + first].start, t[start + last].end));
+            }
         }
     }
     best

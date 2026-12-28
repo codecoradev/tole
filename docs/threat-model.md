@@ -854,9 +854,13 @@ that needs words outside the matched passage to be recognised is not masked
 in it. Residual: the output is a
 passage of an untrusted page (model content, never executed, as above, and a
 skill-draft taint source like `web_fetch`); a `partial` match is evidence for
-a human to read, not proof; `web_fetch` cuts a page at 20,000 characters, so
-a `none` on a long page can be a false negative (the result says when the
-text was cut).
+a human to read, not proof. The instance keeps the page's whole text instead
+of the 20,000 characters the model gets from `web_fetch` (#1519): the byte caps
+on the read are unchanged (512 KiB, or the backend's 1 MiB envelope), the text
+stays in the process, no tool input reaches the choice, and the model still
+gets one passage. A page over the 512 KiB cap is cut (the nginjen lane refuses
+an answer over 1 MiB instead), so a `none` on it can be a
+false negative (the result says when the text was cut).
 
 Fetch backend (#532): with `TOLE_WEB_FETCH_URL` set, `web_fetch` sends the
 target to that backend instead of fetching directly (backend only, no

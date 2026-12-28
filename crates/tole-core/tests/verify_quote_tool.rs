@@ -242,27 +242,31 @@ fn the_url_is_redacted_in_the_description_and_a_failed_result() {
 }
 
 #[test]
-fn a_text_cut_at_the_lane_cap_is_flagged_even_when_the_lane_does_not() {
-    // the direct lane cuts at 20,000 characters and does not say so
-    let filler = "pad ".repeat(5000);
-    let (t, _) = tool(page(&filler, false));
-    let out = t
-        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
-        .unwrap();
+fn a_quote_deep_in_a_long_page_is_found_and_a_cut_is_the_lanes_word() {
+    // far beyond the 20,000 characters a model gets (#1519)
+    let long = format!("{} {PAGE}", "pad ".repeat(100_000));
+    let ask = |lane_cut: bool, quote: &str| {
+        let (t, _) = tool(page(&long, lane_cut));
+        t.execute(json!({"quote": quote, "url": "https://example.com"}))
+            .unwrap()
+    };
+    let out = ask(false, "revenue grew 14% in 2023, driven by the new Atlas");
     assert_eq!(
         (out["supported"].clone(), out["truncated"].clone()),
-        (json!("none"), json!(true))
+        (json!("full"), json!(false))
     );
+    // a long text the lane did not cut is complete: a plain `none`
+    let out = ask(false, "the moon is made of green cheese");
+    assert_eq!(
+        (out["truncated"].clone(), out["reason"].clone()),
+        (json!(false), json!("no matching passage"))
+    );
+    let out = ask(true, "the moon is made of green cheese");
+    assert_eq!(out["truncated"], true);
     assert!(
         out["reason"].as_str().unwrap().contains("beyond the cut"),
         "{out}"
     );
-    // a short page is not flagged
-    let (t, _) = tool(page(PAGE, false));
-    let out = t
-        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
-        .unwrap();
-    assert_eq!(out["truncated"], false);
 }
 
 #[test]
