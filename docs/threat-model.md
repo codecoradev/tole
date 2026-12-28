@@ -849,9 +849,10 @@ inputs bounded: quote 400 words, text 2 MiB) on the fetched text. The text
 and the quote are matched as they are (redacting first could make two
 different secrets look alike); the matched quote, the url and error text are
 redacted with the session's secrets before they are returned, and the matched
-quote shows invisible and bidi characters as `\u{..}` escapes. A secret shape
-that needs words outside the matched passage to be recognised is not masked
-in it. Residual: the output is a
+quote shows invisible and bidi characters as `\u{..}` escapes. The passage is
+cut out of the redacted page, so a secret shape that needs words outside it to
+be recognised (`API_KEY=`, a private key header) is masked in it too (#1519); a
+passage that cannot be placed there is masked whole. Residual: the output is a
 passage of an untrusted page (model content, never executed, as above, and a
 skill-draft taint source like `web_fetch`); a `partial` match is evidence for
 a human to read, not proof. The instance keeps the page's whole text instead

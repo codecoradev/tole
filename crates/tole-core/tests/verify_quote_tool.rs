@@ -110,7 +110,8 @@ fn a_fetch_failure_is_a_none_with_the_reason_never_a_guess() {
     assert_eq!(out["reason"], "fetch failed: web_fetch: connection refused");
     assert_eq!(
         (out["matched_quote"].clone(), out["fetched_at"].clone()),
-        (Value::Null, Value::Null)
+        // when it was tried (#1519)
+        (Value::Null, json!("2025-12-18T09:30:00Z"))
     );
     assert_eq!(out["url"], "https://example.com");
 }
@@ -225,6 +226,27 @@ fn two_different_secrets_are_not_the_same_quote() {
         .unwrap();
     assert_eq!(out["supported"], "full", "{out}");
     assert!(!out.to_string().contains(secret), "{out}");
+}
+
+#[test]
+fn a_secret_named_outside_the_passage_is_masked_in_it() {
+    let value = "Zx9kQ2mPz7Lw4Rt8Vb3N";
+    let text = format!("Setup. API_KEY={value} is required for the admin panel today. Bye.");
+    let (t, _) = tool(page(&text, false));
+    let call = |q: &str| {
+        t.execute(json!({"quote": q, "url": "https://example.com"}))
+            .unwrap()
+    };
+    // `full`: the quote starts at the value, `API_KEY=` is not part of it
+    let out = call(&format!("{value} is required for the admin panel"));
+    assert_eq!(out["supported"], "full", "{out}");
+    let shown = "[REDACTED:env-secret] is required for the admin panel";
+    assert_eq!(out["matched_quote"], shown);
+    // `partial`: the quote does not even know the value
+    let out = call("somevalue is required for the admin panel today");
+    assert!(!out.to_string().contains(value), "{out}");
+    let out = call("API_KEY is required for the admin panel today");
+    assert!(!out.to_string().contains(value), "{out}");
 }
 
 #[test]

@@ -23,7 +23,7 @@ It returns:
 | `matched_quote` | the passage of the page that matched (the page's words, not the claimed quote); `null` for `none` |
 | `similarity` | 1000 for `full`; for `partial` the alignment score in per mille (750 or more); 0 for `none` |
 | `url` | the page the text came from, after redirects |
-| `fetched_at` | when it was fetched (UTC, RFC 3339); `null` when the fetch failed |
+| `fetched_at` | when it was fetched, or tried when the fetch failed (UTC, RFC 3339) |
 | `truncated` | the page text was cut: the lane said so (over 512 KiB; the nginjen lane never cuts, it refuses an answer over 1 MiB), or it passed the 2 MiB matcher cap |
 | `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage` (with a note that the quote may lie beyond the cut when `truncated`), or `fetch failed: <cause>`; on a `full` it is `null`, or a note that the page text is flattened (below) |
 
@@ -109,9 +109,9 @@ backend that shortens a page itself and does not tell tole is not visible here.
 The page text and the quote are matched as they are: redacting first could make
 two different secret values look alike. The returned `matched_quote`, `url` and
 error text are redacted with the session's secrets (known values and the secret
-shapes) before they are returned. Residual: a secret shape that needs words
-outside the matched passage to be recognised (`API_KEY=` before the passage)
-is not masked in the passage.
+shapes) before they are returned. The passage is redacted by what the whole
+page shows: when `API_KEY=` stands just before it, the value at its start is
+masked too (#1519).
 
 ## The `[quote | URL]` convention
 

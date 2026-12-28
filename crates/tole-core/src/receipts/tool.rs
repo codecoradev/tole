@@ -1,9 +1,10 @@
 //! `verify_quote` (#1046): a receipt for one claimed quote. It runs the
 //! session's own `web_fetch` tool (every lane: the vetting of the URL, the
 //! SSRF guard, robots.txt, the size caps and the secret refusal are that
-//! tool's, no second fetch path) and gives the text to [`match_quote`].
+//! tool's, no second fetch path) and gives the text to the matcher of
+//! [`match_quote`](super::match_quote).
 
-use super::{match_quote, Support};
+use super::{locate, one_line, Support};
 use crate::secrets::SecretSet;
 use crate::tool::{Risk, Tool};
 use serde_json::{json, Value};
@@ -102,17 +103,20 @@ impl Tool for VerifyQuoteTool {
                 // a failed fetch is a receipt of `none` with its reason, never a guess
                 return Ok(
                     json!({"supported": "none", "matched_quote": null, "similarity": 0,
-                    "url": red(url), "fetched_at": null, "truncated": false,
+                    "url": red(url), "fetched_at": fetched_at, "truncated": false,
                     "reason": format!("fetch failed: {}", red(&e))}),
                 );
             }
         };
         // Match on the raw text and quote (redacting first could make two different
-        // secrets look alike); redact what is returned.
+        // secrets look alike); redact what is returned, by what the whole page shows:
+        // `API_KEY=` before the passage tells that its first word is a secret.
         let text = page["text"].as_str().unwrap_or("");
-        let m = match_quote(quote, text);
+        let m = locate(quote, text);
         let cut = m.text_truncated || page["truncated"].as_bool().unwrap_or(false);
-        let matched = m.matched_quote.as_deref().map(red);
+        let matched = m
+            .passage
+            .map(|p| red(&one_line(&self.secrets.redact_passage(text, p))));
         let flat = !text.contains(['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}']);
         let long = matched
             .as_deref()
