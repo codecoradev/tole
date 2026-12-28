@@ -457,3 +457,15 @@ fn shuffled_copies_of_the_words_do_not_hide_a_partial() {
         assert!(m.matched_quote.unwrap().contains("17 points"));
     }
 }
+
+/// The best window by shared words may line up worse than its neighbour.
+#[test]
+fn a_neighbour_of_the_best_window_is_compared_too() {
+    let quote = "word0 word1 word2 word3 word4 word5 word6 word7";
+    let page = "x word2 word3 x word5 x word7 word3 word1 word0 word6 word4 word7 word2 word5 \
+        word1 word2 word3 word4 x word6 word7 word5 word3 word7 word4 word1 word2 word6 word0";
+    let m = match_quote(quote, page);
+    let found = m.matched_quote.as_deref();
+    assert_eq!(found, Some("word1 word2 word3 word4 x word6 word7"));
+    assert_eq!((m.supported, m.similarity), (Support::Partial, 800));
+}

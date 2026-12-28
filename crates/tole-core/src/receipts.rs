@@ -33,7 +33,7 @@ pub use tool::VerifyQuoteTool;
 
 use crate::sanitize::sanitize_one_line;
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// A quote needs at least this many word tokens ...
 pub const MIN_QUOTE_TOKENS: usize = 4;
@@ -442,30 +442,37 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
         seg = end + 1;
     }
     cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    let (mut picked, mut cells) = (std::collections::BTreeSet::new(), 0);
+    let (mut picked, mut done) = (BTreeSet::new(), HashSet::new());
+    let mut cells = 0;
     let mut best: Option<(u16, usize, usize)> = None;
-    for (covered, start, w, edge) in cands {
-        // no window from here on can score higher than this
-        let bound = (2000 * covered / (n + covered)) as u16;
-        if cells >= MAX_ALIGN_CELLS || best.is_some_and(|b| bound <= b.0) {
-            break;
-        }
-        // A neighbour of a compared window is skipped, but not so far that no
-        // window holding a whole passage is left: a paragraph's first and last
-        // window can be the only one that does.
-        let near = start.saturating_sub(n / 4)..=start + n / 4;
-        if !edge && picked.range(near).next().is_some() {
-            continue;
-        }
-        picked.insert(start);
-        cells += n * w + 64; // and the fixed cost of a small table
-        let (lcs, first, last) = align(qf, &tid[start..start + w]);
-        if lcs == 0 {
-            continue;
-        }
-        let score = (2000 * lcs / (n + last - first + 1)) as u16;
-        if score >= PARTIAL_MIN_PERMILLE && best.is_none_or(|b| score > b.0) {
-            best = Some((score, t[start + first].start, t[start + last].end));
+    // First the best window of each stretch and each paragraph's edges (the
+    // only windows that hold a passage there), so that a long page is covered;
+    // then, with what is left of the work bound, all their neighbours.
+    for neighbours in [false, true] {
+        for &(covered, start, w, edge) in &cands {
+            // no window from here on can score higher than this
+            let bound = (2000 * covered / (n + covered)) as u16;
+            if cells >= MAX_ALIGN_CELLS || best.is_some_and(|b| bound <= b.0) {
+                break;
+            }
+            let near = start.saturating_sub(n / 2)..=start + n / 2;
+            if picked.range(near).next().is_none() {
+                picked.insert(start);
+            } else if !(neighbours || edge) {
+                continue;
+            }
+            if !done.insert(start) {
+                continue;
+            }
+            cells += n * w + 64; // and the fixed cost of a small table
+            let (lcs, first, last) = align(qf, &tid[start..start + w]);
+            if lcs == 0 {
+                continue;
+            }
+            let score = (2000 * lcs / (n + last - first + 1)) as u16;
+            if score >= PARTIAL_MIN_PERMILLE && best.is_none_or(|b| score > b.0) {
+                best = Some((score, t[start + first].start, t[start + last].end));
+            }
         }
     }
     best
