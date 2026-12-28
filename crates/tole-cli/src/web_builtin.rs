@@ -34,7 +34,7 @@ use nginjen_lite::{
 use serde_json::{json, Value};
 use tole_core::secrets::SecretSet;
 use tole_core::tool::{Risk, Tool};
-use tole_core::web::{vet_public_url, vetted_get, Hop, HopError};
+use tole_core::web::{blocks::with_blocks, vet_public_url, vetted_get, Hop, HopError};
 
 /// The User-Agent of `web_fetch` and its robots.txt requests.
 pub const USER_AGENT: &str = concat!(
@@ -284,9 +284,7 @@ impl BuiltinFetchTool {
         }
     }
 
-    /// `true`: return the page's whole text (up to [`FETCH_CAP_BYTES`] of
-    /// body), for `verify_quote`, which searches it (#1519). The output is not
-    /// meant for a model.
+    /// `true`: the page's whole text, its blocks apart, for `verify_quote` only (#1519).
     pub fn with_whole_text(mut self, whole: bool) -> Self {
         self.whole_text = whole;
         self
@@ -412,10 +410,12 @@ impl Tool for BuiltinFetchTool {
             out["links"] = json!(links);
             return Ok(out);
         }
-        let text = if html {
-            convert_html(&body, format)
-        } else {
-            body
+        let text = match html {
+            true if self.whole_text && format == OutputFormat::Content => {
+                with_blocks(&body, |h| convert_html(h, format))
+            }
+            true => convert_html(&body, format),
+            false => body,
         };
         let cut = !self.whole_text && text.chars().count() > TEXT_CAP_CHARS;
         out["truncated"] = json!(truncated.get() || cut);

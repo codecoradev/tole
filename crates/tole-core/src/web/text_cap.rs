@@ -29,7 +29,8 @@ pub(super) fn page_text(text: &str, whole: bool) -> (String, bool) {
 macro_rules! whole_text {
     ($($tool:ty),+) => {$(
         impl $tool {
-            /// `true`: return the page's whole text (up to the byte caps), not
+            /// `true`: return the page's whole text (up to the byte caps; an
+            /// HTML page's blocks apart, see [`super::blocks`]), not
             /// its first 20,000 characters. For a host-side reader such as
             /// `verify_quote`; the output is not meant for a model.
             pub fn with_whole_text(mut self, whole: bool) -> Self {

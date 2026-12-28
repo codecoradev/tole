@@ -66,6 +66,7 @@ fn any_passage_is_a_slice_of_the_redacted_text() {
         "é «x» [REDACTED:env-secret] [REDACTED: {GH} , , {GH}, TOKEN={KEY}{KEY} TOKEN={KEY} ü {KEY}"
     );
     let whole = set.redact(&text).into_owned();
+    assert!(!text.contains('\n'), "a second pass changes nothing here");
     let ends: Vec<usize> = (0..=text.len())
         .filter(|&i| text.is_char_boundary(i))
         .collect();
@@ -102,6 +103,17 @@ fn masks_that_touch_are_returned_together() {
     for needle in [GH, two] {
         assert_eq!(format!("a {} b", part(&set, &text, needle)), whole);
     }
+}
+
+#[test]
+fn a_value_on_the_line_after_its_name_is_masked() {
+    let set = SecretSet::default().with("GITHUB_TOKEN", GH);
+    let text = format!("Authorization: Bearer\n\n{KEY} to every call\r\n{GH}\nAPI_KEY={KEY} end");
+    // on two lines the redactor does not see it
+    assert!(set.redact(&text).contains(KEY));
+    let out = part(&set, &text, &format!("{KEY} to every call\r\n{GH}"));
+    assert_eq!(out, "[REDACTED:bearer-token] to every call  «GITHUB_TOKEN»");
+    assert_eq!(part(&set, &text, " end"), " end");
 }
 
 #[test]

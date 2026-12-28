@@ -13,6 +13,15 @@ const PAGE: &str = "<html><head><style>p{color:red}</style></head><body><h1>Annu
     <p>Acme Corp reported that <b>revenue</b> grew 14% in 2023, driven by the new Atlas \
     product line.</p><p>The CEO said the company does not plan layoffs.</p></body></html>";
 
+/// A link that closes inside a heading: the parser of the built-in lane drops
+/// what follows when text (a marker) stands before the heading.
+const MISNESTED: &str = "<a href=x><div><img src=i><h3>Big news today about the merger</a></h3>\
+    <p> Body text of the card is here </p></div>";
+
+/// A token in the block after its name.
+const TOKEN_PAGE: &str = "<div>Send Authorization: Bearer</div>\
+    <pre>zq81jf83jf93jfa8dkq to every call you make</pre>";
+
 struct Deny;
 impl tole_core::approval::Approver for Deny {
     fn decide(&self, _req: &tole_core::approval::ToolRequest<'_>) -> tole_core::approval::Verdict {
@@ -40,6 +49,10 @@ fn serve() -> String {
                 ("200 OK", PAGE.to_string())
             } else if head.starts_with("GET /long ") {
                 ("200 OK", long_page())
+            } else if head.starts_with("GET /misnested ") {
+                ("200 OK", MISNESTED.to_string())
+            } else if head.starts_with("GET /token ") {
+                ("200 OK", TOKEN_PAGE.to_string())
             } else {
                 ("404 Not Found", String::new())
             };
@@ -124,6 +137,25 @@ fn a_receipt_goes_through_the_web_fetch_lane_and_its_ssrf_guard() {
     let out = verify(&dir, quote, &long);
     assert_eq!(out["supported"], "full", "{out}");
     assert_eq!(out["truncated"], false, "{out}");
+
+    // #1519: words of two blocks are not one passage, and one long block is
+    // not "flattened"
+    let two = "Atlas product line. The CEO said the company";
+    assert_ne!(verify(&dir, two, &url)["supported"], "full");
+    let pads = "pad ".repeat(100);
+    let out = verify(&dir, &pads, &long);
+    assert_eq!(out["supported"], "full", "{out}");
+    assert_eq!(out["reason"], Value::Null, "{out}");
+
+    // markers never cost the page's own words, and a block edge no mask
+    let broken = url.replace("/page", "/misnested");
+    let out = verify(&dir, "Body text of the card is here", &broken);
+    assert_eq!(out["supported"], "full", "{out}");
+    let token = "zq81jf83jf93jfa8dkq";
+    let page = url.replace("/page", "/token");
+    let out = verify(&dir, &format!("{token} to every call you make"), &page);
+    assert_eq!(out["supported"], "full", "{out}");
+    assert!(!out.to_string().contains(token), "{out}");
 
     let out = verify(&dir, "the CEO said the company does plan layoffs", &url);
     assert_eq!(out["supported"], "partial", "{out}");

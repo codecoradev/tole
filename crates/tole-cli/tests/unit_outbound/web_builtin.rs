@@ -58,12 +58,19 @@ fn resp(status: &str, ctype: &str, extra: &str, body: &str) -> String {
 const PAGE: &str = "<html><body><h1>Title</h1><p>Some <strong>bold</strong> text and \
                     <a href=\"/about\">About us</a>.</p></body></html>";
 
+/// Blocks with no whitespace between their tags.
+const BLOCKS: &str = "<html><head><title>T</title></head><body><header>top</header><h1>Head</h1>\
+    <p>one <b>t</b>wo<br>three</p>loose<nav><p>menu</p></nav>text<ul><li>a</li><li>b</li></ul>\
+    <table><tr><th>Year</th><th>Growth</th></tr><tr><td>2023</td><td>14%</td></tr></table>end\
+    <script>var s = '<p>';</script></body></html>";
+
 fn site(robots: &'static str) -> impl Fn(&str) -> String + Send + 'static {
     move |path| match path {
         "/robots.txt" => resp("200 OK", "text/plain", "", robots),
         "/page" => resp("200 OK", "text/html; charset=utf-8", "", PAGE),
         "/hop" => resp("302 Found", "text/html", "Location: /page\r\n", ""),
         "/image" => resp("200 OK", "image/png", "", "PNG"),
+        "/blocks" => resp("200 OK", "text/html", "", BLOCKS),
         "/big" => resp(
             "200 OK",
             "text/plain",
@@ -153,6 +160,28 @@ fn fetch_refuses_what_the_guards_refuse() {
         .unwrap();
     assert_eq!(o["truncated"], true);
     assert_eq!(o["text"].as_str().unwrap().len(), FETCH_CAP_BYTES);
+}
+
+/// #1519: the instance inside `verify_quote` keeps the block edges; the model's
+/// text is what it was.
+#[test]
+fn the_whole_text_keeps_the_blocks_of_an_html_page() {
+    let (base, _) = serve(site(""));
+    let text = |t: BuiltinFetchTool, format: &str| {
+        t.execute(json!({"url": format!("{base}/blocks"), "format": format}))
+            .unwrap()["text"]
+            .clone()
+    };
+    assert_eq!(
+        text(fetch_tool().with_whole_text(true), "text"),
+        "Head\n\none two three\n\nloose\n\ntext\n\na\n\nb\n\nYear Growth\n\n2023 14%\n\nend\n"
+    );
+    assert_eq!(
+        text(fetch_tool(), "text"),
+        "Headone twothreeloosetextabYearGrowth202314%end"
+    );
+    let markdown = |whole| text(fetch_tool().with_whole_text(whole), "markdown");
+    assert_eq!(markdown(true), markdown(false));
 }
 
 #[test]

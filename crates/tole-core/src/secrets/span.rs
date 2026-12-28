@@ -1,10 +1,9 @@
 //! Redacting one passage of a text by what the whole text shows (#1519). A
 //! secret shape may need words outside the passage to be recognised
 //! (`API_KEY=` before it), so the text is redacted as a whole and the passage
-//! is cut out of the result. What is returned is therefore always a slice of
-//! what [`SecretSet::redact`] shows for the whole text, whatever the page
-//! holds: a wrong guess about positions can show a different slice, never a
-//! hidden value.
+//! is cut out of the result. What is returned is therefore always a slice of a
+//! redacted text, whatever the page holds: a wrong guess about positions can
+//! show a different slice, never a hidden value.
 
 use super::SecretSet;
 use std::borrow::Cow;
@@ -15,18 +14,28 @@ const UNPLACED: &str = "[REDACTED:passage]";
 const MASK: &str = "[REDACTED:";
 
 impl SecretSet {
-    /// The part of `self.redact(text)` that stands for `text[passage]`. A mask
+    /// The part of the redacted text that stands for `text[passage]`. A mask
     /// that covers any byte of the passage is returned whole, with the masks
-    /// that stand directly next to it. `passage` must
-    /// lie on character boundaries of `text`.
+    /// that stand directly next to it. `passage` must lie on character
+    /// boundaries of `text`.
+    ///
+    /// Some shapes want their name and value on one line (`Bearer <value>`),
+    /// so the result is redacted once more with its line breaks as spaces: a
+    /// value in the next line or block is masked too, and line breaks come
+    /// back as spaces.
     pub(crate) fn redact_passage(&self, text: &str, passage: Range<usize>) -> String {
-        // not the memo: it would keep a copy of the page
-        let shown = match self.redact_uncached(text) {
-            Cow::Borrowed(t) => return t[passage].to_string(),
-            Cow::Owned(s) => s,
+        let place = |text: String, passage: Range<usize>| {
+            // not the memo: it would keep a copy of the page
+            let shown = match self.redact_uncached(&text) {
+                Cow::Borrowed(_) => return Some((text, passage)),
+                Cow::Owned(s) => s,
+            };
+            let at = place(&text, &shown, &self.inner.markers_longest_first, &passage)?;
+            Some((shown, at))
         };
-        let slice = place(text, &shown, &self.inner.markers_longest_first, &passage);
-        slice.map_or_else(|| UNPLACED.to_string(), |r| shown[r].to_string())
+        let lines = place(text.to_string(), passage);
+        let one = lines.and_then(|(t, at)| place(t.replace(['\n', '\r'], " "), at));
+        one.map_or_else(|| UNPLACED.to_string(), |(t, at)| t[at].to_string())
     }
 }
 

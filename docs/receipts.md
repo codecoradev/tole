@@ -83,21 +83,36 @@ separators, so `-5`, `$5`, `5%` and `1,000` never match `5`, `€5`, `5` and
 
 `full` always means: the quote's words occur contiguously, in order, in the
 text the lane returned. It means "inside one paragraph" only where that text
-keeps its blank lines, and the lanes differ (read from their code):
+keeps its blank lines, and the lanes differ (read from their code). This is the
+text of the instance inside `verify_quote`; what `web_fetch` gives the model is
+not changed by it:
 
 | lane | text for an HTML page | paragraph breaks |
 |---|---|---|
-| direct (`web_fetch` without `web-builtin`) | `html_to_text`: tags become spaces, all whitespace collapses to one space | none: adjacent blocks (a heading and the next paragraph, list items, table cells) can join into one `full` |
-| built-in (`web-builtin`) | nginjen-lite `text`: the text nodes of the body (not `nav`, `footer`, `header`, `aside`, scripts, styles) joined, all whitespace collapsed to one space | none, and two blocks with no whitespace between their tags can glue their edge words into one |
+| direct (`web_fetch` without `web-builtin`) | `html_to_text`: tags become spaces, whitespace collapses | kept: a blank line between blocks |
+| built-in (`web-builtin`) | nginjen-lite `text`: the text nodes of the body (not `nav`, `footer`, `header`, `aside`, scripts, styles), whitespace collapses | kept: a blank line between blocks |
 | nginjen backend, generic `TOLE_WEB_FETCH_URL` backend | whatever the service returns as `content` (not verifiable from this repository) | unknown |
 | any lane, a plain-text, JSON or XML body | the body as served | kept (the matcher sees its blank lines) |
 
-So on an HTML page from the first two lanes a `full` can span adjacent blocks.
-To make that visible, a `full` over more than 60 words or 400 characters from
-a page text with no line break at all carries `reason: "page text is
-flattened; ..."`; the verdict is unchanged, and a shorter match can still
-span blocks without a note. Read `matched_quote` before relying on a `full`
-from these lanes.
+The blocks come from the tags (`tole_core::web::blocks`, #1519): headings,
+paragraphs, list items, `div` and the like, and two `<br>` with no text between
+them. A table row is one block and its cells are apart by a space, so a quote of
+a whole row can be `full`. A quote that runs from a heading into the next
+paragraph, or over two list items, is not `full` unless it has a blank line at
+the same place. What is not seen, so that a `full` can still span it:
+
+- a block made by CSS only (a `span` shown as a block) and blank lines inside
+  `<pre>`;
+- broken markup: when the marks would change the words the converter returns, the
+  page is searched as one line, as if it had no blocks (in the built-in lane the
+  words at the edge of two blocks can then be glued into one); an attribute quote
+  that is never closed can hide the edges up to the next quote;
+- a backend that returns one long line.
+
+To make a page with no line break at all visible, a `full` over more than 60
+words or 400 characters from it carries `reason: "page text is flattened; ..."`;
+the verdict is unchanged, and a shorter match, or a page with some edges, can
+span blocks without a note. Read `matched_quote` before relying on a `full`.
 
 The instance of the lane inside `verify_quote` returns the page's whole text
 (`with_whole_text`), bounded by what the lane reads: 512 KiB of page body
@@ -111,7 +126,13 @@ two different secret values look alike. The returned `matched_quote`, `url` and
 error text are redacted with the session's secrets (known values and the secret
 shapes) before they are returned. The passage is redacted by what the whole
 page shows: when `API_KEY=` stands just before it, the value at its start is
-masked too (#1519).
+masked too, also when the name stands on the line or in the block before it
+(#1519).
+This errs on the side of masking: in a plain-text body a word can be masked
+because a line above it ends in, say, `bearer` or holds `docker login`. The
+verdict does not change. Residual: two such names in a row before the line break
+(`--token Bearer`, then the value on the next line) mask the second name and not
+the value.
 
 ## The `[quote | URL]` convention
 
