@@ -447,10 +447,13 @@ fn shuffled_copies_of_the_words_do_not_hide_a_partial() {
     let shuffled: Vec<&str> = quote.split(' ').rev().collect();
     let real = quote.replace("14", "17");
     let copies = format!("{} filler ", shuffled.join(" ")).repeat(2_000);
-    let m = match_quote(
-        quote,
-        &format!("{real} and then more text follows. {copies}"),
-    );
-    assert_eq!(m.supported, Support::Partial, "{m:?}");
-    assert!(m.matched_quote.unwrap().contains("17 points"));
+    for text in [
+        format!("{real} and then more text follows. {copies}"),
+        format!("{copies}{real}"),
+        format!("{copies}{real} filler {copies}"),
+    ] {
+        let m = match_quote(quote, &text);
+        assert_eq!(m.supported, Support::Partial, "{m:?}");
+        assert!(m.matched_quote.unwrap().contains("17 points"));
+    }
 }

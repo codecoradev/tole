@@ -48,7 +48,8 @@ pub const PARTIAL_MIN_PERMILLE: u16 = 750;
 const MAX_QUOTE_BYTES: usize = 8 * 1024;
 const MAX_OUT_CHARS: usize = 2 * MAX_QUOTE_BYTES;
 /// Work bound of the `partial` search, in table cells (quote words x window
-/// words): every window for a usual quote, about 65 for a 400-word one.
+/// words): about 65 windows for a 400-word quote, tens of thousands for a
+/// 15-word one.
 const MAX_ALIGN_CELLS: usize = 16_000_000;
 const PREFILTER_PERMILLE: usize = 600;
 const BOUNDARY: u32 = 0;
@@ -413,7 +414,7 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
         .map(|x| local.get(x).copied().unwrap_or(usize::MAX))
         .collect();
     let width = n + n / 2 + 2;
-    let mut cands: Vec<(usize, usize, usize)> = Vec::new(); // (covered, start, width)
+    let mut cands: Vec<(usize, usize, usize, bool)> = Vec::new(); // (covered, start, width, edge)
     let mut seg = 0;
     while seg < t.len() {
         let end = (seg..t.len())
@@ -434,7 +435,8 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
                 }
             }
             if i + 1 >= seg + w && covered * 1000 >= n * PREFILTER_PERMILLE {
-                cands.push((covered, i + 1 - w, w));
+                let edge = i + 1 == seg + w || i + 1 == end;
+                cands.push((covered, i + 1 - w, w, edge));
             }
         }
         seg = end + 1;
@@ -442,18 +444,21 @@ fn fuzzy(qf: &[u32], t: &[Tok], tid: &[u32]) -> Option<(u16, usize, usize)> {
     cands.sort_by(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
     let (mut picked, mut cells) = (std::collections::BTreeSet::new(), 0);
     let mut best: Option<(u16, usize, usize)> = None;
-    for (covered, start, w) in cands {
+    for (covered, start, w, edge) in cands {
         // no window from here on can score higher than this
         let bound = (2000 * covered / (n + covered)) as u16;
         if cells >= MAX_ALIGN_CELLS || best.is_some_and(|b| bound <= b.0) {
             break;
         }
-        let near = start.saturating_sub(n / 2)..=start + n / 2;
-        if picked.range(near).next().is_some() {
+        // A neighbour of a compared window is skipped, but not so far that no
+        // window holding a whole passage is left: a paragraph's first and last
+        // window can be the only one that does.
+        let near = start.saturating_sub(n / 4)..=start + n / 4;
+        if !edge && picked.range(near).next().is_some() {
             continue;
         }
         picked.insert(start);
-        cells += n * w;
+        cells += n * w + 64; // and the fixed cost of a small table
         let (lcs, first, last) = align(qf, &tid[start..start + w]);
         if lcs == 0 {
             continue;

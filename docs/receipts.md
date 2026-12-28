@@ -67,10 +67,10 @@ zero-width characters are ignored. Then:
 - **`partial`**: not verbatim, but a window of one paragraph lines up with the
   quote at 750 per mille or more (twice the longest common word sequence over
   the quote length plus the stretch it covers). A changed number or a dropped
-  "not" lands here, so read `matched_quote` before you rely on it. The search
-  for it has a work bound: windows that share the most words with the quote are
-  compared first, all of them for a usual quote, about 65 for one of 400 words,
-  so a very long quote on a page that repeats its words can miss its `partial`.
+  "not" lands here, so read `matched_quote` before you rely on it. The
+  passages that share the most words with the quote are compared first, up to a
+  work bound, so on a page that repeats the quote's words very many times in
+  another order a `partial` can be missed, a long quote sooner than a short one.
 - **`none`**: anything else. A quote under 4 words or 20 characters is refused
   (too short to prove anything), one over 400 words is refused, never cut.
 
