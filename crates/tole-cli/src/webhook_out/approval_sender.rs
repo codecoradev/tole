@@ -426,5 +426,5 @@ fn unix_now() -> i64 {
 }
 
 #[cfg(test)]
-#[path = "approval_sender_tests.rs"]
+#[path = "../../tests/unit/webhook_approval_sender_tests.rs"]
 mod tests;

@@ -150,6 +150,12 @@ impl Transcript {
         out
     }
 
+    /// One answer is over: an unclosed code fence in it does not style what
+    /// follows (#1544, replay feeds several answers through one transcript).
+    pub(crate) fn end_answer(&mut self) {
+        self.in_fence = false;
+    }
+
     /// Commit the unfinished tail, if any.
     pub fn flush(&mut self) -> Vec<Out> {
         let kind = self.cur.take();

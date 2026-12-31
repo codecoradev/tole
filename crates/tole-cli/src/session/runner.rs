@@ -9,7 +9,7 @@ use std::sync::Arc;
 use tole_core::cancel::CancelToken;
 use tole_core::memory::MemoryConfig;
 use tole_core::openai::{OpenAiConfig, OpenAiProvider};
-use tole_core::provider::Provider;
+use tole_core::provider::{tool_specs::ToolSpecs, Provider};
 use tole_core::state::Pc;
 use tole_core::storage::{Storage, StorageError};
 use tole_core::tool::ToolRegistry;
@@ -132,7 +132,7 @@ pub fn session_effort(storage: &impl Storage, default: Option<&str>) -> Option<S
 /// observer is wired (ACP), live text/reasoning deltas.
 pub fn configure_provider(
     p: OpenAiProvider,
-    specs: Vec<serde_json::Value>,
+    specs: impl Into<ToolSpecs>,
     system_prompt: Option<&str>,
     observer: Option<&Arc<dyn TurnObserver>>,
 ) -> OpenAiProvider {
@@ -163,10 +163,11 @@ pub fn configure_provider(
 pub fn session_provider(
     mut cfg: OpenAiConfig,
     storage: &impl Storage,
-    specs: Vec<serde_json::Value>,
+    specs: impl Into<ToolSpecs>,
     system_prompt: Option<&str>,
     observer: Option<&Arc<dyn TurnObserver>>,
 ) -> Result<Box<dyn Provider>, String> {
+    let specs = specs.into();
     cfg.model = session_model(storage, &cfg.model);
     let effort = session_effort(storage, crate::config_apply::default_effort().as_deref());
     crate::provider_chain::build(cfg, &crate::config_apply::real_env, |p| {
@@ -243,7 +244,7 @@ impl TurnPlan<'_> {
         session_provider(
             self.cfg.clone(),
             storage,
-            self.registry.specs(),
+            self.registry.wire_specs(),
             self.system_prompt,
             self.observer,
         )

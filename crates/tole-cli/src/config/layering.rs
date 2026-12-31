@@ -95,6 +95,10 @@ pub fn layered(project: &Config, user: &Config) -> Config {
             any,
             u,
         ),
+        // A repository must not hide tools (#1552).
+        mcp_tools: user.mcp_tools.clone(),
+        // Nor the check of what a page says (#1519).
+        verify_quote: user.verify_quote,
         on_pretool: pick("on_pretool", &project.on_pretool, &user.on_pretool, list, u),
         on_posttool: pick(
             "on_posttool",
@@ -172,6 +176,9 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         // Nor outbound destinations (#911): a repository must not open or
         // redirect an outbound path.
         webhook_out: user.webhook_out.clone(),
+        // Nor the automatic approval reviewer (#995): a repository must never
+        // switch silent approval on.
+        approvals: user.approvals.clone(),
         // Routing (#586): tiers and rules from the user only; a project can
         // only turn it off or narrow the allowed tiers.
         router: crate::routing::layered(&project.router, &user.router),
@@ -183,6 +190,12 @@ pub fn layered(project: &Config, user: &Config) -> Config {
         redaction_allowlist: user.redaction_allowlist.clone(),
         user_keys: BTreeSet::new(),
     };
+    if user.mcp_tools.is_some() {
+        from_user.insert("mcp_tools");
+    }
+    if user.verify_quote.is_some() {
+        from_user.insert("verify_quote");
+    }
     if let Some(c) = &user.cron {
         if c.daily_token_cap.is_some() {
             from_user.insert("cron.daily_token_cap");

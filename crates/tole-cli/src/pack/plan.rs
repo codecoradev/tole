@@ -108,7 +108,7 @@ fn user_config(env: &Env) -> anyhow::Result<crate::config::Config> {
 /// The profile's state and, for an existing one, what it holds. An existing
 /// profile is adopted only when it is exactly the pack's own shape: the pack's
 /// persona path and at most the profile's own memory room. One with `allow`,
-/// `grants`, `skills` or `models` has power a pack must not attach jobs to.
+/// `grants`, `skills`, `models` or `approvals_auto` has power a pack must not attach jobs to.
 fn profile_state(pack: &Pack, env: &Env) -> anyhow::Result<(State, Option<String>)> {
     let name = pack.profile_name();
     let cfg = user_config(env)?;
@@ -127,6 +127,7 @@ fn profile_state(pack: &Pack, env: &Env) -> anyhow::Result<(State, Option<String
         ("grants", p.grants.is_some()),
         ("skills", p.skills.is_some()),
         ("models", p.models.is_some()),
+        ("approvals_auto", p.approvals_auto.is_some()),
     ]
     .into_iter()
     .filter_map(|(k, set)| set.then_some(k))

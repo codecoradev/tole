@@ -234,7 +234,7 @@ source-like text, Linux x86_64):
 | 1 MiB | 664 MB/s | 346 MB/s |
 
 A set with no secrets stays a borrowed no-op, and text without invisible
-characters is scanned once (the check reads UTF-8 bytes, no decoding). The
+characters is scanned once (ASCII text is not decoded for the check). The
 unit test `a_large_text_with_invisible_characters_is_still_linear` redacts
 4 MiB that carries one in every line, as a guard against a quadratic path.
 
@@ -245,6 +245,98 @@ cold start, idle RSS, active-session RSS, per-turn overhead and binary size
 (#991), measured with
 the real `tole` and a mock provider, against the ceilings in
 `bench/budget.toml` (ratchet-only-downward). See `bench/README.md`.
+
+### Cold start distribution (#1515, 2026-12-23)
+
+Read from the job logs of the last 200 Perf budget runs (2026-12-09 to
+2026-12-23); each value is one run's median of 15 spawns:
+
+| Platform | Runs | Min | Median | p90 | Second highest | Highest | Ceiling |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| x86_64 | 200 | 2.29 ms | 2.38 ms | 3.54 ms | 3.70 ms | 3.70 ms | 14 ms |
+| aarch64 | 200 | 2.27 ms | 2.49 ms | 3.63 ms | 3.70 ms | 11.00 ms | 11 ms |
+
+The 11.00 ms run (50183707605) is the only outlier: a re-run of the same commit
+gave 3.64 ms, and the per-turn and RSS figures of the failed job were normal. It
+was a short slowdown of the runner during the one burst of spawns, not a
+regression; its origin on the runner is not known. Since #1515 the metric is
+the median of three burst medians spread over the job; the ceilings are
+unchanged. Details in `bench/README.md`, "Cold start: three bursts".
+
+First local runs of the new harness (`develop` at 6be7544e, tole 0.14.0
+release build, 4-core Intel Xeon @ 2.1 GHz container, load average 2.2 to 2.6
+from other work): 4.10, 4.14 and 4.10 ms. In the second run one burst read
+6.94 ms between two of 4.09 and 4.14 ms and did not move the result.
+
+## Request size (#1555, 2026-12-27)
+
+What tole itself puts into the first request of a default `tole run`, read from
+the request a loopback provider received (`tests/assemble_golden.rs`, the
+`MEASURED` lines with `--nocapture`). Tokens are bytes divided by 4, an estimate:
+no tokenizer was run.
+
+| Part | Bytes | About |
+|---|---:|---:|
+| Tool definitions, 25 tools | 15,811 | 3,950 tokens |
+| Default prompt (the rules), without the line naming folder and date | 562 | 140 tokens |
+| Skill list: head, only when a skill is found | 71 | 18 tokens |
+| Skill list: each skill | 8 + name + description | 34 tokens at a 120-byte description |
+| `load_skill` definition, only when a skill is found | 277 | 69 tokens |
+
+- The definitions are the largest part, so they have the ceiling (16,000 bytes,
+  same test file). The five largest are `discuss` 1,469, `delegate` 1,212,
+  `cron_create` 1,136, `read_file` 1,089 and `search_history` 966.
+- A skill costs its line, never its body, until `load_skill` reads it. Ten
+  skills with 120-byte descriptions add 1,350 bytes for the lines. A long
+  description is paid on every request, so keep it to one sentence;
+  `TOLE_SKILL_INDEX=uteke` lists only the pinned and recalled skills.
+- Not in the table: `gh`, `uteke_*` and `cora_search`, which exist only on some
+  machines, connected MCP servers, a profile's persona and the message itself.
+- The "about 10k tokens" of the owner's benchmark in #1555 was not reproduced;
+  its skill list and tokenizer are not known.
+
+## Install and first run (#921 B, 2026-12-23)
+
+`scripts/first_run_timing.py` times two phases apart: `install` (first install
+command to `tole --version` answering) and `first turn` (from there to the end
+of one successful `tole run` with the three README variables, no config file,
+one `read_file` call, against the local mock provider of `bench/run.py`; it also
+sets `TOLE_STREAM=0`, because the mock does not stream).
+
+| Channel | Runs | Install | First turn | Total |
+|---|---:|---:|---:|---:|
+| `cargo install tole-cli --locked` (crates.io) | 1 | 585.0 s | 0.09 s | 585.1 s |
+| GitHub release archive, checksum verified | 3 | 1.6 to 1.9 s | 0.05 to 0.09 s | 1.7 to 2.0 s |
+
+Conditions: tole 0.14.0; a new Ubuntu 24.04 container per run (x86_64, 4 vCPU
+Intel Xeon @ 2.1 GHz, 16 GB RAM) with an empty `HOME` and `CARGO_HOME`. The
+machine was shared: load average about 3 at the start of every run and about 5
+at the end of the cargo run, which was also held to two build jobs
+(`CARGO_BUILD_JOBS=2`). Read 585 s as a slow case; an idle machine with
+four jobs was not measured. The network is a data-centre link behind a proxy.
+
+Not in these numbers: installing the prerequisites (curl, tar and CA
+certificates; for `cargo` a Rust 1.97.0 toolchain and a C linker, already in the
+image), a person reading and typing, getting a provider key, and a real model's
+latency. The target of #921 is 10 minutes including provider setup: the archive
+leaves almost all of it to the person, the cargo run above leaves 15 seconds, so
+on a machine like this one that channel does not meet it once a person sets up
+the provider.
+
+Acceptance criteria of #921:
+
+| Criterion | State |
+|---|---|
+| AC1 budget file, AC2 harness on both architectures, AC3 gate, AC6 report template | in place (`bench/`, `perf-budget.yml`); attaching the table to a release is still a manual step |
+| AC4 single-command install on a clean environment | met on x86_64 Linux for `cargo install` (README, "Install"). The release archive installs cleanly too but takes several commands (`docs/vps-without-docker.md`), so it does not meet it. Not run on aarch64 |
+| AC5 time to first success recorded | partly: x86_64 with a mock provider, above. Not run: aarch64, a real provider, and the provider setup by a person |
+
+Repeat it in a fresh container (Python 3.11+, curl, tar; it runs in no CI job):
+
+```bash
+python3 scripts/first_run_timing.py --channel release --version 0.14.0
+python3 scripts/first_run_timing.py --channel cargo
+```
 
 ## Method
 

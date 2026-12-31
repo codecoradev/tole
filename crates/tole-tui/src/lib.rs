@@ -27,9 +27,11 @@ mod paste;
 mod render;
 mod replay;
 mod sanitize;
+mod signals;
 mod term_input;
 mod theme;
 mod transcript;
+mod width;
 
 pub use app::{Action, Msg};
 pub use approval::{approval_channel, Answer, ApprovalRequest, Pending, Prompter};
@@ -42,9 +44,10 @@ pub use keymap::{KeyAction, KeySpec, Keymap};
 pub use menu::{Item, PickKind};
 pub use observer::tool_line;
 pub use replay::replay_tail;
-pub(crate) use sanitize::{clip, one_line, sanitize};
+pub(crate) use sanitize::{one_line, sanitize};
 pub use theme::{parse_color, parse_spec, Role, Theme, BUILTIN as BUILTIN_THEMES};
 pub use transcript::{Kind, Out, Transcript};
+pub(crate) use width::clip;
 
 /// live area (5: stream + hint, or a picker/menu) + editor (top border + 4) + footer (1).
 const LIVE_ROWS: u16 = 5;
@@ -68,6 +71,9 @@ pub struct App {
     menu_sel: usize,
     /// Models used in this process, current first (Ctrl+P rotates it).
     recent: Vec<String>,
+    /// The prompt of the running turn: if the turn stops, it becomes the
+    /// newest history entry again (#1544), whatever was steered meanwhile.
+    turn_prompt: Option<String>,
     /// Follow-ups queued with Alt+Enter while a turn runs (#462).
     queue: Vec<String>,
     /// Steering the turn never picked up (set by the loop at settle).
@@ -98,6 +104,24 @@ pub struct App {
     /// Width of the last drawn frame (0 = never drawn): whether `a` may answer
     /// depends on the offered pattern being fully visible at this width.
     view_width: std::cell::Cell<u16>,
+    /// When the open approval prompt starts to take answers (#1542).
+    answers_from: std::cell::Cell<Option<std::time::Instant>>,
+    /// A finished frame has shown the open prompt: its wait runs from there
+    /// (#1542 review), never from its arrival.
+    prompt_shown: std::cell::Cell<bool>,
+    /// Rows the live area had in the last frame (the "always" rows must fit).
+    view_live_rows: std::cell::Cell<u16>,
+    /// The first `a` was pressed: a second one saves the pattern (#1542).
+    confirm_always: bool,
+    /// The last frame showed the prompt still arming (the loop redraws once
+    /// it has armed).
+    drawn_arming: std::cell::Cell<bool>,
+    /// The "always" text the last frame drew whole (`a` answers only then).
+    drawn_always: std::cell::RefCell<Option<String>>,
+    /// The last key pressed and when: a held key cannot answer (#1542).
+    last_key: Option<(KeyPress, std::time::Instant)>,
+    /// The time source of the arm delay (injected by tests).
+    clock: app::Clock,
 }
 
 /// Follow-ups that may wait, and queue rows shown above the editor.

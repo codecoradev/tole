@@ -121,6 +121,7 @@ fn owner_commands() -> Vec<Vec<&'static str>> {
             "1000",
         ],
         vec!["discuss", "resume", "d-1"],
+        vec!["discuss", "resume", "d-1", "--note", "x"],
         // #1020: moving session files is an owner decision, the dry run included.
         vec!["sessions", "archive", "--to", "x", "--older-than", "1"],
         vec![

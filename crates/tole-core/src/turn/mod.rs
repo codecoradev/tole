@@ -8,9 +8,11 @@
 //! the E5 golden-file test at loop level).
 
 pub mod compaction;
+mod preview;
 mod settle;
 mod step;
 pub mod transcript;
+mod usage_row;
 mod user_turn;
 
 pub use settle::settle_interrupted;
@@ -20,6 +22,7 @@ pub use user_turn::{run_user_turn, UserTurn};
 use crate::cancel::CancelToken;
 use crate::entry::{EntryType, NewEntry};
 use crate::gate::{self, Denied};
+use preview::{result_preview, short_preview};
 use serde_json::{json, Value};
 
 use crate::machine::{
@@ -515,19 +518,6 @@ pub fn call_fingerprint(tool: &str, input: &Value) -> u64 {
     h.finish()
 }
 
-/// Bounded display excerpt for observer events (issue #196): the first
-/// ~200 chars of a tool output/error. Display only — the durable
-/// settlement always carries the full value. `raw` is already redacted
-/// (#677): redact first, then cut, so the cut never leaves part of a
-/// secret.
-fn short_preview(raw: &str) -> String {
-    let mut out: String = raw.chars().take(200).collect();
-    if raw.chars().count() > 200 {
-        out.push('…');
-    }
-    out
-}
-
 /// The planning loop shared by [`run_turn`] and [`resume_turn`]:
 /// provider step → (tool sandwich)* → Final, under the step budget.
 /// Per-turn cap on stop-gate denials (issue #145): after this many
@@ -670,43 +660,14 @@ fn drive(
                 return Ok(TurnOutcome::ProviderFailed { message: msg });
             }
         };
-        // Provider-reported usage for THIS step (None for mocks/scripts).
+        // What THIS step's call reported (None for mocks/scripts), with the
+        // model that answered (#1521), see `usage_row::call_usage`.
         // Single capture point per step: anchored to the last committed
         // entry — exactly what the request covered as input (the answer
         // itself is not part of its own request). Usage-only commits
         // carry no transition, so they are legal mid-Planning and
         // replay-safe (Record::Usage).
-        //
-        // Issue #211: a provider that also reports the request-size
-        // breakdown has it merged under the namespaced `tole_wire` key;
-        // the provider's own keys stay untouched. A provider that
-        // reported wire stats but no usage still leaves a record holding
-        // only `tole_wire` (readers sum `prompt_tokens` etc. with a 0
-        // default). Neither reported: no record, as before.
-        let mut usage = match (p.last_usage(), p.last_wire_stats()) {
-            (Some(mut u), Some(w)) => {
-                if let Some(obj) = u.as_object_mut() {
-                    obj.insert(transcript::WIRE_KEY.to_string(), w);
-                }
-                Some(u)
-            }
-            (Some(u), None) => Some(u),
-            (None, Some(w)) => Some(json!({ transcript::WIRE_KEY: w })),
-            (None, None) => None,
-        };
-        // Issue #209: the provider that answered (and any failover) rides
-        // along under the namespaced `tole_route` key — a switch is durable.
-        if let Some(route) = p.last_route() {
-            if let Some(obj) = usage.get_or_insert_with(|| json!({})).as_object_mut() {
-                obj.insert(transcript::ROUTE_KEY.to_string(), route);
-            }
-        }
-        // #457: a step that ran with a rejected parameter dropped is durable.
-        if let Some(degraded) = p.last_degraded() {
-            if let Some(obj) = usage.get_or_insert_with(|| json!({})).as_object_mut() {
-                obj.insert(transcript::DEGRADED_KEY.to_string(), degraded);
-            }
-        }
+        let usage = usage_row::call_usage(p, &s.egress_secrets());
         if let Some(u) = usage {
             if let Some(last) = s.entries().last() {
                 // #483: fsync deferred — every path after this point commits
@@ -1040,8 +1001,8 @@ fn drive(
                         record_wrote(s)?;
                     }
                     if let (Some(o), Some(set)) = (observer, &live_secrets) {
-                        let shown = set.redact_value(&out).to_string();
-                        o.tool_finished(&tool, true, &short_preview(&shown));
+                        let shown = result_preview(registry.get(&tool), &set.redact_value(&out));
+                        o.tool_finished(&tool, true, &shown);
                     }
                     // #483: settlement fsync deferred to `finish`'s durable
                     // commit; nothing but the observer callback runs between.

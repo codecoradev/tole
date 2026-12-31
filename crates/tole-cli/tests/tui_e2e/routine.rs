@@ -19,7 +19,7 @@ fn the_tui_writes_a_source_file_unasked_and_still_asks_for_a_guarded_one() {
     t.send("write it\r");
     t.expect("create the file Makefile");
     assert!(!dir.join("Makefile").exists(), "a guarded path still asks");
-    t.send("n");
+    t.answer("n");
     t.idle();
     assert!(!dir.join("Makefile").exists());
     t.send("/quit\r");
@@ -35,7 +35,7 @@ fn trust_none_turns_the_defaults_off_in_the_tui() {
     t.send("srcwrite\r");
     t.expect("create the file src/a.rs");
     assert!(!dir.join("src/a.rs").exists());
-    t.send("n");
+    t.answer("n");
     t.idle();
     t.send("/quit\r");
     assert_eq!(t.wait_exit(), Some(0));
@@ -51,6 +51,43 @@ fn run_at_a_terminal_gets_the_defaults() {
     t.expect("WROTE-OK");
     assert_eq!(t.wait_exit(), Some(0));
     assert!(dir.join("src/a.rs").exists());
+}
+
+/// #1516: a line typed before the plain prompt is shown never accepts its
+/// "always" offer; an answer typed at the prompt does.
+#[test]
+fn a_typed_ahead_a_does_not_accept_the_always_offer_of_the_plain_prompt() {
+    let (url, dir) = (spawn_mock(), workdir());
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let config = dir.with_extension("home").join("tole/config.toml");
+    let args = ["run".to_string(), "srcwrite".to_string()];
+    let mut t = Pty::spawn_full(&dir, &url, &args, &[("TOLE_TRUST", "none")]);
+    t.send("a\na\n");
+    t.expect("[y/a/N]");
+    // Nothing answered it: the run is still waiting.
+    std::thread::sleep(std::time::Duration::from_millis(500));
+    assert!(!dir.join("src/a.rs").exists());
+    assert!(!config.exists());
+    t.send("a\n");
+    t.expect("WROTE-OK");
+    assert_eq!(t.wait_exit(), Some(0));
+    assert!(dir.join("src/a.rs").exists());
+    let saved = std::fs::read_to_string(&config).unwrap();
+    assert!(saved.contains("write_file@workspace"), "{saved}");
+}
+
+/// A Ctrl+D typed ahead denies, as it does at the prompt: it is not dropped,
+/// so a script that ends its input is not left waiting.
+#[test]
+fn a_typed_ahead_end_of_file_still_denies() {
+    let (url, dir) = (spawn_mock(), workdir());
+    std::fs::create_dir_all(dir.join("src")).unwrap();
+    let args = ["run".to_string(), "srcwrite".to_string()];
+    let mut t = Pty::spawn_full(&dir, &url, &args, &[("TOLE_TRUST", "none")]);
+    t.send("a\n\x04");
+    assert_ne!(t.wait_exit(), Some(0));
+    assert!(!dir.join("src/a.rs").exists());
+    assert!(!dir.with_extension("home").join("tole/config.toml").exists());
 }
 
 /// `tole <args>` with stdin at /dev/null and output piped: not a terminal.

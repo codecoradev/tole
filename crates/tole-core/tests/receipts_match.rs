@@ -438,3 +438,34 @@ fn every_line_break_style_can_be_a_paragraph_boundary() {
         );
     }
 }
+
+/// #1519: on a long page, passages with the quote's words in another order
+/// must not crowd out the one that lines up.
+#[test]
+fn shuffled_copies_of_the_words_do_not_hide_a_partial() {
+    let quote = "revenue at the northern plant grew 14 points in 2023 after the new line opened";
+    let shuffled: Vec<&str> = quote.split(' ').rev().collect();
+    let real = quote.replace("14", "17");
+    let copies = format!("{} filler ", shuffled.join(" ")).repeat(2_000);
+    for text in [
+        format!("{real} and then more text follows. {copies}"),
+        format!("{copies}{real}"),
+        format!("{copies}{real} filler {copies}"),
+    ] {
+        let m = match_quote(quote, &text);
+        assert_eq!(m.supported, Support::Partial, "{m:?}");
+        assert!(m.matched_quote.unwrap().contains("17 points"));
+    }
+}
+
+/// The best window by shared words may line up worse than its neighbour.
+#[test]
+fn a_neighbour_of_the_best_window_is_compared_too() {
+    let quote = "word0 word1 word2 word3 word4 word5 word6 word7";
+    let page = "x word2 word3 x word5 x word7 word3 word1 word0 word6 word4 word7 word2 word5 \
+        word1 word2 word3 word4 x word6 word7 word5 word3 word7 word4 word1 word2 word6 word0";
+    let m = match_quote(quote, page);
+    let found = m.matched_quote.as_deref();
+    assert_eq!(found, Some("word1 word2 word3 word4 x word6 word7"));
+    assert_eq!((m.supported, m.similarity), (Support::Partial, 800));
+}

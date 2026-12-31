@@ -23,6 +23,7 @@ pub mod routing;
 pub mod sandbox;
 pub mod session_settings;
 pub mod trust;
+pub mod user_edit;
 
 mod tables;
 pub use tables::*;
@@ -32,6 +33,8 @@ mod secrets_config;
 pub use secrets_config::*;
 mod profile_config;
 pub use profile_config::*;
+mod approvals_config;
+pub use approvals_config::*;
 mod source;
 pub use source::*;
 mod layering;
@@ -61,6 +64,12 @@ pub struct Config {
     pub allow: Option<Vec<String>>,
     pub mcp_server: Option<Vec<String>>,
     pub no_auto_mcp: Option<bool>,
+    /// Tools a connected MCP server may offer (#1552); user layer only, see
+    /// [`crate::mcp_tools`].
+    pub mcp_tools: Option<crate::mcp_tools::Exposed>,
+    /// `false`: no `verify_quote` tool (#1519); user layer only, see
+    /// [`crate::tool_config`].
+    pub verify_quote: Option<bool>,
     pub on_pretool: Option<Vec<String>>,
     pub on_posttool: Option<Vec<String>>,
     pub on_turnend: Option<Vec<String>>,
@@ -105,6 +114,9 @@ pub struct Config {
     /// Outbound webhook destinations (#911); user layer only, see
     /// [`WebhookOutConfig`].
     pub webhook_out: Option<BTreeMap<String, WebhookOutConfig>>,
+    /// Automatic review of unanswered approvals (#995); user layer only, see
+    /// [`ApprovalsConfig`].
+    pub approvals: Option<ApprovalsConfig>,
     /// Model routing (#586); tiers and rules from the user layer only, see
     /// [`RouterConfig`].
     pub router: Option<RouterConfig>,

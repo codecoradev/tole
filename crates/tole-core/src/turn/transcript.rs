@@ -5,13 +5,15 @@
 //! turn (its own stop-gate feedback, a denial note #476, and an injected
 //! interrupt, #377), and
 //! stores tole's own data in usage rows under namespaced `tole_*` keys
-//! (`tole_wire` #211, `tole_route` #209). Every reader — `tole status`,
+//! (`tole_wire` #211, `tole_route` #209, `tole_model` #1521). Every reader — `tole status`,
 //! the session list, usage reports, mission budgets, embedders — asks
 //! here instead of re-encoding those rules.
 
 use crate::entry::{Entry, EntryType};
 use crate::storage::UsageRecord;
 use serde_json::{json, Value};
+
+pub use super::usage_row::answered_by;
 
 /// Payload flag on the stop gate's own feedback message.
 pub const STOP_GATE_FEEDBACK: &str = "stop_gate_feedback";
@@ -32,6 +34,9 @@ pub const ROUTE_KEY: &str = "tole_route";
 /// Usage-row key recording that a step ran with a rejected parameter
 /// dropped (#457).
 pub const DEGRADED_KEY: &str = "tole_degraded";
+/// Usage-row key naming what answered the call: `{model, provider}`, each
+/// left out when unknown (#1521). Rows written before it have none.
+pub const MODEL_KEY: &str = "tole_model";
 /// Prefix of every usage-row key tole writes itself.
 const TOLE_KEY_PREFIX: &str = "tole_";
 

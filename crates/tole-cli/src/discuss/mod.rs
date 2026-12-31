@@ -14,12 +14,17 @@
 //! ([`crate::discussion_host`]) does the work and only the gate decides.
 
 pub mod audit;
+mod docs;
 pub mod files;
 pub mod helper_tools;
 pub mod host;
+pub mod note;
 pub mod owner;
+mod plan_text;
 pub mod table;
 pub mod tool;
+mod voices;
+pub mod web;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -29,13 +34,14 @@ use tole_core::discussion::{self, Background, Contract, Gate};
 use tole_core::discussion_log::{describe, DiscussionLog};
 use tole_core::secrets::SecretSet;
 
+pub use plan_text::{advice, advice_with, cost_plan, cost_plan_with};
 pub use table::{show_with, OutcomeTemplate};
 
 use crate::config::Config;
 use crate::discussion_host::{Driver, Factory, Outcome};
 
 /// What the owner typed for a new discussion.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct StartArgs {
     /// `None`: a fresh id from the clock.
     pub id: Option<String>,
@@ -51,6 +57,10 @@ pub struct StartArgs {
     /// names (`mcp_<server>_<tool>`, from `--tool <server>.<tool>` by
     /// [`helper_tools::resolve`]). Empty: inline voices with no tools, as ever.
     pub tools: Vec<String>,
+    /// The parallel engine (#902): a round's participants are asked at once.
+    pub parallel: bool,
+    /// Web searches each participant may make (#902); 0: none.
+    pub web_searches: u32,
 }
 
 /// Where and with what a discussion runs.
@@ -67,6 +77,9 @@ pub struct Env<'a> {
     /// The host that starts helper children, for a discussion that allows
     /// tools (#1039); `None` refuses such a discussion.
     pub delegator: Option<Arc<crate::delegate::Delegator>>,
+    /// The owner's search backend, for a discussion that allows web searches
+    /// (#902); `None` refuses such a discussion.
+    pub web: Option<web::Web>,
 }
 
 /// A fresh discussion id from the clock (`d-<unix seconds>`).
@@ -106,7 +119,9 @@ fn contract_and_background(
         args.max_rounds,
         secrets,
     )?;
-    let c = c.with_tools(&args.tools)?;
+    let c = c
+        .with_tools(&args.tools)?
+        .with_engine(args.parallel, args.web_searches)?;
     if args.files.is_empty() {
         return Ok((c, Vec::new()));
     }
@@ -146,136 +161,6 @@ fn prepared(
     contract_and_background(args, workdir, now, secrets)
 }
 
-/// What the dry run and the start say about the content of background files,
-/// whether or not anything was replaced: what is redacted is only what tole
-/// can recognise.
-const NOTE: &str = "Secrets: only known values and token shapes are redacted from the \
-files (a `.env`-style file is redacted line by line); anything else in a file, such as a password in \
-prose or in a config file, goes as written to the provider of every inline participant. Name only \
-files you would paste into the question.";
-
-/// What the discussion may cost, before it runs: the budget is a hard cap
-/// (every call is reserved in the ledger before it runs), the rounds and
-/// calls are the most the contract allows, and the cost of a round grows
-/// with the number of participants ([`host::round_floor`]).
-pub fn cost_plan(c: &Contract) -> String {
-    cost_plan_with(c, &[])
-}
-
-/// [`cost_plan`] for a contract whose inline voices also read `background`:
-/// the excerpts are in every participant's request, so they are in the
-/// estimate and listed.
-pub fn cost_plan_with(c: &Contract, background: &[Background]) -> String {
-    let n = c.participants.len();
-    let per_round = n + 2;
-    let floor = host::round_floor_with(c, background);
-    let fit = match c.budget_tokens / floor.max(1) {
-        0 => format!(
-            "This budget does not fit one round of {n} participants (about {floor} tokens \
-             reserved)."
-        ),
-        k => format!(
-            "This budget covers about {} round(s) at that floor.",
-            k.min(u64::from(c.max_rounds))
-        ),
-    };
-    let q_chars = c.question.chars().count();
-    let tools = if c.tools.is_empty() {
-        String::new()
-    } else {
-        format!(
-            "Helper tools: {}. Every participant runs as an independent read-only child (at \
-             least {} tokens reserved per turn), and the first call of each tool is asked of you \
-             in the delegation approvals queue (`tole delegation approvals list|allow|deny`, from the same folder): allow covers that tool for this \
-             discussion only.\n",
-            c.tools.join(", "),
-            host::INDEPENDENT_MIN_TOKENS
-        )
-    };
-    let files = if background.is_empty() {
-        String::new()
-    } else {
-        let list: Vec<String> = background
-            .iter()
-            .map(|b| {
-                format!(
-                    "{} ({} characters shown{}{})",
-                    b.path,
-                    b.text.chars().count(),
-                    if b.truncated {
-                        ", cut to the excerpt cap"
-                    } else {
-                        ""
-                    },
-                    if b.redacted { ", values redacted" } else { "" },
-                )
-            })
-            .collect();
-        format!(
-            "Background files, read by every inline participant each round and counted in the \
-             estimate below: {}.\n\
-             {NOTE}\n",
-            list.join("; ")
-        )
-    };
-    format!(
-        "Discussion `{}`: {} participants ({}), up to {} rounds, up to {} model calls \
-         (each round: one per participant, a scribe and a claim-checker).\n\
-         Question: {q_chars} characters (about {} tokens), sent with every call and counted \
-         in the estimate below.\n\
-         {files}{tools}\
-         Estimate: a round reserves at least {floor} tokens ({n} participant calls and a \
-         claim-checker, plus a scribe for a large round); {fit}\n\
-         Budget: {} tokens, a hard cap: a call that does not fit stops the discussion \
-         with an escalation.",
-        c.id,
-        n,
-        c.participants.join(", "),
-        c.max_rounds,
-        per_round * c.max_rounds as usize,
-        c.question.len() / 4,
-        c.budget_tokens
-    )
-}
-
-/// What to tell the owner (or the model) before the discussion spends
-/// anything, as lines: the participant advice when there are more than
-/// [`discussion::RECOMMENDED_PARTICIPANTS`], and a warning when the budget
-/// cannot fit one round. Neither refuses the discussion.
-pub fn advice(c: &Contract) -> Vec<String> {
-    advice_with(c, &[])
-}
-
-/// [`advice`] with the background files the voices read counted in the floor.
-pub fn advice_with(c: &Contract, background: &[Background]) -> Vec<String> {
-    let mut out: Vec<String> = discussion::participants_advice(c.participants.len())
-        .into_iter()
-        .collect();
-    // A helper child is reserved at least this many tokens a turn (#1039), a
-    // floor the inline estimate below does not see.
-    let helpers = c.participants.len() as u64 * host::INDEPENDENT_MIN_TOKENS;
-    if !c.tools.is_empty() && c.budget_tokens < helpers {
-        out.push(format!(
-            "helpers with tools are independent children, each reserved at least {} tokens a \
-             turn: the budget ({} tokens) does not fit one round of {} of them ({helpers} \
-             reserved), so the discussion will stop with a budget escalation in round 1",
-            host::INDEPENDENT_MIN_TOKENS,
-            c.budget_tokens,
-            c.participants.len()
-        ));
-    }
-    let floor = host::round_floor_with(c, background);
-    if c.budget_tokens < floor {
-        out.push(format!(
-            "the budget ({} tokens) does not fit one round of {} participants (about {floor} \
-             reserved): the discussion will probably stop with a budget escalation in round 1",
-            c.budget_tokens,
-            c.participants.len()
-        ));
-    }
-    out
-}
-
 /// [`advice`] for what the owner typed, for the terminal before a start or
 /// a dry run; empty when the contract is invalid (the start reports that).
 pub fn advice_for(args: &StartArgs, workdir: &Path, secrets: &SecretSet) -> Vec<String> {
@@ -298,7 +183,9 @@ pub fn plan(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
     check_participants(&c, env, log)?;
     if !c.tools.is_empty() {
         helper_tools::need_approvals(env.cfg)?;
+        helper_tools::tools_reach(&c.participants, &c.tools, env.cfg)?;
     }
+    web::need(&c, env.web.as_ref())?;
     Ok(format!("{}\n", cost_plan_with(&c, &bg)))
 }
 
@@ -309,13 +196,12 @@ pub fn plan(args: &StartArgs, env: &Env<'_>) -> Result<String, String> {
 pub fn estimate(args: &StartArgs, env: &Env<'_>) -> Result<serde_json::Value, String> {
     let (c, bg) = prepared(args, env.workdir, now_secs(), &env.secrets)?;
     check_participants(&c, env, DiscussionLog::at(env.dir, &c.id)?)?;
-    let calls = (c.participants.len() + 2) * c.max_rounds as usize;
     Ok(env.secrets.redact_value(&serde_json::json!({
         "plan": cost_plan_with(&c, &bg),
         "advice": advice_with(&c, &bg),
         "participants": c.participants,
         "max_rounds": c.max_rounds,
-        "max_calls": calls,
+        "max_calls": web::max_calls(&c),
         "budget_tokens": c.budget_tokens,
         "round_floor_tokens": host::round_floor_with(&c, &bg),
         "files": c.files,
@@ -364,6 +250,7 @@ pub fn begin(args: &StartArgs, env: &Env<'_>) -> Result<Ready, String> {
         Arc::new(Budget::new(c.budget_tokens)),
     )?
     .with_workdir(env.workdir)
+    .with_web(env.web.clone())
     .with_background(bg);
     let driver = helper_tools::seat(driver, &c, env.cfg, env.delegator.as_ref())?;
     // Before anything is written: the files the contract was built from are
@@ -409,10 +296,12 @@ pub fn prepare_resume(id: &str, env: &Env<'_>) -> Result<Ready, String> {
         Arc::clone(&env.make),
         pot,
     )?
-    .with_workdir(env.workdir);
+    .with_workdir(env.workdir)
+    .with_web(env.web.clone());
     // Helpers only when a step can still start one: a stopped or finished
     // discussion is closed or shown without a delegation host (#1039).
     let driver = if helper_tools::needs_helpers(&st.next()) {
+        web::need(&c, env.web.as_ref())?;
         helper_tools::seat(driver, &c, env.cfg, env.delegator.as_ref())?
     } else {
         driver

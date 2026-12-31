@@ -1,0 +1,34 @@
+=== fmt ===
+FMT_EXIT=0
+=== clippy ===
+    Checking tole-desktop v0.15.0 (/opt/data/wt-tole-rel15/crates/tole-desktop)
+    Checking tole-tui v0.15.0 (/opt/data/wt-tole-rel15/crates/tole-tui)
+    Checking tole-cli v0.15.0 (/opt/data/wt-tole-rel15/crates/tole-cli)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 2m 36s
+CLIPPY_EXIT=0
+=== test workspace ===
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.05s
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.34s
+test result: ok. 8 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+test env_override_replaces_the_default_prompt_with_no_context_line ... FAILED
+test default_prompt_has_context_line_and_full_tool_roster ... FAILED
+test no_skills_leaves_the_skill_section_out ... FAILED
+test skill_file_section_follows_an_overriding_prompt_too ... FAILED
+test skill_file_section_follows_the_context_line ... FAILED
+test system_flag_wins_over_env_and_adds_no_context_line ... FAILED
+thread 'env_override_replaces_the_default_prompt_with_no_context_line' (60998) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+thread 'default_prompt_has_context_line_and_full_tool_roster' (60997) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+thread 'no_skills_leaves_the_skill_section_out' (61033) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+thread 'skill_file_section_follows_an_overriding_prompt_too' (61059) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+thread 'skill_file_section_follows_the_context_line' (61067) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+thread 'system_flag_wins_over_env_and_adds_no_context_line' (61087) panicked at crates/tole-cli/tests/assemble_golden.rs:215:5:
+test result: FAILED. 4 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.81s
+error: test failed, to rerun pass `-p tole-cli --test assemble_golden`
+TEST_PIPE_EXIT=0
+=== QA_DONE ===
+/dev/sda1       193G  190G  3.3G  99% /opt/data

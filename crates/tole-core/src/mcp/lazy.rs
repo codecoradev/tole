@@ -93,13 +93,13 @@ impl LazyServer {
     }
 }
 
-/// The `(tool name, description)` pairs to register for a locked server, or
+/// The locked tools (name, description, schema) to register for a server, or
 /// `None` when the server must start eagerly: the snapshot is empty, a field
 /// is cut or not stored, a text differs from its recorded hash (redaction or
 /// cleaning changed it), a name is not a plain tool name, or the rebuilt
 /// manifest does not hash to the lock entry's `manifest_hash` (a stale or
 /// hand-edited snapshot).
-pub fn lazy_tools(snapshot: &[SnapshotTool], manifest_hash: &str) -> Option<Vec<(String, String)>> {
+pub fn lazy_tools(snapshot: &[SnapshotTool], manifest_hash: &str) -> Option<Vec<ManifestTool>> {
     if snapshot.is_empty() {
         return None;
     }
@@ -123,12 +123,7 @@ pub fn lazy_tools(snapshot: &[SnapshotTool], manifest_hash: &str) -> Option<Vec<
             input_schema: serde_json::from_str(&t.schema).ok()?,
         });
     }
-    (plugin_lock::manifest_hash(&rebuilt) == manifest_hash).then(|| {
-        rebuilt
-            .into_iter()
-            .map(|t| (t.name, t.description))
-            .collect()
-    })
+    (plugin_lock::manifest_hash(&rebuilt) == manifest_hash).then_some(rebuilt)
 }
 
 /// Registers `tools` (from [`lazy_tools`]) of `cfg` without starting it.
@@ -140,7 +135,7 @@ pub fn register_server_tools_lazy(
     reg: &mut crate::tool::ToolRegistry,
     cfg: &McpServerConfig,
     secrets: &crate::secrets::SecretSet,
-    tools: Vec<(String, String)>,
+    tools: Vec<ManifestTool>,
     guard: LazyGuard,
 ) -> Vec<String> {
     let start = std::time::Instant::now();

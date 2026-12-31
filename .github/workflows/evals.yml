@@ -30,6 +30,9 @@ jobs:
         with:
           save-if: ${{ github.ref == 'refs/heads/develop' }}
 
+      - name: Evals script self-tests
+        run: python3 -m unittest discover -s evals -p 'test_*.py' -v
+
       # Tier 1: deterministic behavioral contracts (wire-shape stability,
       # resume equivalence, abort-path contracts, approval matrix).
       # No network, no provider, no secrets. Tier 2 NEVER runs in CI

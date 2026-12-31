@@ -99,9 +99,13 @@ continuity, infra facts.
     bodies and comments. Read a PR body back after creating it and remove
     the footer; avoid posting comments from agent sessions (the footer
     comes back on edit), put decisions in the PR body or docs instead.
-  - GitHub's default squash message adds `Co-authored-by` for every commit
-    author, so commits authored by an agent identity gain a Claude trailer.
-    Merge with an explicit title and message.
+  - A squash merge that keeps GitHub's proposed message adds a
+    `Co-authored-by` trailer for the authors of the branch commits, so commits
+    authored by an agent identity gain a Claude trailer. The repository's
+    squash default (PR title and description, #1514) does not prevent it:
+    `6be7544e` (#1551) has the PR body as its message and still got the
+    trailer, although no branch commit carried one. Merge with an explicit
+    title and message, checked first: CONTRIBUTING.md, "The squash message".
 
   CI's **Message Standard** check (`scripts/ci/message-patterns.sh`, tested by
   `scripts/ci/test-message-patterns.sh`) enforces this on the PR title, the PR
@@ -170,6 +174,8 @@ scripts/container/test-image-tags.sh   # self-test of the image tag rules (night
 # only when you touch crates/tole-desktop or crates/tole-desktop-model (#1028; run `cargo fetch` once first):
 scripts/test-desktop-check.sh # self-test of the guardrail script
 scripts/desktop-check.sh      # exits 1 on: dependency graph (no toolkit in the model, no session host in the desktop, toolkit optional and exactly pinned), size caps (500 lines per file, 60,000 per crate). ADVISORY (warns only): literals in the ui layer
+# only when you change a version or a dependency of crates/tole-core, tole-client, tole-desktop or tole-desktop-model (#1610):
+(cd desktop && cargo update --workspace)   # refreshes desktop/Cargo.lock; commit it in the same PR. The `Check` job runs it with `--locked` and fails when the file is stale
 # only when you touch desktop/ (the second workspace; F1.3 condition 6; not part of `arch-check.sh all`; self-test: scripts/test_arch_desktop.py, run by test_arch_lint.py):
 scripts/arch-check.sh desktop # exits 1 on: a desktop crate without a kind, a dependency that points upward, a toolkit (crossterm, ratatui, gpui*, zed*, the Rune crates) below a ui, feature-ui or bin crate, tole-rune-ui that is not kind ui or depends on more than tole-desktop-model and the toolkit, a session host dependency, a file over 500 lines or a crate src/ over 60,000 (no allow-list: split), a cargo target outside src/tests/examples/benches/build.rs, a Cargo.toml outside `members` (exit 2 when cargo or python3 is missing or a file cannot be read)
 scripts/desktop-render.sh <dir> # a desktop UI change: render the real window offscreen, one PNG per screen and state, and compare with the board (not a gate; see docs/design/desktop/README.md)
@@ -342,7 +348,9 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
   decision, never an agent's: do not widen `allow` or add an `exceptions` entry
   to make CI green. Name the crate and the licence in the PR, and give each
   non-permissive entry a comment (why, which crates). Advisories stay with
-  `cargo audit`.
+  `cargo audit`; an advisory with no usable upgrade is ignored in
+  `.cargo/audit.toml` only by an OWNER decision, with the reason and the
+  condition that removes it (#1609).
 - `unsafe` is denied workspace-wide (standard rule D4, #1252):
   `[workspace.lints.rust] unsafe_code = "deny"` in the root `Cargo.toml` and
   `[lints] workspace = true` in every crate, so an `unsafe` block, fn, impl or
@@ -370,7 +378,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/src/serve_support/token_fd.rs`: the `--token-fd` reader moved out of transport.rs (fcntl validity, isatty, poll)
 - `crates/tole-cli/src/serve_support/windows_pipe/ffi.rs`: Windows named-pipe, event and overlapped-IO FFI (kernel32 wrappers)
 - `crates/tole-cli/src/serve_support/windows_pipe/conn.rs`: `unsafe impl Send` of the pipe connection (one kernel-handle owner moved to one request thread)
-- `crates/tole-cli/src/session/assemble.rs`: test; `mkfifo`
+- `crates/tole-cli/src/typed_ahead.rs`: `select`, `tcgetattr` and `tcflush` of the terminal before the plain approval prompt
 - `crates/tole-cli/tests/common/test_dir.rs`: test helper; `fcntl` write lease
 - `crates/tole-cli/tests/cron_webhook_send.rs`: test; `mkfifo`
 - `crates/tole-cli/tests/mission_e2e.rs`: test; `pre_exec` privilege drop (`setuid`)
@@ -378,6 +386,7 @@ verdict → squash-merge → cleanup → release (bump + CHANGELOG + tag).
 - `crates/tole-cli/tests/serve_socket.rs`: test; `geteuid`, `pipe`
 - `crates/tole-cli/tests/test_dir_helper.rs`: test; `pre_exec` to force a real fork
 - `crates/tole-cli/tests/tui_e2e/pty.rs`: test; pty (`openpty`, `ioctl`)
+- `crates/tole-cli/tests/unit/assemble_server_skill_tests.rs`: test; `mkfifo` (moved from `src/session/assemble.rs` with #1519, included by `#[path]`)
 - `crates/tole-cli/tests/unit/store_tests.rs`: test; `mkfifo` (moved from `src/webhook_out/` with #1394, included by `#[path]`)
 - `crates/tole-client/src/unix.rs`: local socket (euid, `poll`)
 - `crates/tole-core/src/children/agents.rs`: `flock` of the agents root lock

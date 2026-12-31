@@ -23,6 +23,10 @@ pub struct ApprovalRequest {
     risk: Risk,
     summary: Option<ActionSummary>,
     always: Option<String>,
+    /// Where an "always" answer saves the pattern, when the source names it.
+    saved_to: Option<String>,
+    /// See [`ApprovalRequest::with_note`]; empty for none.
+    note: String,
 }
 
 /// What the human chose: this call only, this call and every later one the
@@ -51,6 +55,8 @@ impl ApprovalRequest {
             risk,
             summary: None,
             always: None,
+            saved_to: None,
+            note: String::new(),
         }
     }
 
@@ -61,9 +67,40 @@ impl ApprovalRequest {
         self
     }
 
+    /// Name where an "always" answer saves the pattern (#1544): the prompt
+    /// shows it with the pattern, before `a` can answer.
+    pub fn saved_to(mut self, target: impl AsRef<str>) -> Self {
+        self.saved_to = Some(one_line(target.as_ref()));
+        self
+    }
+
+    /// A sentence the HOST adds about this call (#1517). It is shown on rows of
+    /// its own in the prompt, where nothing in the text (a command, a path) can
+    /// pass for it, and before the text in the transcript, whose wrapped rows
+    /// are not marked. Empty: no note.
+    pub fn with_note(mut self, note: impl AsRef<str>) -> Self {
+        self.note = one_line(note.as_ref().trim());
+        self
+    }
+
+    /// The note of [`Self::with_note`], if there is one.
+    pub fn note(&self) -> Option<&str> {
+        (!self.note.is_empty()).then_some(self.note.as_str())
+    }
+
     /// The label of the offered "always" answer, if there is one.
     pub fn always(&self) -> Option<&str> {
         self.always.as_deref()
+    }
+
+    /// What a prompt shows for the offered "always" answer: the label and,
+    /// when the source named it, where it is saved.
+    pub fn always_shown(&self) -> Option<String> {
+        let a = self.always.as_deref()?;
+        Some(match &self.saved_to {
+            Some(t) => format!("{a} — saved to {t}"),
+            None => a.to_string(),
+        })
     }
 
     /// A request worded by the shared summary (#1041): the plain-language line
@@ -76,6 +113,8 @@ impl ApprovalRequest {
             risk,
             summary: Some(summary),
             always: None,
+            saved_to: None,
+            note: String::new(),
         }
     }
 

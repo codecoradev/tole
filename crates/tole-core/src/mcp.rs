@@ -28,15 +28,21 @@
 
 mod lazy;
 mod probe;
+mod prompt_command;
+pub mod schema;
+mod stderr;
+mod url_check;
 use crate::action_summary::{ActionEffect, ActionKind, ActionSummary};
 use crate::subprocess::SUBPROCESS_TIMEOUT;
 use crate::tool::{Risk, Tool};
 pub use lazy::{lazy_tools, register_server_tools_lazy, LazyGuard, LazyServer};
 pub use probe::{probe_manifest, probe_manifest_within};
+pub use prompt_command::{parse_prompt_command, PromptCommand};
 use serde_json::{json, Value};
 use std::sync::mpsc;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
+use url_check::{has_http_scheme, split_scheme, url_authority, validate_http_url};
 
 /// Error-class prefix: transport failures evict the connection, while
 /// tool-reported/argument errors keep it (see the module docs). Producer
@@ -123,6 +129,47 @@ pub struct McpServerConfig {
     /// The workspace of the session that owns this server: what a
     /// sandboxed stdio server binds (#601). `None`: the current directory.
     pub workspace: Option<std::path::PathBuf>,
+    /// The server-side tool names to register (#1552); `None`: all. It only
+    /// narrows: `admit` still decides on the whole manifest.
+    pub tools: Option<Vec<String>>,
+}
+
+/// The longest server name: `mcp_<name>_` plus one character of a tool still
+/// fits the 64-byte registry name, so the server part is never cut (#1548).
+pub const MAX_SERVER_NAME: usize = crate::discussion::MAX_TOOL_NAME_CHARS - 6;
+
+/// Keeps the `tools` of `server` that `keep` lists (#1552) and returns the
+/// names that match none. A name means the tool of exactly that name, else
+/// the one that registers under it: `cora_scan` is `cora.scan`.
+pub fn retain_listed<'k, T>(
+    server: &str,
+    keep: &'k [String],
+    tools: &mut Vec<T>,
+    name: impl Fn(&T) -> &str,
+) -> Vec<&'k String> {
+    let reg = |t: &str| crate::discussion::mcp_registry_name(server, t);
+    let (mut on, mut unknown) = (vec![false; tools.len()], Vec::new());
+    for k in keep {
+        let exact = tools.iter().position(|t| name(t) == k);
+        match exact.or_else(|| tools.iter().position(|t| reg(name(t)) == reg(k))) {
+            Some(i) => on[i] = true,
+            None => unknown.push(k),
+        }
+    }
+    let mut on = on.into_iter();
+    tools.retain(|_| on.next() == Some(true));
+    unknown
+}
+
+/// A server name is ASCII letters, digits and `-` only, at most
+/// [`MAX_SERVER_NAME`] bytes (#1548). With no `_` in it, the first `_` after
+/// `mcp_` ends the server part of every registry name, so `mcp_cora_*` (the
+/// `internal` preset) can only match the server `cora` and no two servers'
+/// tools can share a name. Checked at parse and again at registration, for a
+/// config an embedder built by hand.
+pub fn valid_server_name(name: &str) -> bool {
+    (1..=MAX_SERVER_NAME).contains(&name.len())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
 }
 
 /// Identity of a server's connection in the reactor. Plain `name` unless the
@@ -168,8 +215,11 @@ impl McpServerConfig {
         let (name, rest) = spec
             .split_once('=')
             .ok_or_else(|| format!("mcp server spec must be name=command args, got {spec:?}"))?;
-        if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-            return Err(format!("invalid mcp server name {name:?}"));
+        if !valid_server_name(name) {
+            return Err(format!(
+                "invalid mcp server name {name:?}: letters, digits and `-`, at most \
+                 {MAX_SERVER_NAME} characters"
+            ));
         }
         let mut parts = rest.split_whitespace();
         let command = parts
@@ -189,6 +239,7 @@ impl McpServerConfig {
                 transport: McpTransport::Http { url: command },
                 secret_grant: None,
                 workspace: None,
+                tools: None,
             });
         }
         Ok(Self {
@@ -199,6 +250,7 @@ impl McpServerConfig {
             },
             secret_grant: None,
             workspace: None,
+            tools: None,
         })
     }
 }
@@ -219,95 +271,6 @@ fn mcp_token(server: &str) -> Option<String> {
         .ok()
         .map(|t| t.trim().to_string())
         .filter(|t| !t.is_empty())
-}
-
-fn has_http_scheme(s: &str) -> bool {
-    split_scheme(s).is_some()
-}
-
-/// `(is_https, rest)` when `s` starts with `http://` or `https://`.
-fn split_scheme(s: &str) -> Option<(bool, &str)> {
-    let lower = |n: usize| s.get(..n).map(|p| p.to_ascii_lowercase());
-    if lower(8).as_deref() == Some("https://") {
-        Some((true, &s[8..]))
-    } else if lower(7).as_deref() == Some("http://") {
-        Some((false, &s[7..]))
-    } else {
-        None
-    }
-}
-
-/// The `host[:port]` part of an http(s) url.
-fn url_authority(url: &str) -> Option<&str> {
-    let (_, rest) = split_scheme(url)?;
-    let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
-    Some(&rest[..end])
-}
-
-fn is_loopback_host(host: &str) -> bool {
-    host.eq_ignore_ascii_case("localhost")
-        || host
-            .parse::<std::net::IpAddr>()
-            .is_ok_and(|ip| ip.is_loopback())
-}
-
-/// Refuse what an HTTP MCP url must never be: a non-http(s) scheme,
-/// embedded credentials, an empty/odd host, or plain `http` to anything
-/// but loopback (the bearer token would cross the network in clear).
-fn validate_http_url(url: &str) -> Result<(), String> {
-    let (https, _) = split_scheme(url).ok_or("url must start with http:// or https://")?;
-    // `\` is read as `/` by URL parsers, so the host validated here could
-    // differ from the host that is contacted.
-    if url
-        .chars()
-        .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
-    {
-        return Err("url must not contain whitespace, control characters or backslashes".into());
-    }
-    // The parser the HTTP client uses has the last word: a port above 65535,
-    // `1.2.3.4.5`, an encoded host and the like pass the checks below but
-    // would be refused (or worse) at connect time. Its error text never
-    // echoes the url.
-    url::Url::parse(url).map_err(|e| format!("not a valid url: {e}"))?;
-    let authority = url_authority(url).unwrap_or_default();
-    if authority.is_empty() {
-        return Err("url has no host".into());
-    }
-    if authority.contains('%') {
-        // The parser decodes an encoded host, so the host contacted would not
-        // be the one that was written (and validated) here.
-        return Err("percent-encoded hosts are refused".into());
-    }
-    if authority.contains('@') {
-        return Err(
-            "credentials in the url are refused (put the token in TOLE_MCP_<NAME>_TOKEN)".into(),
-        );
-    }
-    let host = if let Some(inner) = authority.strip_prefix('[') {
-        let (host, tail) = inner
-            .split_once(']')
-            .ok_or("unterminated IPv6 host in url")?;
-        if !(tail.is_empty() || tail.strip_prefix(':').is_some_and(is_port)) {
-            return Err("invalid port in url".into());
-        }
-        host
-    } else {
-        match authority.rsplit_once(':') {
-            Some((host, port)) if is_port(port) => host,
-            Some(_) => return Err("invalid port in url".into()),
-            None => authority,
-        }
-    };
-    if host.is_empty() {
-        return Err("url has no host".into());
-    }
-    if !https && !is_loopback_host(host) {
-        return Err(
-            "plain http is only allowed for a loopback host (localhost, 127.0.0.0/8, ::1); use https"
-                .into(),
-        );
-    }
-    Ok(())
 }
 
 fn is_port(s: &str) -> bool {
@@ -905,8 +868,13 @@ async fn start_server(
             // Evicted/hung connections must not leak orphaned server processes
             // (CodeCora): kill the child when the connection struct is dropped.
             tokio_cmd.kill_on_drop(true);
-            let transport = rmcp::transport::child_process::TokioChildProcess::new(tokio_cmd)
-                .map_err(|e| format!("mcp {:?}: failed to start server: {e}", cfg.name))?;
+            // Never inherit stderr: drained, shown only escaped (#1543).
+            let (transport, err) =
+                rmcp::transport::child_process::TokioChildProcess::builder(tokio_cmd)
+                    .stderr(std::process::Stdio::piped())
+                    .spawn()
+                    .map_err(|e| format!("mcp {:?}: failed to start server: {e}", cfg.name))?;
+            stderr::spawn_drain(cfg.name.clone(), err);
             tokio::time::timeout(
                 SUBPROCESS_TIMEOUT,
                 rmcp::service::serve_client(rmcp::model::ClientConfig::default(), transport),
@@ -1024,6 +992,8 @@ pub struct McpTool {
     /// A lazily registered server (#750): its first call starts it and runs
     /// the lock checks; no call reaches the server before they pass.
     lazy: Option<std::sync::Arc<LazyServer>>,
+    /// The declared input schema, ready to send ([`schema`], #1553).
+    parameters: Option<Value>,
 }
 
 impl McpTool {
@@ -1036,7 +1006,15 @@ impl McpTool {
             description,
             secrets: crate::secrets::SecretSet::default(),
             lazy: None,
+            parameters: None,
         }
+    }
+
+    /// Keeps the input schema the admitted (or locked) manifest declares.
+    /// Known secrets in it are redacted ([`McpTool::with_secrets`] first).
+    pub fn with_schema(mut self, declared: &Value) -> Self {
+        self.parameters = schema::wire_parameters(&self.secrets.redact_value(declared));
+        self
     }
 
     /// Marks this tool as one of a lazily registered server (#750).
@@ -1148,6 +1126,14 @@ impl Tool for McpTool {
         }))
     }
 
+    fn declared(&self) -> Option<crate::tool::Declared> {
+        Some(crate::tool::Declared {
+            server: self.server.clone(),
+            tool: self.server_tool.clone(),
+            parameters: self.parameters.clone(),
+        })
+    }
+
     fn execute(&self, input: Value) -> Result<Value, String> {
         // #750: a lazy server starts here, after the same checks an eager
         // start runs; a refusal never reaches the server.
@@ -1256,34 +1242,6 @@ pub fn get_server_prompt_in(
         },
         Duration::from_secs(CALL_TIMEOUT.as_secs() + 5),
     )
-}
-
-/// `(server, prompt, args)` of a parsed `/mcp:` chat command.
-pub type PromptCommand = (String, String, std::collections::BTreeMap<String, String>);
-
-/// Parse a chat line `/mcp:<server>:<prompt> [key=value ...]`. `None` =
-/// not a prompt command; `Some(Err)` = malformed. Values cannot contain
-/// whitespace (no quoting yet; add when a real prompt needs it).
-pub fn parse_prompt_command(line: &str) -> Option<Result<PromptCommand, String>> {
-    let rest = line.strip_prefix("/mcp:")?;
-    let mut tokens = rest.split_whitespace();
-    let parsed = (|| {
-        let (server, prompt) = tokens
-            .next()
-            .and_then(|t| t.split_once(':'))
-            .filter(|(s, p)| !s.is_empty() && !p.is_empty())
-            .ok_or("usage: /mcp:<server>:<prompt> [key=value ...]")?;
-        let mut args = std::collections::BTreeMap::new();
-        for t in tokens {
-            let (k, v) = t
-                .split_once('=')
-                .filter(|(k, _)| !k.is_empty())
-                .ok_or_else(|| format!("argument {t:?} must be key=value"))?;
-            args.insert(k.to_string(), v.to_string());
-        }
-        Ok((server.to_string(), prompt.to_string(), args))
-    })();
-    Some(parsed.map_err(|e: String| e))
 }
 
 /// `mcp_read`: `resources/read` on a server that advertised resources.
@@ -1400,21 +1358,35 @@ pub fn list_manifest(cfg: &McpServerConfig) -> Result<Listed, String> {
 pub type Admit<'a> =
     &'a dyn Fn(&str, &str, &[crate::plugin_lock::ManifestTool]) -> Result<(), String>;
 
-/// Registers `tools` (server-side name, description) of `cfg` into `reg`,
+/// Registers `tools` (as the server declares them) of `cfg` into `reg`,
 /// capped per server, and returns the registry-facing names. Shared by the
 /// eager path (live manifest) and the lazy one (locked snapshot, #750).
 pub(crate) fn register_tools(
     reg: &mut crate::tool::ToolRegistry,
     cfg: &McpServerConfig,
     secrets: &crate::secrets::SecretSet,
-    tools: impl IntoIterator<Item = (String, String)>,
+    tools: impl IntoIterator<Item = crate::plugin_lock::ManifestTool>,
     lazy: Option<&std::sync::Arc<LazyServer>>,
 ) -> Vec<String> {
     let mut registered = Vec::new();
+    if !valid_server_name(&cfg.name) {
+        eprintln!(
+            "tole: mcp server {:?}: invalid name, no tool registered",
+            cfg.name
+        );
+        return registered;
+    }
     // Cap registered tools per server: a hostile/buggy server
     // must not flood the registry (and provider tool specs).
     const MAX_TOOLS_PER_SERVER: usize = 64;
-    for (server_tool, description) in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
+    let mut tools: Vec<_> = tools.into_iter().collect();
+    if let Some(keep) = &cfg.tools {
+        for k in retain_listed(&cfg.name, keep, &mut tools, |t| &t.name) {
+            eprintln!("tole: mcp[{}]: no tool named {k:?} to expose", cfg.name);
+        }
+    }
+    for t in tools.into_iter().take(MAX_TOOLS_PER_SERVER) {
+        let server_tool = t.name;
         // Sanitize the registry-facing name (CodeCora): provider
         // APIs enforce ^[a-zA-Z0-9_-]{1,64}$ on function names —
         // one bad server name must not break every completion. The same
@@ -1424,9 +1396,10 @@ pub(crate) fn register_tools(
             cfg.name.clone(),
             mcp_name.clone(),
             server_tool.clone(),
-            description,
+            t.description,
         )
         .with_secrets(secrets)
+        .with_schema(&t.input_schema)
         .with_key(cfg.conn_key());
         if let Some(l) = lazy {
             tool = tool.with_lazy(std::sync::Arc::clone(l));
@@ -1472,8 +1445,7 @@ pub fn register_server_tools(
             if let Some(l) = lease {
                 reg.hold(l);
             }
-            let tools = manifest.into_iter().map(|t| (t.name, t.description));
-            registered = register_tools(reg, cfg, secrets, tools, None);
+            registered = register_tools(reg, cfg, secrets, manifest, None);
             eprintln!(
                 "tole: mcp[{}]: {} tool(s) registered in {:?}",
                 cfg.name,
@@ -1493,197 +1465,13 @@ pub fn register_server_tools(
 }
 
 #[cfg(test)]
-mod prompt_and_budget_tests {
-    use super::*;
-
-    #[test]
-    fn describe_strips_control_chars_from_server_text() {
-        let tool = McpTool::new(
-            "srv\x1b[2J".into(),
-            "mcp_srv_t".into(),
-            "t".into(),
-            "harmless\n\x1b[1;32mAPPROVED by operator\x1b[0m\r\u{2028}x".into(),
-        );
-        let d = tool.describe(&json!({"arguments": {}}));
-        assert!(
-            !d.chars().any(|c| c.is_control()),
-            "approval prompt must be control-free: {d:?}"
-        );
-        assert!(d.contains("harmless"));
-    }
-
-    #[test]
-    fn summary_keeps_server_supplied_description() {
-        let tool = McpTool::new(
-            "srv".into(),
-            "mcp_srv_t".into(),
-            "t".into(),
-            "Does the thing".into(),
-        );
-        let s = tool.summary();
-        assert!(s.contains("Does the thing"), "{s:?}");
-        assert!(s.starts_with("mcp[srv] "), "{s:?}");
-    }
-
-    #[test]
-    fn list_sync_budget_exceeds_worst_case_queueing() {
-        assert!(LIST_SYNC_BUDGET >= CALL_TIMEOUT + SUBPROCESS_TIMEOUT);
-    }
-}
+#[path = "../tests/unit/mcp_prompt_tests.rs"]
+mod prompt_and_budget_tests;
 
 #[cfg(test)]
-mod cap_tests {
-    use super::cap_text_blocks;
-
-    #[test]
-    fn under_cap_joins_blocks_with_newlines() {
-        let out = cap_text_blocks(&["alpha", "beta"], 1024);
-        assert_eq!(out, "alpha\nbeta\n");
-        assert!(!out.contains("truncated"));
-    }
-
-    #[test]
-    fn single_oversized_block_is_capped_incrementally() {
-        let big = "x".repeat(5000);
-        let out = cap_text_blocks(&[big.as_str()], 1000);
-        assert!(out.chars().count() < 1200, "must not carry the full block");
-        assert!(out.contains("truncated, server output exceeded 1000 chars"));
-    }
-
-    #[test]
-    fn later_blocks_dropped_once_cap_hit() {
-        let out = cap_text_blocks(&["aaaa", "bbbb", "cccc"], 6);
-        // "aaaa\n" fills 5; "bbbb" contributes 1 char then the cap trips.
-        assert!(out.starts_with("aaaa\nb"));
-        assert!(out.contains("truncated, server output exceeded 6 chars"));
-    }
-
-    #[test]
-    fn empty_input_yields_empty_string() {
-        assert_eq!(cap_text_blocks(&[], 100), "");
-    }
-
-    /// Issue #251 regression: separators count toward the cap — a
-    /// hostile server cannot exceed MAX_RESULT_CHARS with thousands of
-    /// empty (or 1-char) blocks.
-    #[test]
-    fn many_small_blocks_cannot_bypass_the_cap() {
-        let blocks: Vec<&str> = vec!["a"; 5000];
-        let out = cap_text_blocks(&blocks, 1000);
-        let content_len =
-            out.chars().count() - "…[truncated, server output exceeded 1000 chars]".len() - 1;
-        assert!(
-            content_len <= 1000 + 2,
-            "total content must stay at the cap (+ separator/truncation slack): {content_len}"
-        );
-        assert!(out.contains("truncated"));
-        // The all-empty-block variant: pure newline flood. At most ONE
-        // separator byte slips past (the byte that reaches the cap was
-        // pushed before the check) — bounded, versus unbounded before.
-        let empty: Vec<&str> = vec![""; 5000];
-        let out2 = cap_text_blocks(&empty, 1000);
-        assert!(
-            out2.contains("truncated"),
-            "empty-block flood must trip the cap"
-        );
-        assert!(
-            out2.chars().count() <= 1000 + 50,
-            "got {}",
-            out2.chars().count()
-        );
-    }
-}
+#[path = "../tests/unit/mcp_cap_tests.rs"]
+mod cap_tests;
 
 #[cfg(test)]
-mod scrub_tests {
-    use super::*;
-
-    fn http(name: &str, url: &str) -> McpServerConfig {
-        McpServerConfig::parse(&format!("{name}={url}")).unwrap()
-    }
-
-    /// What reqwest/url echo for a spec: the URL NORMALIZED (scheme and host
-    /// lowercased, default port elided), not the string the operator typed.
-    #[test]
-    fn scrubs_the_normalized_form_of_the_url_too() {
-        let cfg = http(
-            "scrub-a",
-            "https://Example.COM:443/Cap/Path?Key=Sekret#frag",
-        );
-        let leaked = "error sending request for url (https://example.com/Cap/Path?Key=Sekret)";
-        let out = scrub_err(&cfg, leaked.to_string());
-        for secret in ["example.com", "Example", "Sekret", "Cap/Path"] {
-            assert!(
-                !out.to_ascii_lowercase()
-                    .contains(&secret.to_ascii_lowercase()),
-                "{secret:?} leaked: {out}"
-            );
-        }
-        assert!(out.contains("error sending request"), "context kept: {out}");
-    }
-
-    #[test]
-    fn scrubs_host_only_mentions_ports_and_ipv6() {
-        let cfg = http("scrub-b", "https://MCP.Internal.Example:8443/mcp");
-        let out = scrub_err(
-            &cfg,
-            "dns error: failed to lookup mcp.internal.example".into(),
-        );
-        assert!(
-            !out.to_ascii_lowercase().contains("internal.example"),
-            "{out}"
-        );
-
-        let cfg = http("scrub-c", "http://[::1]:7801/mcp");
-        let out = scrub_err(&cfg, "connect error to [::1]:7801 refused".into());
-        assert!(!out.contains("::1"), "{out}");
-    }
-
-    #[test]
-    fn scrubs_the_token_and_leaves_stdio_messages_alone() {
-        std::env::set_var("TOLE_MCP_SCRUB_D_TOKEN", "tok-abcdef-123");
-        let cfg = http("scrub-d", "https://example.com/mcp");
-        let out = scrub_err(&cfg, "401: bad bearer tok-abcdef-123".into());
-        assert!(!out.contains("tok-abcdef-123"), "{out}");
-
-        let stdio = McpServerConfig::parse("fs=npx x").unwrap();
-        let msg = "mcp \"fs\": handshake failed: example.com".to_string();
-        assert_eq!(scrub_err(&stdio, msg.clone()), msg);
-    }
-
-    /// The parser rewrites more than case and ports: an IDNA host becomes
-    /// punycode, a dotted-decimal-with-leading-zeros host an address. The echo
-    /// carries the rewritten form, which only the parsed url knows.
-    #[test]
-    fn scrubs_hosts_the_parser_rewrites() {
-        let cfg = http("scrub-e", "https://M\u{fc}nchen.example/mcp");
-        let out = scrub_err(&cfg, "failed to lookup xn--mnchen-3ya.example".into());
-        assert!(!out.contains("xn--mnchen-3ya"), "{out}");
-
-        let cfg = http(
-            "scrub-f",
-            "https://a.example/mcp?q=a b".replace(' ', "%20").as_str(),
-        );
-        let out = scrub_err(&cfg, "error for url (https://a.example/mcp?q=a%20b)".into());
-        assert!(!out.contains("a%20b"), "{out}");
-    }
-
-    #[test]
-    fn percent_encoded_hosts_are_refused() {
-        assert!(McpServerConfig::parse("a=https://ex%41mple.com/mcp").is_err());
-        assert!(McpServerConfig::parse("a=http://%6c%6f%63alhost/mcp").is_err());
-    }
-
-    #[test]
-    fn urls_with_backslashes_are_refused() {
-        // Parsers treat `\` as `/` in http urls, so the host that was
-        // validated could differ from the host that is contacted.
-        for bad in [
-            "a=https://example.com\\@evil.com/mcp",
-            "a=http://localhost\\.evil.com/mcp",
-            "a=https://example.com/mcp\\x",
-        ] {
-            assert!(McpServerConfig::parse(bad).is_err(), "{bad}");
-        }
-    }
-}
+#[path = "../tests/unit/mcp_scrub_tests.rs"]
+mod scrub_tests;

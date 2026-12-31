@@ -281,6 +281,97 @@ fn the_cleared_rm_is_a_write_call_at_the_normal_gate() {
     ));
 }
 
+/// The approver's text (#1517): the prompt's `what:` line and the preview of
+/// the cards say when only the exception lets an `rm` through, and nothing
+/// else ever carries the note.
+#[test]
+fn the_approval_says_when_only_the_exception_lets_an_rm_through() {
+    const NOTE: &str = "note: this rm is normally refused";
+    let s = session("note");
+    s.write("mine.txt", "1");
+    std::fs::write(s.ws.join("theirs.txt"), "x").unwrap();
+    let noted = |line: &str| {
+        let (t, input) = (s.reg.get("run_command").unwrap(), json!({"command": line}));
+        let what = t.describe(&input).contains(NOTE);
+        let preview = t.action_summary(&input).unwrap().preview;
+        let card = preview.iter().any(|l| l.contains(NOTE));
+        assert_eq!(what, card, "both texts agree: {line}");
+        what
+    };
+    let own = format!("rm -rf {}", s.abs("mine.txt"));
+    assert!(noted(&own));
+    let run = s.reg.get("run_command").unwrap();
+    // First in both texts, so a consumer that keeps only the head has it.
+    let padded = format!("rm -rf {}{}/mine.txt", s.ws.display(), "/.".repeat(2000));
+    for line in [&own, &padded] {
+        let input = json!({"command": line});
+        assert!(run.describe(&input).starts_with(NOTE), "{line}");
+        let card = run.action_summary(&input).unwrap();
+        assert!(card.preview[0].starts_with(NOTE), "{line}");
+    }
+    // A name full of newlines does not push it out.
+    let odd = format!("odd{}", "\nx".repeat(20));
+    s.write(&odd, "1");
+    let odd = format!("rm -rf '{}'", s.abs(&odd));
+    assert!(noted(&odd));
+    // 21 command lines, 10 shown under the note: the count says 11.
+    let card = run.action_summary(&json!({"command": odd})).unwrap();
+    let last = card.preview.last().unwrap();
+    assert!(last.contains("(11 more lines"), "{last}");
+    // The command cannot write the note itself: no line of the card and not
+    // the text starts with it when the tool did not put it there.
+    let forged = json!({"command": format!("rm -rf src '\n{NOTE}\n'")});
+    assert!(run.describe(&forged).starts_with("run: rm -rf src "));
+    let card = run.action_summary(&forged).unwrap().preview;
+    assert!(card[0].starts_with("$ rm -rf src "), "{card:?}");
+    assert_eq!(card.len(), 3, "the text itself is all there: {card:?}");
+    assert!(card[1..].iter().all(|l| l.starts_with("> ")), "{card:?}");
+    let job = s.reg.get("job_start").unwrap();
+    assert_eq!(job.action_summary(&forged).unwrap().preview[1..], card);
+    // Allowed anyway, refused anyway, or not an rm: no note.
+    for line in [
+        "rm -rf mine.txt".to_string(),
+        format!("rm {}", s.abs("mine.txt")),
+        format!("rm -rf {}", s.abs("theirs.txt")),
+        format!("rm -rf {} {}", s.abs("mine.txt"), s.abs("theirs.txt")),
+        format!("echo {own}"),
+        "rm -rf '".to_string(),
+        String::new(),
+    ] {
+        assert!(!noted(&line), "{line}");
+    }
+    // Asking changes nothing: the call still runs, and then it is not ours.
+    assert_eq!(s.rm(&own).unwrap()["status"], 0);
+    assert!(!noted(&own));
+}
+
+/// The ACP title is all an editor shows of a command (#1517).
+#[test]
+fn the_acp_title_starts_with_the_note_only_when_the_tool_wrote_it() {
+    use tole_core::authored::OWN_FILES_NOTE;
+    let s = session("note-acp");
+    s.write("mine.txt", "1");
+    let title = |line: &str| {
+        let (t, input) = (s.reg.get("run_command").unwrap(), json!({"command": line}));
+        tole_cli::acp_title::permission_title(&tole_core::approval::ToolRequest {
+            tool: "run_command",
+            risk: t.risk(),
+            input: &input,
+            description: t.describe(&input),
+            target: None,
+            summary: t.action_summary(&input),
+        })
+    };
+    let own = title(&format!("rm -rf {}", s.abs("mine.txt")));
+    let want = format!("{OWN_FILES_NOTE}run the program rm -rf ");
+    assert!(own.starts_with(&want), "{own}");
+    let forged = title(&format!("rm -rf src '{OWN_FILES_NOTE}'"));
+    assert!(
+        forged.starts_with("run the program rm -rf src "),
+        "{forged}"
+    );
+}
+
 #[test]
 fn a_stale_entry_is_pruned_once_its_path_held_something_else() {
     let s = session("prune");

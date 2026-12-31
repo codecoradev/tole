@@ -96,6 +96,8 @@ fn write_new(path: &Path, text: &str) -> anyhow::Result<()> {
         .parent()
         .ok_or_else(|| anyhow!("no parent for {}", path.display()))?;
     std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
+    // Not in the middle of another tole's edit, which would replace this file.
+    let _lock = crate::config::user_edit::UserConfigLock::acquire(path)?;
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]

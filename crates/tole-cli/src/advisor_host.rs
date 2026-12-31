@@ -28,6 +28,7 @@ use tole_core::entry::Entry;
 use tole_core::provider::{Provider, ProviderError, ProviderOutput};
 use tole_core::secrets::SecretSet;
 use tole_core::tool::{Risk, Tool};
+use tole_core::transcript::{answered_by, MODEL_KEY};
 
 /// Tokens reserved for the advisor's reply when admitting a call.
 pub const REPLY_TOKENS: u64 = 600;
@@ -238,7 +239,11 @@ impl Tool for ConsultAdvisor {
         let used = spent.as_ref().map(tokens).unwrap_or(0);
         if let Some(u) = &spent {
             self.shared.budget.charge(used);
-            self.shared.queue(advisor::usage_value(u));
+            let mut row = advisor::usage_value(u);
+            if let Some(who) = answered_by(provider.as_ref(), &self.secrets) {
+                row[MODEL_KEY] = who;
+            }
+            self.shared.queue(row);
         }
         match out {
             Ok(ProviderOutput::Final { text }) => {

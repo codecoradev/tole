@@ -24,13 +24,35 @@ It returns:
 | `similarity` | 1000 for `full`; for `partial` the alignment score in per mille (750 or more); 0 for `none` |
 | `url` | the page the text came from, after redirects |
 | `fetched_at` | when it was fetched (UTC, RFC 3339); `null` when the fetch failed |
-| `truncated` | the page text may have been cut: the lane said so, the text is within 100 characters of the 20,000-character cap `web_fetch` applies (the direct lane cuts there without saying so), or it passed the 2 MiB matcher cap |
+| `truncated` | the page text was cut: the lane said so (over 512 KiB; the nginjen lane never cuts, it refuses an answer over 1 MiB), or it passed the 2 MiB matcher cap |
 | `reason` | why it is `none`: `quote too short to verify`, `quote too long`, `no matching passage` (with a note that the quote may lie beyond the cut when `truncated`), or `fetch failed: <cause>`; on a `full` it is `null`, or a note that the page text is flattened (below) |
 
 A failed fetch is a `none` that says so, never a guess. When the page text was
-cut, a `none` says the quote may lie beyond the cut: `web_fetch` returns at
-most 20,000 characters of a page, so a quote deep in a long page can be a
-false `none`.
+cut, a `none` says the quote may lie beyond the cut. The tool searches the
+page's whole text, not the first 20,000 characters `web_fetch` returns to the
+model (#1519); only the matched passage reaches the model.
+
+The tool is on by default. `verify_quote = false` in the **user** config leaves
+it out of every session, on every face (#1519); a project config cannot turn it
+off or on.
+
+### How a face shows it
+
+Every live view (the TUI, the `tool_finished` event of `tole serve`, the
+`tool_call_update` of ACP) gets the same text instead of the start of the JSON:
+
+```
+full: the page says this
+“revenue grew 14% in 2023, driven by the new Atlas product”
+https://example.com/report
+```
+
+`partial` says how alike the passage is, and `none` gives the reason. The page's
+words stay on their own line, cut at 175 characters with a `…`, with control and invisible
+characters made visible, so a page cannot write the verdict or the URL. The TUI
+shows the first line and folds the rest (Ctrl+O). The session log keeps the
+whole JSON. The desktop client draws its tool cards from the session log, not
+from this event, so it does not show this text yet.
 
 ## What the matcher decides
 
@@ -45,7 +67,10 @@ zero-width characters are ignored. Then:
 - **`partial`**: not verbatim, but a window of one paragraph lines up with the
   quote at 750 per mille or more (twice the longest common word sequence over
   the quote length plus the stretch it covers). A changed number or a dropped
-  "not" lands here, so read `matched_quote` before you rely on it.
+  "not" lands here, so read `matched_quote` before you rely on it. The
+  passages that share the most words with the quote are compared first, up to a
+  work bound, so on a page that repeats the quote's words very many times in
+  another order a `partial` can be missed, a long quote sooner than a short one.
 - **`none`**: anything else. A quote under 4 words or 20 characters is refused
   (too short to prove anything), one over 400 words is refused, never cut.
 
@@ -74,8 +99,12 @@ flattened; ..."`; the verdict is unchanged, and a shorter match can still
 span blocks without a note. Read `matched_quote` before relying on a `full`
 from these lanes.
 
-The text a lane returns is cut at 20,000 characters (`web_fetch`), so a `none`
-on a long page can be a false negative; the result says so (`truncated`).
+The instance of the lane inside `verify_quote` returns the page's whole text
+(`with_whole_text`), bounded by what the lane reads: 512 KiB of page body
+(direct, built-in), 512 KiB of text (generic backend), a 1 MiB answer (nginjen
+backend; a larger one is an error). The first three cut a page over 512 KiB, so
+a `none` on it can be a false negative; the result says so (`truncated`). A
+backend that shortens a page itself and does not tell tole is not visible here.
 
 The page text and the quote are matched as they are: redacting first could make
 two different secret values look alike. The returned `matched_quote`, `url` and
@@ -91,6 +120,12 @@ page ends with one receipt: `[quote | URL]`, where the quote is the tool's
 `matched_quote` (not the model's paraphrase) and the URL is its `url`. Cite
 only a `full` result that way. A `partial` result may be cited with the
 passage the page actually says, and a `none` is not a citation: drop the claim
-or say it is unverified. Rendering one clickable link per receipt is up to the
-face. Status: the tool and the matcher are implemented; the prompts of
-`discuss` and of missions do not ask for the convention yet.
+or say it is unverified. Each face prints the answer's text as it is: the URL is
+in it, and making it clickable is up to the terminal or editor.
+
+Who is asked for it: a fresh `tole mission` whose registry has `verify_quote`
+gets one rule in its pinned prompt, and no mission without the tool does. An
+independent participant or helper of a `discuss` run is such a mission, so it
+gets the rule the same way. An inline discussion voice, the scribe and the
+checker have no tools, so their prompts do not ask: they could only invent a
+receipt. A session started before the rule keeps the prompt in its header.

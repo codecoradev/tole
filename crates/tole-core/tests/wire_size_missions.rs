@@ -5,7 +5,7 @@
 //! (`run_turn` / `resume_turn`) against a local mock OpenAI-compatible
 //! HTTP server that answers a scripted sequence (tool calls with fixed
 //! arguments, then a final text) and reports NO `usage`. The stored
-//! usage rows are therefore wire-only: just the `tole_wire` breakdown
+//! usage rows are therefore wire-only: `tole_model` (#1521) and the `tole_wire` breakdown
 //! `{system_chars, tools_chars, history_chars, messages}` written by the
 //! PR 1 path. The mock also captures every request body so the tests can
 //! assert on the exact bytes that went over the wire.
@@ -414,7 +414,7 @@ fn steps_from_storage(s: &dyn Storage, bodies: &[Value]) -> Vec<Step> {
             let obj = r.usage.as_object().expect("usage is an object");
             assert_eq!(
                 obj.keys().collect::<Vec<_>>(),
-                vec!["tole_wire"],
+                ["tole_model", "tole_wire"], // no key of the provider's own
                 "wire-only"
             );
             let w: WireStats = wire_stats(b);
@@ -492,15 +492,7 @@ impl Provider for DoublingProvider {
             .collect();
         self.0.complete(&doubled)
     }
-    fn last_usage(&self) -> Option<Value> {
-        self.0.last_usage()
-    }
-    fn last_reasoning(&self) -> Option<String> {
-        self.0.last_reasoning()
-    }
-    fn last_wire_stats(&self) -> Option<Value> {
-        self.0.last_wire_stats()
-    }
+    tole_core::forward_provider_reads!(self => self.0);
 }
 
 // ---------------------------------------------------------------------------

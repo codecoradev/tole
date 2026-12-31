@@ -170,11 +170,16 @@ fn atomic_write_leaves_no_temp_file() {
     let (_, sp) = project("");
     record(&sp, Path::new("/p"), "x").unwrap();
     record(&sp, Path::new("/q"), "y").unwrap();
-    let names: Vec<String> = std::fs::read_dir(sp.parent().unwrap())
+    let mut names: Vec<String> = std::fs::read_dir(sp.parent().unwrap())
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
-    assert_eq!(names, vec![STORE_FILE.to_string()]);
+    names.sort();
+    // The lock's sidecar (#1572) stays; it is empty and never deleted.
+    assert_eq!(
+        names,
+        [STORE_FILE.to_string(), format!("{STORE_FILE}.lock")]
+    );
 }
 
 #[test]

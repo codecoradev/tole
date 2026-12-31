@@ -169,7 +169,7 @@ impl Tool for WriteFileTool {
             "type": "object",
             "properties": {
                 "path": { "type": "string", "description": "Workspace-relative file path (no ..; absolute only inside the workspace)" },
-                "content": { "type": "string", "description": "Full file content to write (the file is created or overwritten)" }
+                "content": { "type": "string", "description": "Full file content to write" }
             },
             "required": ["path", "content"]
         }))

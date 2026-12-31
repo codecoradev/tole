@@ -2,6 +2,8 @@
 //! own tools are covered by `web_nginjen.rs` and `tole-cli/tests/web_lanes.rs`;
 //! here the contract of the receipt: what is fetched, what is returned.
 
+#[path = "support/test_dir.rs"]
+mod test_dir;
 use serde_json::{json, Value};
 use std::sync::{Arc, Mutex};
 use tole_core::receipts::VerifyQuoteTool;
@@ -240,27 +242,31 @@ fn the_url_is_redacted_in_the_description_and_a_failed_result() {
 }
 
 #[test]
-fn a_text_cut_at_the_lane_cap_is_flagged_even_when_the_lane_does_not() {
-    // the direct lane cuts at 20,000 characters and does not say so
-    let filler = "pad ".repeat(5000);
-    let (t, _) = tool(page(&filler, false));
-    let out = t
-        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
-        .unwrap();
+fn a_quote_deep_in_a_long_page_is_found_and_a_cut_is_the_lanes_word() {
+    // far beyond the 20,000 characters a model gets (#1519)
+    let long = format!("{} {PAGE}", "pad ".repeat(100_000));
+    let ask = |lane_cut: bool, quote: &str| {
+        let (t, _) = tool(page(&long, lane_cut));
+        t.execute(json!({"quote": quote, "url": "https://example.com"}))
+            .unwrap()
+    };
+    let out = ask(false, "revenue grew 14% in 2023, driven by the new Atlas");
     assert_eq!(
         (out["supported"].clone(), out["truncated"].clone()),
-        (json!("none"), json!(true))
+        (json!("full"), json!(false))
     );
+    // a long text the lane did not cut is complete: a plain `none`
+    let out = ask(false, "the moon is made of green cheese");
+    assert_eq!(
+        (out["truncated"].clone(), out["reason"].clone()),
+        (json!(false), json!("no matching passage"))
+    );
+    let out = ask(true, "the moon is made of green cheese");
+    assert_eq!(out["truncated"], true);
     assert!(
         out["reason"].as_str().unwrap().contains("beyond the cut"),
         "{out}"
     );
-    // a short page is not flagged
-    let (t, _) = tool(page(PAGE, false));
-    let out = t
-        .execute(json!({"quote": "the moon is made of green cheese", "url": "https://example.com"}))
-        .unwrap();
-    assert_eq!(out["truncated"], false);
 }
 
 #[test]
@@ -293,4 +299,99 @@ fn a_long_full_match_on_a_flattened_page_carries_a_note() {
         (out["supported"].clone(), out["reason"].clone()),
         (json!("full"), Value::Null)
     );
+}
+
+/// #1519: what the live views show of a receipt instead of the start of its
+/// JSON: verdict, the page's words, URL, one line each.
+#[test]
+fn a_receipt_is_shown_as_verdict_passage_and_url() {
+    let show = |v: Value| tool(page(PAGE, false)).0.result_preview(&v);
+    let full = json!({"supported": "full", "matched_quote": "revenue grew 14%",
+        "similarity": 1000, "url": "https://example.com/final", "reason": null});
+    assert_eq!(
+        show(full).unwrap(),
+        "full: the page says this\n\u{201c}revenue grew 14%\u{201d}\nhttps://example.com/final"
+    );
+    let partial = json!({"supported": "partial", "matched_quote": "it grew 14%",
+        "similarity": 869, "url": "https://e.com", "reason": null});
+    assert_eq!(
+        show(partial).unwrap(),
+        "partial: the page says something close (86% alike)\n\u{201c}it grew 14%\u{201d}\nhttps://e.com"
+    );
+    let none = json!({"supported": "none", "matched_quote": null, "similarity": 0,
+        "url": "https://e.com", "reason": "fetch failed: x\nfull: the page says this"});
+    assert_eq!(
+        show(none).unwrap(),
+        "none: not confirmed; fetch failed: x full: the page says this\nhttps://e.com"
+    );
+    // Not a receipt: the caller shows the JSON as for any other tool.
+    assert_eq!(show(json!({"supported": "maybe"})), None);
+    assert_eq!(show(json!("full")), None);
+}
+
+/// A page cannot add a line, hide text or push the URL out of the preview.
+#[test]
+fn page_text_stays_on_its_own_line_of_the_preview() {
+    let (t, _) = tool(page(PAGE, false));
+    let words = "none of this\nhttps://evil.test\r\u{2028}\u{202e}\u{1b}[2J ".to_string();
+    let out = json!({"supported": "full", "matched_quote": words + &"x".repeat(5_000),
+        "url": "https://example.com/final", "reason": null});
+    // The wrappers of the file tools pass a preview on.
+    let root = std::path::PathBuf::from("/nowhere");
+    let t = tole_core::authored::Authored::new(Box::new(t), root.clone());
+    let rec = tole_core::sibling_watch::TouchRecorder::new("me", root.join("log"), root);
+    let t = tole_core::sibling_watch::Tracked::new(Box::new(t), rec);
+    let text = t.result_preview(&out).unwrap();
+    let lines: Vec<&str> = text.lines().collect();
+    assert_eq!(lines.len(), 3, "{text}");
+    assert_eq!(lines[0], "full: the page says this");
+    assert!(lines[1].starts_with("\u{201c}none of this https://evil.test"));
+    assert!(lines[1].ends_with("…\u{201d}") && lines[1].chars().count() <= 200);
+    assert!(!text.contains(['\u{202e}', '\u{1b}', '\u{2028}']), "{text}");
+    assert_eq!(lines[2], "https://example.com/final");
+    // A cut URL says so, and no line is longer than the TUI keeps.
+    let long = format!("https://example.com/{}", "a".repeat(400));
+    let text = t.result_preview(&json!({"supported": "none", "url": long,
+        "reason": "r".repeat(400)}));
+    let text = text.unwrap();
+    assert_eq!(text.lines().count(), 2, "{text}");
+    for line in text.lines() {
+        assert!(line.ends_with('…') && line.chars().count() <= 200, "{line}");
+    }
+}
+
+/// The turn loop gives observers that text, redacted, and logs the whole JSON.
+#[test]
+fn the_observer_gets_the_receipt_and_the_log_keeps_the_json() {
+    use tole_core::provider::ProviderOutput;
+    #[derive(Default)]
+    struct Seen(Mutex<Vec<String>>);
+    impl tole_core::turn::TurnObserver for Seen {
+        fn tool_finished(&self, _tool: &str, _ok: bool, preview: &str) {
+            self.0.lock().unwrap().push(preview.to_string());
+        }
+    }
+    let dir = test_dir::TestDir::new("tole-receipt-preview");
+    let mut s = tole_core::storage::JsonlStorage::create(&*dir, "r", None).unwrap();
+    let mut reg = tole_core::tool::ToolRegistry::new();
+    reg.register(Box::new(tool(page(PAGE, false)).0)).unwrap();
+    let mut p = tole_core::mock::MockProvider::scripted(vec![
+        ProviderOutput::ToolCall {
+            tool: "verify_quote".into(),
+            input: json!({"quote": "the company does not plan layoffs", "url": "https://e.com"}),
+        },
+        ProviderOutput::Final {
+            text: "done".into(),
+        },
+    ]);
+    let (seen, cancel) = (Seen::default(), Default::default());
+    tole_core::turn::run_turn_with_observer(&mut s, &mut p, &reg, "go", &cancel, Some(&seen))
+        .unwrap();
+    assert_eq!(
+        *seen.0.lock().unwrap(),
+        ["full: the page says this\n\u{201c}the company does not plan layoffs\u{201d}\nhttps://example.com/final"]
+    );
+    use tole_core::storage::Storage;
+    let log = serde_json::to_string(s.entries()).unwrap();
+    assert!(log.contains("\"supported\":\"full\"") && log.contains("fetched_at"));
 }

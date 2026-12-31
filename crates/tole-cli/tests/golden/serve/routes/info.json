@@ -8,6 +8,8 @@
     "detach",
     "discussions",
     "discussions.events",
+    "discussions.note",
+    "discussions.parallel",
     "effort",
     "entries",
     "events.sse",

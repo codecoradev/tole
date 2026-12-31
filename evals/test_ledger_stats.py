@@ -198,6 +198,36 @@ class Edit(unittest.TestCase):
             self.assertEqual(per["default (no override)"]["calls"], 2)
             self.assertEqual((per["m1"]["calls"], per["m2"]["calls"]), (1, 1))
 
+    def test_the_recorded_model_wins_and_an_older_row_falls_back_to_the_override(self):
+        n = iter(range(1, 99))
+
+        def step(i, entry="x", **usage):
+            row = {"kind": "usage", "id": f"u{next(n)}", "entryId": entry, "usage": usage}
+            return [row, edit(i, "a", "x", "y", i), result(i, i)] if i else [row]
+
+        ran = lambda m: {"model": m, "provider": "api.example"}
+        comp = {"kind": "entry", "id": "compaction-1", "type": "compaction", "timestamp": 9, "payload": {}}
+        with tempfile.TemporaryDirectory() as d:
+            recs = [
+                *step(1, prompt_tokens=1, tole_model=ran("base")),  # a default model, no override
+                *step(2, tole_model=ran("reserve")),  # no provider usage: still attributed
+                model("picked"),
+                *step(3, tole_model=ran("picked")),
+                comp, *step(0, entry="compaction-1", tole_model=ran("summary")),
+                *step(0, role="advisor", tole_model=ran("advisor")),
+                edit(4, "a", "x", "y", 10), result(4, 11),  # neither row above is this turn's
+                *step(5, prompt_tokens=1),  # an older binary: no field, the override again
+                *step(6, tole_model={"model": 7}),  # a wrong type is not a model
+                *step(7, tole_model="x"),
+            ]
+            write_session(d, "s", recs)
+            write_session(d, "old", [*step(1, prompt_tokens=1)])
+            per = edit_report(collect([d]))
+        self.assertEqual(
+            {m: v["calls"] for m, v in per.items()},
+            {"base": 1, "reserve": 1, "picked": 5, "default (no override)": 1},
+        )
+
     def test_a_result_with_ok_false_counts_as_a_failed_edit(self):
         with tempfile.TemporaryDirectory() as d:
             write_session(d, "s", [edit(1, "a", "x", "y", 1), result(1, 2, ok=False)])

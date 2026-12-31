@@ -65,6 +65,7 @@ impl App {
         }
         let text = self.queue.remove(0);
         self.running = true;
+        self.turn_prompt = Some(text.clone());
         self.saw_text = false;
         self.images_sent();
         let echoed = self.transcript.line(Kind::User, &format!("> {text}"));

@@ -209,3 +209,20 @@ fn ctrl_p_cycles_recent_models_and_hotkeys_wait_for_idle() {
         assert_eq!(app.on_key(k), Action::None);
     }
 }
+
+/// #1544: the walk runs once per panel. An `@` inside a word (an address,
+/// a second `@` in the open panel's word) neither opens a panel nor re-lists.
+#[test]
+fn an_at_inside_a_word_does_not_walk_again() {
+    let dir = commands::files_dir("at-once", &["a.txt"]);
+    let mut app = App::default();
+    app.set_files_root(dir.clone());
+    typed_input(&mut app, "mail me@host");
+    assert!(app.files.is_none(), "no panel opened, no walk");
+    typed_input(&mut app, " @");
+    assert_eq!(app.files.as_ref().unwrap(), &["a.txt".to_string()]);
+    app.files = Some(vec!["frozen".into()]);
+    typed_input(&mut app, "x@y");
+    assert_eq!(app.files.as_ref().unwrap(), &["frozen".to_string()]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -23,7 +23,9 @@ const PNG: &[u8] = &[
     1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 0x1F, 0x15, 0xC4, 0x89,
 ];
 
-/// Provider mock that records every request body and answers a final text.
+/// Provider mock that records the body of every chat request and answers a final
+/// text. serve also asks for `GET /models` in the background after a turn, at any
+/// time: that request is answered but not recorded, or it could be the last one.
 fn recording_mock() -> (String, Arc<Mutex<Vec<String>>>) {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -35,6 +37,8 @@ fn recording_mock() -> (String, Arc<Mutex<Vec<String>>>) {
             std::thread::spawn(move || {
                 let mut r = BufReader::new(stream.try_clone().unwrap());
                 let mut len = 0usize;
+                let mut request = String::new();
+                let _ = r.read_line(&mut request);
                 loop {
                     let mut line = String::new();
                     if r.read_line(&mut line).unwrap_or(0) == 0 {
@@ -56,7 +60,9 @@ fn recording_mock() -> (String, Arc<Mutex<Vec<String>>>) {
                     .ok()
                     .and_then(|v| v.get("stream").and_then(Value::as_bool))
                     == Some(true);
-                log.lock().unwrap().push(text);
+                if request.starts_with("POST ") && request.contains("/chat/completions ") {
+                    log.lock().unwrap().push(text);
+                }
                 let (kind, data) = if streamed {
                     let delta = json!({"choices": [{"index": 0,
                         "delta": {"content": "SAW-IT"}, "finish_reason": null}]});
@@ -246,6 +252,7 @@ fn upload_prompt_read_and_resume_after_a_restart() {
     );
     assert_eq!(code, 200, "{body}");
     let sent = seen.lock().unwrap().last().cloned().unwrap();
+    assert!(sent.contains("and again?"), "the second prompt: {sent}");
     assert!(
         sent.contains("data:image/png;base64,"),
         "the resumed transcript re-sends the image: {sent}"

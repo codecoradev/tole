@@ -20,14 +20,22 @@
 //! step can be skipped, repeated or forged by the code driving the
 //! discussion.
 
+mod notes;
+mod reserve;
+mod settle;
+mod state;
+
 use crate::discussion::{
-    gate, is_small, Contract, Contribution, CriterionVerdict, Gate, GateInput, Reason,
-    RoundSummary, ToolApproval, ToolVerdict, MAX_APPROVAL_REQ_CHARS, MAX_FALLBACK_REASON_CHARS,
+    gate, is_small, Continues, Contract, Contribution, CriterionVerdict, Gate, Reason,
+    RoundSummary, ToolVerdict, MAX_APPROVAL_REQ_CHARS, MAX_FALLBACK_REASON_CHARS,
 };
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
+
+pub use reserve::Ask;
+pub use state::State;
 
 /// Largest log read back or written: the per-discussion cap.
 pub const MAX_LOG_BYTES: u64 = 16 * 1024 * 1024;
@@ -49,6 +57,23 @@ pub const DISCUSSIONS_DIR: &str = "discussions";
 #[serde(tag = "event", rename_all = "snake_case")]
 pub enum Event {
     Contract(Contract),
+    /// The contract of a discussion that continues a closed one with an owner
+    /// note (#1078), in place of [`Event::Contract`]: one record, so a crash
+    /// never leaves the new discussion without its note. `notes` are the notes
+    /// of the closed one and then the new one. Like [`Event::OwnerNote`] it is
+    /// a record an older binary does not know, so that binary refuses the log
+    /// instead of running the discussion without what the owner wrote.
+    Continuation {
+        contract: Contract,
+        continues: Continues,
+        notes: Vec<String>,
+    },
+    /// What the owner added while the discussion was open (#1078), recorded in
+    /// `round`. Which calls read it: [`State::note_unheard`].
+    OwnerNote {
+        round: u32,
+        text: String,
+    },
     /// Who speaks from `round` on, a subset of the contract's participants.
     Roster {
         round: u32,
@@ -96,6 +121,10 @@ pub enum Event {
         /// ignore the field.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         charged: Option<String>,
+        /// Nothing was sent, so no contribution comes from this call: it
+        /// failed first, or an owner note overtook it (#1078).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        unsent: bool,
     },
     /// The owner's decision about a helper's first call of an allowed tool
     /// (#1039): `req` is the approvals-queue request it answers, `tool` a
@@ -186,290 +215,6 @@ pub enum Reserve {
     /// It did not fit what is left: the gate's escalation is recorded and
     /// the discussion goes to [`Next::Finish`].
     Stop(Gate),
-}
-
-/// The folded log.
-#[derive(Debug, Clone, Default)]
-pub struct State {
-    pub contract: Option<Contract>,
-    rosters: BTreeMap<u32, Vec<String>>,
-    pub contributions: Vec<Contribution>,
-    pub summaries: BTreeMap<u32, RoundSummary>,
-    pub verdicts: BTreeMap<u32, Vec<CriterionVerdict>>,
-    /// Settled spend, plus every unsettled reservation at its estimate.
-    pub tokens_used: u64,
-    pub reservations: BTreeMap<String, Reservation>,
-    flags: BTreeMap<u32, (bool, bool)>,
-    pub gates: BTreeMap<u32, Gate>,
-    pub closed: Option<(Gate, String)>,
-    /// The owner's decisions about allowed tools, in ledger order (#1039).
-    pub tool_approvals: Vec<ToolApproval>,
-    pub last_seq: u64, // seq of the last ledger line: where a follower resumes
-}
-
-impl State {
-    fn fold(events: impl IntoIterator<Item = Event>) -> Self {
-        let mut s = State::default();
-        for e in events {
-            s.apply(e);
-        }
-        s
-    }
-
-    fn apply(&mut self, e: Event) {
-        self.last_seq += 1;
-        match e {
-            Event::Contract(c) => self.contract = Some(c),
-            Event::Roster {
-                round,
-                participants,
-            } => {
-                self.rosters.insert(round, participants);
-            }
-            Event::Contribution(c) => self.contributions.push(c),
-            Event::Summary(s) => {
-                self.summaries.insert(s.round(), s);
-            }
-            Event::Verdicts { round, verdicts } => {
-                self.verdicts.insert(round, verdicts);
-            }
-            Event::Usage { tokens, .. } => {
-                self.tokens_used = self.tokens_used.saturating_add(tokens)
-            }
-            Event::Reserve {
-                round,
-                call,
-                what,
-                tokens,
-                retry_of,
-            } => {
-                self.tokens_used = self.tokens_used.saturating_add(tokens);
-                self.reservations.insert(
-                    call,
-                    Reservation {
-                        round,
-                        what,
-                        tokens,
-                        handle: None,
-                        settled: None,
-                        retry_of,
-                        charged: None,
-                    },
-                );
-            }
-            Event::Bind { call, handle } => {
-                if let Some(r) = self.reservations.get_mut(&call) {
-                    r.handle = Some(handle);
-                }
-            }
-            Event::Settle {
-                call,
-                tokens,
-                charged,
-            } => {
-                if let Some(r) = self.reservations.get_mut(&call) {
-                    if r.settled.is_none() {
-                        r.charged = charged;
-                        self.tokens_used = self
-                            .tokens_used
-                            .saturating_sub(r.tokens)
-                            .saturating_add(tokens);
-                        r.settled = Some(tokens);
-                    }
-                }
-            }
-            Event::ToolApproval { req, tool, verdict } => {
-                self.tool_approvals
-                    .push(ToolApproval { req, tool, verdict });
-            }
-            Event::Flags {
-                round,
-                owner_only_disagreement,
-                pending_approval,
-            } => {
-                self.flags
-                    .insert(round, (owner_only_disagreement, pending_approval));
-            }
-            Event::Gate { round, outcome } => {
-                self.gates.insert(round, outcome);
-            }
-            Event::Closed { outcome, text } => self.closed = Some((outcome, text)),
-        }
-    }
-
-    /// The allowed tools whose first call the owner approved for THIS
-    /// discussion (#1039): the latest decision of each tool wins, so a later
-    /// denial or expiry takes the grant back. Empty once the discussion is
-    /// stopped, finishing or closed (the grant ends with it), and for a tool
-    /// the contract does not allow. It lives in this state only, so no other
-    /// discussion, session or process ever inherits it.
-    pub fn tool_grants(&self) -> BTreeSet<String> {
-        let open = matches!(
-            self.next(),
-            Next::Contribute { .. }
-                | Next::Summarize { .. }
-                | Next::Check { .. }
-                | Next::Decide { .. }
-        );
-        let Some(c) = self.contract.as_ref().filter(|_| open) else {
-            return BTreeSet::new();
-        };
-        let mut last: BTreeMap<&str, ToolVerdict> = BTreeMap::new();
-        for a in &self.tool_approvals {
-            last.insert(a.tool.as_str(), a.verdict);
-        }
-        last.into_iter()
-            .filter(|(t, v)| *v == ToolVerdict::Allow && c.tools.iter().any(|x| x == t))
-            .map(|(t, _)| t.to_string())
-            .collect()
-    }
-
-    /// The participants who speak in `round`: the latest roster at or before
-    /// it, else the contract's.
-    pub fn roster(&self, round: u32) -> Vec<String> {
-        self.rosters
-            .range(..=round)
-            .next_back()
-            .map(|(_, p)| p.clone())
-            .or_else(|| self.contract.as_ref().map(|c| c.participants.clone()))
-            .unwrap_or_default()
-    }
-
-    /// Contributions of `round`.
-    pub fn round_contributions(&self, round: u32) -> Vec<Contribution> {
-        self.contributions
-            .iter()
-            .filter(|c| c.round == round)
-            .cloned()
-            .collect()
-    }
-
-    /// Every contribution id so far.
-    pub fn known_entries(&self) -> BTreeSet<String> {
-        self.contributions.iter().map(|c| c.entry.clone()).collect()
-    }
-
-    /// What round `round` reads about the one before it.
-    pub fn prior_summary(&self, round: u32) -> Option<&RoundSummary> {
-        round.checked_sub(1).and_then(|r| self.summaries.get(&r))
-    }
-
-    /// The participant's latest contribution before `round`.
-    pub fn own_previous(&self, participant: &str, round: u32) -> Option<&Contribution> {
-        self.contributions
-            .iter()
-            .filter(|c| c.participant == participant && c.round < round)
-            .max_by_key(|c| c.round)
-    }
-
-    /// The round being worked on: the latest with a contribution, else 1.
-    pub fn current_round(&self) -> u32 {
-        self.contributions
-            .iter()
-            .map(|c| c.round)
-            .max()
-            .unwrap_or(1)
-    }
-
-    /// The newest unsettled call of kind `what` in `round`, with its handle:
-    /// what a resumed host finds of a call a crash interrupted.
-    pub fn open_call(&self, round: u32, what: &str) -> Option<(String, Option<String>)> {
-        self.reservations
-            .iter()
-            .filter(|(_, r)| r.round == round && r.what == what && r.settled.is_none())
-            .max_by_key(|(id, _)| id.get(1..).and_then(|n| n.parse::<u64>().ok()))
-            .map(|(id, r)| (id.clone(), r.handle.clone()))
-    }
-
-    /// The round a call may be reserved for: the one being worked on.
-    fn open_round(&self) -> Option<u32> {
-        match self.next() {
-            Next::Contribute { round, .. }
-            | Next::Summarize { round, .. }
-            | Next::Check { round }
-            | Next::Decide { round } => Some(round),
-            Next::NeedContract | Next::Finish { .. } | Next::Done => None,
-        }
-    }
-
-    /// Rounds in a row, ending at the latest summarized one, whose digest
-    /// added nothing.
-    pub fn stalled_rounds(&self) -> u32 {
-        let mut n = 0;
-        for (_, s) in self.summaries.iter().rev() {
-            if s.delta_empty() {
-                n += 1;
-            } else {
-                break;
-            }
-        }
-        n
-    }
-
-    fn gate_input(&self, round: u32) -> Option<GateInput<'_>> {
-        let c = self.contract.as_ref()?;
-        let (owner, pending) = self.flags.get(&round).copied().unwrap_or((false, false));
-        Some(GateInput {
-            round,
-            max_rounds: c.max_rounds,
-            tokens_used: self.tokens_used,
-            budget: c.budget_tokens,
-            verdicts: self.verdicts.get(&round).map(Vec::as_slice),
-            stalled_rounds: self.stalled_rounds(),
-            owner_only_disagreement: owner,
-            pending_approval: pending,
-        })
-    }
-
-    /// What must happen next.
-    pub fn next(&self) -> Next {
-        if self.closed.is_some() {
-            return Next::Done;
-        }
-        if self.contract.is_none() {
-            return Next::NeedContract;
-        }
-        // A stop recorded mid-round (a call that did not fit the budget)
-        // ends the discussion wherever it was.
-        if let Some((_, g)) = self.gates.iter().next_back() {
-            if *g != Gate::Continue {
-                return Next::Finish { outcome: *g };
-            }
-        }
-        let round = self.current_round();
-        let spoke: BTreeSet<&str> = self
-            .contributions
-            .iter()
-            .filter(|c| c.round == round)
-            .map(|c| c.participant.as_str())
-            .collect();
-        let missing: Vec<String> = self
-            .roster(round)
-            .into_iter()
-            .filter(|p| !spoke.contains(p.as_str()))
-            .collect();
-        if !missing.is_empty() {
-            return Next::Contribute { round, missing };
-        }
-        if !self.summaries.contains_key(&round) {
-            let verbatim = is_small(&self.round_contributions(round));
-            return Next::Summarize { round, verbatim };
-        }
-        if !self.verdicts.contains_key(&round) {
-            return Next::Check { round };
-        }
-        match self.gates.get(&round) {
-            None => Next::Decide { round },
-            Some(Gate::Continue) => {
-                let next = round + 1;
-                Next::Contribute {
-                    round: next,
-                    missing: self.roster(next),
-                }
-            }
-            Some(outcome) => Next::Finish { outcome: *outcome },
-        }
-    }
 }
 
 /// An open discussion log.
@@ -629,100 +374,6 @@ impl DiscussionLog {
         f.set_len(keep as u64).map_err(err)
     }
 
-    /// Reserve `tokens` for a provider call of kind `what` (a short id such
-    /// as `participant-<name>`, `scribe` or `checker`) in the round being
-    /// worked on, before the call runs. When it does not fit what is left of
-    /// the budget, nothing is reserved and the budget escalation is recorded
-    /// instead ([`Reserve::Stop`]).
-    pub fn reserve(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        self.reserve_as(round, what, tokens, None, now)
-    }
-
-    /// [`DiscussionLog::reserve`] for the ONE retry of call `of` after it
-    /// timed out (#756). It is charged and stopped exactly like any call (a
-    /// retry that does not fit records the budget escalation), and is
-    /// recorded with `retry_of` as the audit note. The ledger itself keeps
-    /// the retry single: `of` must be a settled call of the same round and
-    /// kind that is not itself a retry and has not been retried before.
-    pub fn reserve_retry(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        of: &str,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        self.reserve_as(round, what, tokens, Some(of), now)
-    }
-
-    fn reserve_as(
-        &self,
-        round: u32,
-        what: &str,
-        tokens: u64,
-        retry_of: Option<&str>,
-        now: u64,
-    ) -> Result<Reserve, String> {
-        if !short_id(what, MAX_WHAT_CHARS, false) {
-            return Err(format!(
-                "call kind {what:?}: a short id of a-z, 0-9 and '-'"
-            ));
-        }
-        let _guard = self.lock()?;
-        let st = self.state()?;
-        let next = st.next();
-        if st.open_round() != Some(round) {
-            return Err(Self::refuse(&next, &format!("a call in round {round}")));
-        }
-        if let Some(of) = retry_of {
-            let first = st
-                .reservations
-                .get(of)
-                .ok_or_else(|| format!("no call {of} to retry"))?;
-            if first.round != round || first.what != what {
-                return Err(format!("call {of} is not a {what} call of round {round}"));
-            }
-            if first.settled.is_none() {
-                return Err(format!("call {of} has not settled; it cannot be retried"));
-            }
-            if first.retry_of.is_some() {
-                return Err(format!("call {of} is itself a retry; it is not retried"));
-            }
-            if st
-                .reservations
-                .values()
-                .any(|r| r.retry_of.as_deref() == Some(of))
-            {
-                return Err(format!("call {of} was already retried once"));
-            }
-        }
-        let c = st.contract.as_ref().ok_or("no contract")?;
-        if st.tokens_used.saturating_add(tokens) > c.budget_tokens {
-            let outcome = Gate::Escalate(Reason::Budget);
-            self.append(&st, Event::Gate { round, outcome }, now)?;
-            return Ok(Reserve::Stop(outcome));
-        }
-        let call = format!("c{}", st.last_seq + 1);
-        self.append(
-            &st,
-            Event::Reserve {
-                round,
-                call: call.clone(),
-                what: what.to_string(),
-                tokens,
-                retry_of: retry_of.map(str::to_string),
-            },
-            now,
-        )?;
-        Ok(Reserve::Go(call))
-    }
-
     /// Record the handle of a reserved call that runs elsewhere, once.
     pub fn bind(&self, call: &str, handle: &str, now: u64) -> Result<(), String> {
         if !short_id(handle, MAX_HANDLE_CHARS, true) {
@@ -742,57 +393,6 @@ impl DiscussionLog {
             Event::Bind {
                 call: call.to_string(),
                 handle: handle.to_string(),
-            },
-            now,
-        )
-        .map(|_| ())
-    }
-
-    /// Record what a reserved call spent, once; it replaces the estimate.
-    pub fn settle(&self, call: &str, tokens: u64, now: u64) -> Result<(), String> {
-        self.settle_as(call, tokens, None, now)
-    }
-
-    /// [`DiscussionLog::settle`] for a call that reported no usage but may
-    /// have spent (a transport timeout, a failure after the request was
-    /// sent; #804): it is charged its reserved estimate, never more (the
-    /// estimate is the call's carve), and the record says why in `charged`.
-    /// Like any settle it is final: a resume cannot charge the call again.
-    /// Returns the tokens charged.
-    pub fn settle_charged(&self, call: &str, why: &str, now: u64) -> Result<u64, String> {
-        let tokens = self
-            .state()?
-            .reservations
-            .get(call)
-            .map(|r| r.tokens)
-            .ok_or_else(|| format!("no reserved call {call}"))?;
-        self.settle_as(call, tokens, Some(why.to_string()), now)?;
-        Ok(tokens)
-    }
-
-    fn settle_as(
-        &self,
-        call: &str,
-        tokens: u64,
-        charged: Option<String>,
-        now: u64,
-    ) -> Result<(), String> {
-        let _guard = self.lock()?;
-        let st = self.state()?;
-        if st.closed.is_some() {
-            return Err("the discussion is closed".into());
-        }
-        match st.reservations.get(call) {
-            Some(r) if r.settled.is_none() => {}
-            Some(_) => return Err(format!("call {call} is already settled")),
-            None => return Err(format!("no reserved call {call}")),
-        }
-        self.append(
-            &st,
-            Event::Settle {
-                call: call.to_string(),
-                tokens,
-                charged,
             },
             now,
         )

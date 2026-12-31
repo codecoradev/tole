@@ -230,6 +230,9 @@ fn two_different_invalid_utf8_outputs_are_a_change() {
     );
 }
 
+/// Linux: a file name is bytes. macOS cannot make this fixture; its half is
+/// `names_with_invalid_bytes_cannot_exist` below (#1414).
+#[cfg(not(target_os = "macos"))]
 #[test]
 fn names_that_differ_only_in_invalid_bytes_are_two_entries() {
     let (cron, work) = dirs("names");
@@ -245,6 +248,19 @@ fn names_that_differ_only_in_invalid_bytes_are_two_entries() {
     // listing would not change.
     std::fs::remove_file(work.join("in").join(OsString::from_vec(b"a\xfe".to_vec()))).unwrap();
     assert!(body_ran(&cron, &tick(&cron, 2)));
+}
+
+/// APFS takes only file names that are valid UTF-8 (`EILSEQ` otherwise), so on
+/// macOS a watched folder never holds two names that differ only in invalid
+/// bytes: the case above cannot arise there. If this fails, it can (#1414).
+#[cfg(target_os = "macos")]
+#[test]
+fn names_with_invalid_bytes_cannot_exist() {
+    let (_cron, work) = dirs("names");
+    for n in [b"a\xff".to_vec(), b"a\xfe".to_vec()] {
+        let e = std::fs::write(work.join(OsString::from_vec(n)), "same").unwrap_err();
+        assert_eq!(e.raw_os_error(), Some(libc::EILSEQ), "{e}");
+    }
 }
 
 #[test]

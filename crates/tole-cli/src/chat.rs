@@ -147,7 +147,7 @@ pub(crate) fn chat_command(
     let mut provider = tole_cli::turn_runner::session_provider(
         cfg,
         &storage,
-        registry.specs(),
+        registry.wire_specs(),
         pinned.as_deref(),
         None,
     )

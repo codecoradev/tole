@@ -166,7 +166,7 @@ struct Cli {
 
     /// Trust preset: auto-allow the fleet's own ecosystem tools without
     /// per-call approval. `internal` = uteke_*/cora_search/mcp_cora_*/
-    /// verify_package/job_*/tole_session_*; `read_only` = every safe
+    /// verify_package/agent_poll/tole_session_*; `read_only` = every safe
     /// read; `workspace` = `read_only` plus write_file/edit_file, which
     /// are jailed to the workspace (#437). Repeatable; flag wins over the TOLE_TRUST env; `none`
     /// (default) = today's behavior. Pure sugar over --allow patterns —
@@ -335,8 +335,8 @@ enum Command {
         #[arg(long)]
         max_steps: Option<mission::budget::Flag>,
 
-        /// Wall-clock cap in minutes. Default: 60 (config `[mission]
-        /// max_minutes`).
+        /// Wall-clock cap of THIS run in minutes; a --resume gets the full N
+        /// again (`+N` = N). Default: 60 (config `[mission] max_minutes`).
         #[arg(long)]
         max_minutes: Option<u64>,
 
@@ -838,10 +838,10 @@ fn main() {
     #[cfg(feature = "tui")]
     let cli = match bare_tui_args() {
         Some(args) => Cli::parse_from(args),
-        None => Cli::parse(),
+        None => Cli::try_parse().unwrap_or_else(|e| tole_cli::allow_hint::exit(e)),
     };
     #[cfg(not(feature = "tui"))]
-    let cli = Cli::parse();
+    let cli = Cli::try_parse().unwrap_or_else(|e| tole_cli::allow_hint::exit(e));
     // `--no-config` drops the owner's user config: owner at a terminal only
     // (#855). Before anything reads the config or starts a command.
     // stdin and stderr both terminals: the `--no-sandbox` rule (#867).
@@ -1017,8 +1017,7 @@ fn dispatch(cli: Cli) -> Result<()> {
             Some(tole_cli::config::layered(&p, &u))
         }
     };
-    // Scoped secret release (#598): which tools may hand which secret to
-    // the processes they start. Every launcher reads it from here.
+    // Scoped secret release (#598): which tools may hand which secret to their processes.
     tole_core::secret_release::set_release(cfg.as_ref().map(|c| c.release()).unwrap_or_default());
     // Sandbox of stdio MCP servers (#601): off unless the user config sets
     // `[sandbox] mode`; the config was validated at load.
@@ -1058,6 +1057,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     {
         eprintln!("tole: warning: {e}");
     }
+    tole_cli::tool_config::set_from(cfg.as_ref());
     // Sandbox of the commands a model makes the host run (#748): off unless
     // `[sandbox.consumers]` says so; validated at load, user layer only.
     if let Err(e) = tole_core::sandbox::command::set_consumers(
@@ -1272,22 +1272,28 @@ fn dispatch(cli: Cli) -> Result<()> {
         }
     }
     #[cfg(feature = "mcp")]
-    let mcp_specs = merge_mcp_specs(
-        &config_apply::values(&settings.mcp_server),
-        settings.no_auto_mcp.value,
-        auto_mcp_specs(),
-    );
-    // Explicit servers only (--mcp-server flag or the config `mcp_server`
-    // list) — the merged `mcp_specs` also contains the cora auto-preset,
-    // which must NOT trigger the server-face refusal below. Always false
-    // in a build without the `mcp` feature (the config key is refused at
-    // startup there, and the flag does not exist).
+    let mcp_specs = {
+        let all = merge_mcp_specs(
+            &config_apply::values(&settings.mcp_server),
+            settings.no_auto_mcp.value,
+            auto_mcp_specs(),
+        );
+        // `tole plugin` manages every server, also one a profile leaves out (#1599).
+        let p = profile.as_ref();
+        let p = p.filter(|_| !matches!(cli.command, Command::Plugin { .. }));
+        tole_cli::mcp_tools::for_profile(all, p)
+    };
+    // Explicit servers only (flag or config; false without the `mcp` feature): the
+    // cora auto-preset must NOT trigger the server-face refusal below.
     let explicit_mcp = settings.mcp_server.is_some();
-    // scan-3 finding fix: the global --workspace/--memory flags now flow
-    // into the host, so `tole serve/acp/mcp` honor them as fallbacks when
-    // the subcommand-level flags are absent (previously they were
-    // silently ignored by those subcommands).
-    let host = HostConfig {
+    // The global --workspace/--memory flags are the fallbacks of `tole serve/acp/mcp`.
+    // Trust presets (#159), expanded once: --trust > TOLE_TRUST > config `trust`; the interactive
+    // faces add the built-in `routine` unless it has `none` (#1490); a child never inherits it.
+    let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
+    let trust_names = config_apply::values(&settings.trust);
+    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
+    let mut host = HostConfig {
+        implicit_trust: trust_tty[trust_extra.len()..].to_vec(),
         profile_name: profile.as_ref().map(|p| p.name.clone()),
         max_tokens: settings.max_tokens.as_ref().map(|t| t.value),
         workspace: settings.workspace.as_ref().map(|w| w.value.clone()),
@@ -1326,15 +1332,7 @@ fn dispatch(cli: Cli) -> Result<()> {
     // #212: where attached images may be read from; best effort — a bad
     // --workspace is reported by the commands that need it.
     tole_cli::turn_runner::set_image_roots(resolve_workspace_root(host.workspace.as_ref()).ok());
-    // Trust presets (issue #159): expand once, before dispatch — every
-    // allow_patterns-consuming subcommand appends these. --trust >
-    // TOLE_TRUST > config `trust`, the higher layer replacing the whole
-    // list (the env splits on commas/whitespace). The interactive faces add
-    // the built-in `routine` preset unless the list has `none` (#1490).
-    let trust_extra = expand_trust(&config_apply::values(&settings.trust))?;
     // `--trust workspace` (#437): an explicit workspace, not a home or root.
-    let trust_names = config_apply::values(&settings.trust);
-    let trust_tty = tole_cli::trust::tty_trust(&trust_names, &trust_extra);
     if trust_names
         .iter()
         .any(|p| p.eq_ignore_ascii_case("workspace"))
@@ -1688,6 +1686,7 @@ fn dispatch(cli: Cli) -> Result<()> {
                     timing: Default::default(),
                 },
             );
+            host.implicit_trust.clear(); // a mission never added the terminal defaults (#1547)
             let registry = match parked {
                 Some(a) => build_registry(a, &host, &allow_patterns)?,
                 None => {

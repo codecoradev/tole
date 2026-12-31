@@ -5,6 +5,7 @@
 // Test-only scratch directory shared with the integration tests (#781).
 pub mod acp_title;
 pub mod advisor_host;
+pub mod allow_hint;
 pub mod approvals;
 pub mod delegation;
 #[cfg(test)]
@@ -29,11 +30,12 @@ pub use delegation::machine_guard;
 pub use delegation::serve_delegation;
 #[doc(inline)]
 pub use delegation::spawned;
-#[cfg(feature = "shell-tools")]
 pub mod approval_grant;
 pub mod approver;
 pub mod serve_support;
 pub mod stdio_prompt;
+#[cfg(unix)]
+pub mod typed_ahead;
 // `serve_support/` holds these modules; the re-exports keep the old top-level paths working.
 #[doc(inline)]
 pub use serve_support::auth;
@@ -131,11 +133,15 @@ pub mod webhook_out;
 pub use plugin::cmd as plugin_cmd;
 #[doc(inline)]
 pub use plugin::gate as plugin_gate;
+pub mod mcp_tools;
 pub mod provider_chain;
 #[cfg(feature = "shell-tools")]
 pub mod review_gate;
 pub mod sibling;
+pub mod tool_config;
+pub mod tool_def_recall;
 pub mod tool_roster;
 pub mod tools;
 #[cfg(feature = "web-builtin")]
 pub mod web_builtin;
+pub mod web_fetch_lane;

@@ -70,6 +70,61 @@ class Gate(unittest.TestCase):
         self.assertIn("| Linux aarch64 | n/a ms", md)
 
 
+class ColdStartBursts(unittest.TestCase):
+    """#1515: a runner stall covered one whole burst of 15 spawns."""
+
+    CEILING = 11.0
+    NORMAL = [2.5] * run.COLD_RUNS
+    STALLED = [11.5] * run.COLD_RUNS
+
+    def test_one_stalled_burst_does_not_fail_wherever_it_falls(self):
+        for i in range(run.COLD_BURSTS):
+            bursts = [self.NORMAL] * run.COLD_BURSTS
+            bursts[i] = self.STALLED
+            self.assertEqual(run.cold_start_value(bursts), 2.5)
+
+    def test_a_regression_in_every_burst_fails_the_gate(self):
+        value = run.cold_start_value([self.STALLED] * run.COLD_BURSTS)
+        _, status = run.gate(report(cold_start_ms=value), BUDGET.replace("ceiling = 10\n", f"ceiling = {self.CEILING}\n", 1))
+        self.assertEqual(status, "fail")
+
+    def test_a_slowdown_in_most_bursts_is_not_outvoted(self):
+        bursts = [self.STALLED] * (run.COLD_BURSTS // 2 + 1) + [self.NORMAL] * (run.COLD_BURSTS // 2)
+        self.assertGreater(run.cold_start_value(bursts), self.CEILING)
+
+    def test_a_missing_or_short_burst_is_an_error_not_a_value(self):
+        for bursts in ([], [self.NORMAL], [self.NORMAL] * (run.COLD_BURSTS + 1), [self.NORMAL, self.NORMAL, [2.5]]):
+            with self.assertRaises(run.HarnessError):
+                run.cold_start_value(bursts)
+
+    def test_measure_spreads_the_bursts_and_keeps_every_sample(self):
+        import sys
+        from unittest import mock
+
+        order = []
+        bursts = iter(([1.0] * run.COLD_RUNS, [30.0] * run.COLD_RUNS, [3.0] * run.COLD_RUNS))
+
+        def burst(_env):
+            order.append("cold")
+            return next(bursts)
+
+        def idle(_env):
+            order.append("idle")
+            return 1.0, [1.0]
+
+        def session(_env, _provider):
+            order.append("session")
+            return {"per_turn_ms": 1.0, "active_rss_mb": 1.0, "samples": {}}
+
+        with mock.patch.multiple(run, cold_start_burst=burst, idle_rss_mb=idle, session_metrics=session):
+            r = run.measure(sys.executable)
+        self.assertEqual(order, ["cold", "idle", "cold", "session", "cold"])
+        self.assertEqual(r["metrics"]["cold_start_ms"], 3.0)
+        self.assertEqual(len(r["samples"]["cold_start_ms"]), run.COLD_BURSTS * run.COLD_RUNS)
+        self.assertEqual(r["samples"]["cold_start_burst_medians_ms"], [1.0, 30.0, 3.0])
+        self.assertIn("Cold start burst medians: 1.00, 30.00, 3.00 ms.", run.render(r))
+
+
 class RoundTrips(unittest.TestCase):
     def test_exact_count_passes_any_other_fails(self):
         run.check_round_trips(31, 30)

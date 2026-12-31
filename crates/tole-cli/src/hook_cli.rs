@@ -19,14 +19,12 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{anyhow, bail, Context};
+use anyhow::{anyhow, bail};
 use clap::Subcommand;
 
+use crate::config::user_edit::{edit, read_config};
 use crate::config::HookConfig;
 use crate::hook_filter;
-
-/// Largest user config `add` / `remove` edit.
-const MAX_CONFIG: u64 = 1024 * 1024;
 
 /// `tole hook <action>`.
 #[derive(Subcommand, Debug)]
@@ -126,38 +124,12 @@ pub fn cli(action: HookAction) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(crate) fn read_config(path: &Path) -> anyhow::Result<String> {
-    match tole_core::delegation_report::read_plain_file(path, MAX_CONFIG) {
-        Ok(Some(b)) => String::from_utf8(b).map_err(|_| anyhow!("{} is not UTF-8", path.display())),
-        Ok(None) => Ok(String::new()),
-        Err(e) => bail!("the user config {} is {e}", path.display()),
-    }
-}
-
 fn hooks_of(
     path: &Path,
     text: &str,
 ) -> anyhow::Result<std::collections::BTreeMap<String, HookConfig>> {
     let cfg = crate::config::parse(text, path).map_err(|e| anyhow!("{e}"))?;
     Ok(cfg.hooks.unwrap_or_default())
-}
-
-/// Writes `text` to `path` through a temporary file and a rename.
-pub(crate) fn write_atomic(path: &Path, text: &str) -> anyhow::Result<()> {
-    let dir = path
-        .parent()
-        .ok_or_else(|| anyhow!("no parent for {}", path.display()))?;
-    std::fs::create_dir_all(dir)?;
-    let tmp = dir.join(format!(".config.toml.tmp-{}", std::process::id()));
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&tmp)
-        .with_context(|| format!("writing {}", tmp.display()))?;
-    f.write_all(text.as_bytes())?;
-    f.sync_all()?;
-    std::fs::rename(&tmp, path).with_context(|| format!("replacing {}", path.display()))?;
-    Ok(())
 }
 
 fn quote(s: &str) -> String {
@@ -187,13 +159,6 @@ pub fn add(path: &Path, route: &str, h: &HookConfig) -> anyhow::Result<String> {
         .is_some_and(|f| !Path::new(f).is_absolute())
     {
         bail!("--key-file must be an absolute path");
-    }
-    let old = read_config(path)?;
-    if hooks_of(path, &old)?.contains_key(route) {
-        bail!(
-            "route `{route}` already exists in {}; remove it first",
-            path.display()
-        );
     }
     // Checked like `tole serve` loads it; a key variable unset in this
     // shell is checked with a stand-in (serve reads the real one).
@@ -225,15 +190,23 @@ pub fn add(path: &Path, route: &str, h: &HookConfig) -> anyhow::Result<String> {
     if let Some(n) = h.max_body_bytes {
         kv("max_body_bytes", n.to_string());
     }
-    let mut new = old.clone();
-    if !new.is_empty() && !new.ends_with('\n') {
-        new.push('\n');
-    }
-    new.push_str(&block);
-    if !hooks_of(path, &new)?.contains_key(route) {
-        bail!("route `{route}` did not round-trip through the config parser");
-    }
-    write_atomic(path, &new)?;
+    edit(path, |old| {
+        if hooks_of(path, old)?.contains_key(route) {
+            bail!(
+                "route `{route}` already exists in {}; remove it first",
+                path.display()
+            );
+        }
+        let mut new = old.to_string();
+        if !new.is_empty() && !new.ends_with('\n') {
+            new.push('\n');
+        }
+        new.push_str(&block);
+        if !hooks_of(path, &new)?.contains_key(route) {
+            bail!("route `{route}` did not round-trip through the config parser");
+        }
+        Ok((Some(new), ()))
+    })?;
     let mut msg = format!(
         "added hook route `{route}` to {}; `tole serve` loads it at start\n",
         path.display()
@@ -287,26 +260,27 @@ fn header_route(line: &str) -> Option<String> {
 
 /// `tole hook remove`: cuts the route's sections, keeps everything else.
 pub fn remove(path: &Path, route: &str) -> anyhow::Result<String> {
-    let old = read_config(path)?;
-    if !hooks_of(path, &old)?.contains_key(route) {
-        bail!("no hook route `{route}` in {}", path.display());
-    }
-    let (mut new, mut inside) = (String::new(), false);
-    for line in old.split_inclusive('\n') {
-        if line.trim_start().starts_with('[') {
-            inside = header_route(line).as_deref() == Some(route);
+    edit(path, |old| {
+        if !hooks_of(path, old)?.contains_key(route) {
+            bail!("no hook route `{route}` in {}", path.display());
         }
-        if !inside {
-            new.push_str(line);
+        let (mut new, mut inside) = (String::new(), false);
+        for line in old.split_inclusive('\n') {
+            if line.trim_start().starts_with('[') {
+                inside = header_route(line).as_deref() == Some(route);
+            }
+            if !inside {
+                new.push_str(line);
+            }
         }
-    }
-    if hooks_of(path, &new)?.contains_key(route) {
-        bail!(
-            "route `{route}` is not written as [hooks.{route}] sections; edit {} by hand",
-            path.display()
-        );
-    }
-    write_atomic(path, &new)?;
+        if hooks_of(path, &new)?.contains_key(route) {
+            bail!(
+                "route `{route}` is not written as [hooks.{route}] sections; edit {} by hand",
+                path.display()
+            );
+        }
+        Ok((Some(new), ()))
+    })?;
     Ok(format!(
         "removed hook route `{route}` from {}\n",
         path.display()

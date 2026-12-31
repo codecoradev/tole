@@ -20,6 +20,8 @@
 //! - **Memory room.** The profile's `memory_room` (default
 //!   `profile-<name>`), sanitized like the CLI's; the request can never set
 //!   it. A child's `TOLE_MEMORY_NAMESPACE` still wins, as on the CLI.
+//! - **MCP servers.** The profile's `mcp_servers` keeps some of the owner's
+//!   servers (#1555); it can never add one.
 //! - **Model.** The profile's `default` tier model when it has one, else the
 //!   server default.
 
@@ -55,6 +57,10 @@ pub struct SessionProfile {
     pub memory_room: String,
     /// The session's effective allow patterns (trust presets included).
     pub allow: Vec<String>,
+    /// The profile opts in to the automatic approval reviewer (#995).
+    pub auto: Option<crate::approvals::auto::ProfileOptIn>,
+    /// The owner's MCP servers it keeps (`None`: all of them).
+    pub mcp_servers: Option<Vec<String>>,
 }
 
 /// Why a selection failed. `status()` is the HTTP answer.
@@ -133,6 +139,12 @@ impl ProfileSource {
             model: p.model.clone().filter(|m| !m.trim().is_empty()),
             memory_room: tole_core::memory::sanitize_namespace(&p.memory_room),
             allow: self.effective_allow(&p.allow),
+            auto: p
+                .approvals_auto
+                .then(|| crate::approvals::auto::ProfileOptIn {
+                    advisor: p.advisor.clone(),
+                }),
+            mcp_servers: p.mcp_servers.clone(),
         }
     }
 
@@ -158,7 +170,10 @@ impl ProfileSource {
         let rows = names.into_iter().map(|name| {
             match Profile::resolve(&cfg, name, base.as_deref(), home.as_deref()) {
                 Ok(p) => {
-                    let persona = p.system_prompt.as_deref().unwrap_or("");
+                    let text = p.system_prompt.as_deref().unwrap_or("");
+                    // Redacted before it is cut: the part of a secret that a
+                    // cut leaves no longer matches.
+                    let persona = secrets.redact(text);
                     let first = persona.lines().map(str::trim).find(|l| !l.is_empty());
                     let tiers = [
                         ("light", &p.models.light),
@@ -176,7 +191,7 @@ impl ProfileSource {
                     serde_json::json!({
                         "name": p.name,
                         "persona": first.map(|l| l.chars().take(200).collect::<String>()),
-                        "persona_chars": persona.chars().count(),
+                        "persona_chars": text.chars().count(),
                         "models": models,
                         "memory_room": p.memory_room,
                         "may_use": p.allow,

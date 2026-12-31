@@ -36,7 +36,7 @@ fn approval_screen(envs: &[(&str, &str)]) -> String {
     t.expect("effort:");
     t.send("write it\r");
     t.expect("create the file Makefile");
-    t.send("n");
+    t.answer("n");
     t.expect("approval denied");
     t.idle();
     t.send("/");

@@ -445,5 +445,5 @@ impl Approver for DelegatedApprover {
 }
 
 #[cfg(test)]
-#[path = "approver_tests.rs"]
+#[path = "../../tests/unit/delegation_approver_tests.rs"]
 mod tests;

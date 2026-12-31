@@ -409,5 +409,5 @@ fn event_type(body: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[path = "send_tests.rs"]
+#[path = "../../tests/unit/webhook_send_tests.rs"]
 mod tests;

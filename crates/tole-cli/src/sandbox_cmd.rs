@@ -22,8 +22,8 @@ use anyhow::{anyhow, bail};
 use clap::Subcommand;
 
 use crate::config::sandbox::BUILTIN_PROFILES;
+use crate::config::user_edit::{edit, read_config};
 use crate::config::SandboxConfig;
-use crate::hook_cli::{read_config, write_atomic};
 
 /// `tole sandbox <action>`.
 #[derive(Subcommand, Debug)]
@@ -235,114 +235,58 @@ fn with_binding(text: &str, server: &str, profile: &str) -> String {
 /// `tole sandbox set <server> --profile <p>`.
 pub fn set(path: &Path, server: &str, profile: &str) -> anyhow::Result<String> {
     let server = server_name(server)?;
-    let old = read_config(path)?;
-    let before = crate::config::parse(&old, path).map_err(|e| anyhow!("{e}"))?;
-    let sb = before.sandbox.clone().unwrap_or_default();
-    sb.resolve_profile(profile).map_err(|e| anyhow!(e))?;
-    if sb
-        .servers
-        .as_ref()
-        .and_then(|m| m.get(server))
-        .is_some_and(|s| s.profile.as_deref() == Some(profile))
-    {
-        return Ok(format!(
-            "{server} is already bound to profile `{profile}` in {}\n",
+    edit(path, |old| {
+        let before = crate::config::parse(old, path).map_err(|e| anyhow!("{e}"))?;
+        let sb = before.sandbox.clone().unwrap_or_default();
+        sb.resolve_profile(profile).map_err(|e| anyhow!(e))?;
+        if sb
+            .servers
+            .as_ref()
+            .and_then(|m| m.get(server))
+            .is_some_and(|s| s.profile.as_deref() == Some(profile))
+        {
+            let note = format!(
+                "{server} is already bound to profile `{profile}` in {}\n",
+                path.display()
+            );
+            return Ok((None, note));
+        }
+        let new = with_binding(old, server, profile);
+        // The edit must change that one binding and nothing else.
+        let after = crate::config::parse(&new, path).map_err(|e| anyhow!("{e}"))?;
+        let mut expect = before.clone();
+        expect
+            .sandbox
+            .get_or_insert_with(Default::default)
+            .servers
+            .get_or_insert_with(Default::default)
+            .insert(
+                server.to_string(),
+                crate::config::sandbox::SandboxServerConfig {
+                    profile: Some(profile.to_string()),
+                },
+            );
+        if after != expect {
+            bail!(
+                "could not edit {} safely (is [sandbox.servers] written another way?); add \
+                 `[sandbox.servers.{}]` with `profile = \"{profile}\"` by hand",
+                path.display(),
+                key(server)
+            );
+        }
+        let mut msg = format!(
+            "bound {server} to profile `{profile}` in {}\n",
             path.display()
-        ));
-    }
-    let new = with_binding(&old, server, profile);
-    // The edit must change that one binding and nothing else.
-    let after = crate::config::parse(&new, path).map_err(|e| anyhow!("{e}"))?;
-    let mut expect = before.clone();
-    expect
-        .sandbox
-        .get_or_insert_with(Default::default)
-        .servers
-        .get_or_insert_with(Default::default)
-        .insert(
-            server.to_string(),
-            crate::config::sandbox::SandboxServerConfig {
-                profile: Some(profile.to_string()),
-            },
         );
-    if after != expect {
-        bail!(
-            "could not edit {} safely (is [sandbox.servers] written another way?); add \
-             `[sandbox.servers.{}]` with `profile = \"{profile}\"` by hand",
-            path.display(),
-            key(server)
-        );
-    }
-    write_atomic(path, &new)?;
-    let mut msg = format!(
-        "bound {server} to profile `{profile}` in {}\n",
-        path.display()
-    );
-    if sb.mode.as_deref().is_none_or(|m| m == "off") {
-        msg.push_str(
-            "note: [sandbox] mode is off, so the binding applies once the sandbox is on\n",
-        );
-    }
-    Ok(msg)
+        if sb.mode.as_deref().is_none_or(|m| m == "off") {
+            msg.push_str(
+                "note: [sandbox] mode is off, so the binding applies once the sandbox is on\n",
+            );
+        }
+        Ok((Some(new), msg))
+    })
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn bound(text: &str, server: &str, profile: &str) -> String {
-        let new = with_binding(text, server, profile);
-        let cfg = crate::config::parse(&new, Path::new("c.toml")).unwrap();
-        let sb = cfg.sandbox.unwrap();
-        assert_eq!(
-            sb.servers.unwrap()[server].profile.as_deref(),
-            Some(profile),
-            "{new}"
-        );
-        new
-    }
-
-    #[test]
-    fn appends_a_table_after_a_file_without_a_final_newline() {
-        let new = bound("model = \"m\"", "gh", "strict");
-        assert_eq!(
-            new,
-            "model = \"m\"\n\n[sandbox.servers.gh]\nprofile = \"strict\"\n"
-        );
-    }
-
-    #[test]
-    fn edits_the_profile_line_of_an_existing_table_and_keeps_its_neighbours() {
-        let old = "[sandbox.servers.a]\nprofile = \"server\"\n[sandbox.servers.b]\nprofile = \"server\"\n";
-        let new = bound(old, "b", "strict");
-        assert_eq!(
-            new,
-            "[sandbox.servers.a]\nprofile = \"server\"\n[sandbox.servers.b]\nprofile = \"strict\"\n"
-        );
-    }
-
-    #[test]
-    fn inserts_the_profile_into_a_table_that_has_none_and_reads_quoted_headers() {
-        let new = bound("[ sandbox.servers.\"a\" ]\n# note\n", "a", "strict");
-        assert_eq!(
-            new,
-            "[ sandbox.servers.\"a\" ]\nprofile = \"strict\"\n# note\n"
-        );
-        let new = bound("[sandbox.servers.a]", "a", "strict");
-        assert_eq!(new, "[sandbox.servers.a]\nprofile = \"strict\"\n");
-    }
-
-    #[test]
-    fn a_name_that_is_not_a_bare_key_is_quoted() {
-        let new = bound("", "my.srv", "strict");
-        assert!(new.contains("[sandbox.servers.\"my.srv\"]"), "{new}");
-    }
-
-    #[test]
-    fn a_connection_key_is_reduced_to_the_server_name() {
-        assert_eq!(server_name("gh@/w/x").unwrap(), "gh");
-        assert_eq!(server_name("gh").unwrap(), "gh");
-        assert!(server_name("@/w").is_err());
-        assert!(server_name("").is_err());
-    }
-}
+#[path = "../tests/unit/sandbox_cmd_tests.rs"]
+mod tests;

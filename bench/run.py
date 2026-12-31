@@ -10,7 +10,9 @@ no network, no secrets) and compares the result with bench/budget.toml.
     run.py release-report --tag vX.Y.Z reports...                # release table
 
 Metrics (all five are budgeted per platform):
-  cold_start_ms   wall time of `tole --version`, median of N spawns
+  cold_start_ms   wall time of `tole --version`: COLD_BURSTS bursts of COLD_RUNS
+                  spawns, taken before, between and after the other metrics;
+                  the value is the median of the burst medians (#1515)
   idle_rss_mb     VmRSS of a `tole serve` daemon that is up and idle
   active_rss_mb   peak RSS (the child's /proc VmHWM) of one `tole run` that makes
                   ROUNDS_LONG provider round-trips, half of them tool calls
@@ -46,7 +48,8 @@ from pathlib import Path
 import budget
 
 HERE = Path(__file__).resolve().parent
-COLD_RUNS = 15
+COLD_RUNS = 15  # spawns per burst
+COLD_BURSTS = 3  # odd: one stalled burst is outvoted, two are not
 IDLE_RUNS = 3
 WALL_RUNS = 11
 ROUNDS_SHORT = 2
@@ -215,10 +218,20 @@ def _spawn_wait(cmd: list[str], env: Env, timeout: float = 120.0, track_rss: boo
     return wall, peak
 
 
-def cold_start_ms(env: Env) -> tuple[float, list[float]]:
+def cold_start_burst(env: Env) -> list[float]:
+    """One burst of COLD_RUNS consecutive spawns, in ms. A burst lasts well
+    under a second, so one stall of the runner can cover all of it."""
     _spawn_wait([env.bin, "--version"], env)  # warm the page cache: "cold" = new process, not cold disk
-    xs = [_spawn_wait([env.bin, "--version"], env)[0] * 1000 for _ in range(COLD_RUNS)]
-    return statistics.median(xs), xs
+    return [_spawn_wait([env.bin, "--version"], env)[0] * 1000 for _ in range(COLD_RUNS)]
+
+
+def cold_start_value(bursts: list[list[float]]) -> float:
+    """Median of the burst medians: a stall that covers one burst is outvoted, a
+    slowdown present in most bursts is not. The number of bursts is fixed, so
+    this is not a retry: every burst counts, whatever the others measured."""
+    if len(bursts) != COLD_BURSTS or any(len(b) != COLD_RUNS for b in bursts):
+        raise HarnessError(f"expected {COLD_BURSTS} cold-start bursts of {COLD_RUNS}, got {[len(b) for b in bursts]}")
+    return statistics.median(statistics.median(b) for b in bursts)
 
 
 def _free_port() -> int:
@@ -320,15 +333,18 @@ def measure(binary: str) -> dict:
     with tempfile.TemporaryDirectory(prefix="tole-bench-") as d:
         env = Env(binary, Path(d), provider.url)
         try:
-            cold, cold_x = cold_start_ms(env)
+            # Spread over the job on purpose: before, between and after.
+            bursts = [cold_start_burst(env)]
             idle, idle_x = idle_rss_mb(env)
+            bursts.append(cold_start_burst(env))
             sess = session_metrics(env, provider)
+            bursts.append(cold_start_burst(env))
         finally:
             provider.close()
     version = subprocess.run([env.bin, "--version"], capture_output=True, text=True).stdout.strip()
     binary_size_mib = Path(env.bin).stat().st_size / 1048576
     metrics = {
-        "cold_start_ms": cold,
+        "cold_start_ms": cold_start_value(bursts),
         "idle_rss_mb": idle,
         "active_rss_mb": sess["active_rss_mb"],
         "per_turn_ms": sess["per_turn_ms"],
@@ -345,7 +361,12 @@ def measure(binary: str) -> dict:
         "commit": os.environ.get("GITHUB_SHA", ""),
         "rounds": {"short": ROUNDS_SHORT, "long": ROUNDS_LONG},
         "metrics": metrics,
-        "samples": {"cold_start_ms": cold_x, "idle_rss_mb": idle_x, **sess["samples"]},
+        "samples": {
+            "cold_start_ms": [x for b in bursts for x in b],  # every spawn, in burst order
+            "cold_start_burst_medians_ms": [statistics.median(b) for b in bursts],
+            "idle_rss_mb": idle_x,
+            **sess["samples"],
+        },
     }
 
 
@@ -423,6 +444,9 @@ def render(report: dict) -> str:
         mark = "" if not v or v["ok"] else " **OVER**"
         shown = "n/a" if val is None else f"{val:.2f} {UNITS[m]}"
         lines.append(f"| {LABELS[m]} | {shown} | {cell} | {head}{mark} |")
+    medians = report.get("samples", {}).get("cold_start_burst_medians_ms")
+    if medians:  # in the job log too: the artifact is not always at hand when a run is questioned
+        lines += ["", f"Cold start burst medians: {', '.join(f'{x:.2f}' for x in medians)} ms."]
     return "\n".join(lines) + "\n"
 
 
