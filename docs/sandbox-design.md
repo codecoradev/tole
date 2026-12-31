@@ -1022,9 +1022,9 @@ on every project of that kind, and a missing sandbox into a refusal).
   `required` on a host with no backend still refuses; explicit `off` disables.
 - **What "no backend at all" covers.** Exactly the `Availability::Unavailable`
   answers of `sandbox::detect`: no `bwrap` on an absolute `PATH` entry, a `bwrap`
-  below 0.8 (no `--disable-userns`), a `bwrap` whose smoke run (`--ro-bind / /
-  true`) fails because it cannot create a namespace (user namespaces refused,
-  also inside a container), and every non-Linux host. Nothing else degrades.
+  below 0.8 (no `--disable-userns`), a `bwrap` whose smoke run fails because it
+  cannot create a namespace, a mount or its own `/proc` here (also inside a
+  container, §13.1), and every non-Linux host. Nothing else degrades.
 - **Finding the backend (hardened with the flip).** The default degrades on a
   negative answer, so the answer must be right: `bwrap` is an executable regular
   file in an ABSOLUTE `PATH` entry (a relative or empty entry means the working
@@ -1235,10 +1235,12 @@ as a refusal; the first usable candidate is executed to be probed, and a
 writable ABSOLUTE `PATH` directory is still trusted, as for every mode.
 
 At startup tole resolves the backend once: `bwrap` on `PATH`, version
-≥ 0.8, then a self-test spawn (`bwrap … -- /bin/true`, ~8 ms) to catch
-kernels or containers that refuse user namespaces (Docker's default
-seccomp profile, Ubuntu's AppArmor userns restriction without bwrap's
-profile). The result is cached for the process.
+≥ 0.8, then a self-test spawn of `true` (~8 ms) with the namespace, mount
+and capability steps every real launch takes, to catch kernels or containers that refuse
+one of them (Docker's default seccomp profile, a masked `/proc`, Ubuntu's
+AppArmor userns restriction without bwrap's profile). Until #1016 the self-test
+was only `--ro-bind / / true`, so a container that allowed namespaces but masked
+`/proc` counted as usable and every sandboxed command then failed (§13.1). The result is cached for the process.
 
 | Mode | Sandbox works | Sandbox unavailable |
 |---|---|---|
@@ -1433,9 +1435,8 @@ there is no sandbox at all. See §2.2.
   `bwrap` works there depends on the AppArmor profile in place (`srt`'s
   README asks owners to lift the restriction). The probe kernel has no
   such restriction, so this is untested here; the self-test of §10
-  detects it either way. Inside default Docker containers user namespaces
-  are usually refused: the self-test fails and `required` servers do not
-  start there.
+  detects it either way. Inside a default Docker container it fails: see
+  §13.1.
 - **macOS:** no namespaces and no `/proc`. `sandbox-exec` with a Seatbelt
   profile can deny reads and writes by path and allow network only to a
   localhost proxy port, which covers S2–S5. Not testable here; whether
@@ -1450,6 +1451,44 @@ there is no sandbox at all. See §2.2.
   install. Windows gets no sandbox: third-party stdio servers need
   `mode = "optional"` or an HTTP server, and unverified ones are
   unavailable.
+
+### 13.1 Inside a container, measured (#1016)
+
+2026-12-23: Docker Engine 29.9.3, bubblewrap 0.9.0 (`ubuntu:24.04`), Linux
+6.18 x86_64 without AppArmor, uid 10001, a debug `tole` with a mock provider
+running `tole mission --verify "touch ran"`. "Hardened" is `--cap-drop ALL
+--security-opt no-new-privileges`, as in the compose template.
+
+| Container | `bwrap` | `tole doctor` | `verify` absent (default) | `optional` / `required` |
+|---|---|---|---|---|
+| Docker default, hardened or not | no namespace | unavailable | runs unsandboxed, with the warning | refused before the first turn |
+| `--cap-add SYS_ADMIN` | `pivot_root` refused | unavailable | runs unsandboxed, with the warning | refused before the first turn |
+| hardened, `seccomp=unconfined` | cannot mount `/proc` | unavailable (**"usable" before #1016**) | runs unsandboxed, with the warning (**refused before**) | refused before the first turn |
+| hardened, the five-call profile | cannot mount `/proc` | unavailable (**"usable" before**) | same as the row above | refused before the first turn |
+| hardened, the five-call profile and `systempaths=unconfined` | works | usable | sandboxed | sandboxed |
+
+- The five calls are `clone`, `mount`, `pivot_root`, `umount2` and `unshare`,
+  added to Docker's default profile by `scripts/container/seccomp-bwrap.py`.
+  `bwrap` failed without any one of them.
+- `systempaths=unconfined` is needed because the kernel lets a user namespace
+  mount a new `/proc` only where the visible one has nothing masked over it.
+- The self-test shares the network, as `network = "host"` launches do: where only
+  the network namespace is refused, a `network = "none"` launch fails and its
+  command is refused; it does not count as "no backend".
+- `verify` is unattended, so an `optional` the owner wrote counts as `required`.
+- **Not measured:** rootless Podman, Docker with an AppArmor or SELinux profile
+  (Ubuntu, Fedora: expect one more refusal), aarch64, Kubernetes, and the
+  published image (it has no `bwrap`).
+
+**What it costs.** The five calls give every process in the container the
+kernel's unprivileged user namespace surface, which Docker's profile exists to
+hide, and `systempaths=unconfined` shows it `/proc` files Docker masks (as uid
+10001 `/proc/keys` became readable; `/proc/kcore`, `/proc/timer_list` and
+`/proc/sysrq-trigger` stayed closed). In exchange a command can no longer read
+the secrets and ledgers tole can. **DECISION NEEDED (#1016):** which of the two
+the published image documents as its setup. Recommendation: the container as the
+boundary, with the consumers set to `off` on purpose, and the relaxed container
+as the documented opt-in; the image ships neither `bwrap` nor a profile today.
 
 ## 14. Audit findings and what the sandbox closes
 

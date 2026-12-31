@@ -7,7 +7,9 @@ mod edit;
 
 use std::path::PathBuf;
 
-use tole_core::approval::{deny_program, pattern_allows, ToolRequest, COMMAND_WRAPPERS};
+#[cfg(feature = "shell-tools")]
+use tole_core::approval::{deny_program, COMMAND_WRAPPERS};
+use tole_core::approval::{pattern_allows, ToolRequest};
 use tole_core::tool::Risk;
 
 use crate::approver::{GrantSink, Offer};
@@ -20,12 +22,14 @@ pub use edit::{add_allow, Saved};
 /// filter on top of the exact-argv rule: wrappers, shells, interpreters,
 /// network tools, runners (`npm run`, `make`, `go run`) and deleters are not
 /// here, so they get no offer; the owner can still write a pattern by hand.
+#[cfg(feature = "shell-tools")]
 const PROGRAMS: &[&str] = &[
     "cargo", "ls", "cat", "head", "tail", "wc", "grep", "rg", "stat", "which",
 ];
 
 /// Subcommands that publish, rewrite history, fetch, run other programs or log
 /// in: an extra refusal on top of the exact-argv rule.
+#[cfg(feature = "shell-tools")]
 const NEVER_SUB: &[(&str, &[&str])] = &[
     (
         "git",
@@ -85,6 +89,7 @@ const NEVER_SUB: &[(&str, &[&str])] = &[
 /// Arguments (or the part before `=`) that make a read-only looking command
 /// write a file, read outside the workspace, load configuration or run another
 /// program. Refused even inside an exact argv.
+#[cfg(feature = "shell-tools")]
 const NEVER_ARG: &[&str] = &[
     "-c",
     "-o",
@@ -127,14 +132,17 @@ const NEVER_ARG: &[&str] = &[
 /// `add`, `update`, `fetch`, `vendor`, `fix`, `clean`, `new`, `init`, `package`,
 /// `remove`, `install`, `run`, `publish` and the rest get no offer). The other
 /// programs in [`PROGRAMS`] take no subcommand.
+#[cfg(feature = "shell-tools")]
 const CARGO_SUBS: &[&str] = &[
     "build", "check", "test", "clippy", "fmt", "doc", "tree", "metadata",
 ];
 
 /// Letters that make a short-option group dangerous wherever they sit in it
 /// (`-ofoo`, `-Ocmd`, `-ffile`, `-cX`): refused anywhere in a `-xyz` group.
+#[cfg(feature = "shell-tools")]
 const NEVER_SHORT: &[u8] = b"cfoOZ";
 
+#[cfg(feature = "shell-tools")]
 fn word(s: &str, prog: bool) -> bool {
     !s.is_empty()
         && !s.starts_with('-')
@@ -148,6 +156,7 @@ fn word(s: &str, prog: bool) -> bool {
 /// An argument an exact-argv pattern can carry unchanged: printable, no glob
 /// characters, no quotes or spaces (so the pattern splits back into the same
 /// argv), no `/` anywhere (so no path at all), not `..`, not on [`NEVER_ARG`].
+#[cfg(feature = "shell-tools")]
 fn plain_arg(a: &str) -> bool {
     let head = a.split_once('=').map_or(a, |(h, _)| h);
     !a.is_empty()
@@ -210,6 +219,7 @@ pub fn grant_pattern(req: &ToolRequest<'_>) -> Option<String> {
         "write_file" | "edit_file" => {
             format!("{}{}", req.tool, tole_core::approval::WORKSPACE_GUARD)
         }
+        #[cfg(feature = "shell-tools")]
         "run_command" => command_pattern(req)?,
         _ => return None,
     };
@@ -217,6 +227,7 @@ pub fn grant_pattern(req: &ToolRequest<'_>) -> Option<String> {
     (pattern.len() <= 150 && pattern_allows(&pattern, req)).then_some(pattern)
 }
 
+#[cfg(feature = "shell-tools")]
 fn command_pattern(req: &ToolRequest<'_>) -> Option<String> {
     let argv =
         tole_core::run_command::RunCommandTool::split_argv(req.input.get("command")?.as_str()?)

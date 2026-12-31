@@ -396,6 +396,7 @@ fn an_unparseable_url_built_without_parse_is_an_error_and_the_reactor_survives()
             },
             secret_grant: None,
             workspace: None,
+            tools: None,
         };
         probe_server_extras(&c);
         let err = get_server_prompt(&name, "p", Default::default()).unwrap_err();

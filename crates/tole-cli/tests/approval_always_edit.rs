@@ -1,7 +1,5 @@
 //! "Always allow this tool" (#1490): the edit of the user config.
 
-#![cfg(feature = "shell-tools")]
-
 mod common;
 use common::TestDir;
 use serde_json::Value;
@@ -194,4 +192,22 @@ fn the_sink_offers_the_derived_pattern_and_names_where_it_goes() {
         .is_none());
     assert!(sink.persist("todo_write").unwrap().contains("saved"));
     assert!(sink.persist("todo_write").unwrap().contains("already"));
+}
+
+/// `write_file` and `todo_write` exist in every build, so their offer does too;
+/// a command pattern needs the build's `run_command` (#1516).
+#[test]
+fn the_offer_does_not_need_shell_tools_but_a_command_pattern_does() {
+    let d = dir();
+    let sink = UserConfigGrants::at(d.path().join("config.toml"), None);
+    let v = Value::Null;
+    let mut w = req("write_file", Risk::Write, &v);
+    w.target = Some("src/a.rs".into());
+    assert_eq!(sink.offer(&w).unwrap().pattern, "write_file@workspace");
+    w.target = Some("Makefile".into());
+    assert!(sink.offer(&w).is_none());
+    let c = serde_json::json!({ "command": "cargo test" });
+    let o = sink.offer(&req("run_command", Risk::Write, &c));
+    let want = cfg!(feature = "shell-tools").then_some("run_command:cargo test");
+    assert_eq!(o.as_ref().map(|o| o.pattern.as_str()), want);
 }

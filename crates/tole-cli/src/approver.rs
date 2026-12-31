@@ -193,15 +193,6 @@ impl<P: PromptFn> InteractiveApprover<P> {
 
 impl<P: PromptFn> Approver for InteractiveApprover<P> {
     fn decide(&self, req: &ToolRequest<'_>) -> Verdict {
-        if req.risk == Risk::Destructive {
-            // Never auto-allowed: always a human decision. Runtime
-            // patterns and auto-write are unreachable for this tier.
-            return self.ask(req);
-        }
-        let auto_write = *self
-            .auto_write
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
         let patterns = self
             .patterns
             .lock()
@@ -210,6 +201,18 @@ impl<P: PromptFn> Approver for InteractiveApprover<P> {
         // command wrapper under a run_command deny always asks the human.
         let verdict = pattern_verdict(&patterns, req);
         drop(patterns);
+        if req.risk == Risk::Destructive {
+            // Never auto-allowed: a human decision, unless a deny refuses it
+            // first (#1548). Allow patterns and auto-write never reach it.
+            return match verdict {
+                PatternVerdict::Deny => Verdict::Deny,
+                _ => self.ask(req),
+            };
+        }
+        let auto_write = *self
+            .auto_write
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
         match verdict {
             PatternVerdict::Deny => Verdict::Deny,
             PatternVerdict::Ask => self.ask(req),

@@ -47,6 +47,8 @@ impl App {
     fn on_paste(&mut self, raw: &str) -> Action {
         self.armed = false;
         if self.approval.is_some() {
+            // Like a typed-ahead key, it restarts the prompt's wait (#1542).
+            self.arm_approval();
             return Action::None;
         }
         let text = paste::normalize(raw);
@@ -88,8 +90,9 @@ impl App {
             return Action::Redraw;
         }
         self.armed = false;
+        let held = self.note_key(key);
         if let Some(p) = self.approval.take() {
-            return self.answer(p, key);
+            return self.answer(p, key, held);
         }
         if self.picker.is_some() {
             return self.picker_key(key.key);
@@ -233,6 +236,7 @@ impl App {
                 return match self.editor.submit() {
                     Some(text) => {
                         self.running = true;
+                        self.turn_prompt = Some(text.clone());
                         self.saw_text = false;
                         self.images_sent();
                         let echoed = self.transcript.line(Kind::User, &format!("> {text}"));
@@ -247,10 +251,19 @@ impl App {
             Key::Char(c) if !ctrl => {
                 self.menu_sel = 0;
                 self.at_sel = 0;
-                if c == '@' {
-                    // #1524: rebuilt on every open, so files created earlier
-                    // in the run (by the agent's own tools) are listed too.
-                    // The walk is capped (depth ≤ 3, 2000 files), cheap.
+                let word_start = self
+                    .editor
+                    .text()
+                    .chars()
+                    .last()
+                    .is_none_or(char::is_whitespace);
+                if c == '@' && word_start {
+                    // #1524: rebuilt each time the panel opens, so files
+                    // created earlier in the run (by the agent's own tools)
+                    // are listed too. Only an `@` that starts a word opens
+                    // it (#1544): one inside a word (`a@b`, `@x@`) keeps
+                    // the list, so the capped walk (depth ≤ 3, 2000 files)
+                    // runs once per panel, never per keystroke.
                     let root = self
                         .files_root
                         .clone()
@@ -269,20 +282,19 @@ impl App {
         Action::Redraw
     }
 
-    /// y/n answer (plain keys only); Esc denies AND cancels the turn; anything else re-asks.
-    fn answer(&mut self, p: Pending, key: KeyPress) -> Action {
+    /// y/n/a answer (plain keys only); Esc denies AND cancels the turn;
+    /// anything else re-asks. An answer key counts only once the prompt has
+    /// armed (#1542, see `arm`), and `a` only when pressed a second time.
+    fn answer(&mut self, p: Pending, key: KeyPress, held: bool) -> Action {
         // y / n are the plain keys: Alt+Y or Ctrl+N (a user may bind those to
         // something else) never answer a prompt by accident.
         let plain = !key.mods.ctrl && !key.mods.alt;
+        // Only when the request offered it, and never for a Destructive one.
+        let always_ok = p
+            .request
+            .always_shown()
+            .is_some_and(|a| self.always_visible(&a));
         let (verdict, note) = match key.key {
-            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
-            // Only when the request offered it, and never for a Destructive one.
-            Key::Char('a' | 'A')
-                if plain && p.request.always().is_some_and(|a| self.always_visible(a)) =>
-            {
-                (Answer::Always, "allowed, and always (saving...)")
-            }
-            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             Key::Esc => {
                 p.resolve(Verdict::Deny);
                 let lines = self.transcript.line(Kind::Note, "  denied");
@@ -290,15 +302,39 @@ impl App {
                 self.return_queue(Vec::new());
                 return Action::Cancel;
             }
+            // Typed ahead of the prompt (or a paste arriving as keys): the key
+            // is dropped and the wait starts again.
+            // A held key (an auto-repeat) never answers: it, too, restarts
+            // the wait.
+            _ if self.too_early() || held => return self.keep_asking(p, Action::None),
+            Key::Char('y' | 'Y') if plain => (Answer::Once, "allowed"),
+            Key::Char('a' | 'A') if plain && always_ok && self.confirm_always => {
+                (Answer::Always, "allowed, and always (saving...)")
+            }
+            Key::Char('a' | 'A') if plain && always_ok => {
+                self.confirm_always = true;
+                return self.keep_asking(p, Action::Redraw);
+            }
+            Key::Char('n' | 'N') if plain => (Answer::Deny, "denied"),
             _ => {
-                self.approval = Some(p);
-                return Action::None;
+                let shown = std::mem::take(&mut self.confirm_always);
+                let act = if shown { Action::Redraw } else { Action::None };
+                return self.keep_asking(p, act);
             }
         };
+        self.confirm_always = false;
         p.resolve_answer(verdict);
         let lines = self.transcript.line(Kind::Note, &format!("  {note}"));
         self.out.extend(lines);
         Action::Redraw
+    }
+
+    /// Put the prompt back and start its wait again: the next answer needs a
+    /// quiet moment first.
+    fn keep_asking(&mut self, p: Pending, act: Action) -> Action {
+        self.approval = Some(p);
+        self.arm_approval();
+        act
     }
 
     fn cancel(&mut self) -> Action {

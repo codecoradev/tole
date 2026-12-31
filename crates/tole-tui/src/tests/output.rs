@@ -172,3 +172,20 @@ fn a_stopped_turn_names_the_way_back_to_its_prompt() {
     app.on_key(key(KeyCode::Up));
     assert_eq!(app.editor.text(), "do the thing");
 }
+
+/// #1544: a steer and a queued follow-up sent while the turn ran entered the
+/// history too; the stopped turn's prompt is still the one Up recalls.
+#[test]
+fn up_recalls_the_stopped_prompt_not_what_was_sent_meanwhile() {
+    let mut app = App::default();
+    assert!(matches!(typed(&mut app, "do the thing"), Action::Submit(_)));
+    assert!(matches!(typed(&mut app, "go left"), Action::Steer(_)));
+    type_str(&mut app, "later");
+    app.on_key(alt(KeyCode::Enter));
+    app.on_msg(Msg::Done(TurnEnd::Stopped("provider error".into())));
+    // The queued follow-up is back in the draft; Up stashes it and recalls
+    // the failed prompt, not the steer.
+    assert_eq!(app.editor.text(), "later");
+    app.on_key(key(KeyCode::Up));
+    assert_eq!(app.editor.text(), "do the thing");
+}

@@ -513,16 +513,11 @@ The container is **not** the command sandbox of
   `verify` and `turnend` would run unsandboxed (`doctor` is not `serve`: what a
   serve does with them is the `optional` sentence below, which was not tested
   here). It
-  needs unprivileged user namespaces, which a container usually forbids. One
-  data point, **not** a bubblewrap test: on Docker 29.9.3 with its default
-  seccomp profile, `unshare --user --map-root-user true` as uid 10001 in the
-  pinned Debian image fails with `Operation not permitted`, and succeeds with
-  `--security-opt seccomp=unconfined`. Whether `bwrap` itself then works, what
-  `optional` and `required` do in each case, and which setup the image should
-  ship is the open measurement of #1016; this recipe does not claim an answer.
-  Enabling user namespaces means relaxing the container (a custom seccomp
-  profile, `apparmor=unconfined`, or a `CAP_SYS_ADMIN` grant), which removes
-  part of what the container gave you. Note that in `tole serve` an `optional`
+  needs unprivileged user namespaces and a `/proc` with nothing masked, and a
+  default container has neither: see "The command sandbox inside the container"
+  below for what was measured and how to turn it on.
+  Turning it on means relaxing the container, which removes part of what it gave
+  you. Note that in `tole serve` an `optional`
   sandbox counts as `required` (nobody can answer a prompt), so configuring a
   sandbox that cannot start makes the consumer refuse to run rather than fall
   back (sandbox-design.md, threat-model.md #601). A host with rootless Podman or
@@ -531,6 +526,47 @@ The container is **not** the command sandbox of
   secret keeps the value out of the image, the compose file and `docker inspect`;
   `root` on the VPS and the container's own user can read it.
 - **One user.** There is one credential and no identity bound to a session.
+
+### The command sandbox inside the container
+
+Pick one, on purpose. `tole doctor` in the container says which one you have; the
+measurements are in [sandbox-design.md](sandbox-design.md) section 13.1.
+
+**The container is the boundary** (what the recipe gives you). Say so in the user
+config, so that `verify` and the stop gates run without a warning each time
+instead of falling back by accident:
+
+```toml
+[sandbox.consumers]
+verify = "off"
+turnend = "off"
+```
+
+**A sandbox inside the container.** Commands then see the workspace but not
+`/data` or `/run/secrets`. It needs all three of these:
+
+1. `bubblewrap` 0.8 or later in the image (add it to the `apt-get install` line of
+   the `Dockerfile`; Debian bookworm and Ubuntu 24.04 package one).
+2. A seccomp profile that allows five more calls. Make it from the profile of your
+   Docker version ([moby/profiles](https://github.com/moby/profiles),
+   `seccomp/default.json`):
+   `scripts/container/seccomp-bwrap.py default.json > seccomp-bwrap.json`.
+3. An unmasked `/proc`. In the compose file, on the `tole` service only:
+
+```yaml
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=./seccomp-bwrap.json
+      - systempaths=unconfined
+```
+
+Keep `cap_drop: [ALL]` and the non-root user; `CAP_SYS_ADMIN` is not needed and did
+not help. `seccomp=unconfined` works in place of step 2 but opens far more. The
+price is real: code in the container reaches the kernel's user namespace code, a
+frequent source of privilege escalation bugs, and more of `/proc`. On a host with
+AppArmor or SELinux expect one more refusal (not measured). Then set `verify`,
+`turnend` and the other consumers to `required`, so that a container that lost
+these settings refuses instead of running unsandboxed.
 
 ## If the token leaks, and rotating it
 
@@ -641,8 +677,8 @@ Decided by the owner (2026-11-28) and implemented by `container.yml`:
 5. **Provenance.** Not done: no signature, SBOM or attestation. Still open for
    the owner. (`packages: write` is limited to the two pushing jobs.)
 6. **A build-only job for pull requests.** Done (path-filtered).
-7. **Sandbox in the image** (bubblewrap, a seccomp profile): decided by #1016, not
-   here.
+7. **Sandbox in the image** (bubblewrap, a seccomp profile): measured (#1016), still
+   the owner's decision; the image ships neither.
 
 Still open on #1015: a retention rule for the
 daily `nightly-YYYYMMDD` tags (they accumulate; a cleanup job is a follow-up).
@@ -762,7 +798,7 @@ difference, and its sizes are recorded in `docs/perf.md`); the Caddy certificate
 compose network; the stack with a real model provider; a stop during a running
 turn (graceful drain in a container) on that host; `tole serve --transport mcp` or
 `--auth basic` in the image; the desktop's remote entry; Podman; any
-bubblewrap run (#1016); an external client from another machine; a published
+bubblewrap run in this image (#1016; other images: "The command sandbox inside the container"); an external client from another machine; a published
 image pulled by a second machine over the registry (the nightly publishes one;
 nothing consumed it from a VPS yet).
 

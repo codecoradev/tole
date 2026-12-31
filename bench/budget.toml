@@ -17,7 +17,8 @@
 # --- Re-baselining from the first develop CI runs is a follow-up.)
 
 [x86_64-linux.cold_start_ms]
-# Wall time of `tole --version`, median of 15 spawns, page cache warm.
+# Wall time of `tole --version`, page cache warm. The baseline is the median of
+# 15 spawns; since #1515 the value is the median of three such bursts' medians.
 # Process spawn is scheduler-bound and the noisiest figure on a shared CI
 # runner, so it gets the widest headroom (x4).
 baseline = 3.4

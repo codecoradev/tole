@@ -15,7 +15,9 @@ use std::sync::Arc;
 
 use tole_core::child_env::DiscussionScope;
 use tole_core::delegation_approvals::{Choice, ExpireReason, Status};
-use tole_core::discussion::{self, Contract, ToolVerdict};
+use tole_core::discussion::{
+    self, participant_request_in, Context, Contract, Contribution, RoundSummary, ToolVerdict,
+};
 use tole_core::discussion_log::{Next, State};
 
 use crate::config::Config;
@@ -83,6 +85,12 @@ pub fn resolve(specs: &[String], servers: &[String]) -> Result<Vec<String>, Stri
                      needs no change"
                 ));
             }
+            if !crate::mcp_tools::offers(server, tool) {
+                return Err(format!(
+                    "--tool {spec:?}: `[mcp_tools]` in your config does not list this tool of \
+                     `{server}`, so a helper would not have it"
+                ));
+            }
             // Server names cannot hold `_` (`McpServerConfig::parse`), so two servers cannot
             // share a registry name today; refuse it anyway if a configured name ever could.
             if let Some(other) = servers
@@ -122,6 +130,54 @@ pub fn scope(st: &State, c: &Contract) -> DiscussionScope {
         id: c.id.clone(),
         tools: c.tools.clone(),
         granted: st.tool_grants().into_iter().collect(),
+    }
+}
+
+/// Least tokens carved for an independent participant (a child mission
+/// takes several provider steps).
+pub const INDEPENDENT_MIN_TOKENS: u64 = 20_000;
+
+const INDEPENDENT_NOTE: &str = "You take part in this discussion as an independent, read-only \
+reviewer. Do not change anything. Hand in your contribution with delegate_report: its summary is \
+your contribution, its risks your objections.";
+
+/// The task of an independent participant asked `req` that may use `tools`,
+/// and the tokens its turn reserves.
+pub(super) fn task(req: &[(&'static str, String)], tools: &[String]) -> (String, u64) {
+    let mut task = format!("{}\n\n{}\n\n{INDEPENDENT_NOTE}", req[0].1, req[1].1);
+    if !tools.is_empty() {
+        task = format!("{task}\n\n{}", task_note(tools));
+    }
+    let need = (task.len() as u64 / 4).max(INDEPENDENT_MIN_TOKENS);
+    (task, need)
+}
+
+impl Driver {
+    /// What `who` is asked in `round`: the contract, what `cx` adds, the digest
+    /// before it and its own last turn (`before`), and the owner's description
+    /// of it. An independent participant reads the background files itself, so
+    /// it is not shown their excerpts.
+    pub(super) fn voice_request(
+        &self,
+        c: &Contract,
+        round: u32,
+        who: &str,
+        before: (Option<&RoundSummary>, Option<&Contribution>),
+        cx: &Context<'_>,
+    ) -> Vec<(&'static str, String)> {
+        let mut cx = *cx;
+        if self.independent.contains_key(who) {
+            cx.background = &[];
+        }
+        let mut req = participant_request_in(c, round, who, before.0, before.1, &cx);
+        if let Some(persona) = self.voices.get(who).and_then(|v| v.persona.as_ref()) {
+            req[0].1 = format!(
+                "{}\n\nYour role, `{who}`, as the owner describes it:\n{}",
+                req[0].1,
+                self.secrets.redact(persona)
+            );
+        }
+        req
     }
 }
 
@@ -179,6 +235,39 @@ pub fn needs_helpers(next: &Next) -> bool {
     !matches!(next, Next::Done | Next::Finish { .. })
 }
 
+/// Refuses a discussion whose helpers would silently lack an allowed tool:
+/// `[mcp_tools]` hides it (#1552), or the profile a helper runs as leaves its
+/// server out (`mcp_servers`, #1555). Checked at every start and resume.
+pub fn tools_reach(who: &[String], tools: &[String], cfg: &Config) -> Result<(), String> {
+    // `mcp_<server>_<tool>`: a server name holds no `_`.
+    let split = |t: &str| {
+        t.strip_prefix("mcp_")?
+            .split_once('_')
+            .map(|(s, n)| (s.to_string(), n.to_string()))
+    };
+    let hidden = |t: &&String| split(t).is_some_and(|(s, n)| !crate::mcp_tools::offers(&s, &n));
+    if let Some(t) = tools.iter().find(hidden) {
+        return Err(format!(
+            "`[mcp_tools]` in your config does not list `{t}`, which this discussion allows its \
+             helpers"
+        ));
+    }
+    for w in who {
+        let p = cfg.profiles.as_ref().and_then(|p| p.get(w));
+        let Some(keep) = p.and_then(|p| p.mcp_servers.as_ref()) else {
+            continue;
+        };
+        let has = |t: &&String| keep.iter().any(|s| t.starts_with(&format!("mcp_{s}_")));
+        if let Some(t) = tools.iter().find(|t| !has(t)) {
+            return Err(format!(
+                "profile `{w}` leaves out the server of `{t}` (its `mcp_servers`), so its helper \
+                 would not have a tool this discussion allows"
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Seats every participant of `c` as an independent helper when it allows
 /// tools (nothing changes otherwise): they run as read-only children of
 /// `runner`, which asks the owner. Refused when the approvals queue is off or
@@ -193,6 +282,7 @@ pub fn seat(
         return Ok(driver);
     }
     need_approvals(cfg)?;
+    tools_reach(&c.participants, &c.tools, cfg)?;
     let d = delegator.ok_or("this host cannot start helper children (no delegation host)")?;
     driver.with_independent(
         &c.participants,

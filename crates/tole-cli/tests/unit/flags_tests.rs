@@ -18,7 +18,6 @@ mod trust_preset_tests {
             "cora_search",
             "mcp_cora_*",
             "verify_package",
-            "job_*",
             "agent_poll",
             "tole_session_*",
         ] {
@@ -30,6 +29,8 @@ mod trust_preset_tests {
         // must NOT include write-capable native tools
         assert!(!pats.iter().any(|p| p == "write_file"));
         assert!(!pats.iter().any(|p| p == "run_command"));
+        // job_start runs any command (#1545): no job glob.
+        assert!(!pats.iter().any(|p| p.starts_with("job_")));
         // agent_poll (Write since #300) is allowlisted by exact name so the
         // poll loop stays unattended; agent_start must keep prompting.
         assert!(!pats.iter().any(|p| p == "agent_*" || p == "agent_start"));

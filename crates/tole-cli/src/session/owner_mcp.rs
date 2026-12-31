@@ -15,6 +15,7 @@
 use std::sync::OnceLock;
 
 static OWNER: OnceLock<Vec<String>> = OnceLock::new();
+static LEFT_OUT: OnceLock<Vec<String>> = OnceLock::new();
 
 /// Installs the owner's server specs (`name=command args`), once at startup;
 /// an empty list is a choice too ("none configured"). Each spec is parsed here
@@ -37,10 +38,28 @@ pub fn set(specs: Vec<String>) -> Result<(), String> {
     }
 }
 
+/// Records the names of the configured servers that the profile of the process
+/// leaves out of [`set`]'s list (`tole serve --profile`), once at startup. Only
+/// for a reader that reports: no session attaches one of them.
+pub fn set_left_out(names: Vec<String>) {
+    let _ = LEFT_OUT.set(names);
+}
+
+/// The names given to [`set_left_out`], empty when unset.
+pub fn left_out() -> &'static [String] {
+    LEFT_OUT.get().map_or(&[], Vec::as_slice)
+}
+
 /// The owner's server specs, or `None` when the entrypoint never called
 /// [`set`] (an error for a session host, never a silent default).
 pub fn get() -> Option<&'static [String]> {
     OWNER.get().map(Vec::as_slice)
+}
+
+/// [`get`] for one session: its profile's `mcp_servers` (#1555) keeps some of
+/// the owner's servers and can name no new one.
+pub fn get_for(keep: Option<&[String]>) -> Option<Vec<String>> {
+    get().map(|specs| crate::mcp_tools::kept(specs, keep))
 }
 
 /// [`get`], empty when unset (for readers that only report).

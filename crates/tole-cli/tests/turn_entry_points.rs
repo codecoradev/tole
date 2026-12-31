@@ -79,3 +79,22 @@ fn the_scan_recognizes_the_shapes_it_guards() {
         "fn f() {}\n#[cfg(test)]\nmod t { use tole_core::turn::run_turn; }"
     ));
 }
+
+/// #1554: what a provider gets is `wire_specs()`. A face that passed the full
+/// `specs()` list would send definitions the roster deferred.
+#[test]
+fn no_face_hands_the_full_tool_list_to_a_provider() {
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let mut files = Vec::new();
+    rust_files(&src, &mut files);
+    let prod = |f: &PathBuf| {
+        let text = std::fs::read_to_string(f).unwrap();
+        text.split("#[cfg(test)]").next().unwrap().to_string()
+    };
+    let uses = |what: [&str; 2]| -> Vec<&PathBuf> {
+        let has = |f: &&PathBuf| what.iter().any(|w| prod(f).contains(w));
+        files.iter().filter(has).collect()
+    };
+    assert_eq!(uses([".specs(),", ".specs())"]), Vec::<&PathBuf>::new());
+    assert!(uses([".wire_specs(),", ".wire_specs())"]).len() >= 6);
+}

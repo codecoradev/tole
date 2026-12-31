@@ -232,6 +232,7 @@ fn an_approval_prompt_ignores_every_rebinding() {
         Input::new(Key::Char('x')),
     ];
     for k in keys {
+        a.skip_arming();
         assert_eq!(a.on_input(k.clone()), Action::None, "{k:?}");
         assert!(rx.try_recv().is_err(), "{k:?} answered the prompt");
     }
@@ -239,9 +240,11 @@ fn an_approval_prompt_ignores_every_rebinding() {
     assert_eq!(a.editor.text(), "d");
     assert!(a.queue.is_empty());
     // The approval keys still work, one prompt at a time.
+    a.skip_arming();
     a.on_input(Input::new(Key::Char('y')));
     assert_eq!(rx.try_recv(), Ok(Verdict::Allow));
     let rx = pending(&mut a);
+    a.skip_arming();
     a.on_input(Input::new(Key::Char('n')));
     assert_eq!(rx.try_recv(), Ok(Verdict::Deny));
     let rx = pending(&mut a);

@@ -13,6 +13,7 @@
 //! does not depend on a serde_json feature another crate turns on.
 
 use crate::care::{CareReply, CareRequest};
+use crate::discussions::*;
 use crate::route::Route;
 use crate::sse::payload::{
     ClosedData, ResyncData, StateData, TextData, ToolFinishedData, ToolStartedData,
@@ -99,7 +100,7 @@ fn route_types(r: Route) -> (Option<&'static str>, &'static str, &'static [&'sta
         Route::DiscussionEvents => (None, DISCUSSION_STREAM, &["after"]),
         Route::DiscussionEstimate => (Some("DiscussionRequest"), "DiscussionEstimate", &[]),
         Route::StartDiscussion => (Some("DiscussionRequest"), "DiscussionStarted", &[]),
-        Route::ResumeDiscussion => (None, "DiscussionResumed", &[]),
+        Route::ResumeDiscussion => (Some("DiscussionResume"), "DiscussionResumed", &[]),
         Route::StopDiscussion => (None, "DiscussionStopped", &[]),
         Route::CronJobs => (None, "CronJobs", &[]),
         Route::PauseCronJob => (None, "CronJobState", &[]),
@@ -143,6 +144,7 @@ pub(crate) fn generate() -> Value {
         ("PromptRequest", g.subschema_for::<PromptRequest>()),
         ("DecisionRequest", g.subschema_for::<DecisionRequest>()),
         ("DiscussionRequest", g.subschema_for::<DiscussionRequest>()),
+        ("DiscussionResume", g.subschema_for::<DiscussionResume>()),
         ("InterruptRequest", g.subschema_for::<InterruptRequest>()),
         ("ForkRequest", g.subschema_for::<ForkRequest>()),
         ("NameRequest", g.subschema_for::<NameRequest>()),

@@ -24,7 +24,7 @@ fn tui_streams_approves_cancels_and_leaves_an_ordinary_session() {
         !dir.join("Makefile").exists(),
         "must not write before approval"
     );
-    t.send("y");
+    t.answer("y");
     t.expect("WROTE-OK");
     t.idle();
     assert!(dir.join("Makefile").exists(), "approved write must run");

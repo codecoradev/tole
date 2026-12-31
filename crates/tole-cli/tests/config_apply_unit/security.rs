@@ -361,6 +361,8 @@ fn unsupported_keys_are_loud_per_missing_feature() {
         "{m}"
     );
     assert!(m.contains("--no-config"), "{m}");
+    let m = unsupported_keys(&cfg("[mcp_tools]\nu = [\"t\"]\n"), false, true).unwrap();
+    assert!(m.contains("`mcp_tools`"), "{m}");
     let m = unsupported_keys(&cfg("no_auto_mcp = true\n"), false, true).unwrap();
     assert!(m.contains("`no_auto_mcp`"), "{m}");
     // No shell-tools: hooks / memory named.

@@ -283,6 +283,7 @@ fn a_hostile_table_cannot_take_the_protected_keys() {
         )
     };
     app.on_msg(crate::Msg::Approval(pend(tx)));
+    app.skip_arming();
     app.on_input(crate::Input::new(Key::Char('y')));
     assert_eq!(rx.try_recv(), Ok(tole_core::approval::Verdict::Allow));
 }

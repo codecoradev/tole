@@ -11,24 +11,11 @@ use std::path::Path;
 
 use anyhow::{anyhow, bail};
 
-use crate::config::{Config, ProfileConfig, MAX_CONFIG_BYTES};
+pub use crate::config::user_edit::read_user_config;
+use crate::config::{user_edit::edit, Config, ProfileConfig, MAX_CONFIG_BYTES};
 
 fn quote(s: &str) -> String {
     toml::Value::String(s.to_string()).to_string()
-}
-
-/// The user config text, read without following a symlink. A file over the
-/// size `tole` itself loads (64 KiB) is refused: editing it would not help.
-pub fn read_user_config(path: &Path) -> anyhow::Result<String> {
-    let text = crate::hook_cli::read_config(path)?;
-    if text.len() as u64 > MAX_CONFIG_BYTES {
-        bail!(
-            "the user config {} is already over the {} KiB limit tole loads",
-            path.display(),
-            MAX_CONFIG_BYTES / 1024
-        );
-    }
-    Ok(text)
 }
 
 /// `old` with the profile table appended.
@@ -51,8 +38,8 @@ fn appended(old: &str, pack_key: &str, name: &str, persona: &str, room: Option<&
     new
 }
 
-/// Appends `[profiles.<name>]` to the user config at `path`. Writes atomically
-/// the text [`prepared`] returns.
+/// Appends `[profiles.<name>]` to the user config at `path`. Writes,
+/// atomically and under the config lock, the text [`prepared`] returns.
 pub fn add_profile(
     path: &Path,
     pack_key: &str,
@@ -60,8 +47,9 @@ pub fn add_profile(
     persona: &str,
     room: Option<&str>,
 ) -> anyhow::Result<()> {
-    let new = prepared(path, pack_key, name, persona, room)?;
-    super::files::replace_config(path, &new)
+    edit(path, |old| {
+        prepared_from(old, path, pack_key, name, persona, room).map(|new| (Some(new), ()))
+    })
 }
 
 /// The user config text with the profile table appended, writing nothing.
@@ -77,11 +65,22 @@ pub fn prepared(
     room: Option<&str>,
 ) -> anyhow::Result<String> {
     let old = read_user_config(path)?;
-    let before = crate::config::parse(&old, path).map_err(|e| anyhow!("{e}"))?;
+    prepared_from(&old, path, pack_key, name, persona, room)
+}
+
+fn prepared_from(
+    old: &str,
+    path: &Path,
+    pack_key: &str,
+    name: &str,
+    persona: &str,
+    room: Option<&str>,
+) -> anyhow::Result<String> {
+    let before = crate::config::parse(old, path).map_err(|e| anyhow!("{e}"))?;
     if before.profiles.iter().flatten().any(|(n, _)| n == name) {
         bail!("profile `{name}` is already in {}", path.display());
     }
-    let new = appended(&old, pack_key, name, persona, room);
+    let new = appended(old, pack_key, name, persona, room);
     if new.len() as u64 > MAX_CONFIG_BYTES {
         bail!(
             "adding the profile would make {} {} bytes, over the {} KiB limit tole loads; \

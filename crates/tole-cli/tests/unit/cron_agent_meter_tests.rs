@@ -32,6 +32,9 @@ impl Provider for Reporter {
     fn last_route(&self) -> Option<serde_json::Value> {
         Some(json!({"r": 1}))
     }
+    fn last_model(&self) -> Option<serde_json::Value> {
+        Some(json!({"m": 1}))
+    }
     fn last_failure_kind(&self) -> Option<FailureKind> {
         Some(FailureKind::AuthRefused)
     }
@@ -45,6 +48,7 @@ fn assert_reads_match(p: &dyn Provider) {
     assert_eq!(p.last_wire_stats(), r.last_wire_stats());
     assert_eq!(p.last_degraded(), r.last_degraded());
     assert_eq!(p.last_route(), r.last_route());
+    assert_eq!(p.last_model(), r.last_model());
     assert_eq!(p.last_failure_kind(), Some(FailureKind::AuthRefused));
 }
 

@@ -131,6 +131,9 @@ fn delete_file_is_destructive_and_cannot_be_undone() {
 }
 
 #[cfg(feature = "shell-tools")]
+const JOB_LINE: &str = "STARTS A BACKGROUND JOB: it keeps running after this turn";
+
+#[cfg(feature = "shell-tools")]
 #[test]
 fn run_command_and_job_start_run_a_program_outside_the_jail() {
     let dir = workspace();
@@ -148,16 +151,12 @@ fn run_command_and_job_start_run_a_program_outside_the_jail() {
         assert_eq!(s.target, "git push 'origin main' --force", "{name}");
         assert_eq!(s.effect, ActionEffect::RunsProgram, "{name}");
         assert!(!s.inside_workspace, "{name}");
-        assert_eq!(s.preview[0], "$ git push 'origin main' --force", "{name}");
+        let command = "$ git push 'origin main' --force";
         if name == "job_start" {
-            // A detached job outlives the turn: the summary says so.
-            assert_eq!(s.preview.len(), 2, "{name}");
-            assert!(
-                s.preview[1].starts_with("STARTS A BACKGROUND JOB"),
-                "{name}"
-            );
+            // A detached job outlives the turn: the summary says so, first.
+            assert_eq!(s.preview, [JOB_LINE, command], "{name}");
         } else {
-            assert_eq!(s.preview.len(), 1, "{name}");
+            assert_eq!(s.preview, [command], "{name}");
         }
     }
     // An unparsable line is shown as sent, still a program.

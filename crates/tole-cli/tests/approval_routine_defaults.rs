@@ -1,6 +1,6 @@
 //! The built-in `routine` allow defaults (#1490): the decision for each tool and
 //! argv on a fresh config, what a user list can narrow, and that Destructive
-//! ignores every pattern.
+//! ignores every allow pattern (a deny still refuses it, #1548).
 
 use serde_json::{json, Value};
 use tole_cli::approver::{InteractiveApprover, PromptFn};
@@ -241,6 +241,34 @@ fn destructive_ignores_the_defaults_and_a_star() {
     );
 }
 
+struct YesPrompt;
+impl PromptFn for YesPrompt {
+    fn prompt(&self, _: &ToolRequest<'_>) -> Verdict {
+        Verdict::Allow
+    }
+}
+
+/// #1548: a deny pattern refuses a Destructive call before the prompt, on the
+/// interactive face as on every other; with no deny the human is still asked.
+#[test]
+fn a_deny_pattern_refuses_destructive_before_the_prompt() {
+    let none = Value::Null;
+    let del = req("delete_file", Risk::Destructive, &none, Some("src/a.rs"));
+    for deny in ["!delete_file", "!delete_*", "!*"] {
+        let a = InteractiveApprover::new(YesPrompt)
+            .with_allow_patterns(vec!["delete_file".into(), deny.into()])
+            .with_auto_write(true);
+        assert_eq!(a.decide(&del), Verdict::Deny, "{deny}");
+    }
+    // no deny: the human decides (here yes), patterns and --yes do not
+    let a = InteractiveApprover::new(YesPrompt).with_allow_patterns(vec!["!write_file".into()]);
+    assert_eq!(a.decide(&del), Verdict::Allow);
+    let a = InteractiveApprover::new(NoPrompt)
+        .with_allow_patterns(vec!["delete_file".into()])
+        .with_auto_write(true);
+    assert_eq!(a.decide(&del), Verdict::Deny);
+}
+
 #[test]
 fn none_turns_the_defaults_off_and_other_presets_keep_them() {
     assert!(!fresh().is_empty());
@@ -248,7 +276,7 @@ fn none_turns_the_defaults_off_and_other_presets_keep_them() {
     assert!(tty_trust_for(&["NONE".into()], &[], true).is_empty());
     let internal = expand_trust(&["internal".into()]).unwrap();
     let both = tty_trust_for(&["internal".into()], &internal, true);
-    assert!(both.contains(&"job_*".to_string()) && both.contains(&"git".to_string()));
+    assert!(both.contains(&"verify_package".to_string()) && both.contains(&"git".to_string()));
     // without a terminal nothing is added (CI, a pipe, `</dev/null`)
     assert!(tty_trust_for(&[], &[], false).is_empty());
     let internal2 = tty_trust_for(&["internal".into()], &internal, false);

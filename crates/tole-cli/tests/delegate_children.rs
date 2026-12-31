@@ -222,6 +222,23 @@ fn a_lease_that_cannot_be_told_from_another_process_is_never_signalled() {
     ));
 }
 
+/// Ignores SIGTERM (`sleep` inherits that), and says so once the trap is set.
+const IGNORES_TERM: &str = "trap '' TERM\n: > \"$PWD/ready-$$\"\nsleep 30";
+
+/// Starts an [`IGNORES_TERM`] child and waits for its marker (#1396). The
+/// spawn returns at the exec, before the shell has read its first line: a
+/// SIGTERM sent then ends a child that ignores nothing yet, which a slow start
+/// (macOS checks a new executable the first time it runs) makes the usual case.
+fn start_ignoring_term(root: &Path, data: &Path, dir: &Path) -> tole_core::ledger::Lease {
+    let t = tool(root, data, fake_tole(dir, IGNORES_TERM));
+    let pid = start(&t, "consult")["pid"].as_u64().unwrap() as u32;
+    let ready = root.join(format!("ready-{pid}"));
+    common::wait_for(common::WAIT, "the child to ignore SIGTERM", || {
+        ready.exists().then_some(())
+    });
+    tole_cli::ledger_file::lease_of(pid)
+}
+
 #[test]
 fn a_child_that_ignores_sigterm_is_killed_and_a_zombie_group_is_forgotten() {
     let (_reap, _serial) = serial();
@@ -229,10 +246,7 @@ fn a_child_that_ignores_sigterm_is_killed_and_a_zombie_group_is_forgotten() {
     let (root, data) = (dir.join("work"), dir.join("data"));
     std::fs::create_dir_all(&root).unwrap();
     let root = root.canonicalize().unwrap();
-    // SIGTERM is ignored here, and `sleep` inherits that.
-    let t = tool(&root, &data, fake_tole(&dir, "trap '' TERM\nsleep 30"));
-    let pid = start(&t, "consult")["pid"].as_u64().unwrap() as u32;
-    let lease = tole_cli::ledger_file::lease_of(pid);
+    let lease = start_ignoring_term(&root, &data, &dir);
     assert_eq!(tole_cli::spawned::terminate_all(), 1);
     std::thread::sleep(std::time::Duration::from_millis(300));
     assert!(
@@ -252,9 +266,7 @@ fn a_child_that_ignores_sigterm_is_killed_and_a_zombie_group_is_forgotten() {
     assert_eq!(tole_cli::spawned::pending(), 0);
 
     // The timed escalation of one SIGTERM pass followed by passes until KILL_AFTER.
-    let t = tool(&root, &data, fake_tole(&dir, "trap '' TERM\nsleep 30"));
-    let lease =
-        tole_cli::ledger_file::lease_of(start(&t, "consult")["pid"].as_u64().unwrap() as u32);
+    let lease = start_ignoring_term(&root, &data, &dir);
     common::wait_for(Duration::from_secs(20), "the escalation to SIGKILL", || {
         tole_cli::spawned::terminate_all();
         (!tole_cli::ledger_file::lease_alive(&lease)).then_some(())

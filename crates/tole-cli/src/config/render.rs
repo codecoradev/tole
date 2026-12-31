@@ -2,8 +2,8 @@
 
 use super::report::{
     CRON_IGNORED_NOTE, CURATOR_IGNORED_NOTE, DELEGATION_IGNORED_NOTE, DISCUSSIONS_IGNORED_NOTE,
-    PROFILES_IGNORED_NOTE, PROVIDER_IGNORED_NOTE, SANDBOX_IGNORED_NOTE, SECRETS_PROJECT_NOTE,
-    TUI_IGNORED_NOTE,
+    MCP_TOOLS_IGNORED_NOTE, PROFILES_IGNORED_NOTE, PROVIDER_IGNORED_NOTE, SANDBOX_IGNORED_NOTE,
+    SECRETS_PROJECT_NOTE, TUI_IGNORED_NOTE, VERIFY_QUOTE_IGNORED_NOTE,
 };
 use super::{Config, TzSource};
 
@@ -56,6 +56,12 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
         if tag == PROJECT_TAG && key.starts_with("delegation.") {
             return DELEGATION_IGNORED_NOTE;
         }
+        if tag == PROJECT_TAG && key.starts_with("mcp_tools.") {
+            return MCP_TOOLS_IGNORED_NOTE;
+        }
+        if tag == PROJECT_TAG && key == "verify_quote" {
+            return VERIFY_QUOTE_IGNORED_NOTE;
+        }
         if tag == PROJECT_TAG && key == "profiles" {
             return PROFILES_IGNORED_NOTE;
         }
@@ -96,6 +102,11 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
         "no_auto_mcp",
         cfg.no_auto_mcp.map(|b| b.to_string()),
     );
+    for (name, tools) in cfg.mcp_tools.iter().flatten() {
+        list(&mut out, &format!("mcp_tools.{name}"), &Some(tools.clone()));
+    }
+    let vq = cfg.verify_quote.map(|b| b.to_string());
+    scalar(&mut out, "verify_quote", vq);
     list(&mut out, "on_pretool", &cfg.on_pretool);
     list(&mut out, "on_posttool", &cfg.on_posttool);
     list(&mut out, "on_turnend", &cfg.on_turnend);
@@ -174,6 +185,16 @@ pub fn render_with(cfg: &Config, tag: &str, ann: &Annotations) -> Vec<String> {
         ));
         for name in p.keys() {
             out.push(format!("  - {}", quote(name)));
+        }
+    }
+    if cfg.approvals.is_some() {
+        if tag == PROJECT_TAG {
+            out.push(format!(
+                "approvals = [table]  [{src}]  IGNORED: a project config cannot set the automatic \
+                 approval reviewer (user config only)"
+            ));
+        } else {
+            out.extend(super::auto_lines(cfg, None));
         }
     }
     if let Some(w) = cfg.webhook_out.as_ref().filter(|w| !w.is_empty()) {

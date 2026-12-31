@@ -192,6 +192,25 @@ fn discussion_json(id: &str, st: &State, secrets: &SecretSet) -> Value {
             })
             .collect();
     }
+    // The engine and the web searches (#902), likewise only when set.
+    if let Some(c) = c.filter(|c| c.parallel) {
+        out["parallel"] = json!(c.parallel);
+    }
+    if let Some(c) = c.filter(|c| c.web_searches > 0) {
+        let used: u32 = c.participants.iter().map(|p| st.searches(p)).sum();
+        out["web"] = json!({"per_participant": c.web_searches, "used": used});
+    }
+    // What the owner added (#1078), likewise only when there is something.
+    if let Some(k) = &st.continues {
+        out["continues"] = json!(k.id);
+    }
+    if !st.notes.is_empty() {
+        out["owner_notes"] = st
+            .notes
+            .iter()
+            .map(|n| json!({"round": n.round, "text": line(secrets, &n.text, LINE_CHARS)}))
+            .collect();
+    }
     out
 }
 
@@ -201,6 +220,25 @@ fn text_of(v: &Value) -> String {
         format!("{} {}", s(&v["id"]), s(&v["status"])),
         format!("  question: {}", s(&v["question"])),
     ];
+    if v["parallel"] == json!(true) {
+        out.push("  engine: parallel".into());
+    }
+    if v["web"].is_object() {
+        out.push(format!(
+            "  web searches: {} used, {} allowed per participant",
+            v["web"]["used"], v["web"]["per_participant"]
+        ));
+    }
+    if let Some(k) = v["continues"].as_str() {
+        out.push(format!("  continues discussion {k}"));
+    }
+    for n in v["owner_notes"].as_array().into_iter().flatten() {
+        out.push(format!(
+            "  owner note, round {}: {}",
+            n["round"],
+            s(&n["text"])
+        ));
+    }
     for (i, c) in v["criteria"].as_array().into_iter().flatten().enumerate() {
         out.push(format!("  criterion {}: {}", i + 1, s(c)));
     }

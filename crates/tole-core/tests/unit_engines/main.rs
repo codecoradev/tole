@@ -5,7 +5,11 @@
 mod test_dir;
 
 mod advisor;
+mod discussion_engines;
+mod discussion_hearing;
+mod discussion_notes;
 mod discussion_tools;
+mod invisible;
 mod plugin_scan;
 mod router;
 mod skills_curator;

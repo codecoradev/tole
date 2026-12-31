@@ -20,11 +20,14 @@ fn pending(app: &mut App, destructive: bool) -> Receiver<Verdict> {
 fn approval_y_allows_n_denies_other_keys_keep_asking() {
     let mut app = App::default();
     let rx = pending(&mut app, false);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('x'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Verdict::Allow);
     let rx = pending(&mut app, true);
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('n')));
     assert_eq!(rx.recv().unwrap(), Verdict::Deny);
 }
@@ -131,9 +134,11 @@ fn a_remote_source_gets_the_users_verdict_exactly_once() {
             verdicts.lock().unwrap().is_empty(),
             "nothing before the user answers"
         );
+        app.skip_arming();
         app.on_key(key(KeyCode::Char(k)));
         assert_eq!(*verdicts.lock().unwrap(), [want], "{k}");
         // keys after the answer change nothing
+        app.skip_arming();
         app.on_key(key(KeyCode::Char('y')));
         assert_eq!(verdicts.lock().unwrap().len(), 1);
     }
@@ -210,6 +215,8 @@ fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
     app.on_msg(Msg::Approval(Pending::with_answer(request, move |a| {
         let _ = tx.send(a);
     })));
+    // On screen: `a` answers only a pattern the last frame drew.
+    drawn(app, 80);
     rx
 }
 
@@ -217,12 +224,18 @@ fn offering(app: &mut App, risk: Risk, label: bool) -> Receiver<Answer> {
 fn a_answers_always_only_when_the_request_offered_it() {
     let mut app = App::default();
     let rx = offering(&mut app, Risk::Write, true);
+    app.skip_arming();
+    app.on_key(key(KeyCode::Char('a')));
+    assert!(rx.try_recv().is_err(), "the first `a` only asks to confirm");
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('a')));
     assert_eq!(rx.recv().unwrap(), Answer::Always);
     // not offered: `a` is not an answer, the prompt keeps asking
     let rx = offering(&mut app, Risk::Write, false);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Answer::Once);
 }
@@ -231,8 +244,10 @@ fn a_answers_always_only_when_the_request_offered_it() {
 fn a_destructive_request_never_carries_an_offer() {
     let mut app = App::default();
     let rx = offering(&mut app, Risk::Destructive, true);
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err());
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('n')));
     assert_eq!(rx.recv().unwrap(), Answer::Deny);
     assert!(ApprovalRequest::new("x", Risk::Destructive)
@@ -265,17 +280,33 @@ fn a_note_reaches_the_transcript_without_asking_anything() {
     assert!(text.contains("saved `todo_write`"), "{text}");
 }
 
-/// The screen text of `app` drawn at `width` columns.
-fn drawn(app: &App, width: u16) -> String {
-    let mut term = Terminal::with_options(
-        TestBackend::new(width, 12),
-        TerminalOptions {
-            viewport: Viewport::Inline(VIEWPORT_HEIGHT),
-        },
-    )
-    .unwrap();
-    term.draw(|f| app.draw(f)).unwrap();
-    format!("{}", term.backend())
+/// #1517: the host's note has rows of its own on the prompt, with the command
+/// still on the first one, and comes before the text in the transcript.
+#[test]
+fn a_host_note_is_apart_from_the_text_in_the_prompt_and_the_transcript() {
+    let note = "note: this rm is normally refused";
+    let show = |request: ApprovalRequest| {
+        let mut app = App::default();
+        app.on_msg(Msg::Approval(Pending::new(request, |_| {})));
+        app.skip_arming();
+        (drawn(&app, 60), notes(&mut app))
+    };
+    let (screen, log) = show(ApprovalRequest::new("run rm -rf /w/x", Risk::Write).with_note(note));
+    let rows: Vec<&str> = screen.lines().map(|l| l.trim_matches('"').trim()).collect();
+    assert!(
+        rows.contains(&"? run rm -rf /w/x") && rows.contains(&note),
+        "{screen}"
+    );
+    assert!(
+        log.contains(&format!("? write: {note} run rm -rf /w/x")),
+        "{log}"
+    );
+    // The same words inside the command are only a part of its own row.
+    let forged = format!("run rm '{note}'");
+    let (screen, log) = show(ApprovalRequest::new(&forged, Risk::Write).with_note(""));
+    assert!(screen.contains(&format!("? {forged}")), "{screen}");
+    assert_eq!(screen.matches(note).count(), 1, "{screen}");
+    assert!(log.contains(&format!("? write: {forged}")), "{log}");
 }
 
 #[test]
@@ -289,6 +320,7 @@ fn a_long_always_pattern_is_wrapped_whole_and_not_clipped() {
             let _ = tx.send(a);
         },
     )));
+    app.skip_arming();
     let text = drawn(&app, 50);
     // every character of the pattern is on screen before `a` can be pressed
     let flat: String = text
@@ -316,8 +348,35 @@ fn a_pattern_that_does_not_fit_the_window_disables_a_instead_of_clipping() {
     )));
     let text = drawn(&app, 40); // 3 rows of 40 hold 120 < 148 chars
     assert!(text.contains("no [a]"), "{text}");
+    app.skip_arming();
     assert_eq!(app.on_key(key(KeyCode::Char('a'))), Action::None);
     assert!(rx.try_recv().is_err(), "a was ignored, still asking");
+    app.skip_arming();
     app.on_key(key(KeyCode::Char('y')));
     assert_eq!(rx.recv().unwrap(), Answer::Once);
+}
+
+/// #1544: a second request while one is open is denied at once and never
+/// replaces the prompt the human is reading; the first still takes its answer.
+#[test]
+fn a_second_approval_while_one_is_open_is_denied_and_the_first_stays() {
+    let mut app = App::default();
+    let first = pending(&mut app, false);
+    let (tx, second) = mpsc::channel();
+    app.on_msg(Msg::Approval(Pending::new(
+        ApprovalRequest::new("delete_file other.txt", Risk::Write),
+        move |v| {
+            let _ = tx.send(v);
+        },
+    )));
+    assert_eq!(second.try_recv(), Ok(Verdict::Deny));
+    assert!(notes(&mut app).contains("denied (another approval is open): delete_file other.txt"));
+    assert_eq!(
+        app.approval.as_ref().map(|p| p.request().text()),
+        Some("write_file out.txt")
+    );
+    assert!(first.try_recv().is_err(), "the first is still open");
+    app.skip_arming();
+    app.on_key(key(KeyCode::Char('y')));
+    assert_eq!(first.recv().unwrap(), Verdict::Allow);
 }

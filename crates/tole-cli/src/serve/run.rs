@@ -35,17 +35,15 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
         .context("resolving --workspace for the session jail root")?;
     // Webhook routes (#582), user config only: a route that cannot load
     // stops the server here, before it listens.
-    let hook_cfg = match tole_cli::config::user_config_path() {
+    let user_cfg = match tole_cli::config::user_config_path() {
         Some(p)
             if tole_cli::config::user_config_present(&p).map_err(|e| anyhow::anyhow!("{e}"))? =>
         {
-            tole_cli::config::load(&p)
-                .map_err(|e| anyhow::anyhow!("{e}"))?
-                .hooks
-                .unwrap_or_default()
+            tole_cli::config::load(&p).map_err(|e| anyhow::anyhow!("{e}"))?
         }
         _ => Default::default(),
     };
+    let hook_cfg = user_cfg.hooks.clone().unwrap_or_default();
     // A local socket is reachable by the owner's processes only.
     let loopback = cfg.socket.is_some() || tole_cli::auth::is_loopback_bind(&cfg.bind);
     let hooks = tole_cli::hooks::load(&hook_cfg, loopback, &|k| std::env::var(k).ok())
@@ -94,7 +92,7 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
         uploads: tole_cli::serve_images::UploadStore::from_env(),
         hooks,
         hook_dir,
-        audit_pending: Mutex::default(),
+        audit_pending: Arc::default(),
         mission: cfg.mission.clone(),
         missions: Arc::default(),
         discussions: Arc::default(),
@@ -147,6 +145,11 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
     }
     if let Some(turns) = spawned.turns {
         let _ = state.turn_events.set(turns);
+    }
+    // The automatic approval reviewer (#995): a thread only when the user config
+    // turns it on.
+    if let Some(reviewer) = super::auto::start(&state, &user_cfg, &webhook_out, &stop) {
+        helpers.add(false, reviewer);
     }
     if cfg.cron {
         let dir = tole_cli::cron::default_dir()?;
@@ -232,6 +235,7 @@ pub fn run_serve(cfg: ServeConfig) -> Result<()> {
         format!("{turns} running turn(s) and {alive} helper thread(s)")
     };
     if ending == shutdown::Ending::Clean {
+        super::auto::seal_all(&state);
         eprintln!("tole serve: drained, exiting");
     }
     ending.into_result("tole serve", cfg.shutdown_grace, left)

@@ -6,7 +6,7 @@ use std::net::TcpListener;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 /// Reply by the last message: a tool result -> "WROTE-OK"; a prompt with
-/// "write" -> a write_file call; "evil" -> an answer carrying ESC/CR; "slow" -> silence for 20s; else a two-chunk
+/// "write" -> a write_file call; "longrun" -> a 9 s run_command; "evil" -> an answer carrying ESC/CR; "slow" -> silence for 20s; else a two-chunk
 /// streamed answer. Always SSE when the request streams.
 pub fn spawn_mock() -> String {
     spawn_mock_recording(Arc::default())
@@ -88,8 +88,12 @@ fn serve(mut s: std::net::TcpStream, bodies: Bodies) {
         "arguments": json!({"path": "Makefile", "content": "x"}).to_string()}});
     let src = json!({"index": 0, "id": "c1", "function": {"name": "write_file",
         "arguments": json!({"path": "src/a.rs", "content": "x"}).to_string()}});
+    let run = json!({"index": 0, "id": "c1", "function": {"name": "run_command",
+        "arguments": json!({"command": "sleep 9"}).to_string()}});
     let deltas: Vec<Value> = if last["role"] == "tool" {
         vec![json!({"content": "WROTE-OK"})]
+    } else if said.contains("longrun") {
+        vec![json!({"tool_calls": [run]})]
     } else if said.contains("srcwrite") {
         vec![json!({"tool_calls": [src]})]
     } else if said.contains("write") {

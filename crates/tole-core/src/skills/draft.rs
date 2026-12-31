@@ -386,23 +386,11 @@ pub(crate) fn secret_shape(text: &str) -> Option<&'static str> {
 }
 
 /// Characters a reviewer cannot see: everything the approval sanitizer
-/// treats as unsafe, plus the ranges it leaves alone because they are legal
-/// in a prompt but can smuggle text into a skill (Unicode tag characters,
-/// variation selectors, the soft hyphen, Hangul and Braille fillers).
+/// treats as unsafe, plus the shared list of invisible characters (variation
+/// selectors and others that are legal in a prompt but can smuggle text into a
+/// skill).
 pub fn is_hidden(c: char) -> bool {
-    crate::sanitize::is_unsafe(c)
-        || matches!(
-            c,
-            '\u{00AD}'
-                | '\u{115F}'
-                | '\u{1160}'
-                | '\u{2800}'
-                | '\u{3164}'
-                | '\u{FE00}'..='\u{FE0F}'
-                | '\u{FFA0}'
-                | '\u{E0000}'..='\u{E007F}'
-                | '\u{E0100}'..='\u{E01EF}'
-        )
+    crate::sanitize::is_unsafe(c) || crate::invisible::is_invisible(c)
 }
 
 /// Lowercased, hidden characters removed and whitespace collapsed, so

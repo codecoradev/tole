@@ -3,6 +3,7 @@
 //! into the submodules below, all `impl App` blocks over the one state struct
 //! defined in the crate root.
 
+mod arm;
 mod at;
 mod command;
 mod images;
@@ -11,6 +12,7 @@ mod msg;
 mod queue;
 mod replay;
 
+pub(crate) use arm::Clock;
 pub use keys::Action;
 pub use msg::Msg;
 

@@ -146,6 +146,13 @@ fn fetch_refuses_what_the_guards_refuse() {
         .unwrap();
     assert_eq!(o["truncated"], true);
     assert!(o["text"].as_str().unwrap().chars().count() <= TEXT_CAP_CHARS);
+    // #1519: the whole text ends at the byte cap, and that is flagged too.
+    let o = fetch_tool()
+        .with_whole_text(true)
+        .execute(json!({"url": format!("{base}/big"), "format": "text"}))
+        .unwrap();
+    assert_eq!(o["truncated"], true);
+    assert_eq!(o["text"].as_str().unwrap().len(), FETCH_CAP_BYTES);
 }
 
 #[test]

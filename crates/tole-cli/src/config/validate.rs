@@ -185,6 +185,7 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
     for (name, p) in cfg.profiles.iter().flatten() {
         check_profile(name, p).map_err(range)?;
     }
+    super::approvals_config::check_approvals(&cfg).map_err(range)?;
     for (name, b) in cfg.secrets.iter().flatten() {
         check_secret(name, b).map_err(range)?;
     }
@@ -194,6 +195,9 @@ pub fn parse(src: &str, path: &Path) -> Result<Config, ConfigError> {
     if let Some(a) = &cfg.redaction_allowlist {
         tole_core::secrets::shape::check_allowlist(a)
             .map_err(|e| range(format!("redaction_allowlist: {e}")))?;
+    }
+    if let Some(t) = &cfg.mcp_tools {
+        crate::mcp_tools::check(t).map_err(range)?;
     }
     if let Some(r) = &cfg.router {
         crate::routing::compile(r).map_err(range)?;

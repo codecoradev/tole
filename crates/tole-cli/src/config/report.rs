@@ -32,6 +32,14 @@ pub const DELEGATION_IGNORED_NOTE: &str =
 pub const PROFILES_IGNORED_NOTE: &str =
     "  IGNORED: a project config cannot define profiles (user config only)";
 
+/// Suffix of a project config's `mcp_tools` lines in `config check` (#1552).
+pub const MCP_TOOLS_IGNORED_NOTE: &str =
+    "  IGNORED: a project config cannot limit MCP tools (user config only)";
+
+/// Suffix of a project config's `verify_quote` line in `config check` (#1519).
+pub const VERIFY_QUOTE_IGNORED_NOTE: &str =
+    "  IGNORED: a project config cannot set verify_quote (user config only)";
+
 /// Suffix of a project config's `secrets` lines in `config check` (#598).
 pub const SECRETS_PROJECT_NOTE: &str =
     "  a project config can only narrow a secret's tools (widening is ignored)";
@@ -58,6 +66,15 @@ pub fn webhook_out_ignored_warning(shown: &str) -> String {
     format!(
         "ignoring `webhook_out` in project config {shown}: outbound webhook destinations can \
          only be defined in the user config"
+    )
+}
+
+/// The warning printed at startup when a project config carries
+/// `[approvals]` (#995).
+pub fn approvals_ignored_warning(shown: &str) -> String {
+    format!(
+        "ignoring `approvals` in project config {shown}: the automatic approval reviewer can \
+         only be set in the user config"
     )
 }
 
@@ -133,6 +150,7 @@ pub fn check(
     if let Some(s) = &merged.sandbox {
         lines.extend(sandbox::effective_lines(s));
     }
+    lines.extend(super::approvals_config::check_refusal(&merged));
     let off = (merged.trust.iter().flatten()).any(|t| t.eq_ignore_ascii_case("none"));
     lines.push(format!(
         "built-in allow defaults (trust preset `routine`, #1490): {} on run, chat, resume and tui, \
@@ -162,4 +180,22 @@ pub fn consumer_defaults(out: &str) {
             );
         }
     }
+}
+
+/// The start-up warnings for the user-only tables a project config sets anyway.
+/// `shown` is the file's path, made printable here.
+pub fn project_ignored(config: &Config, shown: &str) -> Vec<String> {
+    let shown = crate::config_trust::sanitize(shown);
+    type Ignored = (bool, fn(&str) -> String);
+    let tables: [Ignored; 4] = [
+        (config.hooks.is_some(), hooks_ignored_warning),
+        (config.webhook_out.is_some(), webhook_out_ignored_warning),
+        (config.approvals.is_some(), approvals_ignored_warning),
+        (
+            config.verify_quote.is_some(),
+            crate::tool_config::verify_quote_ignored_warning,
+        ),
+    ];
+    let set = tables.iter().filter(|(set, _)| *set);
+    set.map(|(_, warning)| warning(&shown)).collect()
 }

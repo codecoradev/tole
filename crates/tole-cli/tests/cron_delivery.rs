@@ -204,6 +204,12 @@ fn command_target_sees_a_valid_verification_card_in_its_environment() {
             r#"{"score":0.9,"threshold":0.8,"x":1}"#,
             Some(r#"{"cut":[],"score":0.9,"threshold":0.8,"verified":[]}"#),
         ),
+        // Nothing visible in a claim (#1520): a placeholder, not a lost card.
+        (
+            "unseen",
+            r#"{"cut":[{"claim":"\\u0007"}]}"#,
+            Some(r#"{"cut":[{"claim":"(no visible text)"}],"verified":[]}"#),
+        ),
         ("bad", "not json", None),
     ] {
         let dir = tmp(&format!("verif-{tag}"));

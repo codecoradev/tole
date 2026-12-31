@@ -29,7 +29,7 @@ use std::path::Path;
 #[rustfmt::skip]
 const KERNEL_MODULES: &[&str] = &[
     "session", "tools", "paths", "scratch", "authored", "secrets",
-    "sanitize", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
+    "sanitize", "invisible", "action_summary", "tool", "approval", "provider", "cancel", "interrupt",
     "ledger", "turn", "problem", "gate", "hooks", "subprocess", "process_guard", "sandbox", "systemone", "tls",
 ];
 #[rustfmt::skip]
@@ -39,7 +39,7 @@ const ENGINE_MODULES: &[&str] = &[
     "delegation", "discussion",
     "plugin_scan",
     "router", "advisor", "skills", "web", "mcp", "plugin_lock", "session_guard", "program_path", "run_command", "jobs", "ccimport",
-    "plugin_launcher", "receipts",
+    "plugin_launcher", "receipts", "tools_def_index",
 ];
 #[rustfmt::skip]
 const FACE_MODULES: &[&str] = &["mcp_server", "update_check"];

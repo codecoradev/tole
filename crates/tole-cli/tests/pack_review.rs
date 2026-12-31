@@ -141,6 +141,10 @@ fn an_existing_profile_with_allow_grants_skills_or_models_is_refused() {
         ("grants", "grants = [\"GH_TOKEN\"]\n"),
         ("skills", "skills = [\"/x/SKILL.md\"]\n"),
         ("models", "[profiles.demo.models]\nstandard = \"m\"\n"),
+        (
+            "approvals_auto",
+            "[profiles.demo.approvals_auto]\nenabled = true\n",
+        ),
     ] {
         let cfg = format!(
             "[profiles.demo]\nsystem_prompt_file = {}\n{extra}",

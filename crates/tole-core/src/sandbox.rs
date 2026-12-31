@@ -23,9 +23,14 @@
 //! unattended run (cron, `serve`), where it is refused too (decision 2).
 
 pub mod command;
+mod container;
 pub mod flags;
 pub mod identity;
 pub mod report;
+// Compiled where it is used (Linux) and where its tests run, like the retry
+// below; never as dead code elsewhere.
+#[cfg(any(target_os = "linux", test))]
+mod transient;
 
 use std::collections::BTreeMap;
 use std::ffi::OsString;
@@ -283,27 +288,14 @@ fn is_executable_file(p: &Path) -> bool {
     p.is_file()
 }
 
-// The pure probe logic below compiles on Linux (where it is used) and in any
-// test build (where its tests run), never as dead code elsewhere.
-#[cfg(any(target_os = "linux", test))]
-/// Whether a spawn error may pass on its own (no process slot, no memory, a
-/// signal): such a failure says nothing about the host, so it is retried and
-/// never cached as "no sandbox here".
-fn transient_spawn_error(e: &std::io::Error) -> bool {
-    use std::io::ErrorKind::{Interrupted, OutOfMemory, WouldBlock};
-    matches!(e.kind(), WouldBlock | Interrupted | OutOfMemory)
-}
-
-/// Checks the backend: `bwrap --version`, then a smoke run of
-/// `bwrap --ro-bind / / true` that catches kernels and containers that
-/// refuse user namespaces.
+/// Checks the backend: `bwrap --version`, then a smoke run ([`container`]).
 #[cfg(target_os = "linux")]
 pub fn probe(bwrap: &Path) -> Availability {
     probe_classified(bwrap).0
 }
 
 /// [`probe`], and whether a negative answer may be transient (a spawn error
-/// of the kinds [`transient_spawn_error`] names, still there after retries).
+/// of the kinds [`transient::spawn_error`] names, still there after retries).
 #[cfg(target_os = "linux")]
 fn probe_classified(bwrap: &Path) -> (Availability, bool) {
     retry_transient(|| probe_once(bwrap), 50)
@@ -334,33 +326,24 @@ where
     last
 }
 
-/// bwrap's own message for a failure that may pass (EAGAIN, ENOMEM, EINTR:
-/// momentary process or memory pressure while it creates the namespace), as
-/// opposed to a clean refusal ("user namespaces not permitted"). The strerror
-/// texts, which bwrap prints verbatim.
-#[cfg(any(target_os = "linux", test))]
-fn transient_bwrap_message(stderr: &str) -> bool {
-    [
-        "Resource temporarily unavailable",
-        "Cannot allocate memory",
-        "Interrupted system call",
-    ]
-    .iter()
-    .any(|m| stderr.contains(m))
-}
-
 #[cfg(target_os = "linux")]
 fn probe_once(bwrap: &Path) -> (Availability, bool) {
     let no = |why: String| (Availability::Unavailable(why), false);
     let spawn_failed = |e: std::io::Error| {
         (
             Availability::Unavailable(format!("cannot run bwrap: {e}")),
-            transient_spawn_error(&e),
+            transient::spawn_error(&e),
         )
     };
     let out = match std::process::Command::new(bwrap).arg("--version").output() {
         Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).into_owned(),
-        Ok(o) => return no(format!("bwrap --version failed ({})", o.status)),
+        Ok(o) => {
+            let why = format!("bwrap --version failed ({})", o.status);
+            return (
+                Availability::Unavailable(why),
+                transient::ended_by_signal(&o.status),
+            );
+        }
         Err(e) => return spawn_failed(e),
     };
     let Some((major, minor, version)) = parse_version(&out) else {
@@ -371,10 +354,7 @@ fn probe_once(bwrap: &Path) -> (Availability, bool) {
             "bubblewrap {version} is too old (0.8 or later has --disable-userns)"
         ));
     }
-    let smoke = std::process::Command::new(bwrap)
-        .args(["--ro-bind", "/", "/", "true"])
-        .output();
-    match smoke {
+    match container::smoke(bwrap).output() {
         Ok(o) if o.status.success() => (
             Availability::Usable {
                 bwrap: bwrap.to_path_buf(),
@@ -386,10 +366,10 @@ fn probe_once(bwrap: &Path) -> (Availability, bool) {
             let err = String::from_utf8_lossy(&o.stderr);
             (
                 Availability::Unavailable(format!(
-                    "bwrap cannot create a sandbox here (user namespaces refused?): {}",
+                    "bwrap cannot create a sandbox here: {}",
                     err.trim()
                 )),
-                transient_bwrap_message(&err),
+                transient::ended_by_signal(&o.status) || transient::bwrap_message(&err),
             )
         }
         Err(e) => spawn_failed(e),
@@ -863,6 +843,7 @@ pub fn doctor_lines(policy: Option<&Policy>, avail: &Availability) -> Vec<String
             "sandbox: this platform has no sandbox; servers and commands run unsandboxed".into(),
         );
     }
+    out.extend(container::doctor_note(avail));
     out.extend(flags::note());
     out
 }

@@ -236,7 +236,7 @@ fn drive(
         let mut provider = OpenAiProvider::new(cfg.clone())
             .with_streaming(streaming)
             .with_timeout(FULL_CALL_TIMEOUT)
-            .with_tool_specs(registry.specs());
+            .with_tool_specs(registry.wire_specs());
         let cancel = tole_core::cancel::CancelToken::default();
         let plan = crate::turn_runner::TurnPlan::new(cfg.clone(), registry, &cancel);
         crate::turn_runner::run_turn_with(&mut storage, &mut provider, &plan, prompt)
@@ -951,12 +951,12 @@ pub fn run_cli(
             println!("{l}");
         }
     }
-    // Outbound webhook destinations (#911): names, events and flags only, from
-    // the user config; nothing is printed when it defines none.
+    // Outbound webhook destinations (#911): names, events and flags only, then the
+    // automatic approval reviewer (#995); nothing without their user-config tables.
     if let Some(Ok(c)) = &user {
-        crate::webhook_out::doctor_lines(c)
-            .iter()
-            .for_each(|l| println!("{l}"));
+        let mut lines = crate::webhook_out::doctor_lines(c);
+        lines.extend(crate::config::auto_approval_lines(c));
+        lines.iter().for_each(|l| println!("{l}"));
     }
     // Discussion roles (#588): where the scribe's and the claim-checker's
     // models come from, names only.
@@ -1385,68 +1385,6 @@ mod tests {
     }
 
     #[test]
-    fn the_secrets_report_names_secrets_and_their_tools_never_values() {
-        let env: Vec<(String, String)> = [
-            ("GITHUB_TOKEN", "ghp-value-0001"),
-            ("NPM_TOKEN", "npm-value-0002"),
-            ("AWS_SECRET_ACCESS_KEY", "aws-value-0003"),
-            ("PATH", "/usr/bin"),
-        ]
-        .iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-        let release = tole_core::secret_release::Release::default()
-            .with("NPM_TOKEN", ["run_command".to_string()]);
-        let text = secrets_lines(&env, &release).join("\n");
-        for v in ["ghp-value", "npm-value", "aws-value"] {
-            assert!(!text.contains(v), "a value leaked: {text}");
-        }
-        assert!(
-            text.contains("- GITHUB_TOKEN: gh, git, hook, mcp"),
-            "{text}"
-        );
-        assert!(
-            text.contains("! NPM_TOKEN: run_command (every command"),
-            "{text}"
-        );
-        assert!(text.contains("AWS_SECRET_ACCESS_KEY: no tool"), "{text}");
-        assert!(
-            text.contains("! children of run_command, job_start and cron receive: NPM_TOKEN"),
-            "{text}"
-        );
-        assert!(
-            text.contains("receives its provider keys and: GITHUB_TOKEN, NPM_TOKEN"),
-            "{text}"
-        );
-        assert!(text.contains("read_file_raw"), "{text}");
-        assert!(!text.contains("PATH"), "{text}");
-        // The defaults: nothing reaches a model command.
-        let text =
-            secrets_lines(&env[..1], &tole_core::secret_release::Release::default()).join("\n");
-        assert!(
-            text.contains("✓ children of run_command, job_start and cron receive: no secret"),
-            "{text}"
-        );
-    }
-
-    /// #683: the sensitive-files line is derived from `sensitive.rs`, so a
-    /// rule added there shows in `tole doctor` (the old text listed six).
-    #[test]
-    fn the_sensitive_files_line_lists_every_builtin_rule() {
-        let text = secrets_lines(&[], &tole_core::secret_release::Release::default()).join("\n");
-        let line = text
-            .lines()
-            .find(|l| l.contains("sensitive files"))
-            .unwrap_or_else(|| panic!("no sensitive files line: {text}"));
-        for rule in tole_core::sensitive::builtin_rules() {
-            assert!(line.contains(rule), "{rule} missing from: {line}");
-        }
-        for rule in ["*.env", "credentials", ".pgpass", "kubeconfig", "*.tfvars"] {
-            assert!(line.contains(rule), "{rule} missing from: {line}");
-        }
-    }
-
-    #[test]
     fn urls_are_reduced_to_scheme_host_path() {
         assert_eq!(
             redact_url("https://u:p@host:8443/v1?key=abc#frag"),
@@ -1559,3 +1497,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+#[cfg(test)]
+#[path = "../tests/unit/doctor_secrets_tests.rs"]
+mod secrets_tests;

@@ -25,15 +25,21 @@ record object or an array of them (batched appends); both are read. Bad lines
 are skipped. Counts only: no prompt, command or file content is printed.
 
 What the numbers are, and are not:
-  * "Model" is the session's `fact/model` register at the time of the call (an
-    override, see config/session_settings.rs): a session that never set one
-    reports `default (no override)`, and the ledger does not record which model
-    that default was. Group by it only when sessions set their model.
+  * "Model" is the model the provider call that asked for the tool ran on: the
+    `tole_model.model` of the usage row in front of the call (#1521; the summary
+    call of a compaction and an advisor's call have rows of their own, which say
+    nothing about the turn's model). It is the name the request asked for, so a
+    gateway alias stays an alias. A row without it (an older ledger, or a
+    provider that does not say) falls back to the session's `fact/model` register
+    at the time of the call (an override, see config/session_settings.rs), and
+    without one the call reports `default (no override)`: which model that was
+    is not known. File order is what counts, so a ledger that an embedder
+    rewrote with `Storage::compact()` (usage rows last) falls back too.
   * A file counts as a session only when its first record is a `header`.
   * A fork (`forkedFrom` in its header) holds a copy of its parent's entries up
     to the fork point; those copied entries are skipped, so a parent's edits and
     compactions are not counted twice. A fork also does not copy registers or
-    usage rows, so its model override reads as `default (no override)`.
+    usage rows; its own calls bring usage rows of their own.
   * An `error` entry under an `edit_file` intent is a tool verdict only when the tool
     wrote it. The turn loop also writes error entries for a call that never ran
     ("not executed: an earlier call in this batch failed", "cancelled before
@@ -174,6 +180,11 @@ def _dict(x):
     return x if isinstance(x, dict) else {}
 
 
+def _recorded_model(usage):
+    """The model a usage row says answered (`tole_model`, #1521), or None."""
+    return _str(_dict(_dict(usage).get("tole_model")).get("model")) or None
+
+
 def _slim_input(tool, inp):
     """What the reports read of one call's input, so a huge session does not hold
     every file body it edited: edit_file keeps the path and the two lengths,
@@ -197,9 +208,11 @@ def scan_session(path: Path):
     outcome = {}  # intent id -> {"failed": bool, "error": str|None}
     edit_ids = set()  # ids of edit_file intents: only theirs keep the error text
     compactions = []
+    compaction_ids = set()
     usage_by_entry = {}
     usage_rows = 0
     model = None  # the fact/model override in force right now
+    answered = None  # the model the last step's usage row recorded, if it did
     prev_ts = None
     first_ts = last_ts = None
     skip_until = None  # a fork: entries up to this id are the parent's
@@ -221,6 +234,8 @@ def scan_session(path: Path):
             eid = _str(r.get("entryId"))
             if eid is not None:
                 usage_by_entry[eid] = u
+            if eid not in compaction_ids and _dict(u).get("role") != "advisor":
+                answered = _recorded_model(u)  # None (an older row): back to the override
             continue
         if kind == "register":
             if r.get("namespace") == "fact" and r.get("key") == "model":
@@ -249,7 +264,7 @@ def scan_session(path: Path):
                     "tool": p["tool"],
                     "input": _slim_input(p["tool"], _dict(p.get("input"))),
                     "ts": ts,
-                    "model": model or NO_OVERRIDE,
+                    "model": answered or model or NO_OVERRIDE,
                 }
             )
         elif t == "error" and parent:
@@ -261,6 +276,8 @@ def scan_session(path: Path):
             failed = p.get("ok") is False or (isinstance(status, int) and status != 0)
             outcome[parent] = {"failed": failed, "error": None}
         elif t == "compaction":
+            if rid is not None:
+                compaction_ids.add(rid)
             compactions.append(
                 {
                     "id": rid,
@@ -482,7 +499,7 @@ def _pct(x):
 
 
 def _print_edit(per):
-    print("== edit_file (issue #1356), grouped by the model override in force")
+    print("== edit_file (issue #1356), grouped by the model that answered (else the override in force)")
     if not per:
         print("  no edit_file calls")
     for model, m in sorted(per.items()):

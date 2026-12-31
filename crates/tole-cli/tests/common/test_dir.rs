@@ -172,6 +172,25 @@ pub fn wait_exit(child: &mut Child, timeout: Duration) -> Option<std::process::E
     poll_until(timeout, || child.try_wait().ok().flatten())
 }
 
+/// The arguments of the running process `pid`, NUL-separated (Linux). Waits
+/// while they read as empty: a child can be seen between its `exec` and the
+/// moment the kernel has set them. A process that is gone or a zombie, which
+/// also reads as empty, panics at once.
+#[track_caller]
+pub fn cmdline(pid: u64) -> String {
+    wait_for(WAIT, &format!("the arguments of process {pid}"), || {
+        let read = |f: &str| std::fs::read(format!("/proc/{pid}/{f}")).unwrap_or_default();
+        let text = |f: &str| String::from_utf8_lossy(&read(f)).into_owned();
+        let stat = text("stat");
+        let state = stat.rsplit(") ").next().and_then(|s| s.chars().next());
+        assert!(
+            !matches!(state, None | Some('Z' | 'X')),
+            "process {pid} has exited: {stat:?}"
+        );
+        Some(text("cmdline")).filter(|c| !c.is_empty())
+    })
+}
+
 /// [`wait_for`] for a plain condition: returns once `cond` holds.
 ///
 /// ```ignore

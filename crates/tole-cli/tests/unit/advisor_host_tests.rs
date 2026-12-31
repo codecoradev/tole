@@ -19,6 +19,9 @@ impl Provider for Fake {
     fn last_usage(&self) -> Option<Value> {
         self.usage.clone()
     }
+    fn last_model(&self) -> Option<Value> {
+        Some(json!({"model": "adviser", "provider": SECRET}))
+    }
 }
 
 fn entry(seq: u64, text: &str) -> Entry {
@@ -127,6 +130,9 @@ fn a_consultation_returns_only_the_fenced_verdict_and_is_counted() {
     // Charged to the run's budget and queued as advisor usage.
     assert_eq!(shared.budget.used(), 150);
     let q = shared.drain();
+    // #1521: the advisor's own model, its names redacted like all it leaves.
+    assert_eq!(q[0]["tole_model"]["model"], "adviser");
+    assert!(!q[0].to_string().contains(SECRET), "{}", q[0]);
     assert_eq!(q.len(), 1);
     assert_eq!(
         (q[0]["role"].as_str(), tokens(&q[0])),
